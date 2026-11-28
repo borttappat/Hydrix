@@ -4,7 +4,6 @@
 # - QEMU hypervisor with vsock support
 # - virtiofs for shared /nix/store
 # - 9p shares for vm-config and vm-persist
-# - virtiofs for hydrix-config (scaling.json, read-only)
 # - TAP networking for bridge attachment
 # - waypipe for seamless app forwarding to host
 # - Full graphical stack (Stylix theming, HM programs, fonts, colors)
@@ -156,9 +155,9 @@ in {
       # Default spawns `nproc` threads per share, wasteful when idle
       virtiofsd.threadPoolSize = 2;
       # Cache mode per share (microvm.shares.*.cache, default "auto": the guest revalidates
-      # attributes with the host, keeping mutable shares such as wal colors and hydrix-config
-      # coherent). No global --cache here: virtiofsd takes the last one, which would override
-      # the store share's hydrix.microvm.storeCache.
+      # attributes with the host, keeping mutable shares such as the repo views coherent).
+      # No global --cache here: virtiofsd takes the last one, which would override the store
+      # share's hydrix.microvm.storeCache.
 
       # Disable graphics for headless operation (serial console only)
       graphics.enable = false;
@@ -180,14 +179,6 @@ in {
             source = config.hydrix.microvm.configPath;
             mountPoint = "/mnt/vm-config";
             proto = "9p";
-            readOnly = true;
-          }
-          # Host config directory (for scaling.json - dynamic DPI, read-only)
-          {
-            tag = "hydrix-config";
-            source = "/home/${config.hydrix.username}/.config/hydrix";
-            mountPoint = "/mnt/hydrix-config";
-            proto = "virtiofs";
             readOnly = true;
           }
         ]
@@ -414,9 +405,8 @@ in {
             ${pkgs.procps}/bin/pkill -USR1 alacritty 2>/dev/null || true
 
             # Refresh colors for other apps (GTK, alacritty, etc.)
-            # The virtiofs wal cache at /mnt/wal-cache has the host's live colors.
-            # refresh-colors reads from ~/.cache/wal (symlinked to /mnt/wal-cache
-            # by vmThemeSync) and reloads all color-aware apps.
+            # refresh-colors reads ~/.cache/wal (written above from the pushed colors) and
+            # reloads all color-aware apps.
             REFRESH="/run/current-system/sw/bin/refresh-colors"
             if [ -x "$REFRESH" ]; then
               UID_NUM=$(${pkgs.coreutils}/bin/id -u "$USERNAME" 2>/dev/null || echo 1000)
@@ -519,44 +509,6 @@ in {
       stopIfChanged = false;
     };
 
-    # ===== Scaling config symlink =====
-    systemd.services.hydrix-config-link = {
-      description = "Create Hydrix config symlink for dynamic scaling";
-      wantedBy = ["multi-user.target"];
-      after = ["local-fs.target"] ++ lib.optionals config.hydrix.microvm.persistence.enable ["home.mount"];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      path = [pkgs.util-linux pkgs.coreutils];
-      script = ''
-        USER_HOME="/home/${config.hydrix.username}"
-        CONFIG_DIR="$USER_HOME/.config/hydrix"
-
-        if ! mountpoint -q /mnt/hydrix-config 2>/dev/null; then
-          echo "Hydrix config mount not present, skipping"
-          exit 0
-        fi
-
-        mkdir -p "$USER_HOME/.config"
-        chown ${config.hydrix.username}:users "$USER_HOME/.config"
-
-        if [ -L "$CONFIG_DIR" ]; then
-          current=$(readlink "$CONFIG_DIR")
-          if [ "$current" != "/mnt/hydrix-config" ]; then
-            rm "$CONFIG_DIR"
-            ln -s /mnt/hydrix-config "$CONFIG_DIR"
-          fi
-        elif [ -d "$CONFIG_DIR" ]; then
-          mv "$CONFIG_DIR" "$CONFIG_DIR.bak"
-          ln -s /mnt/hydrix-config "$CONFIG_DIR"
-        else
-          ln -s /mnt/hydrix-config "$CONFIG_DIR"
-        fi
-
-        chown -h ${config.hydrix.username}:users "$CONFIG_DIR"
-      '';
-    };
 
     # ===== Dev environment initialization =====
     # Creates ~/dev/packages/ and ~/staging/ directories with proper structure

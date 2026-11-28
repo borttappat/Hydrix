@@ -51,6 +51,11 @@
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
   isVM = vmType != null && vmType != "host";
+  # Shell test for "running on the host", fixed at build time (VMs have no host config share).
+  onHost =
+    if isVM
+    then "false"
+    else "true";
   colorschemeInheritance = config.hydrix.colorschemeInheritance;
   jq = "${pkgs.jq}/bin/jq";
 
@@ -162,7 +167,7 @@
     # Send wal escape sequences to terminals (host only - VMs use live_config_reload)
     # VMs don't need sequences because alacritty imports colors-runtime.toml
     WAL_SEQUENCES="$HOME/.cache/wal/sequences"
-    if [ -f "$WAL_SEQUENCES" ] && [ ! -e "/mnt/hydrix-config" ]; then
+    if [ -f "$WAL_SEQUENCES" ] && ${onHost}; then
         echo "  Updating terminals via sequences..."
         for pts in /dev/pts/[0-9]*; do
             # Only write to our own terminals
@@ -173,11 +178,11 @@
     fi
 
     # === Sync wal cache to hydrix-config for VMs ===
-    # VMs mount ~/.config/hydrix via 9p and can read wal colors from there
-    # Skip this in VMs (they have /mnt/hydrix-config as a read-only mount)
+    # Libvirt VMs mount ~/.config/hydrix and read wal colors from there (microVMs get theirs
+    # pushed over vsock 14503). Host only.
     HYDRIX_CONFIG="$HOME/.config/hydrix"
     WAL_ACTIVE="$HOME/.cache/wal/.active"
-    if [ ! -e "/mnt/hydrix-config" ] && [ -d "$HYDRIX_CONFIG" ] && [ -f "$WAL_COLORS" ]; then
+    if ${onHost} && [ -d "$HYDRIX_CONFIG" ] && [ -f "$WAL_COLORS" ]; then
         echo "  Syncing wal cache to hydrix-config..."
         mkdir -p "$HYDRIX_CONFIG/wal"
         cp -n "$WAL_COLORS" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
@@ -601,9 +606,9 @@
       fi
     ''}
 
-        # Sync to hydrix-config for VMs to access
+        # Sync to ~/.config/hydrix for libvirt VMs to read (host only)
         HYDRIX_CONFIG="$HOME/.config/hydrix"
-        if [ -d "$HYDRIX_CONFIG" ] || [ ! -e "/mnt/hydrix-config" ]; then
+        if ${onHost}; then
             mkdir -p "$HYDRIX_CONFIG/wal"
             cp -n "$WAL_CACHE/colors.json" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
             echo "Synced to hydrix-config"
