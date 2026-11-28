@@ -2432,8 +2432,10 @@ generate_machine_nix() {
 
     mkdir -p "$config_dir/machines"
 
-    local password_hash
-    password_hash=$(echo "${CONFIG[userPassword]}" | mkpasswd -m sha-512 -s)
+    # Profile and task VMs' default sudo password: the user password (microvmHost.sudoPasswordDefault)
+    local vm_sudo_hash
+    vm_sudo_hash=$(printf '%s' "${CONFIG[userPassword]}" | mkpasswd -m yescrypt -s 2>/dev/null \
+        || printf '%s' "${CONFIG[userPassword]}" | mkpasswd -m sha-512 -s)
 
     local template_file="$SCRIPT_DIR/../templates/user-config/machines/installer.nix"
     if [[ ! -f "$template_file" ]]; then
@@ -2445,7 +2447,7 @@ generate_machine_nix() {
     sed \
         -e "s|@SERIAL@|${CONFIG[serial]}|g" \
         -e "s|@DATE@|${gen_date}|g" \
-        -e "s|@PASSWORD_HASH@|${password_hash}|g" \
+        -e "s|@VM_SUDO_HASH@|${vm_sudo_hash}|g" \
         -e "s|@ROUTER_TYPE@|${CONFIG[routerType]}|g" \
         -e "s|@WAN_MODE@|${CONFIG[wanMode]}|g" \
         -e "s|@WAN_DEVICE@|${CONFIG[wanDevice]}|g" \
@@ -3415,6 +3417,22 @@ EOF
         echo "==========================================" >&2
         exit 1
     fi
+
+    # The user's password goes into the new system's /etc/shadow, never into the config.
+    local user_hash
+    user_hash=$(printf '%s' "${CONFIG[userPassword]}" | mkpasswd -m yescrypt -s 2>/dev/null \
+        || printf '%s' "${CONFIG[userPassword]}" | mkpasswd -m sha-512 -s)
+    if [[ "$user_hash" == \$* ]] \
+       && printf '%s:%s\n' "${CONFIG[username]}" "$user_hash" | nixos-enter --root /mnt -c 'chpasswd -e'; then
+        log "Password set for ${CONFIG[username]}"
+    else
+        # No password means no login at all (root has none either: --no-root-passwd).
+        warn "Could not set the password for ${CONFIG[username]} automatically. Set it now:"
+        until nixos-enter --root /mnt -c "passwd ${CONFIG[username]}"; do
+            warn "passwd failed, try again"
+        done
+    fi
+    unset user_hash
 
 
     # If the original flake used a local path: for hydrix, clone Hydrix there

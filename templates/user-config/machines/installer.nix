@@ -59,7 +59,9 @@
     SuspendThenHibernate = false;
   };
 
-  users.users.${config.hydrix.username}.hashedPassword = "@PASSWORD_HASH@";
+  # Your password is in /etc/shadow (set by the installer), never in this file: a hash here
+  # would be in git, readable by anyone with the repo (and by VMs that see it, such as dev).
+  # Change it with `passwd`.
 
   # =========================================================================
   # HYDRIX CONFIGURATION
@@ -216,6 +218,14 @@
       #     with `shard -b <name>`, by default)
       #   repos: declared repos (modules/repos.nix) shared as host views: editable working
       #     tree, .git read-only, so the VM never commits or pushes
+      #   sudoPassword: this VM's sudo password hash (mkpasswd -m yescrypt), or "followHost"
+      #     for your host user's password (a passwd here reaches the VM at its next start)
+      #
+      # sudo in profile and task VMs needs a password (login stays automatic). Every VM uses
+      # this default, your user password from the installer, until it gets its own:
+      # change it per VM below (byName.<vm>.sudoPassword), at least for VMs that run
+      # untrusted code (pentest, task slots), where malware could fake a sudo prompt.
+      sudoPasswordDefault = "@VM_SUDO_HASH@";
       byName = {
         router = { autostart = true; };
         # hostsync requires ~/vm-inbox on the host (created automatically when enabled).
@@ -225,6 +235,8 @@
         # hydrix.passwords.backend = "vm" below; the first `vault` creates the database.
         vault.enable = false;
         # dev.coupled = true;              # e.g. keep the dev VM built with the host
+        # pentest.sudoPassword = "$y$...";  # its own sudo password (mkpasswd -m yescrypt)
+        # lurking.sudoPassword = "followHost";
       };
 
       # ─── Per-machine VM overrides ─────────────────────────────────────

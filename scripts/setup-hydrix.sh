@@ -1275,6 +1275,7 @@ generate_machine_nix() {
         -e "s|@SERIAL@|${CONFIG[serial]}|g" \
         -e "s|@DATE@|${gen_date}|g" \
         -e "s|@PASSWORD_HASH@|__SETUP_NO_PASSWORD__|g" \
+        -e "s|@VM_SUDO_HASH@|followHost|g" \
         -e "s|@ROUTER_TYPE@|${CONFIG[routerType]}|g" \
         -e "s|@WAN_MODE@|${CONFIG[wanMode]}|g" \
         -e "s|@WAN_DEVICE@|${CONFIG[wanDevice]}|g" \
