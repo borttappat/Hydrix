@@ -173,7 +173,9 @@ in rec {
         ++ [
           {
             hydrix.vm.storeName = nixpkgs'.lib.mkForce hostname;
-            hydrix.vm.hostname = nixpkgs'.lib.mkDefault hostname;
+            # The profile name (browsing, dev, ...): the store name carries the machine serial,
+            # nothing depends on the hostname (volumes, MAC and LUKS use the store name).
+            hydrix.vm.hostname = nixpkgs'.lib.mkDefault profile;
           }
         ]
         ++ modules
