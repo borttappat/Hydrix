@@ -26,6 +26,12 @@ in {
   # avoid issues with #/bin/bash scripts and alike
   services.envfs.enable = lib.mkDefault true;
 
+  # NixOS turns on speech-dispatcher for every graphical desktop (~1.3G closure with its
+  # voices and audio stack). Only text-to-speech uses it (Firefox's Web Speech, screen
+  # readers); the host needs neither by default. Turn it back on in machine config (a plain
+  # assignment wins; mkOverride 900 beats graphical-desktop.nix's own mkDefault true).
+  services.speechd.enable = lib.mkOverride 900 false;
+
   # ollama, LLM (disabled - testing in VM instead)
   # services.ollama.enable = true;
 

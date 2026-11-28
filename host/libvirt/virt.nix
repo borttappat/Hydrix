@@ -854,7 +854,6 @@ in
       virt-viewer
       libvirt
       libosinfo
-      guestfs-tools
       spice-gtk
       spice-vdagent
       spice-protocol
@@ -865,7 +864,8 @@ in
       bridge-utils
       iproute2
       bind.dnsutils
-    ]) ++ lib.optionals config.virtualisation.enableLookingGlass [
+    ]) ++ lib.optional config.hydrix.libvirt.guestfs.enable pkgs.guestfs-tools
+      ++ lib.optionals config.virtualisation.enableLookingGlass [
       pkgs.looking-glass-client
     ];
 

@@ -403,6 +403,16 @@ in {
         '';
       };
 
+      guestfs.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Install guestfs-tools (virt-customize, virt-sysprep, guestfish, ...) with the
+          libvirt stack. Off by default: it carries a whole Linux appliance (several GB of
+          closure), and no Hydrix script uses it.
+        '';
+      };
+
       grabKey = lib.mkOption {
         type = lib.types.str;
         default = "65507,65513";
