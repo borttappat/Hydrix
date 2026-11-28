@@ -1126,8 +1126,8 @@
 
       # The generation the VM runs now: the one whose system the VM has live (the default
       # wins when several share it). Without an answer from the VM, the one whose runner
-      # starts the running initrd. (booted can lag: microvm.nix sets it on a full start
-      # only, not when QEMU starts again after a reboot inside the VM.)
+      # starts the running initrd. (booted is the runner the VM started from, so it lags
+      # behind a live switch.)
       gen_running() {
           local vm_name="$1" pid initrd n found="" current live
           is_running "$vm_name" || return 0

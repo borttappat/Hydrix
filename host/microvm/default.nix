@@ -594,22 +594,40 @@ in {
         # "-": a stop command that cannot run (no booted runner) must not count as a failure;
         # systemd then sends QEMU SIGTERM, and after a guest poweroff QEMU has already exited.
         {
+          # Stopped after microvm@ (ordered before it), when the ExecStopPost below has
+          # already removed booted: a plain rm would fail the unit.
+          "microvm-set-booted@".serviceConfig.ExecStop = lib.mkForce "${pkgs.coreutils}/bin/rm -f booted";
           "microvm@".serviceConfig = {
             Restart = lib.mkForce "on-failure";
             ExecStop = lib.mkForce "-/var/lib/microvms/%i/booted/bin/microvm-shutdown";
+            # booted is upstream's microvm-set-booted@, which links it once and removes it only
+            # when stopped itself. That is partOf this unit, so only an explicit stop reaches it:
+            # after a poweroff inside the VM the unit stayed active, booted kept the old runner
+            # rooted, and the next start (dependency already active) never relinked it. Link it
+            # at every QEMU start and drop it after a clean stop instead.
             # The GC root links below (gcroots/microvm/{,booted-,tier-host-}<vm>) dangle while
             # their target is missing, and nh clean deletes dangling roots. Recreate them at each
             # start, so a running VM's runner is rooted again before anything collects.
-            ExecStartPre = ["+${pkgs.systemd}/bin/systemd-tmpfiles --create --prefix=/nix/var/nix/gcroots/microvm"];
+            ExecStartPre = [
+              "${pkgs.writeShellScript "microvm-link-booted" ''
+                ${pkgs.coreutils}/bin/ln -Tsfn "$(${pkgs.coreutils}/bin/readlink current)" booted
+              ''}"
+              "+${pkgs.systemd}/bin/systemd-tmpfiles --create --prefix=/nix/var/nix/gcroots/microvm"
+            ];
             # Lock the VM's encrypted home once it stopped cleanly: shard -S does so itself, a
             # poweroff or reboot inside the VM did not, leaving it unlocked on the host. Not
             # after a crash: systemd restarts the VM then, which needs the volume open.
+            # A stopped VM roots nothing through booted. Kept after a crash, which restarts it.
             ExecStopPost = [
               "+${pkgs.writeShellScript "microvm-lock-home" ''
                 [ "''${SERVICE_RESULT:-}" = success ] || exit 0
                 m="vm-$1-home"
                 [ -b "/dev/mapper/$m" ] || exit 0
                 ${pkgs.cryptsetup}/bin/cryptsetup close "$m" || echo "Could not lock $m" >&2
+              ''} %i"
+              "+${pkgs.writeShellScript "microvm-drop-booted" ''
+                [ "''${SERVICE_RESULT:-}" = success ] || exit 0
+                ${pkgs.coreutils}/bin/rm -f "/var/lib/microvms/$1/booted"
               ''} %i"
             ];
           };
