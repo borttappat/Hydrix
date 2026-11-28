@@ -2801,6 +2801,35 @@ Deliberately **on-demand only** - no timer, not part of `rebuild` - the same rea
 asking. It will stop a matching VM first if one happens to still be running under an
 orphaned name before removing its directory.
 
+### sudo in Profile and Task VMs
+
+The VM user logs in automatically, but `sudo` needs a password (`hydrix.vm.sudoPasswordFromHost`,
+on in every profile and task microVM). Per VM, first match wins:
+
+1. **The machine config's** `hydrix.microvmHost.byName.<vm>.sudoPassword`: a crypt(3) hash
+   (`mkpasswd -m yescrypt`), or `"followHost"` for the host user's current hash (read from the
+   host's `/etc/shadow`, so a `passwd` on the host reaches the VM at its next start). The host
+   writes it at every VM start to `/run/hydrix-secrets/<vm>/sudo/hash` (`hydrix-vm-sudo-hash`,
+   a `microvm@` ExecStartPre), root-only inside the VM. A change: `rebuild`, `shard -R <vm>`.
+2. **The profile's** `hydrix.user.hashedPassword`: part of the VM build, so only `shard -bR <vm>`
+   after a change, but every process in that VM can read it from the store (a strong password
+   is what holds against offline cracking).
+3. **The machine default** `hydrix.microvmHost.sudoPasswordDefault` (a hash or `"followHost"`):
+   the installer sets it from the user password, `setup-hydrix.sh` to `followHost`.
+4. **None:** the user stays locked, so no sudo (fail closed). Autologin and the host's control
+   over vsock (which runs as root in the VM) are unaffected.
+
+`hydrix-sudo-password` in the VM applies the result at each boot (the VM's `/etc` is rebuilt
+every boot). The user reads the journal through the `systemd-journal` group, without sudo. Give
+VMs that run untrusted code (pentest, task slots) their own password: malware there could fake
+a sudo prompt and capture what you type. A VM's root still owns that VM; what keeps it from the
+rest is the host side: a read-only store share enforced by virtiofsd, its own store view, the
+router's isolation between VM networks, and vsock commands that only go from host to VM.
+
+Repo views (`hydrix.microvmHost.byName.<vm>.repos`) hide `hydrix.repos.hiddenPaths` (default
+`secrets/master-age-key.age`, the passphrase-encrypted master key, the one secret in the repo
+open to an offline attack); sops files are encrypted to the master key and stay visible.
+
 ### Encrypted Home Volumes
 
 Persistent home volumes can be LUKS-encrypted so data is locked at rest whenever the VM is not running. The passphrase is prompted as part of `shard start`, no separate unlock step needed.
