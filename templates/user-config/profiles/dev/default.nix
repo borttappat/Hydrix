@@ -90,7 +90,7 @@ in {
     enableOnBoot = false;
   };
 
-  users.users.${config.hydrix.username}.extraGroups = ["docker"];
+  # No docker group: it is root without a password. docker runs through sudo, like pentest.
 
   # Kernel hardening (modules/vm-hardening.nix), loosened for development: debuggers attach
   # to your own processes, io_uring for root only. Docker and Tailscale modules are loaded
