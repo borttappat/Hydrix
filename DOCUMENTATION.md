@@ -4121,7 +4121,7 @@ permissions, into staging first; Hydrix `vm/dev/xfer.py`).
 |-----|---------------|------------|--------|---------|
 | `nix-store` | `/nix/store` | `/nix/.ro-store` | read-only (builder: read-write) | Shared nix store |
 | `vm-config` / `router-config` | `/var/lib/microvms/<vm>/config` | `/mnt/vm-config`, `/mnt/router-config` | read-only | Live switch registration (the host writes and removes it) |
-| `hydrix-config` | `~/.config/hydrix` | `/mnt/hydrix-config` | read-only | Host theming state |
+| `hydrix-config` | `~/.config/hydrix` | `/mnt/hydrix-config` | read-only | Host theming state, libvirt VMs only (microVMs get colors pushed over vsock 14503) |
 | `vm-secrets` | `/run/hydrix-secrets/<vm>` | `/mnt/vm-secrets` | read-only | Provisioned secrets |
 | `repo-<name>` | `/run/hydrix-repos/<vm>/<name>` | same path as on the host | read-write except `readOnlyPaths` | Host working tree (only with `hostRepos`) |
 | `vault-data`, `host-inbox`, gitsync `repo-*` | `~/vault`, `~/vm-inbox`, repos | `/mnt/...` | read-write, host-started operations | Vault database, hostsync inbox, git sync |
@@ -4355,6 +4355,11 @@ shard builder start          # Rebuild clean cache
 ```
 
 ### Libvirt VMs
+
+`hydrix.libvirt.enable` installs QEMU, libvirt, virt-manager, virt-viewer, SPICE, swtpm and
+virtio-win. guestfs-tools (virt-customize, virt-sysprep, guestfish) is separate,
+`hydrix.libvirt.guestfs.enable`, off by default: it carries a whole Linux appliance, several GB
+of closure, and no Hydrix script uses it.
 
 ```bash
 # Build base images 
