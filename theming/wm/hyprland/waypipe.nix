@@ -427,10 +427,16 @@
     WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j \
       | ${pkgs.jq}/bin/jq '.id')
 
-    # WS1 = host, WS10 = router console
+    # WS1 = host, unless a VM declared for workspace 1 runs (it shares WS1 with the host; the
+    # host terminal stays on $mod SHIFT Return). WS10 = router console.
     if [[ "$WS" -eq 1 ]]; then
-      log "WS1 (host) → running locally"
-      exec "$@"
+      _ws1_vm=$(${pkgs.jq}/bin/jq -r 'first(.[] | select(.workspace == 1) | .vmName) // empty' \
+        "${VM_REGISTRY}" 2>/dev/null || true)
+      if [[ -z "$_ws1_vm" ]] || ! systemctl is-active --quiet "microvm@$_ws1_vm.service" 2>/dev/null; then
+        log "WS1 (host) → running locally"
+        exec "$@"
+      fi
+      log "WS1 → $_ws1_vm (running, declared for WS1)"
     fi
 
     if [[ "$WS" -eq 10 ]]; then
