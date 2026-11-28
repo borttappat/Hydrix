@@ -20,6 +20,8 @@ let
   cfg = config.hydrix;
   vmUser = cfg.username;
   vmHashedPassword = cfg.user.hashedPassword;
+  # The password comes from the host at each boot (hydrix.vm.sudoPasswordFromHost)
+  fromHost = cfg.vm.sudoPasswordFromHost;
 
   # Map shell name to package
   shellPkg = {
@@ -42,10 +44,17 @@ in {
     home = "/home/${vmUser}";
 
     # Use VM-specific password if available, otherwise prompt on first login
-    hashedPassword = vmHashedPassword;
+    hashedPassword = lib.mkIf (!fromHost) vmHashedPassword;
 
-    # If no hashed password baked in, use empty password (prompts to set one)
-    initialPassword = lib.mkIf (vmHashedPassword == null) "";
+    # If no hashed password baked in, use empty password (prompts to set one). From the
+    # host: the VM config's own hash (hydrix.user.hashedPassword) or locked ("!"), until
+    # hydrix-sudo-password applies what the host delivered at boot.
+    initialPassword = lib.mkIf (!fromHost && vmHashedPassword == null) "";
+    initialHashedPassword = lib.mkIf fromHost (
+      if vmHashedPassword != null
+      then vmHashedPassword
+      else "!"
+    );
   };
 
   # Auto-login for VMs (convenience - VMs are already isolated); can be disabled per-VM
@@ -63,8 +72,8 @@ in {
   # For now: Use passwordless sudo + auto-login (VMs are isolated)
   # Future: Use --pass flag with deploy-vm.sh, or implement getty-based prompt
 
-  # Passwordless sudo for VM user
-  security.sudo.extraRules = [
+  # Passwordless sudo for VM user, unless the password comes from the host
+  security.sudo.extraRules = lib.optionals (!fromHost) [
     {
       users = [ vmUser ];
       commands = [

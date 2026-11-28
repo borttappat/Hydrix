@@ -95,6 +95,44 @@
   # Filter VMs that have any secrets to provision
   vmsWithSecrets = lib.filterAttrs (_: v: v.enable && v.secrets != []) allVms;
 
+  # sudo passwords for profile and task VMs (hydrix.vm.sudoPasswordFromHost), written at every
+  # VM start into its secrets directory (root-only /mnt/vm-secrets/sudo/ in the VM), so a
+  # host password change (followHost) or a rebuilt config reaches the VM at its next start:
+  #   hash          this machine's vms.<vm>.sudoPassword (a hash, or followHost: the host
+  #                 user's current hash); wins over the VM config's own
+  #   default-hash  hydrix.microvmHost.sudoPasswordDefault, used only when the VM config sets
+  #                 none (hydrix.user.hashedPassword)
+  # Neither, and none in the VM config: the VM user stays locked (no sudo).
+  registryKeyOf = lib.listToAttrs (lib.mapAttrsToList (key: v: lib.nameValuePair v.vmName key)
+    (lib.filterAttrs (_: v: v.hasDisplay or false) config.hydrix.networking.vmRegistry));
+  sudoVms = lib.filterAttrs (name: _: registryKeyOf ? ${name}) enabledVMs;
+  vmSudoHash = pkgs.writeShellScript "hydrix-vm-sudo-hash" ''
+    coreutils=${pkgs.coreutils}/bin
+    vm="$1"
+    dest="/run/hydrix-secrets/$vm/sudo"
+    $coreutils/rm -rf "$dest"
+    case "$vm" in
+    ${lib.concatStrings (lib.mapAttrsToList (name: vmCfg: ''
+        ${name}) explicit=${lib.escapeShellArg (vmCfg.sudoPassword or "")} ;;
+      '')
+      sudoVms)}
+      *) exit 0 ;;
+    esac
+    default=${lib.escapeShellArg (cfg.sudoPasswordDefault or "")}
+    host_hash() { ${pkgs.gawk}/bin/awk -F: -v u=${username} '$1 == u { print $2 }' /etc/shadow; }
+    [ "$explicit" = followHost ] && explicit=$(host_hash)
+    [ "$default" = followHost ] && default=$(host_hash)
+    write() {
+      case "$2" in
+        '$'*) ;;
+        *) return 1 ;;
+      esac
+      $coreutils/install -d -m 700 "$dest"
+      (umask 077 && printf '%s\n' "$2" > "$dest/$1")
+    }
+    write hash "$explicit" || write default-hash "$default" || true
+  '';
+
   # Check if router microVM is enabled
   routerEnabled =
     builtins.hasAttr routerVmName allVms && allVms.${routerVmName}.enable;
@@ -613,6 +651,8 @@ in {
                 ${pkgs.coreutils}/bin/ln -Tsfn "$(${pkgs.coreutils}/bin/readlink current)" booted
               ''}"
               "+${pkgs.systemd}/bin/systemd-tmpfiles --create --prefix=/nix/var/nix/gcroots/microvm"
+              # The VM's sudo password, fresh at every start (vmSudoHash above)
+              "+${vmSudoHash} %i"
             ];
             # Lock the VM's encrypted home once it stopped cleanly: shard -S does so itself, a
             # poweroff or reboot inside the VM did not, leaving it unlocked on the host. Not
@@ -864,6 +904,17 @@ in {
                       ${util}/mount -o remount,bind,ro "$t"
                     '')
                     r.readOnlyPaths}
+                    # Hidden: an empty, read-only stand-in over each (hydrix.repos.hiddenPaths)
+                    ${lib.concatMapStrings (p: ''
+                      t="$view/"${lib.escapeShellArg p}
+                      if [ -d "$t" ] && [ ! -L "$t" ]; then
+                        ${util}/mount -t tmpfs -o ro,nosuid,nodev,noexec,size=4k,mode=0755 hidden "$t"
+                      elif [ -f "$t" ] && [ ! -L "$t" ]; then
+                        ${util}/mount --bind ${pkgs.emptyFile} "$t"
+                        ${util}/mount -o remount,bind,ro,nosuid,nodev "$t"
+                      fi
+                    '')
+                    (r.hiddenPaths or [])}
                   fi
                 '')
                 vmCfg.hostRepos)}

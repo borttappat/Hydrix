@@ -39,6 +39,17 @@ in {
       '';
     };
 
+    hiddenPaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = ["secrets/master-age-key.age"];
+      description = ''
+        Paths relative to a repo root that a VM's view hides: an empty file or directory,
+        read-only, is mounted over each one on the host side (missing ones are skipped).
+        The default covers the passphrase-encrypted master key, the one secret in the repo
+        open to an offline attack; sops files are encrypted to it and stay readable.
+      '';
+    };
+
     entries = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule ({name, ...}: {
         options = {

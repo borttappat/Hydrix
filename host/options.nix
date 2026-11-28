@@ -612,6 +612,18 @@ in {
         description = "Enable MicroVM host support.";
       };
 
+      sudoPasswordDefault = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          sudo password hash for every profile and task VM that sets none of its own (neither
+          vms.<vm>.sudoPassword here nor hydrix.user.hashedPassword in its config). The
+          installer sets it from your user password; give VMs that run untrusted code their
+          own (vms.<vm>.sudoPassword). "followHost": the host user's current hash (what
+          setup-hydrix.sh sets, since it cannot read your hash). null: those VMs have no sudo.
+        '';
+      };
+
       keepGenerations = lib.mkOption {
         type = lib.types.ints.unsigned;
         default = 10;
@@ -842,6 +854,21 @@ in {
                     Run 'shard encrypt-setup <name>' once after setting this, then rebuild.
                   '';
                 };
+                sudoPassword = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  example = "followHost";
+                  description = ''
+                    Profile and task VMs: this machine's sudo password for the VM user (login
+                    is autologin), delivered by the host at each VM start into the VM's
+                    root-only /mnt/vm-secrets. A crypt(3) hash (mkpasswd -m yescrypt), or
+                    "followHost" for the host user's current hash (a host password change
+                    reaches the VM at its next start). Wins over the VM config's own
+                    (hydrix.user.hashedPassword); null: the VM config's, else
+                    hydrix.microvmHost.sudoPasswordDefault, else no sudo in that VM.
+                    A change applies after rebuild and shard -R <vm>.
+                  '';
+                };
                 coupled = lib.mkOption {
                   type = lib.types.nullOr lib.types.bool;
                   default = null;
@@ -871,6 +898,11 @@ in {
                           the VM cannot create them either.
                         '';
                       };
+                      hiddenPaths = lib.mkOption {
+                        type = lib.types.listOf lib.types.str;
+                        default = [];
+                        description = "Paths relative to the repo root the VM sees as empty (hydrix.repos.hiddenPaths).";
+                      };
                     };
                   });
                   default = {};
@@ -896,6 +928,7 @@ in {
               config.hostRepos = lib.genAttrs config.repos (n: {
                 path = (cfg.repos.entries.${n} or {path = "/nonexistent/${n}";}).path;
                 readOnlyPaths = cfg.repos.readOnlyPaths;
+                inherit (cfg.repos) hiddenPaths;
               });
             })
           ];

@@ -98,6 +98,17 @@ in {
         default = "unknown-vm";
         description = "Hostname visible inside the VM. Defaults to storeName for microVMs. Override freely in profiles/<name>/default.nix.";
       };
+      sudoPasswordFromHost = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          The VM user's password (for sudo) comes from the host: at each boot the VM sets the
+          hash the host delivers in /mnt/vm-secrets/sudo/hash (hydrix.microvmHost.byName.<vm>
+          .sudoPassword: own sops hash or followHost). No hash delivered: no usable password,
+          so no sudo (fail closed). Autologin stays. Off: passwordless sudo, as before.
+          Profile and task microVMs turn it on.
+        '';
+      };
     };
 
     # =========================================================================

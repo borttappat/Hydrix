@@ -98,6 +98,52 @@ in {
     # MicroVMs get full graphical theming by default (opt-out with graphical.enable = false)
     hydrix.graphical.enable = lib.mkDefault true;
 
+    # ===== sudo password (Part B, vm/common/users-vm.nix) =====
+    # Login is autologin; sudo needs the user's password, first match wins:
+    #   1. this machine's hydrix.microvmHost.byName.<vm>.sudoPassword (hash or followHost),
+    #      delivered by the host at each start: /mnt/vm-secrets/sudo/hash (root-only here)
+    #   2. this VM config's hydrix.user.hashedPassword (in the build: every process in the VM
+    #      can read it from the store, so only a strong password holds against cracking)
+    #   3. the machine's sudoPasswordDefault: /mnt/vm-secrets/sudo/default-hash
+    #   none: the account stays locked, no sudo (autologin and the host's vsock control stay).
+    # The VM's /etc is rebuilt every boot, so nothing from an earlier boot remains.
+    hydrix.vm.sudoPasswordFromHost = lib.mkDefault true;
+    systemd.services.hydrix-sudo-password = lib.mkIf config.hydrix.vm.sudoPasswordFromHost {
+      description = "Set the VM user's sudo password (from the host or this VM's config)";
+      wantedBy = ["multi-user.target"];
+      after = ["local-fs.target"];
+      unitConfig.RequiresMountsFor = "/mnt/vm-secrets";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      path = [pkgs.shadow pkgs.getent];
+      script = ''
+        user=${config.hydrix.username}
+        # A crypt(3) hash ($id$...) from a regular file; anything else counts as none.
+        read_hash() {
+          [ -f "$1" ] && [ ! -L "$1" ] || return 1
+          local h
+          h=$(head -c 512 "$1" | head -n 1)
+          [[ "$h" =~ ^\$[0-9a-z]+\$[A-Za-z0-9./$=,-]+$ ]] || return 1
+          printf '%s' "$h"
+        }
+        if hash=$(read_hash /mnt/vm-secrets/sudo/hash); then
+          usermod -p "$hash" "$user"
+          echo "sudo password for $user: this machine's (host-delivered)"
+        elif [ "$(getent shadow "$user" | cut -d: -f2)" != "!" ]; then
+          echo "sudo password for $user: this VM's config"
+        elif hash=$(read_hash /mnt/vm-secrets/sudo/default-hash); then
+          usermod -p "$hash" "$user"
+          echo "sudo password for $user: the machine default (host-delivered)"
+        else
+          echo "No sudo password for $user: sudo is disabled (set hydrix.microvmHost.byName.<vm>.sudoPassword on the host)"
+        fi
+      '';
+    };
+    # Logs without root: the user reads the journal through its group, not sudo.
+    users.users.${config.hydrix.username}.extraGroups = ["systemd-journal"];
+
     # ===== MicroVMs run headless =====
     # Disable X server and display manager to avoid pulling in GDM/lightdm
     services.xserver.enable = lib.mkForce false;
