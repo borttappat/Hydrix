@@ -1868,7 +1868,7 @@ hydrix.microvmHost.byName.dev.repos = [ "hydrix-config" ];
   as long as you like. The password database (`~/vault`) is safe to push once it needs a key
   file as well as the master password ([Key file](#key-file-optional)).
 - **VM views** (`microvmHost.vms.<vm>.repos`): the host's working tree at the same path, read-write,
-  with `hydrix.repos.readOnlyPaths` (default `.git`, `.claude`) read-only on the host side. See
+  with `hydrix.repos.readOnlyPaths` (default `.git`, `secrets`) read-only on the host side. See
   [Host Repos](#host-repos-hostrepos). `hostRepos` is the low-level form for paths that
   are not declared repos.
 - **Guards**: the build fails when a VM names an undeclared repo, or lists `"github"` in its own
@@ -2551,6 +2551,13 @@ Hyprland stack (`hydrix.hyprland.enable`), so microVMs never run a daemon. `$mod
   the card's background (backgrounds follow `border-radius`), each fading toward the far
   corner, around a fill clipped to the padding box.
 
+- **Notification command:** `notifications.command` (an executable) runs for every
+  notification, with swaync's `SWAYNC_SUMMARY`, `SWAYNC_BODY`, `SWAYNC_APP_NAME`,
+  `SWAYNC_CATEGORY`, ... in its environment, also with popups off and in do not disturb.
+  swaync runs only the first matching script, so it shares one hook script with
+  `notifications.sound`. Text from a VM is untrusted: the relay prefixes the summary with
+  `[<label>]`, and a command showing it elsewhere should keep that prefix and the first line only.
+
 Files in `~/.config/swaync`: `config.json` and `style.css` are written on every rebuild and
 can be hand-edited in between (`swaync-client -R` / `-rs`); `colors.css` is written by
 `swaync-apply-colors` on rebuild, colorscheme changes (`refresh-colors`) and `hydrix-focus`
@@ -2704,6 +2711,12 @@ inside it stops it (`microvm@` restarts on failure only). `shard -g switch <vm> 
 until the next start: live when N's kernel and initrd match the running VM, otherwise booted
 once (`current` points at N only while the VM starts). The `running` marker comes from the VM's
 live system (its switch service), so it is right after live switches too.
+
+`hydrix.microvmHost.statusCommand` (an executable, default none) gets one line per stage of
+`shard -s` and `shard -R`: `BOOTING <LABEL> VM` (`RESTARTING` on a restart), `<LABEL> VM BOOTED,
+INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `WAYPIPE ACTIVE`, or a failure
+(`<LABEL> VM NOT RESPONDING`, `WAYPIPE NOT READY`, `WAYPIPE NOT CONFIRMED`). It runs as the user
+calling shard, at most 2s per stage, and failures are ignored.
 
 Each VM keeps its newest `hydrix.microvmHost.keepGenerations` (default 10, the default
 generation included; 0 keeps all): a build that records a new one drops the oldest roots.

@@ -32,10 +32,13 @@ in {
 
     readOnlyPaths = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [".git" ".claude"];
+      default = [".git" "secrets"];
+      example = [".git" "secrets" ".env"];
       description = ''
         Paths relative to a repo root that a VM sees read-only in the views made by
-        hydrix.microvmHost.vms.<vm>.repos (read-only on the host side).
+        hydrix.microvmHost.vms.<vm>.repos (read-only on the host side). The default keeps
+        git state host-only, and secrets/ too: sops files are edited and re-encrypted on
+        the host only. 
       '';
     };
 

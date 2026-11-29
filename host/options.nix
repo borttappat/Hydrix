@@ -624,6 +624,17 @@ in {
         '';
       };
 
+      statusCommand = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Executable `shard -s` runs at each stage of a VM start, with one line of text as
+          its argument: `BOOTING <LABEL> VM`, `<LABEL> VM BOOTED` (`, INIT WAYPIPE` when a
+          tunnel follows), `WAYPIPE ACTIVE`, or a failure line. Run as the user calling shard,
+          at most 2s each, failures ignored. null: none.
+        '';
+      };
+
       keepGenerations = lib.mkOption {
         type = lib.types.ints.unsigned;
         default = 10;
@@ -828,7 +839,7 @@ in {
                   description = ''
                     Names from hydrix.repos.entries shared into this VM as host views: the
                     working tree read-write at the same path, hydrix.repos.readOnlyPaths
-                    (.git, .claude) read-only on the host side. Shorthand for hostRepos.
+                    (.git and secrets by default) read-only on the host side. Shorthand for hostRepos.
                   '';
                 };
                 enable = lib.mkOption {
@@ -910,7 +921,7 @@ in {
                     {
                       hydrix-config = {
                         path = "/home/user/hydrix-config";
-                        readOnlyPaths = [".git" ".claude"];
+                        readOnlyPaths = [".git" "secrets"];
                       };
                     }
                   '';
