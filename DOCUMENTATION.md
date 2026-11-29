@@ -4186,8 +4186,8 @@ runs before the VM's virtiofsd and builds one view per repo:
 
 1. Bind-mounts the working tree at `/run/hydrix-repos/<vm>/<name>` and makes that mount
    private, so nothing mounted inside it propagates back onto the real tree.
-2. Bind-mounts each `readOnlyPaths` entry (default `.git`) over itself and remounts it
-   read-only. Missing entries are created as empty directories first.
+2. Bind-mounts each `readOnlyPaths` entry (default `.git`, `secrets`) over itself and
+   remounts it read-only. Missing entries are created as empty directories first.
 3. virtiofsd serves the view, and the VM mounts it at the working tree's own absolute path
    (`hydrix.microvm.hostRepos`, which the user flake sets from the same value).
 
