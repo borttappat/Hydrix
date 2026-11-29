@@ -7,8 +7,8 @@
 #   - pushed and pulled by the git VM (`shard git push|pull|fetch|status <name>`), unless
 #     push = false,
 #   - shared with a VM only when hydrix.microvmHost.byName.<vm>.repos names it (modules/vms.nix:
-#     working tree read-write, .git and .claude read-only on the host side; the VM edits, the
-#     host commits, the git VM pushes).
+#     working tree read-write, hydrix.repos.readOnlyPaths (.git, secrets) read-only on the
+#     host side; the VM edits, the host commits, the git VM pushes).
 #
 # Credentials: only the git VM holds the GitHub key (hydrix.secrets.githubSecretsFile in the
 # machine config, see its SECRETS section). The host has none and needs none, in lockdown too.
