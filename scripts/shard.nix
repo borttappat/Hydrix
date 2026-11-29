@@ -102,10 +102,21 @@
       [[ "$KEEP_GENERATIONS" =~ ^[0-9]+$ ]] || KEEP_GENERATIONS=10
       STATUS_COMMAND=$(jq -r '.statusCommand // empty' /etc/hydrix/host-config.json 2>/dev/null || true)
 
-      # One VM start stage to hydrix.microvmHost.statusCommand, if set.
+      # VM start stages go to hydrix.microvmHost.statusCommand when it is set and shard runs
+      # without a terminal (launchers, scripts); in a terminal shard's own output says it.
+      status_active() {
+          [[ -n "$STATUS_COMMAND" ]] && ! [[ -t 1 || -t 2 ]]
+      }
+
       vm_status() {
-          [[ -n "$STATUS_COMMAND" ]] || return 0
+          status_active || return 0
           timeout 2 "$STATUS_COMMAND" "$1" </dev/null >/dev/null 2>&1 || true
+      }
+
+      # Notification category: hydrix-log (kept in the history, not shown again) once the
+      # stages have shown it, otherwise hydrix-host (an ordinary host notification).
+      ready_category() {
+          if status_active; then echo "--category=hydrix-log"; else echo "--category=hydrix-host"; fi
       }
 
       # A VM's display label from the registry (BROWSING), else its name.
@@ -1588,6 +1599,8 @@
       connect_waypipe_tunnel() {
           local vm_name="$1" cid="$2"
           local logf="/tmp/waypipe-connect-''${vm_name}.log"
+          local label
+          label=$(vm_label "$vm_name")
           log "Starting VM waypipe service..."
           vsock_query "$cid" "$DISPLAY_MODE_PORT" "waypipe" 3 5 >/dev/null 2>&1 || true
           log "Waiting for VM to settle..."
@@ -1595,25 +1608,27 @@
           pkill -f "waypipe-connect ''${vm_name}$" 2>/dev/null || true
           sleep 0.5
           log "Connecting host waypipe tunnel..."
-          setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
+          local log_only=0
+          if status_active; then log_only=1; fi
+          HYDRIX_NOTIFY_LOG_ONLY=$log_only setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
           disown
           local _i
           for _i in $(seq 1 60); do
               sleep 0.5
               if grep -q '^Tunnel live' "$logf" 2>/dev/null; then
-                  vm_status "WAYPIPE ACTIVE"
+                  vm_status "''${label} WAYPIPE ACTIVE"
                   log_success "waypipe tunnel live"
                   return 0
               fi
               if grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
-                  vm_status "WAYPIPE NOT READY"
+                  vm_status "''${label} WAYPIPE NOT READY"
                   log_warn "waypipe tunnel not ready in the VM (waypipe-connect keeps retrying):"
                   grep -E '^Tunnel |^  VM: ' "$logf" | tail -n 11 | sed 's/^/     /'
                   log_warn "Full log: ''${logf}"
                   return 0
               fi
           done
-          vm_status "WAYPIPE NOT CONFIRMED"
+          vm_status "''${label} WAYPIPE NOT CONFIRMED"
           log_warn "waypipe tunnel not confirmed after 30s, see ''${logf}"
       }
 
@@ -1755,10 +1770,10 @@
 
           # Desktop notification, waypipe mode includes workspace hint
           if [[ "$_waypipe_started" -eq 1 ]]; then
-              notify-send -u normal "MicroVM launched" \
-                  "''${vm_name} ready, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
+              notify-send -u normal "$(ready_category)" "''${label} VM ready" \
+                  "''${vm_name} started, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
           else
-              notify-send "MicroVM launched" "''${vm_name} is ready for interaction" 2>/dev/null || true
+              notify-send "$(ready_category)" "''${label} VM ready" "''${vm_name} started" 2>/dev/null || true
           fi
 
           # Register task slots as the active VM of their base profile's workspace
@@ -2025,10 +2040,10 @@
 
           # Desktop notification
           if [[ "$_waypipe_started" -eq 1 ]]; then
-              notify-send -u normal "MicroVM restarted" \
-                  "''${vm_name} ready, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
+              notify-send -u normal "$(ready_category)" "''${label} VM ready" \
+                  "''${vm_name} restarted, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
           else
-              notify-send "MicroVM Ready" "''${vm_name} is ready for interaction" 2>/dev/null || true
+              notify-send "$(ready_category)" "''${label} VM ready" "''${vm_name} restarted" 2>/dev/null || true
           fi
       }
 

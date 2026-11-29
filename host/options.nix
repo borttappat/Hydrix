@@ -630,8 +630,10 @@ in {
         description = ''
           Executable `shard -s` runs at each stage of a VM start, with one line of text as
           its argument: `BOOTING <LABEL> VM`, `<LABEL> VM BOOTED` (`, INIT WAYPIPE` when a
-          tunnel follows), `WAYPIPE ACTIVE`, or a failure line. Run as the user calling shard,
-          at most 2s each, failures ignored. null: none.
+          tunnel follows), `<LABEL> WAYPIPE ACTIVE`, or a failure line. Only when shard runs without a
+          terminal (a launcher such as the wofi VM menu, a script); in a terminal its own output
+          shows the stages. Run as the user calling shard, at most 2s each, failures ignored.
+          null: none.
         '';
       };
 

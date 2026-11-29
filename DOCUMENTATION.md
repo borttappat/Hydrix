@@ -2551,6 +2551,12 @@ Hyprland stack (`hydrix.hyprland.enable`), so microVMs never run a daemon. `$mod
   the card's background (backgrounds follow `border-radius`), each fading toward the far
   corner, around a fill clipped to the padding box.
 
+- **Summaries are headlines:** Hydrix's own notifications keep the summary short (`BROWSING VM
+  ready`, `PENTEST VM not running`) and put details in the body, for daemons that show only one
+  line. Category `hydrix-log` marks a notification whose news was already shown another way
+  (shard's start stages through `statusCommand`): a daemon may keep it in its history without
+  showing it. `hydrix-host` is an ordinary host notification. VM notifications always carry
+  `hydrix-vm-<vm>`, set by the relay, so a VM cannot claim either.
 - **Another daemon:** `notifications.daemon = "none"` leaves swaync out entirely, for a daemon
   of your own on `org.freedesktop.Notifications` (VM notifications still arrive through the
   relay, which calls `notify-send` on the host).
@@ -2717,9 +2723,10 @@ live system (its switch service), so it is right after live switches too.
 
 `hydrix.microvmHost.statusCommand` (an executable, default none) gets one line per stage of
 `shard -s` and `shard -R`: `BOOTING <LABEL> VM` (`RESTARTING` on a restart), `<LABEL> VM BOOTED,
-INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `WAYPIPE ACTIVE`, or a failure
-(`<LABEL> VM NOT RESPONDING`, `WAYPIPE NOT READY`, `WAYPIPE NOT CONFIRMED`). It runs as the user
-calling shard, at most 2s per stage, and failures are ignored.
+INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYPIPE ACTIVE`, or a
+failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT READY`, `<LABEL> WAYPIPE NOT CONFIRMED`). Only starts without
+a terminal call it (the wofi VM menu, scripts); in a terminal shard's own output shows the stages.
+It runs as the user calling shard, at most 2s per stage, and failures are ignored.
 
 Each VM keeps its newest `hydrix.microvmHost.keepGenerations` (default 10, the default
 generation included; 0 keeps all): a build that records a new one drops the oldest roots.
