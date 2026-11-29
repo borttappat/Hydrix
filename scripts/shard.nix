@@ -100,6 +100,23 @@
       # Generations each VM keeps, current included (hydrix.microvmHost.keepGenerations; 0: all)
       KEEP_GENERATIONS=$(jq -r '.keepGenerations // 10' /etc/hydrix/host-config.json 2>/dev/null || echo 10)
       [[ "$KEEP_GENERATIONS" =~ ^[0-9]+$ ]] || KEEP_GENERATIONS=10
+      STATUS_COMMAND=$(jq -r '.statusCommand // empty' /etc/hydrix/host-config.json 2>/dev/null || true)
+
+      # One VM start stage to hydrix.microvmHost.statusCommand, if set.
+      vm_status() {
+          [[ -n "$STATUS_COMMAND" ]] || return 0
+          timeout 2 "$STATUS_COMMAND" "$1" </dev/null >/dev/null 2>&1 || true
+      }
+
+      # A VM's display label from the registry (BROWSING), else its name.
+      # shellcheck disable=SC2329 # called from cmd_start/cmd_restart, dispatched by name
+      vm_label() {
+          local label
+          label=$(jq -r --arg v "$1" 'first(.[] | select(.vmName == $v) | .label) // empty' \
+              "$VM_REGISTRY" 2>/dev/null)
+          label="''${label:-''${1#microvm-}}"
+          echo "''${label^^}"
+      }
       GITSYNC_GIT_PORT=$(load_port gitsyncGit 14512)
       # Reserved for parity with the documented vsock port table (gitsync-status);
       # not queried directly by this script.
@@ -1584,16 +1601,19 @@
           for _i in $(seq 1 60); do
               sleep 0.5
               if grep -q '^Tunnel live' "$logf" 2>/dev/null; then
+                  vm_status "WAYPIPE ACTIVE"
                   log_success "waypipe tunnel live"
                   return 0
               fi
               if grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
+                  vm_status "WAYPIPE NOT READY"
                   log_warn "waypipe tunnel not ready in the VM (waypipe-connect keeps retrying):"
                   grep -E '^Tunnel |^  VM: ' "$logf" | tail -n 11 | sed 's/^/     /'
                   log_warn "Full log: ''${logf}"
                   return 0
               fi
           done
+          vm_status "WAYPIPE NOT CONFIRMED"
           log_warn "waypipe tunnel not confirmed after 30s, see ''${logf}"
       }
 
@@ -1631,12 +1651,16 @@
           log "Starting ''${BOLD}''${vm_name}''${NC} (CID: ''${cid})..."
           local start
           start=$(timer_start)
+          local label
+          label=$(vm_label "$vm_name")
+          vm_status "BOOTING ''${label} VM"
 
           sudo systemctl start "microvm@''${vm_name}.service"
 
           local boot_time
           boot_time=$(timer_end "$start")
           log_time "Service started in ''${BOLD}''${boot_time}s''${NC}"
+          if is_headless "$vm_name"; then vm_status "''${label} VM STARTED"; fi
 
           # Headless VMs (router, builder) - different ready check
           if is_headless "$vm_name"; then
@@ -1682,6 +1706,7 @@
           done
 
           if [[ $dm_ready -eq 0 ]]; then
+              vm_status "''${label} VM NOT RESPONDING"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
               return 1
@@ -1708,10 +1733,13 @@
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
               if [[ -n "$vm_ws" ]]; then
+                  vm_status "''${label} VM BOOTED, INIT WAYPIPE"
                   connect_waypipe_tunnel "$vm_name" "$cid"
                   _waypipe_started=1
               fi
           fi
+
+          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
           if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then
@@ -1895,6 +1923,9 @@
           log "Restarting ''${BOLD}''${vm_name}''${NC}..."
           local start
           start=$(timer_start)
+          local label
+          label=$(vm_label "$vm_name")
+          vm_status "RESTARTING ''${label} VM"
 
           local cid
           cid=$(get_cid "$vm_name")
@@ -1932,6 +1963,7 @@
 
           # Headless VMs (router, builder) - no display forwarding
           if is_headless "$vm_name"; then
+              vm_status "''${label} VM STARTED"
               local total_time
               total_time=$(timer_end "$start")
               log_success "Restarted in ''${BOLD}''${total_time}s''${NC}"
@@ -1954,6 +1986,7 @@
           done
 
           if [[ $dm_ready -eq 0 ]]; then
+              vm_status "''${label} VM NOT RESPONDING"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
               return 1
@@ -1976,10 +2009,13 @@
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
               if [[ -n "$vm_ws" ]]; then
+                  vm_status "''${label} VM BOOTED, INIT WAYPIPE"
                   connect_waypipe_tunnel "$vm_name" "$cid"
                   _waypipe_started=1
               fi
           fi
+
+          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
           if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then

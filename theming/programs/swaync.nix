@@ -106,13 +106,21 @@
         "app-name" = ".*";
       };
     }
-    // lib.optionalAttrs (n.sound != null && n.sound != "") {
+    # swaync runs only the first matching script, so sound and command share one.
+    // lib.optionalAttrs (hasSound || n.command != null) {
       "script-fail-notify" = false;
-      scripts.sound = {
-        exec = "${pkgs.libcanberra-gtk3}/bin/canberra-gtk-play -f ${n.sound}";
+      scripts.hook = {
+        exec = "${notifyHook}";
         "app-name" = ".*";
       };
     }));
+
+  hasSound = n.sound != null && n.sound != "";
+  notifyHook = pkgs.writeShellScript "swaync-notify-hook" ''
+    ${lib.optionalString hasSound "${pkgs.libcanberra-gtk3}/bin/canberra-gtk-play -f ${lib.escapeShellArg n.sound} &"}
+    ${lib.optionalString (n.command != null) (lib.escapeShellArg n.command)}
+    wait
+  '';
 
   swayncStyle = pkgs.writeText "swaync-style.css" ''
     @import url("file:///home/${username}/.config/swaync/colors.css");

@@ -349,6 +349,8 @@ in {
           infraVms = lib.attrNames infraVMs;
           # shard: generations each VM keeps (hydrix.microvmHost.keepGenerations)
           keepGenerations = cfg.keepGenerations;
+          # shard: VM start stages (hydrix.microvmHost.statusCommand)
+          statusCommand = cfg.statusCommand;
         };
         mode = "0644";
       };

@@ -881,6 +881,17 @@ in {
           example = "bell.wav";
         };
 
+        command = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            Executable run for every notification (swaync script, SWAYNC_SUMMARY, SWAYNC_BODY,
+            SWAYNC_APP_NAME, SWAYNC_URGENCY, SWAYNC_CATEGORY, ... in its environment), popups on
+            or off, do not disturb included. Notifications forwarded from a VM carry category
+            `hydrix-vm-<vm>` and untrusted text. null: none.
+          '';
+        };
+
         timeout = {
           low = lib.mkOption {
             type = lib.types.int;
