@@ -11,6 +11,8 @@
     # preview = lib.mkDefault false;  # DEFAULT: false - adds hydrix-plymouth-preview (splash in an XWayland window, no root/TTY)
     # fontSize = lib.mkDefault 18;  # DEFAULT: 18 — match hydrix.grub.theme.fontSize
     # messageMargin = lib.mkDefault 0.01;  # DEFAULT: 0.01 - message gap from left/right/top edges (fraction of screen height)
+    # titleScale = lib.mkDefault 1.0;  # DEFAULT: 1.0 - title size relative to the GRUB title
+    # barToBottom = lib.mkDefault false;  # DEFAULT: false - progress bar runs down to the bottom screen edge
 
     # title = "HYDRIX";
     # colors = {

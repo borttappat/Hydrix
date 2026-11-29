@@ -30,7 +30,7 @@ let
   # below follow hydrix.colorscheme instead of a fixed hex default.
   scheme = (import ../lib.nix { inherit lib pkgs; }).resolveScheme config;
 
-  titleSize = builtins.floor (cfg.fontSize * 1.6);
+  titleSize = builtins.floor (cfg.fontSize * 1.6 * cfg.titleScale);
 
   # Plymouth's DRM renderer reports a HiDPI-scaled *logical* resolution
   # (observed: 1440x900 on a panel whose EDID-native/preferred mode is
@@ -93,7 +93,7 @@ fun layout_chrome() {
   if (bar_thick < 3) global.bar_thick = 3;
   global.bar_x = screen_w - margin_px - bar_thick;
   global.bar_top = margin_px;
-  global.bar_max_height = screen_h - 2 * margin_px;
+  global.bar_max_height = screen_h - ${if cfg.barToBottom then "" else "2 * "}margin_px;
 
   global.title_x = bar_x - gap_px - title_w;
   title_sprite.SetImage(title_image.Scale(title_w, title_h));
@@ -877,6 +877,24 @@ in {
         Gap between the boot messages and the left, right and top screen
         edges, as a fraction of the screen height (the same pixel gap on
         every side). 0 starts at the very edge, like the plain console.
+      '';
+    };
+
+    titleScale = lib.mkOption {
+      type = lib.types.numbers.positive;
+      default = 1.0;
+      description = ''
+        Title size relative to the GRUB title (fontSize x 1.6). The title is
+        rendered at that size, so a larger one stays sharp.
+      '';
+    };
+
+    barToBottom = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Run the progress bar down to the bottom screen edge instead of
+        stopping messageMargin above it.
       '';
     };
 
