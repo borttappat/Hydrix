@@ -2551,6 +2551,9 @@ Hyprland stack (`hydrix.hyprland.enable`), so microVMs never run a daemon. `$mod
   the card's background (backgrounds follow `border-radius`), each fading toward the far
   corner, around a fill clipped to the padding box.
 
+- **Another daemon:** `notifications.daemon = "none"` leaves swaync out entirely, for a daemon
+  of your own on `org.freedesktop.Notifications` (VM notifications still arrive through the
+  relay, which calls `notify-send` on the host).
 - **Notification command:** `notifications.command` (an executable) runs for every
   notification, with swaync's `SWAYNC_SUMMARY`, `SWAYNC_BODY`, `SWAYNC_APP_NAME`,
   `SWAYNC_CATEGORY`, ... in its environment, also with popups off and in do not disturb.

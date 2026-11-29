@@ -881,6 +881,16 @@ in {
           example = "bell.wav";
         };
 
+        daemon = lib.mkOption {
+          type = lib.types.enum ["swaync" "none"];
+          default = "swaync";
+          description = ''
+            The notification daemon: swaync (popups, panel, every option here), or none, for a
+            daemon of your own that owns org.freedesktop.Notifications. Notifications from VMs
+            reach either through the host relay.
+          '';
+        };
+
         command = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;

@@ -221,7 +221,7 @@
     ${pkgs.coreutils}/bin/timeout 2 ${client} --skip-wait --reload-css >/dev/null 2>&1 || true
   '';
 in {
-  config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
+  config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable && n.daemon == "swaync") {
     environment.systemPackages = [
       package
       pkgs.libnotify
