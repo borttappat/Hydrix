@@ -365,7 +365,15 @@
 
         unlock_encrypted_volume "$selection" || return
 
-        ${pkgs.libnotify}/bin/notify-send -t 2000 "MicroVM" "Starting ''${selection}..."
+        # History only (hydrix-log) when shard shows the start stages itself.
+        local label category=hydrix-host
+        label=$(${pkgs.jq}/bin/jq -r --arg v "$selection" \
+          'first(.[] | select(.vmName == $v) | .label) // $v' /etc/hydrix/vm-registry.json 2>/dev/null || true)
+        if [[ -n "$(${pkgs.jq}/bin/jq -r '.statusCommand // empty' /etc/hydrix/host-config.json 2>/dev/null)" ]]; then
+          category=hydrix-log
+        fi
+        ${pkgs.libnotify}/bin/notify-send -t 2000 --category="$category" \
+          "Starting ''${label:-$selection} VM" "shard start ''${selection}" 2>/dev/null || true
         "$MICROVM_SCRIPT" start "$selection" &
         disown 2>/dev/null || true
     }

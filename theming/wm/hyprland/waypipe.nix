@@ -213,8 +213,8 @@
     # clipboard with the host and every other VM.
     if ! ${pkgs.hyprland}/bin/hyprctl plugin list 2>/dev/null | grep -q '^Plugin hypr-clip-guard '; then
       echo "hypr-clip-guard is not loaded: not connecting $VM" >&2
-      ${pkgs.libnotify}/bin/notify-send -u critical "waypipe" \
-        "hypr-clip-guard is not loaded: $KEY windows stay off (no clipboard isolation)" 2>/dev/null || true
+      ${pkgs.libnotify}/bin/notify-send -u critical "$KEY windows blocked" \
+        "hypr-clip-guard is not loaded, so $KEY gets no waypipe connection (no clipboard isolation)" 2>/dev/null || true
       exit 1
     fi
 
@@ -396,8 +396,11 @@
           log_vm_diag
         else
           echo "Tunnel live: $VM (CID $CID, port $PORT)"
-          ${pkgs.libnotify}/bin/notify-send -u normal "waypipe" \
-            "$LABEL connected - WS''${VM_WS:-?} ready" 2>/dev/null || true
+          # hydrix-log (history only) when shard already showed the start stages.
+          _category=hydrix-host
+          [[ "''${HYDRIX_NOTIFY_LOG_ONLY:-0}" == 1 ]] && _category=hydrix-log
+          ${pkgs.libnotify}/bin/notify-send -u normal --category="$_category" "$LABEL connected" \
+            "waypipe tunnel live, WS''${VM_WS:-?} ready (CID $CID, port $PORT)" 2>/dev/null || true
         fi
       else
         echo "Tunnel did not confirm within 15s: $VM (last STATUS: ''${ST:-no reply})" >&2
@@ -418,10 +421,11 @@
     set -euo pipefail
 
     log()    { echo "[hypr-ws-app] $*" >&2; }
-    notify() { ${pkgs.libnotify}/bin/notify-send -u normal "hypr-ws-app" "$*"; }
-    err()    { ${pkgs.libnotify}/bin/notify-send -u critical "hypr-ws-app" "$*"; exit 1; }
+    # Short summary (what the overlay shows), details in the body (the panel).
+    notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
+    err()    { ${pkgs.libnotify}/bin/notify-send -u critical "$1" "''${2:-}"; exit 1; }
 
-    [[ $# -lt 1 ]] && err "Usage: hypr-ws-app <command> [args...]"
+    [[ $# -lt 1 ]] && err "hypr-ws-app: no command" "Usage: hypr-ws-app <command> [args...]"
 
     # Current Hyprland workspace number
     WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j \
@@ -517,7 +521,9 @@
 
     # Guard: if the VM is not running, notify only - do not launch locally
     if ! systemctl is-active --quiet "microvm@''${VM_NAME}.service" 2>/dev/null; then
-      notify "$VM_NAME is not running - use 'shard start $VM_NAME' to start it"
+      VM_LABEL=$(${pkgs.jq}/bin/jq -r --arg v "$VM_NAME" \
+        'first(.[] | select(.vmName == $v) | .label) // $v' "${VM_REGISTRY}" 2>/dev/null || true)
+      notify "''${VM_LABEL:-$VM_NAME} VM not running" "Start it with: shard -s $VM_NAME"
       exit 0
     fi
 
@@ -544,7 +550,7 @@
     if [[ "$READY" -eq 0 ]]; then
       DIAG=$(vm_cmd DIAG | tr -cd '[:print:]\n' | head -n 3 | cut -c1-120)
       log "VM diagnosis: $DIAG"
-      err "waypipe not ready in $VM_NAME. VM: ''${DIAG:-no reply}. Try: shard -R $VM_NAME"
+      err "$VM_NAME: waypipe not ready" "VM: ''${DIAG:-no reply}. Try: shard -R $VM_NAME"
     fi
 
     log "WS$WS → $VM_NAME (CID $CID): $*"
@@ -605,7 +611,7 @@
         readonly VM_REGISTRY="${VM_REGISTRY}"
         readonly ACTIVE_VMS_FILE="$HOME/.cache/hydrix/active-vms.json"
 
-        notify() { ${pkgs.libnotify}/bin/notify-send -u normal "vm-select" "$*"; }
+        notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
 
         # ── Theming (mirrors wofi-launcher / vault-pick) ──────────────────────
         get_wal_color() {
@@ -686,7 +692,7 @@
           | ${pkgs.jq}/bin/jq -r '.id' || echo "1")
 
         if [[ ! -f "$VM_REGISTRY" ]]; then
-          notify "No VM registry found"
+          notify "No VM registry" "/etc/hydrix/vm-registry.json is missing"
           exit 0
         fi
 
@@ -769,7 +775,7 @@
         if ! pgrep -f "waypipe-connect ''${SELECTED}$" >/dev/null 2>&1; then
           setsid ${waypipeConnect}/bin/waypipe-connect "$SELECTED" \
             </dev/null >"/tmp/waypipe-connect-''${SELECTED}.log" 2>&1 &
-          notify "Switched to $SELECTED - connecting waypipe..."
+          notify "Switched to $SELECTED" "Connecting waypipe"
         else
           notify "Switched to $SELECTED"
         fi
