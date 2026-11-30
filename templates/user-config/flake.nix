@@ -186,6 +186,7 @@
               ./modules/plymouth.nix # Hydrix boot animation
               ./modules/sddm.nix # SDDM login manager (hyprlock-matched theme)
               ./modules/greetd.nix # greetd login manager, backup to SDDM (tuigreet/regreet)
+              ./modules/glitch.nix # The glitch look (hydrix.glitch): splash, titles, indicator, notifications, menu
               vmThemeSyncModule # VM theme sync (host-side)
               {
                 hydrix.vmThemeSync.enable = true;
