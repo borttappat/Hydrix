@@ -207,11 +207,13 @@
     printf '@define-color vram       %s;\n' "$color1" >> "$BAR_OUT"
     printf '@define-color vcpu       %s;\n' "$color1" >> "$BAR_OUT"
 
-    WOFI_OUT="$HOME/.config/wofi/colors.css"
-    mkdir -p "$(dirname "$WOFI_OUT")"
-    printf '@define-color background %s;\n' "$color0" > "$WOFI_OUT"
-    printf '@define-color foreground %s;\n' "$color7" >> "$WOFI_OUT"
-    printf '@define-color accent     %s;\n' "$color4" >> "$WOFI_OUT"
+    ${lib.optionalString (cfg.ui.launcher.menu == null) ''
+      WOFI_OUT="$HOME/.config/wofi/colors.css"
+      mkdir -p "$(dirname "$WOFI_OUT")"
+      printf '@define-color background %s;\n' "$color0" > "$WOFI_OUT"
+      printf '@define-color foreground %s;\n' "$color7" >> "$WOFI_OUT"
+      printf '@define-color accent     %s;\n' "$color4" >> "$WOFI_OUT"
+    ''}
 
     LOCK_OUT="$HOME/.config/hypr/colors-lock.conf"
     mkdir -p "$(dirname "$LOCK_OUT")"

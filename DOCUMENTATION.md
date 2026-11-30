@@ -1628,6 +1628,11 @@ daemon's logic runs unaffected.
       rofiWidth = 800;                # Read by wofi.nix (name predates the wofi migration)
       rofiHeight = 400;
 
+      # The menu behind hydrix-menu (every launcher and picker); null is wofi.
+      # Takes `dmenu [--prompt P] [--lines N] [--width W] [--password]` and `drun`/`run`
+      # (print the command, hydrix-menu starts it). Setting it leaves wofi out.
+      # launcher.menu = "${myLauncher}/bin/my-launcher";
+
       # Notifications (swaync, see "Notifications" below)
       notifications = {
         width = 300;
@@ -5231,7 +5236,7 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 |-----------|---------|
 | Compositor | Hyprland |
 | Status bar | waybar |
-| Launcher | wofi |
+| Launcher | wofi, or `hydrix.graphical.ui.launcher.menu` |
 | Lockscreen | hyprlock |
 | VM forwarding | waypipe |
 

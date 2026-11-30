@@ -1,6 +1,6 @@
 # Wofi Launcher - Wayland Equivalent of host-rofi
 #
-# Workspace-aware launcher that:
+# Workspace-aware launcher (wofi-launcher, vm-launch) that:
 # - Host workspace: shows host drun (applications)
 # - VM workspace (VM running): shows VM executables from /nix/store sw/bin/
 # - VM workspace (VM stopped): prompts to start the VM
@@ -12,7 +12,10 @@
 # Mirrors host-rofi functionality for Wayland/Hyprland.
 # Gated on hydrix.hyprland.enable.
 #
-# Style: split like waybar (style.css imports colors.css). style.css is
+# Every menu goes through hydrix-menu (menu.nix): wofi by default, or the
+# program in hydrix.graphical.ui.launcher.menu, which leaves wofi out entirely.
+#
+# Style (wofi only): split like waybar (style.css imports colors.css). style.css is
 # structural (font/padding/radius from Nix), written once per rebuild via
 # home.activation and hand-editable in between. colors.css holds only
 # @define-color background/foreground/accent, written by hypr-apply-colors
@@ -44,8 +47,6 @@
     blur = 2;
     alpha = 0.9;
   };
-  wofiWidth = toString config.hydrix.graphical.ui.rofiWidth;
-  wofiHeight = toString config.hydrix.graphical.ui.rofiHeight;
 
   # wofi is a layer-shell surface, so Hyprland's decoration active_opacity
   # (window-only) never reaches it; transparency has to be baked into its
@@ -56,6 +57,10 @@
     toString (o.overlayOverrides.wofi or o.overlay);
 
   homeDir = "/home/${username}";
+
+  useWofi = config.hydrix.graphical.ui.launcher.menu == null;
+  menuPkg = import ./menu.nix {inherit config lib pkgs;};
+  menu = "${menuPkg}/bin/hydrix-menu";
 
   # Structural CSS only - all color values come from colors.css via @import.
   wofiStyleContent = ''
@@ -138,7 +143,6 @@
 
     readonly MICROVM_SCRIPT="shard"
     readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
-    readonly WOFI_STYLE="$HOME/.config/wofi/style.css"
 
     # ── Workspace Detection ────────────────────────────────────────────────
 
@@ -249,19 +253,9 @@
         done | ${pkgs.coreutils}/bin/sort -u -t $'\t' -k1,1
     }
 
-    # Common wofi flags used by all invocations
-    # use_search_box=false swaps the GtkSearchEntry for a plain GtkEntry,
-    # dropping its built-in search glyph and clear-text button.
-    # no_actions=true drops the expander arrow drun shows on .desktop entries
-    # that declare multiple actions (e.g. "New Window").
-    wofi_args() {
-        echo "--show-icons --width=${wofiWidth} --height=${wofiHeight} --style=$WOFI_STYLE --define=icon_theme=Papirus --define=use_search_box=false --define=no_actions=true"
-    }
-
     # ── Encrypted Volume Unlock ────────────────────────────────────────────
     # Mirrors the LUKS unlock in scripts/shard.nix cmd_start, but captures the
-    # passphrase via wofi's own --password dmenu mode (same pattern as
-    # vault-pick.nix) instead of requiring a terminal. sudo is passwordless
+    # passphrase with the menu's --password mode instead of requiring a terminal. sudo is passwordless
     # for the interactive host user (security.sudo.wheelNeedsPassword = false),
     # so only the LUKS passphrase itself needs to be collected here.
 
@@ -273,24 +267,10 @@
         [[ -f "$luks_path" ]] || return 0
         [[ -b "/dev/mapper/''${mapper_name}" ]] && return 0
 
-        # Deliberately not using wofi_args() here: its --height is sized for the
-        # full drun app launcher and would force this single-line prompt to that
-        # same height. dynamic_lines=true + lines=1 + empty stdin sizes the window
-        # to just the input row instead.
+        # --lines 1 with an empty list sizes the menu to just the input row.
         local password
-        password=$(${pkgs.wofi}/bin/wofi --show dmenu \
-            --show-icons \
-            --width=${wofiWidth} \
-            --style=$WOFI_STYLE \
-            --define=icon_theme=Papirus \
-            --define=use_search_box=false \
-            --define=no_actions=true \
-            --define=dynamic_lines=true \
-            --password \
-            --prompt="Unlock ''${vm_name}" \
-            --lines=1 \
-            --hide-scroll \
-            2>/dev/null < /dev/null) || true
+        password=$(${menu} dmenu --password --prompt "Unlock ''${vm_name}" \
+            --lines 1 < /dev/null) || true
 
         if [[ -z "$password" ]]; then
             ${pkgs.libnotify}/bin/notify-send -t 3000 "MicroVM" "Unlock cancelled for ''${vm_name}"
@@ -341,25 +321,12 @@
 
         display_list+="cancel"
 
-        # wofi_args() is skipped here too: its fixed --height is for the full
-        # drun launcher, not this short fixed-length list.
         local entry_count
         entry_count=$(echo -n "$display_list" | ${pkgs.gnugrep}/bin/grep -c .)
 
         local selection
         selection=$(echo -n "$display_list" \
-            | ${pkgs.wofi}/bin/wofi --show dmenu \
-              --show-icons \
-              --width=${wofiWidth} \
-              --style=$WOFI_STYLE \
-              --define=icon_theme=Papirus \
-              --define=use_search_box=false \
-              --define=no_actions=true \
-              --define=dynamic_lines=true \
-              --prompt="Start ''${vm_type} VM" \
-              --lines="$entry_count" \
-              --hide-scroll \
-              2>/dev/null) || true
+            | ${menu} dmenu --prompt "Start ''${vm_type} VM" --lines "$entry_count") || true
 
         [[ -z "$selection" || "$selection" == "cancel" ]] && return
 
@@ -380,7 +347,7 @@
 
     # ── VM App Launcher ────────────────────────────────────────────────────
     # Lists executables from the VM's nix store profile (sw/bin/), accessible
-    # from the host since /nix/store is shared. Shows them via wofi dmenu.
+    # from the host since /nix/store is shared. Shows them in the menu.
     # On selection, launches the command in the VM via hypr-ws-app.
 
     show_vm_app_launcher() {
@@ -394,18 +361,7 @@
             selected=$(echo "$running_vms" | head -1)
         else
             selected=$(echo "$running_vms" \
-                | ${pkgs.wofi}/bin/wofi --show dmenu \
-                  --show-icons \
-                  --width=${wofiWidth} \
-                  --style=$WOFI_STYLE \
-                  --define=icon_theme=Papirus \
-                  --define=use_search_box=false \
-                  --define=no_actions=true \
-                  --define=dynamic_lines=true \
-                  --prompt="Select VM" \
-                  --lines="$vm_count" \
-                  --hide-scroll \
-                  2>/dev/null) || true
+                | ${menu} dmenu --prompt "Select VM" --lines "$vm_count") || true
 
             [[ -z "$selected" ]] && return
         fi
@@ -415,11 +371,7 @@
         local app_list selected_name selected_app
         if app_list=$(vm_app_list "$selected"); then
             selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 \
-                | ${pkgs.wofi}/bin/wofi --show dmenu \
-                  $(wofi_args) \
-                  --prompt="''${selected}" \
-                  --insensitive \
-                  2>/dev/null) || true
+                | ${menu} dmenu --prompt "''${selected}") || true
             selected_app=$(echo "$app_list" \
                 | ${pkgs.gawk}/bin/awk -F'\t' -v n="$selected_name" '$1==n{print $2; exit}')
 
@@ -441,13 +393,13 @@
     # ── Host App Launcher (drun — icon picker) ─────────────────────────────
 
     show_host_launcher() {
-        ${pkgs.wofi}/bin/wofi --show drun $(wofi_args) --prompt= 2>/dev/null || true
+        ${menu} drun || true
     }
 
     # ── Host Run Launcher (run — typed commands, like rofi -show run) ──────
 
     show_host_run_launcher() {
-        ${pkgs.wofi}/bin/wofi --show run $(wofi_args) --prompt= 2>/dev/null || true
+        ${menu} run || true
     }
 
     # ── Main Entry Point ───────────────────────────────────────────────────
@@ -477,24 +429,14 @@
 
   # Cross-VM launcher — lists all running display VMs (not workspace-scoped),
   # lets user pick one then pick an app from that VM's sw/bin/.
-  # Uses the same style.css as wofi-launcher.
+  # Uses the same menu as wofi-launcher.
   vmLaunch = pkgs.writeShellScriptBin "vm-launch" ''
     set -euo pipefail
 
     readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
-    readonly WOFI_STYLE="$HOME/.config/wofi/style.css"
 
-    wofi_pick() {
-        local prompt="$1"
-        local result
-        result=$(${pkgs.wofi}/bin/wofi --show dmenu \
-            --style="$WOFI_STYLE" \
-            --width=${wofiWidth} \
-            --height=${wofiHeight} \
-            --prompt="$prompt" \
-            --insensitive \
-            2>/dev/null) || true
-        echo "$result"
+    menu_pick() {
+        ${menu} dmenu --prompt "$1" || true
     }
 
     # ── VM discovery ──────────────────────────────────────────────────────────
@@ -594,13 +536,13 @@
         if [[ "$vm_count" -eq 1 ]]; then
             selected_vm=$(echo "$running_vms" | head -1)
         else
-            selected_vm=$(echo "$running_vms" | wofi_pick "VM")
+            selected_vm=$(echo "$running_vms" | menu_pick "VM")
             [[ -z "$selected_vm" ]] && exit 0
         fi
 
         local app_list selected_name
         if app_list=$(vm_app_list "$selected_vm"); then
-            selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 | wofi_pick "''${selected_vm}")
+            selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 | menu_pick "''${selected_vm}")
             [[ -z "$selected_name" ]] && exit 0
             selected_app=$(echo "$app_list" \
                 | ${pkgs.gawk}/bin/awk -F'\t' -v n="$selected_name" '$1==n{print $2; exit}')
@@ -620,7 +562,7 @@
   '';
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable) {
-    environment.systemPackages = [wofiLauncher vmLaunch];
+    environment.systemPackages = [menuPkg wofiLauncher vmLaunch];
 
     home-manager.users.${username} = {
       lib,
@@ -628,14 +570,14 @@ in {
       ...
     }: {
       programs.wofi = {
-        enable = lib.mkDefault true;
+        enable = lib.mkDefault useWofi;
         package = lib.mkDefault pkgs.wofi;
       };
 
       # style.css: structural, rebuild-only, hand-editable in between.
       # colors.css: only written if absent - hypr-apply-colors owns it from
       # here on, same split as waybar's colors.css.
-      home.activation.wofiStyle = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      home.activation.wofiStyle = lib.mkIf useWofi (lib.hm.dag.entryAfter ["writeBoundary"] ''
                 _dir="$HOME/.config/wofi"
                 mkdir -p "$_dir"
                 cat > "$_dir/style.css" <<'WOFI_STYLE_EOF'
@@ -644,7 +586,7 @@ in {
                 [ -f "$_dir/colors.css" ] || cat > "$_dir/colors.css" <<'WOFI_COLORS_EOF'
         ${defaultWofiColorsCss}
         WOFI_COLORS_EOF
-      '';
+      '');
     };
   };
 }

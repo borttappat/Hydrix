@@ -70,11 +70,14 @@ let
     done
   '';
 
+  menu = "${import ./hyprland/menu.nix {inherit config lib pkgs;}}/bin/hydrix-menu";
+
   stripMarker = "${pkgs.gnused}/bin/sed 's/^★ //; s/^  //'";
 
   focus-wofi = pkgs.writeShellScriptBin "focus-wofi" ''
     ${buildMenu}
-    selected=$(echo -e "$options" | ${pkgs.wofi}/bin/wofi --dmenu --insensitive --prompt "Focus" --width 200)
+    lines=$(echo -e "$options" | ${pkgs.gnugrep}/bin/grep -c .)
+    selected=$(echo -e "$options" | ${menu} dmenu --prompt Focus --width 200 --lines "$lines")
     [[ -z "$selected" ]] && exit 0
     selected=$(echo "$selected" | ${stripMarker})
     exec ${focus}/bin/focus "$selected"

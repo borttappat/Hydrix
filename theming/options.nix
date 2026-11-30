@@ -824,6 +824,22 @@ in {
         description = "Rofi window height";
       };
 
+      launcher.menu = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Executable behind `hydrix-menu`, the menu every Hydrix launcher and picker uses
+          (wofi-launcher, vm-launch, vm-select, focus-wofi, the encrypted VM unlock prompt).
+          null: wofi. Otherwise a program taking
+            `dmenu [--prompt P] [--lines N] [--width W] [--password]`: lines on stdin, the
+              choice (or the typed text when nothing matches) on stdout
+            `drun` / `run`: an application / a PATH program; the command to start on stdout
+          exiting 0 with a choice and non-zero without one. hydrix-menu starts drun and run
+          choices through `hyprctl dispatch exec`. Setting it leaves wofi out of the system.
+        '';
+        example = lib.literalExpression ''"''${myLauncher}/bin/my-launcher"'';
+      };
+
       notifications = {
         width = lib.mkOption {
           type = lib.types.int;

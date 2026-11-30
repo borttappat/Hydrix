@@ -6,7 +6,7 @@
 # Hyprland config (keybindings, rules, aesthetics) lives in:
 #   modules/wm/hyprland/hyprland.nix
 # Wofi launcher lives in:
-#   modules/wm/hyprland/wofi.nix
+#   modules/wm/hyprland/wofi.nix (menus through hydrix-menu, menu.nix)
 #
 # Use `hyprland-launch` to start Hyprland: it supervises Hyprland (restart after a
 # crash, fallback config, see hyprlandSupervise) with stdout/stderr piped to the
@@ -22,6 +22,7 @@ let
 
   kb = cfg.keyboard;
   term = config.hydrix.terminal;
+  menu = import ./menu.nix { inherit config lib pkgs; };
 
   # Minimal session used when the real config is missing or keeps crashing Hyprland: a
   # terminal, a launcher and window management, nothing that could be the crash cause (no
@@ -47,7 +48,7 @@ let
     exec-once = hyprctl seterror "rgba(ff5555ff)" "Hydrix fallback session: the regular Hyprland config is missing or crashed Hyprland. No VM windows here. SUPER+Return terminal, SUPER+D launcher, SUPER+CTRL+SHIFT+E exit (log in again for the regular session). Log: journalctl -t hyprland"
 
     bind = SUPER, Return, exec, ${term}
-    bind = SUPER, D, exec, wofi --show drun
+    bind = SUPER, D, exec, ${menu}/bin/hydrix-menu drun
     bind = SUPER, Q, killactive,
     bind = SUPER, F, fullscreen, 0
     bind = SUPER SHIFT, space, togglefloating,
@@ -158,12 +159,13 @@ in {
       slurp              # Region select (for grim)
       libnotify          # notify-send (daemon: swaync, theming/programs/swaync.nix)
       waybar             # Status bar
-      wofi               # Launcher (replaces rofi)
 
       # Waypipe + socat for VM app forwarding
       waypipe
       socat
-    ];
+    ]
+    # Launcher (replaces rofi), unless hydrix.graphical.ui.launcher.menu replaces it
+    ++ lib.optional (cfg.ui.launcher.menu == null) wofi;
 
     # Polkit agent (needed by Hyprland for auth dialogs)
     security.polkit.enable = true;

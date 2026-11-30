@@ -38,27 +38,7 @@
     patches = (old.patches or []) ++ [./waypipe-vsock-peer-cid.patch];
   });
 
-  # Nix-computed defaults for vm-select theming (mirrors vault-pick / wofi-launcher)
-  vmSelectFontFamily = config.hydrix.graphical.font.family;
-  vmSelectWofiSize = let
-    base = config.hydrix.graphical.font.size;
-    relation = config.hydrix.graphical.font.relations.wofi or 1.0;
-    raw = builtins.floor (base * relation);
-  in
-    toString (
-      if raw < 11
-      then 11
-      else raw
-    );
-  vmSelectCornerRadius = let
-    ui = config.hydrix.graphical.ui;
-  in
-    toString (
-      if (ui.pillRadius or null) != null
-      then ui.pillRadius
-      else builtins.floor ((ui.cornerRadius or 2) * (ui.pillRadiusScale or 2.0))
-    );
-  vmSelectWidth = toString config.hydrix.graphical.ui.rofiWidth;
+  menu = "${import ./menu.nix {inherit config lib pkgs;}}/bin/hydrix-menu";
 
   # Creates the Wayland security context outside the sandbox (secctx/, Rust): the sandboxed
   # waypipe client gets only that context's socket, so no connection it makes, an exploited one
@@ -596,7 +576,7 @@
   '';
 
   # ── vm-select ────────────────────────────────────────────────────────────
-  # Wofi picker to switch the active VM on the current workspace.
+  # Picker (hydrix-menu) to switch the active VM on the current workspace.
   # Works on any workspace with multiple VMs (pentest+tasks, or any future
   # workspace that declares more than one VM in the registry).
   # Updates ~/.cache/hydrix/active-vms.json so hypr-ws-app routes to the
@@ -606,179 +586,96 @@
   #   Bind to e.g. $mod+shift+p in hyprland.nix
   #
   vmSelect = pkgs.writeShellScriptBin "vm-select" ''
-        set -euo pipefail
+    set -euo pipefail
 
-        readonly VM_REGISTRY="${VM_REGISTRY}"
-        readonly ACTIVE_VMS_FILE="$HOME/.cache/hydrix/active-vms.json"
+    readonly VM_REGISTRY="${VM_REGISTRY}"
+    readonly ACTIVE_VMS_FILE="$HOME/.cache/hydrix/active-vms.json"
 
-        notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
+    notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
 
-        # ── Theming (mirrors wofi-launcher / vault-pick) ──────────────────────
-        get_wal_color() {
-          local key="$1" fallback="$2" color=""
-          local wal_json="$HOME/.cache/wal/colors.json"
-          if [[ -f "$wal_json" ]]; then
-            color=$(${pkgs.jq}/bin/jq -r "$key // empty" "$wal_json" 2>/dev/null)
-          fi
-          echo "''${color:-$fallback}"
-        }
+    # ── Get current workspace ──────────────────────────────────────────────
+    WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j 2>/dev/null \
+      | ${pkgs.jq}/bin/jq -r '.id' || echo "1")
 
-        build_theme() {
-          local corner_radius='${vmSelectCornerRadius}'
-          local font_size='${vmSelectWofiSize}'
-          local font_name='${vmSelectFontFamily}'
-          local bg fg accent
-          bg=$(get_wal_color '.colors.color0' '#0e0f17')
-          fg=$(get_wal_color '.colors.color7' '#e4d1ef')
-          accent=$(get_wal_color '.colors.color4' '#f09ea2')
-          cat <<EOF
-    * {
-        font-family: ''${font_name};
-        font-size: ''${font_size}px;
-        color: ''${fg};
-    }
+    if [[ ! -f "$VM_REGISTRY" ]]; then
+      notify "No VM registry" "/etc/hydrix/vm-registry.json is missing"
+      exit 0
+    fi
 
-    #window {
-        background-color: ''${bg};
-        border-radius: ''${corner_radius}px;
-        border: 0px solid transparent;
-    }
+    # ── All VM names declared for this workspace ───────────────────────────
+    WS_VMS=$(${pkgs.jq}/bin/jq -r --argjson w "$WS" \
+      'to_entries[] | select(.value.workspace == $w) | .value.vmName' \
+      "$VM_REGISTRY" 2>/dev/null)
 
-    #outer-box {
-        padding: 8px;
-    }
+    if [[ -z "$WS_VMS" ]]; then
+      notify "No VMs declared for workspace $WS"
+      exit 0
+    fi
 
-    #input {
-        background-color: transparent;
-        border: none;
-        border-bottom: 1px solid ''${accent};
-        border-radius: 0;
-        padding: 4px 8px;
-        margin-bottom: 4px;
-        color: ''${fg};
-    }
+    # ── Filter to running ones ─────────────────────────────────────────────
+    RUNNING=""
+    while IFS= read -r vm; do
+      [[ -z "$vm" ]] && continue
+      systemctl is-active --quiet "microvm@''${vm}.service" 2>/dev/null \
+        && RUNNING+="$vm"$'\n' || true
+    done <<< "$WS_VMS"
+    RUNNING=$(echo "$RUNNING" | ${pkgs.gnugrep}/bin/grep -v '^$' || true)
 
-    #scroll { }
+    if [[ -z "$RUNNING" ]]; then
+      notify "No VMs running on workspace $WS"
+      exit 0
+    fi
 
-    #inner-box {
-        padding: 4px;
-    }
+    # ── Get the base type key for active-vms.json ──────────────────────────
+    # The base type is the shortest registry key for this workspace
+    # (e.g. "pentest" rather than "pentest-task1").
+    WS_TYPE=$(${pkgs.jq}/bin/jq -r --argjson w "$WS" \
+      '[to_entries[] | select(.value.workspace == $w) | .key] | sort_by(length) | first // empty' \
+      "$VM_REGISTRY" 2>/dev/null || true)
 
-    #entry {
-        padding: 6px 8px;
-        border-radius: ''${corner_radius}px;
-    }
+    # ── Get current active VM ──────────────────────────────────────────────
+    mkdir -p "$(dirname "$ACTIVE_VMS_FILE")"
+    [[ ! -f "$ACTIVE_VMS_FILE" ]] && echo '{}' > "$ACTIVE_VMS_FILE"
+    CURRENT=$(${pkgs.jq}/bin/jq -r \
+      --argjson vms "$(echo "$RUNNING" | ${pkgs.jq}/bin/jq -Rn '[inputs]')" \
+      'to_entries[] | select((.value | type == "string") and (.value as $v | $vms | index($v) != null)) | .value' \
+      "$ACTIVE_VMS_FILE" 2>/dev/null | head -1 || true)
 
-    #entry:selected {
-        background-color: ''${accent};
-    }
+    # ── Build display list (★ for active) ─────────────────────────────────
+    DISPLAY_LIST=""
+    while IFS= read -r vm; do
+      [[ -z "$vm" ]] && continue
+      if [[ "$vm" == "$CURRENT" ]]; then
+        DISPLAY_LIST+="★ $vm"$'\n'
+      else
+        DISPLAY_LIST+="  $vm"$'\n'
+      fi
+    done <<< "$RUNNING"
 
-    #text {
-        color: ''${fg};
-    }
+    # ── Show the picker ────────────────────────────────────────────────────
+    VM_COUNT=$(echo "$RUNNING" | ${pkgs.gnugrep}/bin/grep -c '.' || echo 1)
+    SELECTED=$(echo -n "$DISPLAY_LIST" \
+      | ${menu} dmenu --prompt "WS$WS vm" --lines "$VM_COUNT" || true)
 
-    #text:selected {
-        color: ''${bg};
-    }
+    [[ -z "$SELECTED" ]] && exit 0
 
-    #img {
-        margin-right: 6px;
-    }
-    EOF
-        }
+    # Strip marker prefix
+    SELECTED=$(echo "$SELECTED" | ${pkgs.gnused}/bin/sed 's/^★ //; s/^  //')
 
-        # ── Get current workspace ──────────────────────────────────────────────
-        WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j 2>/dev/null \
-          | ${pkgs.jq}/bin/jq -r '.id' || echo "1")
+    # ── Update active-vms.json ─────────────────────────────────────────────
+    TMP=$(${pkgs.coreutils}/bin/mktemp)
+    ${pkgs.jq}/bin/jq --arg type "$WS_TYPE" --arg vm "$SELECTED" \
+      '.[$type] = $vm' "$ACTIVE_VMS_FILE" > "$TMP" \
+      && mv "$TMP" "$ACTIVE_VMS_FILE"
 
-        if [[ ! -f "$VM_REGISTRY" ]]; then
-          notify "No VM registry" "/etc/hydrix/vm-registry.json is missing"
-          exit 0
-        fi
-
-        # ── All VM names declared for this workspace ───────────────────────────
-        WS_VMS=$(${pkgs.jq}/bin/jq -r --argjson w "$WS" \
-          'to_entries[] | select(.value.workspace == $w) | .value.vmName' \
-          "$VM_REGISTRY" 2>/dev/null)
-
-        if [[ -z "$WS_VMS" ]]; then
-          notify "No VMs declared for workspace $WS"
-          exit 0
-        fi
-
-        # ── Filter to running ones ─────────────────────────────────────────────
-        RUNNING=""
-        while IFS= read -r vm; do
-          [[ -z "$vm" ]] && continue
-          systemctl is-active --quiet "microvm@''${vm}.service" 2>/dev/null \
-            && RUNNING+="$vm"$'\n' || true
-        done <<< "$WS_VMS"
-        RUNNING=$(echo "$RUNNING" | ${pkgs.gnugrep}/bin/grep -v '^$' || true)
-
-        if [[ -z "$RUNNING" ]]; then
-          notify "No VMs running on workspace $WS"
-          exit 0
-        fi
-
-        # ── Get the base type key for active-vms.json ──────────────────────────
-        # The base type is the shortest registry key for this workspace
-        # (e.g. "pentest" rather than "pentest-task1").
-        WS_TYPE=$(${pkgs.jq}/bin/jq -r --argjson w "$WS" \
-          '[to_entries[] | select(.value.workspace == $w) | .key] | sort_by(length) | first // empty' \
-          "$VM_REGISTRY" 2>/dev/null || true)
-
-        # ── Get current active VM ──────────────────────────────────────────────
-        mkdir -p "$(dirname "$ACTIVE_VMS_FILE")"
-        [[ ! -f "$ACTIVE_VMS_FILE" ]] && echo '{}' > "$ACTIVE_VMS_FILE"
-        CURRENT=$(${pkgs.jq}/bin/jq -r \
-          --argjson vms "$(echo "$RUNNING" | ${pkgs.jq}/bin/jq -Rn '[inputs]')" \
-          'to_entries[] | select((.value | type == "string") and (.value as $v | $vms | index($v) != null)) | .value' \
-          "$ACTIVE_VMS_FILE" 2>/dev/null | head -1 || true)
-
-        # ── Build display list (★ for active) ─────────────────────────────────
-        DISPLAY_LIST=""
-        while IFS= read -r vm; do
-          [[ -z "$vm" ]] && continue
-          if [[ "$vm" == "$CURRENT" ]]; then
-            DISPLAY_LIST+="★ $vm"$'\n'
-          else
-            DISPLAY_LIST+="  $vm"$'\n'
-          fi
-        done <<< "$RUNNING"
-
-        # ── Show wofi picker ───────────────────────────────────────────────────
-        THEME=$(${pkgs.coreutils}/bin/mktemp /tmp/vm-select-XXXXXX.css)
-        build_theme > "$THEME"
-        VM_COUNT=$(echo "$RUNNING" | ${pkgs.gnugrep}/bin/grep -c '.' || echo 1)
-        SELECTED=$(echo -n "$DISPLAY_LIST" \
-          | ${pkgs.wofi}/bin/wofi --show dmenu \
-              --style="$THEME" \
-              --prompt="WS$WS vm" \
-              --lines="$VM_COUNT" \
-              --width=${vmSelectWidth} \
-              --no-actions \
-              2>/dev/null || true)
-        ${pkgs.coreutils}/bin/rm -f "$THEME"
-
-        [[ -z "$SELECTED" ]] && exit 0
-
-        # Strip marker prefix
-        SELECTED=$(echo "$SELECTED" | ${pkgs.gnused}/bin/sed 's/^★ //; s/^  //')
-
-        # ── Update active-vms.json ─────────────────────────────────────────────
-        TMP=$(${pkgs.coreutils}/bin/mktemp)
-        ${pkgs.jq}/bin/jq --arg type "$WS_TYPE" --arg vm "$SELECTED" \
-          '.[$type] = $vm' "$ACTIVE_VMS_FILE" > "$TMP" \
-          && mv "$TMP" "$ACTIVE_VMS_FILE"
-
-        # ── Ensure waypipe-connect is running for the selected VM ─────────────
-        if ! pgrep -f "waypipe-connect ''${SELECTED}$" >/dev/null 2>&1; then
-          setsid ${waypipeConnect}/bin/waypipe-connect "$SELECTED" \
-            </dev/null >"/tmp/waypipe-connect-''${SELECTED}.log" 2>&1 &
-          notify "Switched to $SELECTED" "Connecting waypipe"
-        else
-          notify "Switched to $SELECTED"
-        fi
+    # ── Ensure waypipe-connect is running for the selected VM ─────────────
+    if ! pgrep -f "waypipe-connect ''${SELECTED}$" >/dev/null 2>&1; then
+      setsid ${waypipeConnect}/bin/waypipe-connect "$SELECTED" \
+        </dev/null >"/tmp/waypipe-connect-''${SELECTED}.log" 2>&1 &
+      notify "Switched to $SELECTED" "Connecting waypipe"
+    else
+      notify "Switched to $SELECTED"
+    fi
   '';
 
   # ── vm-push-display-mode ──────────────────────────────────────────────────
