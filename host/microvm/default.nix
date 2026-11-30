@@ -851,11 +851,11 @@ in {
           })
         enabledVMs)
 
-        # Host repo views for microvmHost.vms.<name>.hostRepos. Each view is a
-        # private bind of the working tree with readOnlyPaths remounted read-only
-        # here on the host, so virtiofsd serves them read-only no matter what the
-        # guest does. --make-private keeps the read-only submounts from
-        # propagating back onto the real working tree.
+        # Host repo views for microvmHost.vms.<name>.repos. Each view is a private
+        # bind of the working tree, read-only here on the host as a whole ("ro") or
+        # in hydrix.repos.readOnlyPaths ("rw"), so virtiofsd serves them read-only
+        # no matter what the guest does. --make-private keeps the read-only submounts
+        # from propagating back onto the real working tree.
         (lib.mapAttrs' (name: vmCfg: let
           base = "/run/hydrix-repos/${name}";
           util = "${pkgs.util-linux}/bin";
@@ -893,19 +893,33 @@ in {
                     echo "Warning: ${r.path} missing, ${repo} is shared as an empty directory"
                   else
                     ${util}/mount --bind ${lib.escapeShellArg r.path} "$view"
-                    # The VM writes here: setuid bits and device nodes stay inert.
-                    ${util}/mount -o remount,bind,nosuid,nodev "$view"
-                    ${util}/mount --make-private "$view"
-                    ${lib.concatMapStrings (p: ''
-                      t="$view/"${lib.escapeShellArg p}
-                      if [ ! -e "$t" ]; then
-                        mkdir -p "$t"
-                        chown --reference=${lib.escapeShellArg r.path} "$t"
-                      fi
-                      ${util}/mount --bind "$t" "$t"
-                      ${util}/mount -o remount,bind,ro "$t"
-                    '')
-                    r.readOnlyPaths}
+                    ${
+                    if r.mode == "ro"
+                    then ''
+                      ${util}/mount -o remount,bind,ro,nosuid,nodev "$view"
+                      ${util}/mount --make-private "$view"
+                    ''
+                    else ''
+                      # The VM writes here: setuid bits and device nodes stay inert.
+                      ${util}/mount -o remount,bind,nosuid,nodev "$view"
+                      ${util}/mount --make-private "$view"
+                      ${lib.concatMapStrings (p: ''
+                          t="$view/"${lib.escapeShellArg p}
+                          # A bind follows a symlink out of the tree: refuse to start the VM.
+                          if [ -L "$t" ]; then
+                            echo "Error: ${r.path}/${p} is a symlink, not sharing ${repo}" >&2
+                            exit 1
+                          fi
+                          if [ ! -e "$t" ]; then
+                            mkdir -p "$t"
+                            chown --reference=${lib.escapeShellArg r.path} "$t"
+                          fi
+                          ${util}/mount --bind "$t" "$t"
+                          ${util}/mount -o remount,bind,ro "$t"
+                        '')
+                        config.hydrix.repos.readOnlyPaths}
+                    ''
+                  }
                     # Hidden: an empty, read-only stand-in over each (hydrix.repos.hiddenPaths)
                     ${lib.concatMapStrings (p: ''
                       t="$view/"${lib.escapeShellArg p}
@@ -916,7 +930,7 @@ in {
                         ${util}/mount -o remount,bind,ro,nosuid,nodev "$t"
                       fi
                     '')
-                    (r.hiddenPaths or [])}
+                    config.hydrix.repos.hiddenPaths}
                   fi
                 '')
                 vmCfg.hostRepos)}

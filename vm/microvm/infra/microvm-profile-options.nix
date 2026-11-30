@@ -112,14 +112,25 @@
     };
 
     hostRepos = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          path = lib.mkOption {
+            type = lib.types.str;
+            description = "Absolute path of the working tree, the same on host and guest.";
+          };
+          readOnly = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Share it read-only (an \"ro\" repo); otherwise writable.";
+          };
+        };
+      });
       default = {};
-      example = {hydrix-config = "/home/user/hydrix-config";};
+      example = {hydrix-config.path = "/home/user/hydrix-config";};
       description = ''
-        Host working trees to mount read-write, share name -> absolute path (the
-        same path on host and guest). Served from the host-side view built for
-        hydrix.microvmHost.vms.<vm>.hostRepos, whose readOnlyPaths (.git by
-        default) are read-only on the host. Set from that same value in flake.nix.
+        Host working trees to mount, keyed by repo name. Served from the host-side view
+        built for hydrix.microvmHost.vms.<vm>.repos, which enforces each repo's mode on
+        the host. Set from that same value in flake.nix.
       '';
     };
 

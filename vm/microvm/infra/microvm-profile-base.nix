@@ -252,12 +252,13 @@ in {
             readOnly = true;
           }
         ]
-        ++ lib.mapAttrsToList (name: path: {
+        ++ lib.mapAttrsToList (name: r: {
           tag = "repo-${name}";
           source = "/run/hydrix-repos/${vmName}/${name}";
-          mountPoint = path;
+          mountPoint = r.path;
           proto = "virtiofs";
-          extraArgs = config.hydrix.microvm.writableShareArgs;
+          inherit (r) readOnly;
+          extraArgs = lib.optionals (!r.readOnly) config.hydrix.microvm.writableShareArgs;
         })
         config.hydrix.microvm.hostRepos;
 

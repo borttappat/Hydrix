@@ -812,7 +812,7 @@ in {
         default = {};
         example = lib.literalExpression ''
           {
-            dev.repos = [ "hydrix-config" ];
+            dev.repos = { hydrix-config = "rw"; };
             pentest.encryption = lib.mkDefault true;
             router.secrets = [ "wifi" ];
           }
@@ -835,13 +835,19 @@ in {
             ({config, ...}: {
               options = {
                 repos = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [];
-                  example = ["notes" "tools"];
+                  type = lib.types.attrsOf (lib.types.enum ["rw" "ro"]);
+                  default = {};
+                  example = {
+                    notes = "rw";
+                    tools = "ro";
+                  };
                   description = ''
-                    Names from hydrix.repos.entries shared into this VM as host views: the
-                    working tree read-write at the same path, hydrix.repos.readOnlyPaths
-                    (.git and secrets by default) read-only on the host side. Shorthand for hostRepos.
+                    Repos from hydrix.repos.entries shared into this VM as host views, at the
+                    same path as on the host, each with a mode. "rw": the working tree is
+                    writable, hydrix.repos.readOnlyPaths (.git and secrets by default) are
+                    read-only. "ro": the whole view is read-only. Both are enforced on the
+                    host side, and hydrix.repos.hiddenPaths are blanked in either mode.
+                    A change applies at the VM's next start.
                   '';
                 };
                 enable = lib.mkOption {
@@ -902,47 +908,27 @@ in {
                         type = lib.types.str;
                         description = "Absolute host path of the working tree. Mounted at the same path in the VM.";
                       };
-                      readOnlyPaths = lib.mkOption {
-                        type = lib.types.listOf lib.types.str;
-                        default = [".git"];
-                        description = ''
-                          Paths relative to the repo root that the VM sees read-only.
-                          Missing entries are created as empty directories first, so
-                          the VM cannot create them either.
-                        '';
-                      };
-                      hiddenPaths = lib.mkOption {
-                        type = lib.types.listOf lib.types.str;
-                        default = [];
-                        description = "Paths relative to the repo root the VM sees as empty (hydrix.repos.hiddenPaths).";
+                      mode = lib.mkOption {
+                        type = lib.types.enum ["rw" "ro"];
+                        description = "The repo's mode in repos.";
                       };
                     };
                   });
-                  default = {};
-                  example = lib.literalExpression ''
-                    {
-                      hydrix-config = {
-                        path = "/home/user/hydrix-config";
-                        readOnlyPaths = [".git" "secrets"];
-                      };
-                    }
-                  '';
+                  internal = true;
+                  readOnly = true;
                   description = ''
-                    Host working trees shared read-write into this VM via virtiofs,
-                    keyed by share name. The host serves a per-VM view from
-                    /run/hydrix-repos/<vm>/<name> with readOnlyPaths remounted
-                    read-only on the host side, so the guest (root included) can edit
-                    files but cannot write .git: no commits, refs, hooks or git config.
-                    The VM applies these through hydrix.microvm.hostRepos, which the
-                    flake sets from the same value.
+                    repos resolved to host paths, keyed by repo name. The host serves each
+                    as a per-VM view from /run/hydrix-repos/<vm>/<name>; the VM mounts it
+                    through hydrix.microvm.hostRepos, which the flake sets from this value.
                   '';
                 };
               };
-              config.hostRepos = lib.genAttrs config.repos (n: {
-                path = (cfg.repos.entries.${n} or {path = "/nonexistent/${n}";}).path;
-                readOnlyPaths = cfg.repos.readOnlyPaths;
-                inherit (cfg.repos) hiddenPaths;
-              });
+              config.hostRepos =
+                lib.mapAttrs (n: mode: {
+                  path = (cfg.repos.entries.${n} or {path = "/nonexistent/${n}";}).path;
+                  inherit mode;
+                })
+                config.repos;
             })
           ];
         });

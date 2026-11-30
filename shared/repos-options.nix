@@ -4,8 +4,8 @@
 # (gitsync) holds the key and clones, pushes and pulls the entries with push = true
 # (vm/microvm/infra/gitsync-agent.nix; ensure-repos in host/repos.nix asks it to clone).
 # Other VMs see a repo only through microvmHost.byName.<vm>.repos (or vms.<vm>.repos): a
-# host-side view of the working tree with readOnlyPaths read-only, so they can edit files
-# but never commit.
+# host-side view of the working tree, "rw" (readOnlyPaths read-only, so they can edit files
+# but never commit) or "ro" (read-only as a whole).
 #
 # Declare entries in a module imported by both the host and the git VM (hydrix-config:
 # modules/repos.nix), since the git VM is not built per machine.
@@ -35,8 +35,9 @@ in {
       default = [".git" "secrets"];
       example = [".git" "secrets" ".env"];
       description = ''
-        Paths relative to a repo root that a VM sees read-only in the views made by
-        hydrix.microvmHost.vms.<vm>.repos (read-only on the host side). The default keeps
+        Paths relative to a repo root that a VM sees read-only in its "rw" views
+        (hydrix.microvmHost.vms.<vm>.repos; read-only on the host side, an "ro" view is
+        read-only as a whole). The default keeps
         git state host-only, and secrets/ too: sops files are edited and re-encrypted on
         the host only. 
       '';
@@ -46,7 +47,7 @@ in {
       type = lib.types.listOf lib.types.str;
       default = ["secrets/master-age-key.age"];
       description = ''
-        Paths relative to a repo root that a VM's view hides: an empty file or directory,
+        Paths relative to a repo root that every VM view ("rw" or "ro") hides: an empty file or directory,
         read-only, is mounted over each one on the host side (missing ones are skipped).
         The default covers the passphrase-encrypted master key, the one secret in the repo
         open to an offline attack; sops files are encrypted to it and stay readable.

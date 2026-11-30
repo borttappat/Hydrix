@@ -216,8 +216,9 @@
       #   encryption: LUKS-encrypted home volume, set up on the VM's first `shard -b`
       #   coupled: build the VM with every `rebuild` (profile/task VMs are built separately,
       #     with `shard -b <name>`, by default)
-      #   repos: declared repos (modules/repos.nix) shared as host views: editable working
-      #     tree, .git read-only, so the VM never commits or pushes
+      #   repos: declared repos (modules/repos.nix) shared as host views, each "rw" (editable
+      #     working tree, .git and secrets read-only, so the VM never commits or pushes) or
+      #     "ro" (read only)
       #   sudoPassword: this VM's sudo password hash (mkpasswd -m yescrypt), or "followHost"
       #     for your host user's password (a passwd here reaches the VM at its next start)
       #

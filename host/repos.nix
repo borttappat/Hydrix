@@ -87,7 +87,7 @@
   };
 
   unknownRepos = lib.concatLists (lib.mapAttrsToList (vm: v:
-    map (r: "${vm}: ${r}") (lib.filter (r: !(cfg.entries ? ${r})) v.repos))
+    map (r: "${vm}: ${r}") (lib.filter (r: !(cfg.entries ? ${r})) (lib.attrNames v.repos)))
   vms);
   handGithub = lib.attrNames (lib.filterAttrs (_: v: builtins.elem "github" v.secrets) vms);
 in {

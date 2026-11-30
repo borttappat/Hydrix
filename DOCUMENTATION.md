@@ -1320,7 +1320,7 @@ Advanced networking options (rarely needed):
     # every VM is enabled by default without an entry.
     byName = {
       browsing.autostart = false;
-      dev.repos = [ "hydrix-config" ];
+      dev.repos = { hydrix-config = "rw"; };
       pentest.encryption = true;
       router.secrets = [ "wifi" ];
     };
@@ -1844,7 +1844,7 @@ hydrix.repos = {
 hydrix.secrets.githubSecretsFile = ../secrets/github.yaml;   # key goes to the git VM only
 
 # modules/vms.nix (shared by every machine)
-hydrix.microvmHost.byName.dev.repos = [ "hydrix-config" ];
+hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 ```
 
 - **Host** (`host/repos.nix`): holds clones and commits, but no GitHub credential in any boot
@@ -1867,10 +1867,10 @@ hydrix.microvmHost.byName.dev.repos = [ "hydrix-config" ];
 - **Repos that hold secrets**: a declared repo can stay local (`clone = false`, no remote) for
   as long as you like. The password database (`~/vault`) is safe to push once it needs a key
   file as well as the master password ([Key file](#key-file-optional)).
-- **VM views** (`microvmHost.vms.<vm>.repos`): the host's working tree at the same path, read-write,
-  with `hydrix.repos.readOnlyPaths` (default `.git`, `secrets`) read-only on the host side. See
-  [Host Repos](#host-repos-hostrepos). `hostRepos` is the low-level form for paths that
-  are not declared repos.
+- **VM views** (`microvmHost.vms.<vm>.repos = { <name> = "rw"; }`): the host's working tree at
+  the same path, each repo `"rw"` (writable, `hydrix.repos.readOnlyPaths`, default `.git` and
+  `secrets`, read-only) or `"ro"` (read-only as a whole), enforced on the host side. See
+  [Repo Views](#repo-views). A path that is not a repo yet: declare it with `clone = false`.
 - **Guards**: the build fails when a VM names an undeclared repo, or lists `"github"` in its own
   `secrets` (extend `hydrix.secrets.github.vms` instead, only for a VM that must push).
 
@@ -4175,30 +4175,35 @@ permissions, into staging first; Hydrix `vm/dev/xfer.py`).
 | `vm-config` / `router-config` | `/var/lib/microvms/<vm>/config` | `/mnt/vm-config`, `/mnt/router-config` | read-only | Live switch registration (the host writes and removes it) |
 | `hydrix-config` | `~/.config/hydrix` | `/mnt/hydrix-config` | read-only | Host theming state, libvirt VMs only (microVMs get colors pushed over vsock 14503) |
 | `vm-secrets` | `/run/hydrix-secrets/<vm>` | `/mnt/vm-secrets` | read-only | Provisioned secrets |
-| `repo-<name>` | `/run/hydrix-repos/<vm>/<name>` | same path as on the host | read-write except `readOnlyPaths` | Host working tree (only with `hostRepos`) |
+| `repo-<name>` | `/run/hydrix-repos/<vm>/<name>` | same path as on the host | `"rw"`: read-write except `readOnlyPaths`; `"ro"`: read-only | Host working tree (only with `repos`) |
 | `vault-data`, `host-inbox`, gitsync `repo-*` | `~/vault`, `~/vm-inbox`, repos | `/mnt/...` | read-write, host-started operations | Vault database, hostsync inbox, git sync |
 
-#### Host Repos (`hostRepos`)
+#### Repo Views
 
-`hydrix.microvmHost.vms.<vm>.hostRepos` shares host working trees into a profile VM so it
-can edit them without being able to commit or push. The host service `hydrix-repos-<vm>`
-runs before the VM's virtiofsd and builds one view per repo:
+`hydrix.microvmHost.vms.<vm>.repos` (or `byName.<vm>.repos`) shares declared repos
+([repos.nix](#reposnix)) into a profile VM, each with a mode: `"rw"` to edit without being
+able to commit or push, `"ro"` to read only (e.g. tooling another VM runs, which this VM must
+not be able to plant files in). The host service `hydrix-repos-<vm>` runs before the VM's
+virtiofsd and builds one view per repo:
 
 1. Bind-mounts the working tree at `/run/hydrix-repos/<vm>/<name>` and makes that mount
    private, so nothing mounted inside it propagates back onto the real tree.
-2. Bind-mounts each `readOnlyPaths` entry (default `.git`, `secrets`) over itself and
-   remounts it read-only. Missing entries are created as empty directories first.
-3. virtiofsd serves the view, and the VM mounts it at the working tree's own absolute path
-   (`hydrix.microvm.hostRepos`, which the user flake sets from the same value).
+2. `"rw"`: bind-mounts each `hydrix.repos.readOnlyPaths` entry (default `.git`, `secrets`)
+   over itself and remounts it read-only. Missing entries are created as empty directories
+   first; one that is a symlink stops the VM from starting, since the bind would follow it.
+   `"ro"`: remounts the whole view read-only instead.
+3. Mounts an empty, read-only stand-in over each `hydrix.repos.hiddenPaths` entry (both modes).
+4. virtiofsd serves the view (with `--readonly` for `"ro"`), and the VM mounts it at the
+   working tree's own absolute path (`hydrix.microvm.hostRepos`, which the user flake sets
+   from the internal `vms.<vm>.hostRepos`).
 
 The read-only mounts live in the host's mount namespace, so root in the guest can't undo
 them. A guest-side read-only mount stacked over a read-write share could simply be unmounted.
 With `.git` read-only the VM cannot commit or change refs, hooks, or git config, and since only
-the git VM receives the `github` secret, it has no push path at all. For declared repos, use the
-shorthand `microvmHost.vms.<vm>.repos = [ "<name>" ]` (see [repos.nix](#reposnix)).
+the git VM receives the `github` secret, it has no push path at all.
 
 The views are built on VM start, not on rebuild (`restartIfChanged = false`), so a changed
-`hostRepos` takes effect on the next restart. They are torn down when the VM stops
+`repos` takes effect on the next restart. They are torn down when the VM stops
 (`partOf` its `microvm@` unit), so a repo directory moved or replaced on the host while the
 VM is down is picked up as it is at the next start. Inside the guest, read-only paths still pass
 `test -w`, since only the host knows they are read-only. VM-side scripts must attempt the

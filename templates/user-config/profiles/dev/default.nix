@@ -53,8 +53,9 @@ in {
 
   # Repos: this VM clones nothing and holds no GitHub key. Declare repos in
   # modules/repos.nix and share them with this VM from the machine config
-  # (hydrix.microvmHost.vms.<this vm>.repos = [ "notes" ];): the host's clone, editable,
-  # with .git read-only, so the host commits and the git VM pushes.
+  # (hydrix.microvmHost.byName.<this vm>.repos = { notes = "rw"; };): the host's clone,
+  # editable, with .git and secrets read-only, so the host commits and the git VM pushes.
+  # "ro" shares it read-only.
 
   # MicroVM resources (must match CID in host scripts)
   hydrix.microvm = {
