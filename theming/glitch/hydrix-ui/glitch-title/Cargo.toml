@@ -13,4 +13,8 @@ serde_json.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-scanner = "0.31"
+wayland-backend = "0.3"
+bitflags = "2"
 zbus = "5"

@@ -97,6 +97,63 @@ in {
       };
     };
 
+    windows = {
+      open = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.indicator.enable;
+        defaultText = lib.literalExpression "config.hydrix.glitch.indicator.enable";
+        description = "New windows glitch as they open, drawn by the indicator's service (`openStyle`: their border or the whole window).";
+      };
+      openStyle = lib.mkOption {
+        type = lib.types.enum ["border" "window"];
+        default = "border";
+        description = ''
+          `border`: the window's border ring (its own size, rounding and gradient) glitches as the
+          window opens with the session's animation; only the glitch is drawn, nothing of the
+          window. `window`: the whole window glitches in from a capture of its first frame, the
+          way the launcher does, while the framework's Hyprland config keeps the window nearly
+          transparent under it (fadeIn, windowsIn).
+        '';
+      };
+      focus = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.indicator.enable;
+        defaultText = lib.literalExpression "config.hydrix.glitch.indicator.enable";
+        description = "A window glitches when it takes focus, over itself: only the glitch is drawn, the window stays as it is. Not when a workspace switch brings the focus.";
+      };
+      fill = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.indicator.enable;
+        defaultText = lib.literalExpression "config.hydrix.glitch.indicator.enable";
+        description = "Tiled windows that take over a closed window's space glitch their border once they get there, and get there in `moveMs`.";
+      };
+      strength = lib.mkOption {
+        type = lib.types.numbers.between 0.0 1.0;
+        default = 0.5;
+        description = "Opening burst strength, as a share of the titles'.";
+      };
+      focusStrength = lib.mkOption {
+        type = lib.types.numbers.between 0.0 1.0;
+        default = 0.25;
+        description = "Focus burst strength, as a share of the titles'.";
+      };
+      focusFrames = lib.mkOption {
+        type = lib.types.ints.between 1 30;
+        default = 3;
+        description = "Frames in a focus burst, each shown `frameMs`.";
+      };
+      fillStrength = lib.mkOption {
+        type = lib.types.numbers.between 0.0 1.0;
+        default = 0.4;
+        description = "Fill burst strength, as a share of the titles'.";
+      };
+      moveMs = lib.mkOption {
+        type = lib.types.ints.between 0 2000;
+        default = 150;
+        description = "With `fill`: Hyprland's window move animation (windowsMove), set at runtime by the indicator's service. 0: as the Hyprland config has it.";
+      };
+    };
+
     launcher = {
       enable = surface "the menu: hydrix-launcher replaces wofi behind hydrix-menu";
       openFrames = lib.mkOption {
@@ -112,9 +169,20 @@ in {
       };
       strength = lib.mkOption {
         type = lib.types.numbers.between 0.0 1.0;
-        default = 0.75;
+        default = 0.5;
         description = "Burst strength, as a share of the titles'.";
       };
+    };
+
+    localSettings = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Write a commented ~/.config/hydrix/glitch.conf when there is none, listing what
+        it can change at runtime (launcher and window strengths and frames, the move
+        time). The file is the user's: it is never overwritten, and its values win over
+        these options without a rebuild.
+      '';
     };
 
     # For a user's own layouts (lockscreen, bar) to read.

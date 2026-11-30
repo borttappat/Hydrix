@@ -15,11 +15,16 @@ pub fn active_workspace() -> Option<(String, String)> {
 
 /// One request on the command socket, answered as JSON.
 pub fn request(cmd: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&command(cmd)?).ok()
+}
+
+/// One command on the command socket, its answer as text ("ok" for a keyword).
+pub fn command(cmd: &str) -> Option<String> {
     let mut s = UnixStream::connect(socket(".socket.sock")?).ok()?;
     s.write_all(cmd.as_bytes()).ok()?;
     let mut out = String::new();
     s.read_to_string(&mut out).ok()?;
-    serde_json::from_str(&out).ok()
+    Some(out)
 }
 
 /// The instance from HYPRLAND_INSTANCE_SIGNATURE, else the newest one.

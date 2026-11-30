@@ -16,6 +16,9 @@
 //! A layer-shell surface on the overlay layer, centred on the focused monitor,
 //! with the keyboard to itself. Drawn in physical pixels and shown through a
 //! viewport, as hydrix-glitch-title, so text stays sharp at fractional scales.
+//!
+//! `launcher.strength`, `launcher.open_frames` and `launcher.close_frames` in
+//! ~/.config/hydrix/glitch.conf override the flags at every open (hydrix_ui::local).
 
 mod menu;
 
@@ -24,7 +27,9 @@ use std::{env, fs, io::Write, process::exit, time::Duration};
 use ab_glyph::{Font, FontVec};
 use hydrix_ui::{
     glitch::{self, parse_hex, Colors, Image, Rgb, Spread},
-    hypr, output,
+    hypr,
+    local::Local,
+    output,
     paint::{self, Rect, Text},
     wal::Palette,
 };
@@ -658,6 +663,10 @@ fn parse_args() -> Result<Config, String> {
         }
     }
     cfg.mode = mode.ok_or("no mode: dmenu, drun or run")?;
+    let local = Local::load();
+    cfg.strength = local.num_or("launcher.strength", cfg.strength, 0.0, 2.0);
+    cfg.frames = local.num_or("launcher.open_frames", cfg.frames as f32, 1.0, 30.0) as usize;
+    cfg.close_frames = local.num_or("launcher.close_frames", cfg.close_frames as f32, 0.0, 30.0) as usize;
     Ok(cfg)
 }
 

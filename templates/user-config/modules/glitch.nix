@@ -1,7 +1,12 @@
 # The glitch look (Hydrix theming/glitch, options hydrix.glitch): the splash, login
 # and lock titles burst like a corrupted signal, workspace switches and
 # notifications show as a glitching title where the splash's sits, the menu glitches
-# in and out, waybar's pills and the lockscreen glitch with it.
+# in and out, and so do windows as they open, take focus and fill a closed one's
+# space; waybar's pills and the lockscreen glitch with it.
+#
+# Strengths, frames and the window move time can also be tuned without a rebuild
+# in ~/.config/hydrix/glitch.conf (written commented on first activation; its
+# values win over these).
 #
 # enable = false leaves all of it out of the system: plain Plymouth, SDDM and
 # hyprlock, wofi as the menu, swaync for notifications. Each surface has its own
@@ -35,11 +40,25 @@
       # scale = lib.mkDefault 1.0;         # DEFAULT: 1.0 - text size (hydrix-notify size: until reboot)
     };
 
+    windows = {
+      # open = false;                      # new windows glitch as they open
+      # openStyle = "window";              # DEFAULT: "border" - the border ring glitches; "window": all of it, like the menu
+      # focus = false;                     # a window glitches as it takes focus
+      # fill = false;                      # windows taking a closed one's space glitch their border
+      # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5 - opening
+      # focusStrength = lib.mkDefault 0.25; # DEFAULT: 0.25
+      # focusFrames = lib.mkDefault 3;     # DEFAULT: 3 - frames of frameMs
+      # fillStrength = lib.mkDefault 0.4;  # DEFAULT: 0.4
+      # moveMs = lib.mkDefault 150;        # DEFAULT: 150 - Hyprland's windowsMove with fill; 0: config's own
+    };
+
     launcher = {
       # enable = false;                    # wofi instead
       # openFrames = lib.mkDefault 6;      # DEFAULT: frames
       # closeFrames = lib.mkDefault 5;     # DEFAULT: 5 - 0 closes at once
-      # strength = lib.mkDefault 0.75;     # DEFAULT: 0.75
+      # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5
     };
+
+    # localSettings = false;               # DEFAULT: true - write the commented glitch.conf if missing
   };
 }

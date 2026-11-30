@@ -453,12 +453,16 @@ name = "hydrix-glitch-title"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "bitflags",
  "chrono",
  "hydrix-ui",
  "serde_json",
  "smithay-client-toolkit",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
  "zbus",
 ]
 

@@ -18,6 +18,13 @@
 #   $XDG_RUNTIME_DIR/hydrix-notify until reboot; category hydrix-log ones only
 #   there. `hydrix-notify list [N] | mute | unmute | size [+|-|SCALE] | clear |
 #   status`; `hydrix-notify-panel` lists them in a floating terminal.
+# - windows: the same service glitches new windows (windows.open), windows taking
+#   focus (windows.focus) and windows filling a closed one's space (windows.fill),
+#   as the launcher glitches in. The window's fade-in under it:
+#   theming/wm/hyprland/hyprland.nix.
+# - local settings: ~/.config/hydrix/glitch.conf overrides strengths, frames and the
+#   move time at runtime (hydrix-ui/ui/src/local.rs); written commented once
+#   (localSettings), never overwritten.
 # - login, lock: "LOGIN" in SDDM (hydrix.sddm.title) and "LOCKED" frames for
 #   hyprlock (`tools.lockTitle`), rendered with the declared colors and again with
 #   wal's whenever the colorscheme changes.
@@ -155,7 +162,44 @@
       declaredColors
     ]
     ++ lib.optional cfg.indicator.glitchOut "--glitch-out"
-    ++ lib.optional cfg.notifications.enable "--notifications");
+    ++ lib.optional cfg.notifications.enable "--notifications"
+    ++ lib.optionals cfg.windows.open ["--windows-open" "--windows-open-style" cfg.windows.openStyle]
+    ++ lib.optional cfg.windows.focus "--windows-focus"
+    ++ lib.optional cfg.windows.fill "--windows-fill"
+    ++ [
+      "--window-strength"
+      (toString cfg.windows.strength)
+      "--window-focus-strength"
+      (toString cfg.windows.focusStrength)
+      "--window-focus-frames"
+      (toString cfg.windows.focusFrames)
+      "--window-fill-strength"
+      (toString cfg.windows.fillStrength)
+      "--window-move-ms"
+      (toString cfg.windows.moveMs)
+    ]);
+
+  windowsOn = cfg.windows.open || cfg.windows.focus || cfg.windows.fill;
+
+  # Every local key, commented out at its declared value.
+  localTemplate = pkgs.writeText "glitch.conf" ''
+    # Local glitch settings, read at runtime: no rebuild needed. Uncomment a line to
+    # change it; the values shown were declared (hydrix.glitch) when this file was
+    # written. The launcher reads it at every open, hydrix-glitch-title whenever it
+    # changes. Delete the file to get a fresh copy at the next rebuild.
+
+    # launcher.strength = ${toString cfg.launcher.strength}
+    # launcher.open_frames = ${toString cfg.launcher.openFrames}
+    # launcher.close_frames = ${toString cfg.launcher.closeFrames}
+
+    # Windows opening, taking focus and filling a closed window's space.
+    # windows.strength = ${toString cfg.windows.strength}
+    # windows.focus_strength = ${toString cfg.windows.focusStrength}
+    # windows.focus_frames = ${toString cfg.windows.focusFrames}
+    # windows.fill_strength = ${toString cfg.windows.fillStrength}
+    # How long windows take to move into freed space, ms (0: Hyprland's own).
+    # windows.move_ms = ${toString cfg.windows.moveMs}
+  '';
 in {
   imports = [./plymouth.nix ./launcher.nix];
 
@@ -173,6 +217,10 @@ in {
           assertion = cfg.notifications.enable -> cfg.indicator.enable;
           message = "hydrix.glitch.notifications.enable needs hydrix.glitch.indicator.enable: the indicator is the notification daemon.";
         }
+        {
+          assertion = windowsOn -> cfg.indicator.enable;
+          message = "hydrix.glitch.windows needs hydrix.glitch.indicator.enable: the indicator's service draws it.";
+        }
       ];
     })
 
@@ -187,7 +235,7 @@ in {
         home.packages = [titleBin say] ++ lib.optionals cfg.notifications.enable [hydrixNotify panel];
         systemd.user.services.hydrix-glitch-title = {
           Unit = {
-            Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable " and notifications"}";
+            Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable ", notifications"}${lib.optionalString windowsOn ", windows"}";
             After = ["hyprland-session.target"];
             PartOf = ["hyprland-session.target"];
           };
@@ -215,6 +263,19 @@ in {
         lib.genAttrs ["hydrix-boot-theme" "hydrix-boot-theme-init"]
         (_: {serviceConfig.ExecStartPost = [sddmTitleSync];})
       );
+    })
+
+    # Function form so `lib` is home-manager's (lib.hm.dag).
+    (lib.mkIf (desktop && cfg.localSettings && (cfg.indicator.enable || cfg.launcher.enable)) {
+      home-manager.users.${config.hydrix.username} = {lib, ...}: {
+        home.activation.hydrixGlitchConf = lib.hm.dag.entryAfter ["writeBoundary"] ''
+          conf="''${XDG_CONFIG_HOME:-$HOME/.config}/hydrix/glitch.conf"
+          if [ ! -e "$conf" ]; then
+            run mkdir -p "$(dirname "$conf")"
+            run install -m 644 ${localTemplate} "$conf"
+          fi
+        '';
+      };
     })
 
     # The LOCKED frames, before any lock and after colorscheme changes

@@ -82,6 +82,15 @@
 
   xwaylandEnabled = config.hydrix.hyprland.xwayland.enable;
 
+  # hydrix.glitch.windows (theming/glitch, drawn by hydrix-glitch-title). A new window
+  # opens at full size, where its glitch is drawn; with the whole-window opening
+  # style it also stays nearly transparent for the burst over it (cubic ease-in over
+  # the burst's length). Set before the user's animations, which leave these
+  # children alone when they set `fade` or `windows`.
+  glitch = config.hydrix.glitch;
+  glitchWindows = glitch.enable && glitch.indicator.enable && (glitch.windows.open || glitch.windows.focus || glitch.windows.fill);
+  glitchBurst = toString (glitch.frames * glitch.frameMs / 100.0);
+
   # ── Generated config file (framework layer) ───────────────────────────────
   # Always regenerated on rebuild. User should not edit this file — edit hyprland.conf instead.
   hyprlandGeneratedConf = pkgs.writeText "hypr-hydrix-generated.conf" ''
@@ -119,6 +128,24 @@
     # Per-VM active border colors are set on focus by hypr-focus-daemon, not by
     # windowrules here: a per-window rule would override the daemon's gradient.
 
+    ${lib.optionalString glitchWindows ''
+      # ── Glitching windows (hydrix.glitch.windows) ──────────────────────────
+      # A whole window's capture has no blur behind it: Hyprland blurs behind that
+      # overlay as behind the window, only where it draws. Focus and border bursts
+      # draw only what they change, over the window itself, so they get none.
+      layerrule = no_anim 1, match:namespace ^(hydrix-glitch-window(-whole)?)$
+      layerrule = blur 1, match:namespace ^(hydrix-glitch-window-whole)$
+      layerrule = ignore_alpha 0.01, match:namespace ^(hydrix-glitch-window-whole)$
+      ${lib.optionalString glitch.windows.open ''
+        animations {
+          animation = windowsIn, 1, ${glitchBurst}, default, popin 100%
+          ${lib.optionalString (glitch.windows.openStyle == "window") ''
+          bezier = hydrixGlitchIn, 1, 0, 1, 0
+          animation = fadeIn, 1, ${glitchBurst}, hydrixGlitchIn
+        ''}
+        }
+      ''}
+    ''}
     # ── Misc ───────────────────────────────────────────────────────────────────
     misc {
       disable_hyprland_logo    = true

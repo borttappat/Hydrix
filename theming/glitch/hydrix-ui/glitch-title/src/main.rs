@@ -21,9 +21,14 @@
 //! With --notifications it is also the session's notification daemon (notify.rs):
 //! host notifications show bottom right, VM ones top right, all kept in a history
 //! that `hydrix-glitch-title notify ...` (`hydrix-notify`) lists.
+//!
+//! With --windows-open, --windows-focus and --windows-fill windows glitch as
+//! they open, take focus and fill the space a closed one leaves, like the
+//! launcher (window.rs).
 
 mod frames;
 mod notify;
+mod window;
 
 use std::{
     collections::VecDeque,
@@ -79,6 +84,11 @@ const MAX_QUEUED: usize = 16; // further messages are dropped until it drains
 
 enum Msg {
     Switch,
+    WindowOpen(u64),
+    WindowFocus(u64),
+    WindowClose(u64),
+    Layout,   // a window moved or floats now: where windows sit changed
+    Reloaded, // Hyprland's config: animations back to configured
     Say(Slot, String),
     Notify(notify::Notification),
 }
@@ -109,10 +119,12 @@ struct Config {
     notifications: bool,  // be the notification daemon
     notify_scale: f32,    // notification text size, relative to workspace names
     notify_show_ms: u64,  // how long a notification stays clean
+    windows: window::Settings,
     defaults: [Rgb; 5], // text, split, split2, block, block2
 }
 
 struct Overlay {
+    output: wl_output::WlOutput,
     layer: LayerSurface,
     viewport: WpViewport,
     w: u32,
@@ -147,8 +159,12 @@ struct App {
     qh: QueueHandle<App>,
     handle: LoopHandle<'static, App>,
     overlays: [Option<Overlay>; 2], // by Slot
+    // Overlays a new one replaced on another monitor, playing out their fade there.
+    leaving: Vec<Overlay>,
+    leaving_timer: Option<RegistrationToken>,
     debounce: Option<RegistrationToken>,
     queues: [VecDeque<Item>; 2],
+    windows: window::Windows,
 }
 
 fn main() {
@@ -181,6 +197,7 @@ fn main() {
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("event loop");
 
     let shm = Shm::bind(&globals, &qh).expect("wl_shm");
+    let windows = window::Windows::new(cfg.windows);
     let mut app = App {
         cfg,
         registry: RegistryState::new(&globals),
@@ -193,9 +210,19 @@ fn main() {
         qh: qh.clone(),
         handle: event_loop.handle(),
         overlays: [None, None],
+        leaving: Vec::new(),
+        leaving_timer: None,
         debounce: None,
         queues: [VecDeque::new(), VecDeque::new()],
+        windows,
     };
+    // Without Hyprland's toplevel export, windows open and take focus plainly.
+    let (win_open, win_focus, win_fill) = (app.cfg.windows.open, app.cfg.windows.focus, app.cfg.windows.fill);
+    if win_open || win_focus {
+        app.windows.manager = globals.bind(&qh, 1..=1, ()).ok();
+    }
+    app.windows_animation();
+    app.windows_layout();
     // Output names and sizes (xdg-output) arrive over the first roundtrips.
     queue.roundtrip(&mut app).expect("roundtrip");
     queue.roundtrip(&mut app).expect("roundtrip");
@@ -206,7 +233,15 @@ fn main() {
     event_loop
         .handle()
         .insert_source(rx, |ev, _, app: &mut App| match ev {
-            channel::Event::Msg(Msg::Switch) => app.schedule(),
+            channel::Event::Msg(Msg::Switch) => {
+                app.windows_switched();
+                app.schedule()
+            }
+            channel::Event::Msg(Msg::WindowOpen(addr)) => app.window_opened(addr),
+            channel::Event::Msg(Msg::WindowFocus(addr)) => app.window_focused(addr),
+            channel::Event::Msg(Msg::WindowClose(addr)) => app.window_gone(addr),
+            channel::Event::Msg(Msg::Layout) => app.windows_layout(),
+            channel::Event::Msg(Msg::Reloaded) => app.windows_animation(),
             channel::Event::Msg(Msg::Say(slot, text)) => {
                 let show_ms = app.cfg.show_ms;
                 app.say(slot, Item { text, size: 1.0, show_ms, vm: None })
@@ -264,10 +299,23 @@ fn main() {
     std::thread::spawn(move || {
         let Ok(stream) = UnixStream::connect(&events) else { std::process::exit(1) };
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
-            if line.starts_with("workspacev2>>") || line.starts_with("focusedmonv2>>") {
-                if tx.send(Msg::Switch).is_err() {
-                    break;
-                }
+            let msg = if line.starts_with("workspacev2>>") || line.starts_with("focusedmonv2>>") {
+                Some(Msg::Switch)
+            } else if let Some(rest) = line.strip_prefix("openwindow>>").filter(|_| win_open || win_fill) {
+                rest.split(',').next().and_then(window::parse_addr).map(Msg::WindowOpen)
+            } else if let Some(rest) = line.strip_prefix("activewindowv2>>").filter(|_| win_focus || win_fill) {
+                window::parse_addr(rest).map(Msg::WindowFocus)
+            } else if let Some(rest) = line.strip_prefix("closewindow>>").filter(|_| win_fill) {
+                window::parse_addr(rest).map(Msg::WindowClose)
+            } else if win_fill && (line.starts_with("movewindowv2>>") || line.starts_with("changefloatingmode>>")) {
+                Some(Msg::Layout)
+            } else if win_fill && line.starts_with("configreloaded>>") {
+                Some(Msg::Reloaded)
+            } else {
+                None
+            };
+            if msg.is_some_and(|m| tx.send(m).is_err()) {
+                break;
             }
         }
         // Hyprland went away: exit, so the session's next instance starts clean.
@@ -350,15 +398,61 @@ impl App {
         }
     }
 
+    /// Starts the fade (or glitch-out) of what `slot` shows, where it is, and
+    /// frees the slot: a switch to another monitor ends it there instead of
+    /// cutting it off.
+    fn retire(&mut self, slot: Slot) {
+        let Some(mut o) = self.overlays[slot as usize].take() else { return };
+        if let Some(t) = o.timer.take() {
+            self.handle.remove(t);
+        }
+        if !o.configured {
+            o.viewport.destroy();
+            return;
+        }
+        let burst_ticks = self.cfg.frames as u32 * self.cfg.hold_ticks;
+        o.tick = o.tick.max(burst_ticks + o.show_ticks);
+        self.leaving.push(o);
+        if self.leaving_timer.is_none() {
+            self.leaving_timer = self
+                .handle
+                .insert_source(Timer::immediate(), |_, _, app| {
+                    let App { leaving, cfg, pool, .. } = app;
+                    leaving.retain_mut(|o| {
+                        let more = paint(o, cfg, pool);
+                        if !more {
+                            o.viewport.destroy();
+                        }
+                        more
+                    });
+                    if app.leaving.is_empty() {
+                        app.leaving_timer = None;
+                        TimeoutAction::Drop
+                    } else {
+                        TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                    }
+                })
+                .ok();
+        }
+    }
+
     fn show(&mut self, slot: Slot, item: Item, monitor: Option<&str>) {
-        self.hide(slot);
         let size = item.size;
         let show_ticks = (item.show_ms / TICK_MS) as u32;
         let text = item.text.trim().to_uppercase();
+        let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor) else {
+            self.hide(slot);
+            return;
+        };
+        // Still showing on another monitor: let it fade there; on this one, replace it.
+        if self.overlays[slot as usize].as_ref().is_some_and(|o| o.output != output) {
+            self.retire(slot);
+        } else {
+            self.hide(slot);
+        }
         if text.is_empty() {
             return;
         }
-        let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor) else { return };
         let c = self.colors(item.vm.as_deref());
         let ph = phys_h as f32;
         let edge = ph * self.cfg.right_ratio;
@@ -379,6 +473,7 @@ impl App {
 
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some(NAMESPACE), Some(&output));
+        let shown_on = output.clone();
         let logical = |px: f32| (px / scale).round() as i32;
         let right = logical(edge - pad as f32);
         let gap = logical(ph * self.cfg.bottom_ratio);
@@ -405,7 +500,7 @@ impl App {
         viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
         layer.commit();
 
-        self.overlays[slot as usize] = Some(Overlay { layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, configured: false, timer: None });
+        self.overlays[slot as usize] = Some(Overlay { output: shown_on, layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, configured: false, timer: None });
     }
 
     /// wal's colors while a wal scheme is active, the declared ones otherwise.
@@ -446,58 +541,10 @@ impl App {
         Some((it.next()??, it.next()??))
     }
 
-    /// One tick of burst, hold, fade; false once the sequence is over. With
-    /// --glitch-out the fade plays the burst backwards (faintest frame first,
-    /// the strongest as it vanishes), lasting at least the burst.
     fn step(&mut self, slot: Slot) -> bool {
-        let cfg = &self.cfg;
-        let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
-        let Some(o) = self.overlays[slot as usize].as_mut() else { return false };
-        let mut fade_ticks = ((cfg.fade_ms / TICK_MS) as u32).max(1);
-        if cfg.glitch_out {
-            fade_ticks = fade_ticks.max(burst_ticks);
-        }
-        let show_ticks = o.show_ticks;
-        let t = o.tick;
-        o.tick += 1;
-
-        let (src, alpha) = if t < burst_ticks {
-            (&o.burst[(t / cfg.hold_ticks) as usize], 1.0)
-        } else if t < burst_ticks + show_ticks {
-            (&o.clean, 1.0)
-        } else if t < burst_ticks + show_ticks + fade_ticks {
-            let f = t - burst_ticks - show_ticks;
-            let alpha = 1.0 - (f + 1) as f32 / fade_ticks as f32;
-            let n = o.burst.len();
-            if cfg.glitch_out && n > 0 {
-                let i = ((f * n as u32) / fade_ticks) as usize;
-                (&o.burst[n - 1 - i.min(n - 1)], alpha)
-            } else {
-                (&o.clean, alpha)
-            }
-        } else {
-            return false;
-        };
-
-        let (w, h) = (o.w as i32, o.h as i32);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return true };
-        // The pool rounds slots up, so the canvas can be longer than the frame.
-        let canvas = &mut canvas[..src.len()];
-        if alpha >= 1.0 {
-            canvas.copy_from_slice(src);
-        } else {
-            let a = (alpha.max(0.0) * 256.0) as u32;
-            for (d, s) in canvas.iter_mut().zip(src) {
-                *d = ((*s as u32 * a) >> 8) as u8;
-            }
-        }
-        let surface = o.layer.wl_surface();
-        if buffer.attach_to(surface).is_err() {
-            return true;
-        }
-        surface.damage_buffer(0, 0, w, h);
-        surface.commit();
-        true
+        let App { overlays, cfg, pool, .. } = self;
+        let Some(o) = overlays[slot as usize].as_mut() else { return false };
+        paint(o, cfg, pool)
     }
 
     fn start_animation(&mut self, slot: Slot) {
@@ -525,6 +572,58 @@ impl App {
     fn slot_of(&self, layer: &LayerSurface) -> Option<Slot> {
         SLOTS.into_iter().find(|s| self.overlays[*s as usize].as_ref().is_some_and(|o| o.layer == *layer))
     }
+}
+
+/// One tick of an overlay: burst, hold, fade; false once its sequence is over.
+/// With --glitch-out the fade plays the burst backwards (faintest frame first,
+/// the strongest as it vanishes), lasting at least the burst.
+fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
+    let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
+    let mut fade_ticks = ((cfg.fade_ms / TICK_MS) as u32).max(1);
+    if cfg.glitch_out {
+        fade_ticks = fade_ticks.max(burst_ticks);
+    }
+    let show_ticks = o.show_ticks;
+    let t = o.tick;
+    o.tick += 1;
+
+    let (src, alpha) = if t < burst_ticks {
+        (&o.burst[(t / cfg.hold_ticks) as usize], 1.0)
+    } else if t < burst_ticks + show_ticks {
+        (&o.clean, 1.0)
+    } else if t < burst_ticks + show_ticks + fade_ticks {
+        let f = t - burst_ticks - show_ticks;
+        let alpha = 1.0 - (f + 1) as f32 / fade_ticks as f32;
+        let n = o.burst.len();
+        if cfg.glitch_out && n > 0 {
+            let i = ((f * n as u32) / fade_ticks) as usize;
+            (&o.burst[n - 1 - i.min(n - 1)], alpha)
+        } else {
+            (&o.clean, alpha)
+        }
+    } else {
+        return false;
+    };
+
+    let (w, h) = (o.w as i32, o.h as i32);
+    let Ok((buffer, canvas)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return true };
+    // The pool rounds slots up, so the canvas can be longer than the frame.
+    let canvas = &mut canvas[..src.len()];
+    if alpha >= 1.0 {
+        canvas.copy_from_slice(src);
+    } else {
+        let a = (alpha.max(0.0) * 256.0) as u32;
+        for (d, s) in canvas.iter_mut().zip(src) {
+            *d = ((*s as u32 * a) >> 8) as u8;
+        }
+    }
+    let surface = o.layer.wl_surface();
+    if buffer.attach_to(surface).is_err() {
+        return true;
+    }
+    surface.damage_buffer(0, 0, w, h);
+    surface.commit();
+    true
 }
 
 /// `say`: hands the text to the running service, every line for `slot`
@@ -606,6 +705,17 @@ fn parse_args() -> Result<Config, String> {
         notifications: false,
         notify_scale: 1.0,
         notify_show_ms: 2000,
+        windows: window::Settings {
+            open: false,
+            open_border: true,
+            focus: false,
+            fill: false,
+            strength: 0.5,
+            focus_strength: 0.25,
+            focus_frames: 3,
+            fill_strength: 0.4,
+            move_ms: 150,
+        },
         defaults: [[0.02, 0.69, 0.35], [0.0, 0.98, 0.49], [0.01, 0.84, 0.42], [0.0, 1.0, 0.5], [0.0, 0.98, 0.49]],
     };
     while let Some(flag) = a.next() {
@@ -628,6 +738,21 @@ fn parse_args() -> Result<Config, String> {
             "--notifications" => cfg.notifications = true,
             "--glitch-out" => cfg.glitch_out = true,
             "--notify-show-ms" => cfg.notify_show_ms = num(val()?)? as u64,
+            "--windows-open" => cfg.windows.open = true,
+            "--windows-focus" => cfg.windows.focus = true,
+            "--windows-fill" => cfg.windows.fill = true,
+            "--windows-open-style" => {
+                cfg.windows.open_border = match val()?.as_str() {
+                    "border" => true,
+                    "window" => false,
+                    v => return Err(format!("--windows-open-style: border or window, not {v}")),
+                }
+            }
+            "--window-strength" => cfg.windows.strength = num(val()?)?.clamp(0.0, 1.0),
+            "--window-focus-strength" => cfg.windows.focus_strength = num(val()?)?.clamp(0.0, 1.0),
+            "--window-focus-frames" => cfg.windows.focus_frames = num(val()?)?.max(1.0) as usize,
+            "--window-fill-strength" => cfg.windows.fill_strength = num(val()?)?.clamp(0.0, 1.0),
+            "--window-move-ms" => cfg.windows.move_ms = num(val()?)?.max(0.0) as u32,
             "--notify-scale" => cfg.notify_scale = num(val()?)?.clamp(notify::SIZE_MIN, notify::SIZE_MAX),
             "--colors" => {
                 // text,split,split2,block,block2
@@ -656,17 +781,27 @@ impl OutputHandler for App {
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         SLOTS.into_iter().for_each(|s| self.hide(s));
+        for o in self.leaving.drain(..) {
+            o.viewport.destroy();
+        }
+        self.windows_switched();
     }
 }
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self.window_closed(layer) {
+            return;
+        }
         if let Some(slot) = self.slot_of(layer) {
             self.hide(slot);
             self.next(slot);
         }
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, _: LayerSurfaceConfigure, _: u32) {
+        if self.window_configured(layer) {
+            return;
+        }
         let Some(slot) = self.slot_of(layer) else { return };
         let Some(o) = self.overlays[slot as usize].as_mut() else { return };
         if o.configured {

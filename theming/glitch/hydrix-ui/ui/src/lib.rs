@@ -5,6 +5,7 @@
 
 pub mod glitch;
 pub mod hypr;
+pub mod local;
 pub mod output;
 pub mod paint;
 pub mod png;

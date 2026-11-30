@@ -2598,6 +2598,7 @@ notifications, no Rust build. Each surface has its own `enable`, following the m
 | Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch-say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
+| Windows | `windows.*` | Windows glitch as they open (`open`: their border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
 
 One burst for all of them: `frames` (6), `frameMs` (40), and `gap.minMs`/`gap.maxMs` (500/2000)
 between a title's repeating bursts. Placement and size follow the splash
@@ -2611,6 +2612,52 @@ library with the glitch, text, panels and wal colors, `hydrix-glitch-title` and
 `hydrix-launcher`). A user's own layouts read `hydrix.glitch.tools`, set while enabled: `frames`
 (renders a text's frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (glitches drawn
 pixels), `hyprlockPatch`, `titleSize`, `refHeight`, `rightRatio`, `bottomRatio`, `lockTitle`.
+
+**Windows.** Opening, by default (`openStyle = "border"`), glitches the window's border:
+`hydrix-glitch-title` draws the ring as Hyprland does (`getprop` `border_size`, `rounding`,
+`rounding_power`, `active_border_color`; the outer corners round by rounding + border), bursts
+it, and draws only what the glitch moves or adds, over the real border. The window opens with the
+session's own animation, nothing of it is captured or redrawn, and a window without a border is
+skipped. With `openStyle = "window"` and for focus, on `openwindow` and `activewindowv2` (socket2)
+it captures the window through Hyprland's `hyprland-toplevel-export-v1` and plays the menu's opening burst of
+that capture on an overlay layer surface over it, with an empty input
+region, so clicks reach the window at once. The capture has no border, rounding, opacity or blur
+behind it; to look like the window, it gets Hyprland's rounded corners (`decoration:rounding`,
+`rounding_power`), is drawn at the window's opacity (its rule through `getprop`, else
+`decoration:active_opacity`), and for a whole window (namespace `hydrix-glitch-window-whole`)
+the framework layer has Hyprland blur behind the overlay where it draws (`layerrule = blur`,
+`ignore_alpha 0.01`). Focus and border bursts (`hydrix-glitch-window`) draw only what the glitch
+changes over the window itself and get no blur.
+Ghosts and blocks take the window's border colors, the host's or its VM's (from the `[key] `
+title prefix). A whole window opening: the overlay fades in over the first half of the burst, and the window
+itself stays nearly transparent under it: the framework layer (`hydrix-generated.conf`) sets
+`fadeIn` to a cubic ease-in over the burst and `windowsIn` to `popin 100%`, both before the
+user's `animations`, which leave these two alone when they set `fade` or `windows`. If the
+service is down, windows still fade in. Focus plays a shorter, weaker burst (`focusFrames`,
+`focusStrength`) over the visible window and draws only the pixels the glitch changes, without
+scanlines and with ghosts cast only by opaque pixels, so a translucent window's background stays
+as it is. A burst's frames are rendered in parallel before it starts; the ticks only copy them. Only a change of window counts
+(Hyprland repeats `activewindowv2` on title changes, such as a terminal's spinner); focus a
+workspace switch brings is left out (windows are sliding, the indicator plays), and quick focus
+changes play once. Skipped: windows on a hidden workspace or
+below 32 px, a fifth burst at once, and captures Hyprland does not answer within 300 ms. A
+window ruled `no_screen_share` captures as Hyprland's "denied" picture, and with
+`ecosystem:enforce_permissions` Hyprland asks before the first capture.
+
+**Filling.** On `closewindow` the service compares the tiled windows on that workspace with
+where they sat (a layout it reads on every open, focus change, `movewindowv2` and
+`changefloatingmode`); the ones that moved or grew get the border burst (`fillStrength`) once
+they have arrived, `moveMs` later. It sets Hyprland's `windowsMove` animation to `moveMs`
+(`hyprctl keyword`, again after each `configreloaded`), so the space is taken back quickly;
+`moveMs = 0` leaves the config's own. The focus change a close brings is left to the fill.
+
+**Local settings.** `~/.config/hydrix/glitch.conf` (`$XDG_CONFIG_HOME`) overrides these at
+runtime, no rebuild: `key = value` lines, `#` comments. Keys: `launcher.strength`,
+`launcher.open_frames`, `launcher.close_frames` (read at every open), `windows.strength`,
+`windows.focus_strength`, `windows.focus_frames`, `windows.fill_strength`, `windows.move_ms`
+(read by `hydrix-glitch-title` whenever the file changes). What is switched on stays declared.
+With `localSettings` (default on) activation writes the file, every key commented at its
+declared value, when it does not exist; it is never overwritten.
 
 ---
 
