@@ -181,12 +181,18 @@ in {
       ''}
     '';
 
-    # Every menu entry loads the overlay after its own initrd when present.
-    # Unset, $hydrix_plymouth expands to nothing and the declared theme boots.
+    # Every menu entry loads the overlay after its own initrd when present,
+    # except entries booting with plymouth.enable=0 (the fallback mode): they
+    # get nothing from it. Unset, $hydrix_plymouth expands to nothing and the
+    # declared theme boots.
     boot.loader.grub.extraInstallCommands = lib.mkIf doPly ''
       for cfg in ${lib.concatMapStringsSep " " (b: "${b.path}/grub/grub.cfg") config.boot.loader.grub.mirroredBoots}; do
         [ -f "$cfg" ] || continue
-        ${pkgs.gnused}/bin/sed -i '/^  initrd .* \$hydrix_plymouth$/!s/^  initrd .*$/& $hydrix_plymouth/' "$cfg"
+        ${pkgs.gawk}/bin/awk '
+          /^  linux / { plain = index($0, " plymouth.enable=0") > 0 }
+          /^  initrd / && !plain && $0 !~ / \$hydrix_plymouth$/ { $0 = $0 " $hydrix_plymouth" }
+          { print }
+        ' "$cfg" > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
       done
     '';
 

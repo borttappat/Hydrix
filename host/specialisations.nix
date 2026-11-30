@@ -116,8 +116,23 @@ in {
         WARNING="VM isolation bypassed"
       '';
 
-      # Remove VFIO - release WiFi card
-      boot.kernelParams = lib.mkOverride 10 [ "quiet" "loglevel=3" ];
+      # Remove VFIO - release WiFi card. Not quiet: boot messages show on the
+      # console. plymouth.enable=0 keeps Plymouth off and keeps the shared wal
+      # overlay (/boot/hydrix/plymouth.cpio) off this entry's initrd line
+      # (theming/boot/runtime-colors.nix).
+      boot.kernelParams = lib.mkOverride 10 [ "loglevel=3" "plymouth.enable=0" ];
+
+      # Plain boot: nothing between the kernel and the login prompt that a
+      # theme or a runtime override can break. No Plymouth (its initrd theme,
+      # user patches to it, the boot-status forwarder), and only the declared,
+      # build-time GRUB and SDDM themes: nothing in this mode reads or rewrites
+      # the wal overrides in /boot/hydrix and /var/lib/hydrix-boot-theme.
+      hydrix.plymouth.enable = lib.mkOverride 10 false;
+      hydrix.grub.theme.followWal = lib.mkOverride 10 false;
+      hydrix.sddm.followWal = lib.mkOverride 10 false;
+      # Plymouth's module is what turns the systemd initrd on; keep the same
+      # stage 1 as the other modes without it.
+      boot.initrd.systemd.enable = lib.mkOverride 10 config.boot.initrd.systemd.enable;
       boot.kernelModules = lib.mkOverride 10 [];
       boot.blacklistedKernelModules = lib.mkOverride 10 [];
 
