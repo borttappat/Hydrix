@@ -193,7 +193,7 @@
     # clipboard with the host and every other VM.
     if ! ${pkgs.hyprland}/bin/hyprctl plugin list 2>/dev/null | grep -q '^Plugin hypr-clip-guard '; then
       echo "hypr-clip-guard is not loaded: not connecting $VM" >&2
-      ${pkgs.libnotify}/bin/notify-send -u critical "$KEY windows blocked" \
+      ${pkgs.libnotify}/bin/notify-send -a waypipe -u critical "$KEY windows blocked" \
         "hypr-clip-guard is not loaded, so $KEY gets no waypipe connection (no clipboard isolation)" 2>/dev/null || true
       exit 1
     fi
@@ -379,7 +379,7 @@
           # hydrix-log (history only) when shard already showed the start stages.
           _category=hydrix-host
           [[ "''${HYDRIX_NOTIFY_LOG_ONLY:-0}" == 1 ]] && _category=hydrix-log
-          ${pkgs.libnotify}/bin/notify-send -u normal --category="$_category" "$LABEL connected" \
+          ${pkgs.libnotify}/bin/notify-send -a waypipe -u normal --category="$_category" "$LABEL connected" \
             "waypipe tunnel live, WS''${VM_WS:-?} ready (CID $CID, port $PORT)" 2>/dev/null || true
         fi
       else
@@ -402,8 +402,8 @@
 
     log()    { echo "[hypr-ws-app] $*" >&2; }
     # Short summary (what the overlay shows), details in the body (the panel).
-    notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
-    err()    { ${pkgs.libnotify}/bin/notify-send -u critical "$1" "''${2:-}"; exit 1; }
+    notify() { ${pkgs.libnotify}/bin/notify-send -a hypr-ws-app -u normal "$1" "''${2:-}"; }
+    err()    { ${pkgs.libnotify}/bin/notify-send -a hypr-ws-app -u critical "$1" "''${2:-}"; exit 1; }
 
     [[ $# -lt 1 ]] && err "hypr-ws-app: no command" "Usage: hypr-ws-app <command> [args...]"
 
@@ -591,7 +591,7 @@
     readonly VM_REGISTRY="${VM_REGISTRY}"
     readonly ACTIVE_VMS_FILE="$HOME/.cache/hydrix/active-vms.json"
 
-    notify() { ${pkgs.libnotify}/bin/notify-send -u normal "$1" "''${2:-}"; }
+    notify() { ${pkgs.libnotify}/bin/notify-send -a vm-select -u normal "$1" "''${2:-}"; }
 
     # ── Get current workspace ──────────────────────────────────────────────
     WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j 2>/dev/null \
@@ -669,12 +669,14 @@
       && mv "$TMP" "$ACTIVE_VMS_FILE"
 
     # ── Ensure waypipe-connect is running for the selected VM ─────────────
+    SEL_LABEL=$(${pkgs.jq}/bin/jq -r --arg v "$SELECTED" \
+      'first(.[] | select(.vmName == $v) | .label) // $v' "${VM_REGISTRY}" 2>/dev/null || echo "$SELECTED")
     if ! pgrep -f "waypipe-connect ''${SELECTED}$" >/dev/null 2>&1; then
       setsid ${waypipeConnect}/bin/waypipe-connect "$SELECTED" \
         </dev/null >"/tmp/waypipe-connect-''${SELECTED}.log" 2>&1 &
-      notify "Switched to $SELECTED" "Connecting waypipe"
+      notify "Switched to $SEL_LABEL" "$SELECTED is the workspace's VM now, connecting waypipe"
     else
-      notify "Switched to $SELECTED"
+      notify "Switched to $SEL_LABEL" "$SELECTED is the workspace's VM now"
     fi
   '';
 

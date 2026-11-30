@@ -2562,6 +2562,9 @@ Hyprland stack (`hydrix.hyprland.enable`), so microVMs never run a daemon. `$mod
   (shard's start stages through `statusCommand`): a daemon may keep it in its history without
   showing it. `hydrix-host` is an ordinary host notification. VM notifications always carry
   `hydrix-vm-<vm>`, set by the relay, so a VM cannot claim either.
+  Toggles say their state in the summary (`Focus mode on: browsing`, `Mouse focus off`), and
+  every notification names its component with `-a` (`focus`, `vault`, `shard`, `waypipe`, ...),
+  which a notification history shows as its source.
 - **Another daemon:** `notifications.daemon = "none"` leaves swaync out entirely, for a daemon
   of your own on `org.freedesktop.Notifications` (VM notifications still arrive through the
   relay, which calls `notify-send` on the host).

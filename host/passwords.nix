@@ -74,7 +74,7 @@
       # wl-copy forks a server for the clipboard; detach it from the caller's pipes.
       printf '%s' "$val" | wl-copy --sensitive >/dev/null 2>&1
       sum=$(printf '%s' "$val" | sha256sum | cut -d' ' -f1)
-      notify-send -a vault -t 2000 "Vault" "$label copied (clears in ''${VAULT_CLEAR}s)" 2>/dev/null || true
+      notify-send -a vault -t 2000 "''${label^} copied" "Clears in ''${VAULT_CLEAR}s" 2>/dev/null || true
       # timeout: an unresponsive clipboard owner is not our wl-copy, so leave it alone.
       setsid -f bash -c 'sleep "$1"; cur=$(timeout 2 wl-paste -n 2>/dev/null | sha256sum | cut -d" " -f1)
         [ "$cur" = "$2" ] && wl-copy --clear' _ "$VAULT_CLEAR" "$sum" >/dev/null 2>&1
@@ -196,7 +196,7 @@
             fi
             ;;
           _rows) rows ;;
-          _note) notify-send -a vault -t 2000 Vault "$1" 2>/dev/null || true ;;
+          _note) notify-send -a vault -t 2000 "$1" 2>/dev/null || true ;;
           status) reply_ok "$(vault_call STATUS)" ;;
           unlock) ensure_unlocked ;;
           lock) reply_ok "$(vault_call LOCK)" ;;

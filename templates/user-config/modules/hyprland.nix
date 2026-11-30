@@ -277,10 +277,10 @@
     cur=$(${hyprlandPkg}/bin/hyprctl getoption input:follow_mouse -j | ${pkgs.jq}/bin/jq -r '.int')
     if [ "$cur" = "0" ]; then
       ${hyprlandPkg}/bin/hyprctl keyword input:follow_mouse 1
-      ${pkgs.libnotify}/bin/notify-send -t 1500 "Mouse focus: on"
+      ${pkgs.libnotify}/bin/notify-send -a mouse -t 1500 "Mouse focus on"
     else
       ${hyprlandPkg}/bin/hyprctl keyword input:follow_mouse 0
-      ${pkgs.libnotify}/bin/notify-send -t 1500 "Mouse focus: off"
+      ${pkgs.libnotify}/bin/notify-send -a mouse -t 1500 "Mouse focus off"
     fi
   '';
 
@@ -570,7 +570,7 @@
     sleep 0.1
     nohup ${startHypridle} >/dev/null 2>&1 &
     disown
-    ${pkgs.libnotify}/bin/notify-send -t 2000 "Lock timeout" "''${1}s"
+    ${pkgs.libnotify}/bin/notify-send -a lock -t 2000 "Lock timeout ''${1}s"
   '';
 
   hyprlandConf = pkgs.writeText "hyprland.conf" ''

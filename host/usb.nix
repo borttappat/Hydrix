@@ -274,7 +274,7 @@
               [ -z "$m" ] || die "$d is mounted ($(tr '\n' ' ' <<< "$m")), unmount it first"
             done
             sudo "$MODPROBE" -r uas usb_storage || die "could not unload usb_storage (still in use?)"
-            notify-send -a usb "Host USB storage blocked" "USB sticks are no longer read by the host." || true
+            notify-send -a usb "Host USB storage OFF" "USB sticks are no longer read by the host." || true
             echo "Host USB storage is blocked again."
             ;;
           *) die "usage: usb host on [-y] | off | status" ;;

@@ -141,6 +141,12 @@
   wofiLauncher = pkgs.writeShellScriptBin "wofi-launcher" ''
     set -euo pipefail
 
+    # A VM's display label (PENTEST) for notification headlines, else its name.
+    vm_label_of() {
+        ${pkgs.jq}/bin/jq -r --arg v "$1" 'first(.[] | select(.vmName == $v) | .label) // $v' \
+            /etc/hydrix/vm-registry.json 2>/dev/null || echo "$1"
+    }
+
     readonly MICROVM_SCRIPT="shard"
     readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
 
@@ -273,12 +279,12 @@
             --lines 1 < /dev/null) || true
 
         if [[ -z "$password" ]]; then
-            ${pkgs.libnotify}/bin/notify-send -t 3000 "MicroVM" "Unlock cancelled for ''${vm_name}"
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "Unlock cancelled: $(vm_label_of "$vm_name")" "''${vm_name} stays stopped"
             return 1
         fi
 
         if ! printf '%s' "$password" | sudo ${pkgs.cryptsetup}/bin/cryptsetup luksOpen --key-file=- "$luks_path" "$mapper_name"; then
-            ${pkgs.libnotify}/bin/notify-send -t 3000 -u critical "MicroVM" "Failed to unlock ''${vm_name} — wrong passphrase?"
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 -u critical "Unlock failed: $(vm_label_of "$vm_name")" "Wrong passphrase for ''${vm_name}?"
             return 1
         fi
 
@@ -315,7 +321,7 @@
         fi
 
         if [[ -z "$display_list" ]]; then
-            ${pkgs.libnotify}/bin/notify-send -t 3000 "VM" "No ''${vm_type} VMs available"
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "No ''${vm_type} VMs available" "None declared or built"
             return
         fi
 
@@ -333,14 +339,12 @@
         unlock_encrypted_volume "$selection" || return
 
         # History only (hydrix-log) when shard shows the start stages itself.
-        local label category=hydrix-host
-        label=$(${pkgs.jq}/bin/jq -r --arg v "$selection" \
-          'first(.[] | select(.vmName == $v) | .label) // $v' /etc/hydrix/vm-registry.json 2>/dev/null || true)
+        local category=hydrix-host
         if [[ -n "$(${pkgs.jq}/bin/jq -r '.statusCommand // empty' /etc/hydrix/host-config.json 2>/dev/null)" ]]; then
           category=hydrix-log
         fi
-        ${pkgs.libnotify}/bin/notify-send -t 2000 --category="$category" \
-          "Starting ''${label:-$selection} VM" "shard start ''${selection}" 2>/dev/null || true
+        ${pkgs.libnotify}/bin/notify-send -a launcher -t 2000 --category="$category" \
+          "Starting $(vm_label_of "$selection") VM" "shard start ''${selection}" 2>/dev/null || true
         "$MICROVM_SCRIPT" start "$selection" &
         disown 2>/dev/null || true
     }
@@ -384,9 +388,9 @@
                 disown 2>/dev/null || true
             fi
         else
-            # Fallback: VM runner not found — notify user
-            ${pkgs.libnotify}/bin/notify-send -t 4000 "VM" \
-                "''${selected}: could not read app list (VM built?)"
+            # Fallback: VM runner not found, notify user
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 4000 "No app list: $(vm_label_of "$selected")" \
+                "Could not read ''${selected}'s app list. Is the VM built?"
         fi
     }
 
@@ -432,6 +436,12 @@
   # Uses the same menu as wofi-launcher.
   vmLaunch = pkgs.writeShellScriptBin "vm-launch" ''
     set -euo pipefail
+
+    # A VM's display label (PENTEST) for notification headlines, else its name.
+    vm_label_of() {
+        ${pkgs.jq}/bin/jq -r --arg v "$1" 'first(.[] | select(.vmName == $v) | .label) // $v' \
+            /etc/hydrix/vm-registry.json 2>/dev/null || echo "$1"
+    }
 
     readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
 
@@ -526,7 +536,7 @@
 
         running_vms=$(get_running_display_vms)
         if [[ -z "$running_vms" ]]; then
-            ${pkgs.libnotify}/bin/notify-send -t 3000 "vm-launch" "No display VMs running"
+            ${pkgs.libnotify}/bin/notify-send -a vm-launch -t 3000 "No VMs running" "Start one first (shard -s <vm>)"
             exit 0
         fi
 
@@ -553,8 +563,8 @@
             fi
             disown 2>/dev/null || true
         else
-            ${pkgs.libnotify}/bin/notify-send -t 4000 "vm-launch" \
-                "''${selected_vm}: could not read app list (VM built?)"
+            ${pkgs.libnotify}/bin/notify-send -a vm-launch -t 4000 "No app list: $(vm_label_of "$selected_vm")" \
+                "Could not read ''${selected_vm}'s app list. Is the VM built?"
         fi
     }
 

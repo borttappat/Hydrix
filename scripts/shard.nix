@@ -1770,10 +1770,10 @@
 
           # Desktop notification, waypipe mode includes workspace hint
           if [[ "$_waypipe_started" -eq 1 ]]; then
-              notify-send -u normal "$(ready_category)" "''${label} VM ready" \
+              notify-send -a shard -u normal "$(ready_category)" "''${label} VM ready" \
                   "''${vm_name} started, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
           else
-              notify-send "$(ready_category)" "''${label} VM ready" "''${vm_name} started" 2>/dev/null || true
+              notify-send -a shard "$(ready_category)" "''${label} VM ready" "''${vm_name} started" 2>/dev/null || true
           fi
 
           # Register task slots as the active VM of their base profile's workspace
@@ -2040,10 +2040,10 @@
 
           # Desktop notification
           if [[ "$_waypipe_started" -eq 1 ]]; then
-              notify-send -u normal "$(ready_category)" "''${label} VM ready" \
+              notify-send -a shard -u normal "$(ready_category)" "''${label} VM ready" \
                   "''${vm_name} restarted, WS''${vm_ws} apps available (Mod+Return)" 2>/dev/null || true
           else
-              notify-send "$(ready_category)" "''${label} VM ready" "''${vm_name} restarted" 2>/dev/null || true
+              notify-send -a shard "$(ready_category)" "''${label} VM ready" "''${vm_name} restarted" 2>/dev/null || true
           fi
       }
 

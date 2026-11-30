@@ -318,7 +318,7 @@
         else
           ${pkgs.hyprland}/bin/hyprctl keyword decoration:screen_shader "$SHADER_FILE" >/dev/null 2>&1
         fi
-        ${pkgs.libnotify}/bin/notify-send "Vibrancy" "Saturation: $NEW%" --urgency=low
+        ${pkgs.libnotify}/bin/notify-send -a vibrancy "Vibrancy $NEW%" "Window saturation" --urgency=low
   '';
 
   hyprVmBorders = pkgs.writeShellScriptBin "hypr-vm-borders" ''
@@ -450,14 +450,14 @@
     ALREADY=$(printf '%s' "$RESP" | ${pkgs.jq}/bin/jq -r '.alreadyArmed // false')
 
     if [ "$ARMED" != "true" ]; then
-      ${pkgs.libnotify}/bin/notify-send "Clipboard bridge" \
-        "Nothing to bridge - copy something in a VM window first" --urgency=low --expire-time=4000
+      ${pkgs.libnotify}/bin/notify-send -a clipboard "Nothing to bridge" \
+        "Copy something in a VM window first" --urgency=low --expire-time=4000
     elif [ "$ALREADY" = "true" ]; then
-      ${pkgs.libnotify}/bin/notify-send "Clipboard bridge" \
-        "Already armed from '$GROUP' - timer refreshed" --urgency=normal --expire-time=4000
+      ${pkgs.libnotify}/bin/notify-send -a clipboard "Bridge refreshed: $GROUP" \
+        "Already armed from '$GROUP', timer restarted" --urgency=normal --expire-time=4000
     else
-      ${pkgs.libnotify}/bin/notify-send "Clipboard bridge" \
-        "Armed from '$GROUP' - paste once in another VM within 20s" --urgency=normal --expire-time=4000
+      ${pkgs.libnotify}/bin/notify-send -a clipboard "Bridge armed: $GROUP" \
+        "Paste once in another VM within 20s" --urgency=normal --expire-time=4000
     fi
   '';
 

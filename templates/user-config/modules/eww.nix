@@ -201,7 +201,7 @@
       resp=$(printf 'VPNSET\n%s %s\n' "$action" "$vm" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
       if ! jq -e '.ok' <<< "$resp" >/dev/null 2>&1; then
         err=$(jq -r '.error // "no response from router"' <<< "''${resp:-null}" 2>/dev/null)
-        notify-send -u critical "VPN" "Failed to turn VPN $action for $vm: $err"
+        notify-send -a vpn -u critical "VPN $action failed: $vm" "$err"
       fi
       eww --no-daemonize update router_stats="$(eww-router-stats)" wg_nodes="$(eww-wg-status)"
     '';
