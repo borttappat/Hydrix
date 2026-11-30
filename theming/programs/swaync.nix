@@ -226,6 +226,10 @@ in {
       package
       pkgs.libnotify
       swayncApplyColors
+      # The notification panel; with hydrix.glitch the same command lists the history.
+      (pkgs.writeShellScriptBin "hydrix-notify-panel" ''
+        exec ${client} --skip-wait --toggle-panel
+      '')
     ];
 
     home-manager.users.${username} = {lib, ...}: {

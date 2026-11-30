@@ -1,0 +1,16 @@
+[package]
+name = "hydrix-glitch-title"
+version = "0.1.0"
+edition = "2021"
+description = "Glitched workspace name overlay for Hyprland, in the Plymouth title's style"
+license = "MIT"
+
+[dependencies]
+ab_glyph.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+hydrix-ui.workspace = true
+serde_json.workspace = true
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+zbus = "5"

@@ -1,0 +1,699 @@
+//! hydrix-glitch-title: shows the focused workspace's name (and its VM, from the
+//! registry) for a moment after each switch, glitched like the Plymouth title
+//! and in the same place, then fades it out. Once per login it shows a startup
+//! text instead.
+//!
+//! A layer-shell surface on the overlay layer with an empty input region, so
+//! it draws over everything and every click goes through. Switches are
+//! debounced: a run of quick switches plays once, for where it ends up.
+//!
+//! `hydrix-glitch-title say [--top] TEXT` shows TEXT the same way, through the
+//! running service's socket in XDG_RUNTIME_DIR (one message per line). Two
+//! places: bottom right where the splash title sits (workspace names, host
+//! messages) and, with --top, the top right corner below the bar (VM
+//! notifications), each with its own queue, so both can show at once. A
+//! workspace switch takes over the bottom at once, its queue carries on after.
+//! Everything shows in capitals, cut to fit the screen.
+//!
+//! `hydrix-glitch-title frames ...` writes a title and its burst as PNGs for
+//! screens that play them themselves (SDDM, hyprlock); see frames.rs.
+//!
+//! With --notifications it is also the session's notification daemon (notify.rs):
+//! host notifications show bottom right, VM ones top right, all kept in a history
+//! that `hydrix-glitch-title notify ...` (`hydrix-notify`) lists.
+
+mod frames;
+mod notify;
+
+use std::{
+    collections::VecDeque,
+    env, fs,
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    time::Duration,
+};
+
+use ab_glyph::FontVec;
+use hydrix_ui::{
+    glitch::{self, parse_hex, Colors, Rgb},
+    hypr::{self, active_workspace},
+    output,
+    wal::Palette,
+};
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState, Region},
+    delegate_compositor, delegate_layer, delegate_output, delegate_registry, delegate_shm,
+    output::{OutputHandler, OutputState},
+    reexports::{
+        calloop::{
+            channel,
+            timer::{TimeoutAction, Timer},
+            EventLoop, LoopHandle, RegistrationToken,
+        },
+        calloop_wayland_source::WaylandSource,
+    },
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    shell::{
+        wlr_layer::{
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+            LayerSurfaceConfigure,
+        },
+        WaylandSurface,
+    },
+    shm::{slot::SlotPool, Shm, ShmHandler},
+};
+use wayland_client::{
+    delegate_noop,
+    globals::registry_queue_init,
+    protocol::{wl_output, wl_shm, wl_surface},
+    Connection, QueueHandle,
+};
+use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
+
+const TICK_MS: u64 = 20; // 50 per second, the splash's refresh rate
+const NAMESPACE: &str = "hydrix-glitch-title";
+const MAX_CHARS: usize = 64; // longer messages are cut
+const MAX_QUEUED: usize = 16; // further messages are dropped until it drains
+
+enum Msg {
+    Switch,
+    Say(Slot, String),
+    Notify(notify::Notification),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Bottom = 0,
+    Top = 1,
+}
+
+const SLOTS: [Slot; 2] = [Slot::Bottom, Slot::Top];
+
+struct Config {
+    font: FontVec,
+    title_ratio: f32,  // text height / output height
+    bottom_ratio: f32, // gap below the text / output height
+    right_ratio: f32,  // gap right of the text / output height
+    kerning_em: f32,
+    frames: usize,
+    hold_ticks: u32, // ticks per glitch frame
+    show_ms: u64,
+    fade_ms: u64,
+    glitch_out: bool, // everything glitches out while it fades
+    debounce_ms: u64,
+    startup_text: String,
+    vm_registry: PathBuf, // /etc/hydrix/vm-registry.json: VM workspaces show the VM
+    border_cmd: Option<PathBuf>, // prints "<first> <base>" border colors, for a VM given as $1
+    notifications: bool,  // be the notification daemon
+    notify_scale: f32,    // notification text size, relative to workspace names
+    notify_show_ms: u64,  // how long a notification stays clean
+    defaults: [Rgb; 5], // text, split, split2, block, block2
+}
+
+struct Overlay {
+    layer: LayerSurface,
+    viewport: WpViewport,
+    w: u32,
+    h: u32,
+    burst: Vec<Vec<u8>>,
+    clean: Vec<u8>,
+    tick: u32,
+    show_ticks: u32,
+    configured: bool,
+    timer: Option<RegistrationToken>,
+}
+
+/// One queued display: its text, size (relative to workspace names), how long
+/// it stays clean, and the VM it is about (its glitch takes that VM's border
+/// colors; None: the host's).
+struct Item {
+    text: String,
+    size: f32,
+    show_ms: u64,
+    vm: Option<String>,
+}
+
+struct App {
+    cfg: Config,
+    registry: RegistryState,
+    outputs: OutputState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
+    viewporter: WpViewporter,
+    shm: Shm,
+    pool: SlotPool,
+    qh: QueueHandle<App>,
+    handle: LoopHandle<'static, App>,
+    overlays: [Option<Overlay>; 2], // by Slot
+    debounce: Option<RegistrationToken>,
+    queues: [VecDeque<Item>; 2],
+}
+
+fn main() {
+    let argv: Vec<String> = env::args().collect();
+    if argv.get(1).map(String::as_str) == Some("say") {
+        let (slot, words) = match argv.get(2).map(String::as_str) {
+            Some("--top") => ("top", &argv[3..]),
+            _ => ("bottom", &argv[2..]),
+        };
+        std::process::exit(say(slot, &words.join(" ")));
+    }
+    if argv.get(1).map(String::as_str) == Some("frames") {
+        std::process::exit(frames::cli(&argv[2..]));
+    }
+    if argv.get(1).map(String::as_str) == Some("frames-raw") {
+        std::process::exit(frames::cli_raw(&argv[2..]));
+    }
+    if argv.get(1).map(String::as_str) == Some("notify") {
+        std::process::exit(notify::cli(&argv[2..]));
+    }
+
+    let cfg = parse_args().unwrap_or_else(|e| {
+        eprintln!("hydrix-glitch-title: {e}");
+        std::process::exit(2);
+    });
+
+    let conn = Connection::connect_to_env().expect("no Wayland display");
+    let (globals, mut queue) = registry_queue_init(&conn).expect("registry");
+    let qh = queue.handle();
+    let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("event loop");
+
+    let shm = Shm::bind(&globals, &qh).expect("wl_shm");
+    let mut app = App {
+        cfg,
+        registry: RegistryState::new(&globals),
+        outputs: OutputState::new(&globals, &qh),
+        compositor: CompositorState::bind(&globals, &qh).expect("wl_compositor"),
+        layer_shell: LayerShell::bind(&globals, &qh).expect("layer shell"),
+        viewporter: globals.bind(&qh, 1..=1, ()).expect("wp_viewporter"),
+        pool: SlotPool::new(1 << 20, &shm).expect("shm pool"),
+        shm,
+        qh: qh.clone(),
+        handle: event_loop.handle(),
+        overlays: [None, None],
+        debounce: None,
+        queues: [VecDeque::new(), VecDeque::new()],
+    };
+    // Output names and sizes (xdg-output) arrive over the first roundtrips.
+    queue.roundtrip(&mut app).expect("roundtrip");
+    queue.roundtrip(&mut app).expect("roundtrip");
+
+    WaylandSource::new(conn, queue).insert(event_loop.handle()).expect("wayland source");
+
+    let (tx, rx) = channel::channel::<Msg>();
+    event_loop
+        .handle()
+        .insert_source(rx, |ev, _, app: &mut App| match ev {
+            channel::Event::Msg(Msg::Switch) => app.schedule(),
+            channel::Event::Msg(Msg::Say(slot, text)) => {
+                let show_ms = app.cfg.show_ms;
+                app.say(slot, Item { text, size: 1.0, show_ms, vm: None })
+            }
+            channel::Event::Msg(Msg::Notify(n)) => app.notification(n),
+            channel::Event::Closed => {}
+        })
+        .expect("channel");
+
+    if app.cfg.notifications {
+        notify::reset(app.cfg.notify_scale);
+        let notify_tx = tx.clone();
+        std::thread::spawn(move || {
+            let (stx, srx) = std::sync::mpsc::channel();
+            // Kept for the thread's life: dropping it releases the bus name.
+            let _conn = match notify::serve(stx) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("not serving notifications: {e}");
+                    return;
+                }
+            };
+            for n in srx {
+                if notify_tx.send(Msg::Notify(n)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    let sock = control_socket().expect("XDG_RUNTIME_DIR is not set");
+    let _ = fs::remove_file(&sock);
+    let listener = UnixListener::bind(&sock).expect("control socket");
+    let say_tx = tx.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().map_while(Result::ok) {
+            let _ = conn.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut buf = String::new();
+            let _ = conn.take(4096).read_to_string(&mut buf);
+            for line in buf.lines() {
+                let (slot, rest) = match line.split_once(' ') {
+                    Some(("top", rest)) => (Slot::Top, rest),
+                    Some(("bottom", rest)) => (Slot::Bottom, rest),
+                    _ => (Slot::Bottom, line),
+                };
+                let Some(text) = clean(rest) else { continue };
+                if say_tx.send(Msg::Say(slot, text)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    let events = hypr::socket(".socket2.sock").expect("Hyprland socket not found");
+    std::thread::spawn(move || {
+        let Ok(stream) = UnixStream::connect(&events) else { std::process::exit(1) };
+        for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            if line.starts_with("workspacev2>>") || line.starts_with("focusedmonv2>>") {
+                if tx.send(Msg::Switch).is_err() {
+                    break;
+                }
+            }
+        }
+        // Hyprland went away: exit, so the session's next instance starts clean.
+        std::process::exit(1);
+    });
+
+    // Once per login: XDG_RUNTIME_DIR lives exactly as long as the session.
+    if let Some(dir) = env::var_os("XDG_RUNTIME_DIR") {
+        let marker = PathBuf::from(dir).join("hydrix-glitch-title.started");
+        if !marker.exists() && fs::write(&marker, b"").is_ok() {
+            let text = app.cfg.startup_text.clone();
+            let monitor = active_workspace().map(|(_, m)| m);
+            let item = Item { text, size: 1.0, show_ms: app.cfg.show_ms, vm: None };
+            app.show(Slot::Bottom, item, monitor.as_deref());
+        }
+    }
+
+    loop {
+        event_loop.dispatch(None, &mut app).expect("dispatch");
+    }
+}
+
+impl App {
+    /// Restarts the debounce; the name is looked up only once switching stops.
+    fn schedule(&mut self) {
+        if let Some(t) = self.debounce.take() {
+            self.handle.remove(t);
+        }
+        let timer = Timer::from_duration(Duration::from_millis(self.cfg.debounce_ms));
+        self.debounce = self
+            .handle
+            .insert_source(timer, |_, _, app| {
+                app.debounce = None;
+                if let Some((name, monitor)) = active_workspace() {
+                    let (text, vm) = workspace_text(&app.cfg.vm_registry, &name);
+                    let item = Item { text, size: 1.0, show_ms: app.cfg.show_ms, vm };
+                    app.show(Slot::Bottom, item, Some(&monitor));
+                }
+                TimeoutAction::Drop
+            })
+            .ok();
+    }
+
+    /// Plays now when that place is idle, otherwise after what is showing and
+    /// already queued there.
+    fn say(&mut self, slot: Slot, item: Item) {
+        let idle = self.overlays[slot as usize].is_none() && (slot == Slot::Top || self.debounce.is_none());
+        if idle {
+            self.show(slot, item, active_workspace().map(|(_, m)| m).as_deref());
+        } else if self.queues[slot as usize].len() < MAX_QUEUED {
+            self.queues[slot as usize].push_back(item);
+        }
+    }
+
+    fn next(&mut self, slot: Slot) {
+        if let Some(item) = self.queues[slot as usize].pop_front() {
+            self.say(slot, item);
+        }
+    }
+
+    /// Kept in the history always; shown unless muted or log-only: VM ones top right.
+    fn notification(&mut self, n: notify::Notification) {
+        notify::record(&n);
+        if notify::muted() || n.log_only() {
+            return;
+        }
+        let Some(text) = clean(&n.headline()) else { return };
+        let slot = if n.from_vm() { Slot::Top } else { Slot::Bottom };
+        let vm = n.category.strip_prefix("hydrix-vm-").map(str::to_string);
+        let item = Item { text, size: notify::size(self.cfg.notify_scale), show_ms: self.cfg.notify_show_ms, vm };
+        self.say(slot, item);
+    }
+
+    fn hide(&mut self, slot: Slot) {
+        if let Some(o) = self.overlays[slot as usize].take() {
+            if let Some(t) = o.timer {
+                self.handle.remove(t);
+            }
+            o.viewport.destroy();
+        }
+    }
+
+    fn show(&mut self, slot: Slot, item: Item, monitor: Option<&str>) {
+        self.hide(slot);
+        let size = item.size;
+        let show_ticks = (item.show_ms / TICK_MS) as u32;
+        let text = item.text.trim().to_uppercase();
+        if text.is_empty() {
+            return;
+        }
+        let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor) else { return };
+        let c = self.colors(item.vm.as_deref());
+        let ph = phys_h as f32;
+        let edge = ph * self.cfg.right_ratio;
+
+        // Shrunk when a long text would not fit: frames are the text plus
+        // torn-band padding, and they keep the same gap to the left edge.
+        let mut height = (ph * self.cfg.title_ratio * size).round().max(1.0);
+        let mut title = glitch::render_text(&self.cfg.font, &text, height, self.cfg.kerning_em, c.text);
+        let room = (phys_w as f32 - 2.0 * edge) / (1.0 + 2.0 * (glitch::TEAR + glitch::SPLIT));
+        if title.w as f32 > room {
+            height = (height * room / title.w as f32).floor().max(1.0);
+            title = glitch::render_text(&self.cfg.font, &text, height, self.cfg.kerning_em, c.text);
+        }
+        let pad = glitch::pad_for(title.w);
+        let clean = glitch::padded(&title);
+        let burst: Vec<_> = glitch::burst(&title, self.cfg.frames, &c).iter().map(|f| f.to_argb()).collect();
+        let (w, h) = (clean.w as u32, clean.h as u32);
+
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some(NAMESPACE), Some(&output));
+        let logical = |px: f32| (px / scale).round() as i32;
+        let right = logical(edge - pad as f32);
+        let gap = logical(ph * self.cfg.bottom_ratio);
+        layer.set_size(logical(w as f32).max(1) as u32, logical(h as f32).max(1) as u32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        match slot {
+            // Where the splash title sits, measured from the screen edge.
+            Slot::Bottom => {
+                layer.set_anchor(Anchor::BOTTOM | Anchor::RIGHT);
+                layer.set_margin(0, right, gap, 0);
+                layer.set_exclusive_zone(-1);
+            }
+            // Below the bar: exclusive zone 0 keeps clear of other surfaces' zones.
+            Slot::Top => {
+                layer.set_anchor(Anchor::TOP | Anchor::RIGHT);
+                layer.set_margin(gap, right, 0, 0);
+                layer.set_exclusive_zone(0);
+            }
+        }
+        if let Ok(empty) = Region::new(&self.compositor) {
+            layer.wl_surface().set_input_region(Some(empty.wl_region()));
+        }
+        let viewport = self.viewporter.get_viewport(layer.wl_surface(), &self.qh, ());
+        viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
+        layer.commit();
+
+        self.overlays[slot as usize] = Some(Overlay { layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, configured: false, timer: None });
+    }
+
+    /// wal's colors while a wal scheme is active, the declared ones otherwise.
+    /// With --border-cmd the ghosts and blocks take the border gradient's two
+    /// stops instead, the host's or `vm`'s, as its windows show them (hydrix-focus
+    /// included); the text keeps the host color.
+    fn colors(&self, vm: Option<&str>) -> Colors {
+        let d = self.cfg.defaults;
+        let mut c = Colors { text: d[0], split: d[1], split2: d[2], block: d[3], block2: d[4] };
+        if let Some(wal) = Palette::load(true) {
+            let slot = |n: &str| wal.get(n);
+            if let (Some(t), Some(s), Some(s2), Some(b)) = (slot("color1"), slot("color4"), slot("color3"), slot("color2")) {
+                c = Colors { text: t, split: s, split2: s2, block: b, block2: s };
+            }
+        }
+        if let Some((first, base)) = self.border_colors(vm) {
+            c.split = first;
+            c.block = first;
+            c.split2 = base;
+            c.block2 = base;
+        }
+        c
+    }
+
+    fn border_colors(&self, vm: Option<&str>) -> Option<(Rgb, Rgb)> {
+        let cmd = self.cfg.border_cmd.as_ref()?;
+        let mut command = std::process::Command::new(cmd);
+        if let Some(vm) = vm {
+            // A registry key or label, from the host relay's category or the registry.
+            if vm.is_empty() || vm.len() > 64 || !vm.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                return None;
+            }
+            command.arg(vm);
+        }
+        let out = command.stderr(std::process::Stdio::null()).output().ok()?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        let mut it = text.split_whitespace().map(|s| s.get(..6).and_then(|h| parse_hex(&format!("#{h}"))));
+        Some((it.next()??, it.next()??))
+    }
+
+    /// One tick of burst, hold, fade; false once the sequence is over. With
+    /// --glitch-out the fade plays the burst backwards (faintest frame first,
+    /// the strongest as it vanishes), lasting at least the burst.
+    fn step(&mut self, slot: Slot) -> bool {
+        let cfg = &self.cfg;
+        let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
+        let Some(o) = self.overlays[slot as usize].as_mut() else { return false };
+        let mut fade_ticks = ((cfg.fade_ms / TICK_MS) as u32).max(1);
+        if cfg.glitch_out {
+            fade_ticks = fade_ticks.max(burst_ticks);
+        }
+        let show_ticks = o.show_ticks;
+        let t = o.tick;
+        o.tick += 1;
+
+        let (src, alpha) = if t < burst_ticks {
+            (&o.burst[(t / cfg.hold_ticks) as usize], 1.0)
+        } else if t < burst_ticks + show_ticks {
+            (&o.clean, 1.0)
+        } else if t < burst_ticks + show_ticks + fade_ticks {
+            let f = t - burst_ticks - show_ticks;
+            let alpha = 1.0 - (f + 1) as f32 / fade_ticks as f32;
+            let n = o.burst.len();
+            if cfg.glitch_out && n > 0 {
+                let i = ((f * n as u32) / fade_ticks) as usize;
+                (&o.burst[n - 1 - i.min(n - 1)], alpha)
+            } else {
+                (&o.clean, alpha)
+            }
+        } else {
+            return false;
+        };
+
+        let (w, h) = (o.w as i32, o.h as i32);
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return true };
+        // The pool rounds slots up, so the canvas can be longer than the frame.
+        let canvas = &mut canvas[..src.len()];
+        if alpha >= 1.0 {
+            canvas.copy_from_slice(src);
+        } else {
+            let a = (alpha.max(0.0) * 256.0) as u32;
+            for (d, s) in canvas.iter_mut().zip(src) {
+                *d = ((*s as u32 * a) >> 8) as u8;
+            }
+        }
+        let surface = o.layer.wl_surface();
+        if buffer.attach_to(surface).is_err() {
+            return true;
+        }
+        surface.damage_buffer(0, 0, w, h);
+        surface.commit();
+        true
+    }
+
+    fn start_animation(&mut self, slot: Slot) {
+        let timer = Timer::immediate();
+        let token = self
+            .handle
+            .insert_source(timer, move |_, _, app| {
+                if app.step(slot) {
+                    TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                } else {
+                    if let Some(o) = app.overlays[slot as usize].as_mut() {
+                        o.timer = None;
+                    }
+                    app.hide(slot);
+                    app.next(slot);
+                    TimeoutAction::Drop
+                }
+            })
+            .ok();
+        if let Some(o) = self.overlays[slot as usize].as_mut() {
+            o.timer = token;
+        }
+    }
+
+    fn slot_of(&self, layer: &LayerSurface) -> Option<Slot> {
+        SLOTS.into_iter().find(|s| self.overlays[*s as usize].as_ref().is_some_and(|o| o.layer == *layer))
+    }
+}
+
+/// `say`: hands the text to the running service, every line for `slot`
+/// ("top" or "bottom"). 0 on success.
+fn say(slot: &str, text: &str) -> i32 {
+    let Some(path) = control_socket() else {
+        eprintln!("hydrix-glitch-title: XDG_RUNTIME_DIR is not set");
+        return 1;
+    };
+    let msg: String = text.lines().map(|l| format!("{slot} {l}\n")).collect();
+    match UnixStream::connect(&path).and_then(|mut s| s.write_all(msg.as_bytes())) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("hydrix-glitch-title: {}: {e} (is the service running?)", path.display());
+            1
+        }
+    }
+}
+
+fn control_socket() -> Option<PathBuf> {
+    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hydrix-glitch-title.sock"))
+}
+
+/// One display line: control characters dropped, trimmed, at most MAX_CHARS.
+fn clean(line: &str) -> Option<String> {
+    let text: String = line.chars().filter(|c| !c.is_control()).collect();
+    let text: String = text.trim().chars().take(MAX_CHARS).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// "3 BROWSING" and its registry key for a VM's workspace, the plain name
+/// otherwise. Several VMs can share one (task slots follow their profile): a
+/// graphical one wins, then the shortest registry key, which is the base profile.
+fn workspace_text(registry: &PathBuf, name: &str) -> (String, Option<String>) {
+    let plain = (name.to_string(), None);
+    let Ok(ws) = name.parse::<i64>() else { return plain };
+    let Some(reg) = fs::read_to_string(registry).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else {
+        return plain;
+    };
+    let Some((key, v)) = reg
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| v["workspace"].as_i64() == Some(ws))
+        .min_by_key(|(k, v)| (!v["hasDisplay"].as_bool().unwrap_or(false), k.len()))
+    else {
+        return plain;
+    };
+    let label = v["label"].as_str().map(str::to_string).unwrap_or_else(|| key.to_uppercase());
+    (format!("{name} {label}"), Some(key.clone()))
+}
+
+fn parse_args() -> Result<Config, String> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let path = args
+        .iter()
+        .position(|a| a == "--font")
+        .and_then(|i| args.get(i + 1))
+        .ok_or("--font is required")?;
+    let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let font = FontVec::try_from_vec(bytes).map_err(|e| format!("{path}: {e}"))?;
+
+    let mut a = args.iter().cloned();
+    let mut cfg = Config {
+        font,
+        title_ratio: 0.0956,
+        bottom_ratio: 0.01,
+        right_ratio: 0.03,
+        kerning_em: 0.035,
+        frames: 6,
+        hold_ticks: 2,
+        show_ms: 1000,
+        fade_ms: 400,
+        glitch_out: false,
+        debounce_ms: 250,
+        startup_text: "HYDRIX INIT COMPLETE".into(),
+        vm_registry: PathBuf::from("/etc/hydrix/vm-registry.json"),
+        border_cmd: None,
+        notifications: false,
+        notify_scale: 1.0,
+        notify_show_ms: 2000,
+        defaults: [[0.02, 0.69, 0.35], [0.0, 0.98, 0.49], [0.01, 0.84, 0.42], [0.0, 1.0, 0.5], [0.0, 0.98, 0.49]],
+    };
+    while let Some(flag) = a.next() {
+        let mut val = || a.next().ok_or(format!("{flag} needs a value"));
+        let num = |s: String| s.parse::<f32>().map_err(|e| format!("{flag}: {e}"));
+        match flag.as_str() {
+            "--font" => drop(val()?),
+            "--title-ratio" => cfg.title_ratio = num(val()?)?,
+            "--bottom-ratio" => cfg.bottom_ratio = num(val()?)?,
+            "--right-ratio" => cfg.right_ratio = num(val()?)?,
+            "--kerning-em" => cfg.kerning_em = num(val()?)?,
+            "--frames" => cfg.frames = num(val()?)?.max(1.0) as usize,
+            "--frame-ticks" => cfg.hold_ticks = num(val()?)?.max(1.0) as u32,
+            "--show-ms" => cfg.show_ms = num(val()?)? as u64,
+            "--fade-ms" => cfg.fade_ms = num(val()?)? as u64,
+            "--debounce-ms" => cfg.debounce_ms = num(val()?)? as u64,
+            "--startup-text" => cfg.startup_text = val()?,
+            "--vm-registry" => cfg.vm_registry = PathBuf::from(val()?),
+            "--border-cmd" => cfg.border_cmd = Some(PathBuf::from(val()?)),
+            "--notifications" => cfg.notifications = true,
+            "--glitch-out" => cfg.glitch_out = true,
+            "--notify-show-ms" => cfg.notify_show_ms = num(val()?)? as u64,
+            "--notify-scale" => cfg.notify_scale = num(val()?)?.clamp(notify::SIZE_MIN, notify::SIZE_MAX),
+            "--colors" => {
+                // text,split,split2,block,block2
+                let v: Vec<_> = val()?.split(',').map(parse_hex).collect::<Option<_>>().ok_or("--colors: five #rrggbb")?;
+                cfg.defaults = v.try_into().map_err(|_| "--colors: five #rrggbb")?;
+            }
+            _ => return Err(format!("unknown argument {flag}")),
+        }
+    }
+    Ok(cfg)
+}
+
+impl CompositorHandler for App {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+}
+
+impl OutputHandler for App {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        SLOTS.into_iter().for_each(|s| self.hide(s));
+    }
+}
+
+impl LayerShellHandler for App {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if let Some(slot) = self.slot_of(layer) {
+            self.hide(slot);
+            self.next(slot);
+        }
+    }
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, _: LayerSurfaceConfigure, _: u32) {
+        let Some(slot) = self.slot_of(layer) else { return };
+        let Some(o) = self.overlays[slot as usize].as_mut() else { return };
+        if o.configured {
+            return;
+        }
+        o.configured = true;
+        self.start_animation(slot);
+    }
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+impl ProvidesRegistryState for App {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+    registry_handlers![OutputState];
+}
+
+delegate_compositor!(App);
+delegate_output!(App);
+delegate_shm!(App);
+delegate_layer!(App);
+delegate_registry!(App);
+delegate_noop!(App: WpViewporter);
+delegate_noop!(App: WpViewport);

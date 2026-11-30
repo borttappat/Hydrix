@@ -1,0 +1,40 @@
+//! Hyprland's sockets.
+
+use std::{
+    env, fs,
+    io::{Read, Write},
+    os::unix::net::UnixStream,
+    path::PathBuf,
+};
+
+/// The focused workspace's name and its monitor.
+pub fn active_workspace() -> Option<(String, String)> {
+    let v = request("j/activeworkspace")?;
+    Some((v["name"].as_str()?.to_string(), v["monitor"].as_str()?.to_string()))
+}
+
+/// One request on the command socket, answered as JSON.
+pub fn request(cmd: &str) -> Option<serde_json::Value> {
+    let mut s = UnixStream::connect(socket(".socket.sock")?).ok()?;
+    s.write_all(cmd.as_bytes()).ok()?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).ok()?;
+    serde_json::from_str(&out).ok()
+}
+
+/// The instance from HYPRLAND_INSTANCE_SIGNATURE, else the newest one.
+pub fn socket(name: &str) -> Option<PathBuf> {
+    let base = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hypr");
+    if let Some(sig) = env::var_os("HYPRLAND_INSTANCE_SIGNATURE") {
+        let p = base.join(sig).join(name);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    fs::read_dir(&base)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path().join(name))
+        .filter(|p| p.exists())
+        .max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
+}

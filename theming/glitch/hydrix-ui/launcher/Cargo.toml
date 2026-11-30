@@ -1,0 +1,14 @@
+[package]
+name = "hydrix-launcher"
+version = "0.1.0"
+edition = "2021"
+description = "Text-only launcher and dmenu for Hyprland that glitches in like the Plymouth title"
+license = "MIT"
+
+[dependencies]
+ab_glyph.workspace = true
+hydrix-ui.workspace = true
+serde_json.workspace = true
+smithay-client-toolkit = { workspace = true, features = ["xkbcommon"] }
+wayland-client.workspace = true
+wayland-protocols.workspace = true

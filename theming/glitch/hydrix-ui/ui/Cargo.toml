@@ -1,0 +1,12 @@
+[package]
+name = "hydrix-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Shared drawing for the Hydrix desktop programs: the glitch, text, panels, colors"
+license = "MIT"
+
+[dependencies]
+ab_glyph.workspace = true
+serde_json.workspace = true
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true

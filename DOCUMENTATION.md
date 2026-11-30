@@ -2582,6 +2582,38 @@ toggles, so it must never carry hand edits.
 
 ---
 
+## Glitch
+
+`hydrix.glitch` (`theming/glitch/`, options in `theming/glitch/options.nix`) is one look across
+the system: titles burst like a corrupted signal, ghosts split sideways, bands tear, blocks
+corrupt, scanlines fade. On by default. `hydrix.glitch.enable = false` leaves every part of it
+out of the system: plain Plymouth, SDDM and hyprlock, wofi as the menu, swaync for
+notifications, no Rust build. Each surface has its own `enable`, following the master switch:
+
+| Surface | Option | What it does |
+|---|---|---|
+| Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, `plymouth-glitch.py`), wal colors after each colorscheme change |
+| Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors |
+| Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
+| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch-say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
+| Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-notify`; off: swaync, summaries still reach the indicator |
+| Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
+
+One burst for all of them: `frames` (6), `frameMs` (40), and `gap.minMs`/`gap.maxMs` (500/2000)
+between a title's repeating bursts. Placement and size follow the splash
+(`hydrix.plymouth.fontSize`, `titleScale`, `messageMargin`), so a desktop burst lands where the
+splash title was. Colors: text in wal `color1`; ghosts and blocks in the window border
+gradient's two stops, the host's or, for a VM's workspace or notification, that VM's
+(`theming/wm/hyprland/border-colors.nix`, hydrix-focus included).
+
+Everything draws with `hydrix-ui` (`theming/glitch/hydrix-ui/`, a Cargo workspace: the `ui`
+library with the glitch, text, panels and wal colors, `hydrix-glitch-title` and
+`hydrix-launcher`). A user's own layouts read `hydrix.glitch.tools`, set while enabled: `frames`
+(renders a text's frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (glitches drawn
+pixels), `hyprlockPatch`, `titleSize`, `refHeight`, `rightRatio`, `bottomRatio`, `lockTitle`.
+
+---
+
 ## Font System
 
 Fonts are configured via `hydrix.graphical.font` and flow through two separate pipelines for host and VMs.

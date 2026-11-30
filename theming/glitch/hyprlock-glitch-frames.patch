@@ -1,0 +1,423 @@
+--- a/src/config/ConfigManager.cpp
++++ b/src/config/ConfigManager.cpp
+@@ -298,6 +298,12 @@
+     m_config.addSpecialConfigValue("image", "reload_time", Hyprlang::INT{-1});
+     m_config.addSpecialConfigValue("image", "reload_cmd", Hyprlang::STRING{""});
+     m_config.addSpecialConfigValue("image", "zindex", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("image", "reference_height", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("image", "glitch_frames", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("image", "glitch_frame_ms", Hyprlang::INT{40});
++    m_config.addSpecialConfigValue("image", "glitch_gap_min_ms", Hyprlang::INT{500});
++    m_config.addSpecialConfigValue("image", "glitch_gap_max_ms", Hyprlang::INT{2000});
++    m_config.addSpecialConfigValue("image", "glitch_phase_ms", Hyprlang::INT{0});
+     SHADOWABLE("image");
+     CLICKABLE("image");
+ 
+@@ -333,6 +339,14 @@
+     m_config.addSpecialConfigValue("input-field", "invert_numlock", Hyprlang::INT{0});
+     m_config.addSpecialConfigValue("input-field", "swap_font_color", Hyprlang::INT{0});
+     m_config.addSpecialConfigValue("input-field", "zindex", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("input-field", "glitch", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("input-field", "glitch_frame_ms", Hyprlang::INT{40});
++    m_config.addSpecialConfigValue("input-field", "glitch_gap_min_ms", Hyprlang::INT{4000});
++    m_config.addSpecialConfigValue("input-field", "glitch_gap_max_ms", Hyprlang::INT{4000});
++    m_config.addSpecialConfigValue("input-field", "glitch_phase_ms", Hyprlang::INT{0});
++    m_config.addSpecialConfigValue("input-field", "glitch_color_1", Hyprlang::INT{0xFF00FFFF});
++    m_config.addSpecialConfigValue("input-field", "glitch_color_2", Hyprlang::INT{0xFFFF00FF});
++    m_config.addSpecialConfigValue("input-field", "glitch_block_color", Hyprlang::INT{0xFF00FF00});
+     SHADOWABLE("input-field");
+ 
+     m_config.addSpecialCategory("label", Hyprlang::SSpecialCategoryOptions{.key = nullptr, .anonymousKeyBased = true});
+@@ -471,6 +485,12 @@
+                 {"reload_time", m_config.getSpecialConfigValue("image", "reload_time", k.c_str())},
+                 {"reload_cmd", m_config.getSpecialConfigValue("image", "reload_cmd", k.c_str())},
+                 {"zindex", m_config.getSpecialConfigValue("image", "zindex", k.c_str())},
++                {"reference_height", m_config.getSpecialConfigValue("image", "reference_height", k.c_str())},
++                {"glitch_frames", m_config.getSpecialConfigValue("image", "glitch_frames", k.c_str())},
++                {"glitch_frame_ms", m_config.getSpecialConfigValue("image", "glitch_frame_ms", k.c_str())},
++                {"glitch_gap_min_ms", m_config.getSpecialConfigValue("image", "glitch_gap_min_ms", k.c_str())},
++                {"glitch_gap_max_ms", m_config.getSpecialConfigValue("image", "glitch_gap_max_ms", k.c_str())},
++                {"glitch_phase_ms", m_config.getSpecialConfigValue("image", "glitch_phase_ms", k.c_str())},
+                 SHADOWABLE("image"),
+                 CLICKABLE("image"),
+             }
+@@ -515,6 +535,14 @@
+                 {"invert_numlock", m_config.getSpecialConfigValue("input-field", "invert_numlock", k.c_str())},
+                 {"swap_font_color", m_config.getSpecialConfigValue("input-field", "swap_font_color", k.c_str())},
+                 {"zindex", m_config.getSpecialConfigValue("input-field", "zindex", k.c_str())},
++                {"glitch", m_config.getSpecialConfigValue("input-field", "glitch", k.c_str())},
++                {"glitch_frame_ms", m_config.getSpecialConfigValue("input-field", "glitch_frame_ms", k.c_str())},
++                {"glitch_gap_min_ms", m_config.getSpecialConfigValue("input-field", "glitch_gap_min_ms", k.c_str())},
++                {"glitch_gap_max_ms", m_config.getSpecialConfigValue("input-field", "glitch_gap_max_ms", k.c_str())},
++                {"glitch_phase_ms", m_config.getSpecialConfigValue("input-field", "glitch_phase_ms", k.c_str())},
++                {"glitch_color_1", m_config.getSpecialConfigValue("input-field", "glitch_color_1", k.c_str())},
++                {"glitch_color_2", m_config.getSpecialConfigValue("input-field", "glitch_color_2", k.c_str())},
++                {"glitch_block_color", m_config.getSpecialConfigValue("input-field", "glitch_block_color", k.c_str())},
+                 SHADOWABLE("input-field"),
+             }
+         });
+--- a/src/renderer/widgets/Image.cpp
++++ b/src/renderer/widgets/Image.cpp
+@@ -6,6 +6,7 @@
+ #include "../../helpers/MiscFunctions.hpp"
+ #include "../../config/ConfigDataValues.hpp"
+ #include <cmath>
++#include <random>
+ #include <hyprlang.hpp>
+ #include <hyprutils/math/Vector2D.hpp>
+ 
+@@ -67,6 +68,40 @@
+     g_asyncResourceManager->requestImage(path, m_imageRevision, widget);
+ }
+ 
++static void onGlitchTimer(AWP<CImage> ref) {
++    if (auto PIMAGE = ref.lock(); PIMAGE)
++        PIMAGE->startGlitch();
++}
++
++// The first burst after glitch_phase_ms when set (widgets with the same interval
++// then stay that far apart), the others every glitch_gap_min_ms..glitch_gap_max_ms
++// after the previous one ends (a fixed interval when both are equal).
++void CImage::plantGlitchTimer(bool first) {
++    static std::mt19937 rng{std::random_device{}()};
++    const int           MS = first && glitchPhaseMs > 0 ? glitchPhaseMs :
++                                                          std::uniform_int_distribution<int>(glitchGapMinMs, std::max(glitchGapMinMs, glitchGapMaxMs))(rng);
++    glitchTimer            = g_pHyprlock->addTimer(std::chrono::milliseconds(MS), [REF = m_self](auto, auto) { onGlitchTimer(REF); }, nullptr, false);
++}
++
++// The frames of the image's current revision: a reloaded image (a clock) gets
++// its frames reloaded with it, so they always show what it shows.
++void CImage::requestGlitchFrames() {
++    for (auto& a : glitchAssets)
++        g_asyncResourceManager->unload(a);
++    glitchIDs.clear();
++    glitchAssets.assign(glitchFrames, nullptr);
++    const auto STEM = path.ends_with(".png") ? path.substr(0, path.size() - 4) : path;
++    for (int i = 1; i <= glitchFrames; i++)
++        glitchIDs.push_back(g_asyncResourceManager->requestImage(std::format("{}-glitch-{}.png", STEM, i), m_imageRevision, nullptr));
++}
++
++void CImage::startGlitch() {
++    glitchTimer.reset();
++    glitching   = true;
++    glitchStart = std::chrono::steady_clock::now();
++    g_pHyprlock->renderOutput(stringPort);
++}
++
+ void CImage::plantTimer() {
+ 
+     if (reloadTime == 0) {
+@@ -97,6 +132,18 @@
+         reloadTime     = std::any_cast<Hyprlang::INT>(props.at("reload_time"));
+         reloadCommand  = std::any_cast<Hyprlang::STRING>(props.at("reload_cmd"));
+         onclickCommand = std::any_cast<Hyprlang::STRING>(props.at("onclick"));
++        // reference_height: size and absolute positions are px at that screen
++        // height, scaled to this output's (like a splash drawn for one height).
++        if (const auto REF = std::any_cast<Hyprlang::INT>(props.at("reference_height")); REF > 0) {
++            const double F = viewport.y / REF;
++            size           = std::lround(size * F);
++            configPos      = configPos * F;
++        }
++        glitchFrames   = std::any_cast<Hyprlang::INT>(props.at("glitch_frames"));
++        glitchFrameMs  = std::max<int>(1, std::any_cast<Hyprlang::INT>(props.at("glitch_frame_ms")));
++        glitchGapMinMs = std::max<int>(0, std::any_cast<Hyprlang::INT>(props.at("glitch_gap_min_ms")));
++        glitchGapMaxMs = std::any_cast<Hyprlang::INT>(props.at("glitch_gap_max_ms"));
++        glitchPhaseMs  = std::max<int>(0, std::any_cast<Hyprlang::INT>(props.at("glitch_phase_ms")));
+     } catch (const std::bad_any_cast& e) {
+         RASSERT(false, "Failed to construct CImage: {}", e.what()); //
+     } catch (const std::out_of_range& e) {
+@@ -106,6 +153,11 @@
+     resourceID = g_asyncResourceManager->requestImage(path, m_imageRevision, nullptr);
+     angle      = angle * M_PI / 180.0;
+ 
++    if (glitchFrames > 0) {
++        requestGlitchFrames();
++        plantGlitchTimer(true);
++    }
++
+     if (reloadTime > -1) {
+         try {
+             modificationTime = std::filesystem::last_write_time(absolutePath(path, ""));
+@@ -121,6 +173,11 @@
+         imageTimer.reset();
+     }
+ 
++    if (glitchTimer) {
++        glitchTimer->cancel();
++        glitchTimer.reset();
++    }
++
+     if (g_pHyprlock->m_bTerminate)
+         return;
+ 
+@@ -132,6 +189,12 @@
+     asset             = nullptr;
+     m_pendingResource = false;
+     resourceID        = 0;
++
++    for (auto& a : glitchAssets)
++        g_asyncResourceManager->unload(a);
++    glitchAssets.clear();
++    glitchIDs.clear();
++    glitching = false;
+ }
+ 
+ bool CImage::draw(const SRenderData& data) {
+@@ -199,6 +262,28 @@
+ 
+     pos = posFromHVAlign(viewport, tex->m_vSize, configPos, halign, valign, angle);
+ 
++    // A glitch frame in place of the image, centered on it: frames are the
++    // image padded left and right by the same amount, at the same scale.
++    if (glitching) {
++        const auto STEP = (std::chrono::steady_clock::now() - glitchStart) / std::chrono::milliseconds(glitchFrameMs);
++        if (STEP >= glitchFrames) {
++            glitching = false;
++            plantGlitchTimer();
++        } else {
++            auto& frame = glitchAssets[STEP];
++            if (!frame)
++                frame = g_asyncResourceManager->getAssetByID(glitchIDs[STEP]);
++            if (frame && frame->m_iType != TEXTURE_INVALID) {
++                const double SCALE = std::max(size / asset->m_vSize.x, size / asset->m_vSize.y);
++                CBox         box   = {pos.x + border - (frame->m_vSize.x - asset->m_vSize.x) / 2.0 * SCALE, pos.y + border, frame->m_vSize.x * SCALE,
++                                      frame->m_vSize.y * SCALE};
++                box.round();
++                g_pRenderer->renderTexture(box, *frame, data.opacity, 0, HYPRUTILS_TRANSFORM_NORMAL);
++            }
++            return true;
++        }
++    }
++
+     texbox.x = pos.x;
+     texbox.y = pos.y;
+ 
+@@ -224,6 +309,9 @@
+         asset       = newAsset;
+         resourceID  = id;
+         firstRender = true;
++
++        if (glitchFrames > 0)
++            requestGlitchFrames();
+     }
+ }
+ 
+--- a/src/renderer/widgets/Image.hpp
++++ b/src/renderer/widgets/Image.hpp
+@@ -9,6 +9,8 @@
+ #include "Shadowable.hpp"
+ #include <string>
+ #include <filesystem>
++#include <chrono>
++#include <vector>
+ #include <unordered_map>
+ #include <any>
+ 
+@@ -35,6 +37,9 @@
+     void         renderUpdate();
+     void         onTimerUpdate();
+     void         plantTimer();
++    void         plantGlitchTimer(bool first = false);
++    void         requestGlitchFrames();
++    void         startGlitch();
+ 
+   private:
+     AWP<CImage>                     m_self;
+@@ -70,4 +75,18 @@
+ 
+     ASP<CTexture>                   asset = nullptr;
+     CShadowable                     shadow;
++
++    // Glitch bursts: <path stem>-glitch-1.png ... -N.png, the image padded
++    // left and right by the same amount, played in place of it every
++    // glitch_gap_min_ms to glitch_gap_max_ms.
++    int                                   glitchFrames   = 0;
++    int                                   glitchFrameMs  = 40;
++    int                                   glitchGapMinMs = 500;
++    int                                   glitchGapMaxMs = 2000;
++    int                                   glitchPhaseMs  = 0;
++    std::vector<ResourceID>               glitchIDs;
++    std::vector<ASP<CTexture>>            glitchAssets;
++    bool                                  glitching = false;
++    std::chrono::steady_clock::time_point glitchStart;
++    ASP<CTimer>                           glitchTimer;
+ };
+--- a/src/renderer/widgets/PasswordInputField.cpp
++++ b/src/renderer/widgets/PasswordInputField.cpp
+@@ -13,6 +13,8 @@
+ #include <hyprutils/math/Vector2D.hpp>
+ #include <hyprutils/string/String.hpp>
+ #include <algorithm>
++#include <chrono>
++#include <random>
+ #include <hyprlang.hpp>
+ 
+ using namespace Hyprutils::String;
+@@ -63,6 +65,14 @@
+         colorConfig.invertNum    = std::any_cast<Hyprlang::INT>(props.at("invert_numlock"));
+         colorConfig.swapFont     = std::any_cast<Hyprlang::INT>(props.at("swap_font_color"));
+         colorConfig.hiddenBase   = std::any_cast<Hyprlang::INT>(props.at("hide_input_base_color"));
++        glitch.enabled           = std::any_cast<Hyprlang::INT>(props.at("glitch"));
++        glitch.frameMs           = std::max<int>(1, std::any_cast<Hyprlang::INT>(props.at("glitch_frame_ms")));
++        glitch.gapMinMs          = std::max<int>(0, std::any_cast<Hyprlang::INT>(props.at("glitch_gap_min_ms")));
++        glitch.gapMaxMs          = std::any_cast<Hyprlang::INT>(props.at("glitch_gap_max_ms"));
++        glitch.phaseMs           = std::max<int>(0, std::any_cast<Hyprlang::INT>(props.at("glitch_phase_ms")));
++        glitch.ghost1            = std::any_cast<Hyprlang::INT>(props.at("glitch_color_1"));
++        glitch.ghost2            = std::any_cast<Hyprlang::INT>(props.at("glitch_color_2"));
++        glitch.block             = std::any_cast<Hyprlang::INT>(props.at("glitch_block_color"));
+     } catch (const std::bad_any_cast& e) {
+         RASSERT(false, "Failed to construct CPasswordInputField: {}", e.what()); //
+     } catch (const std::out_of_range& e) {
+@@ -99,6 +109,34 @@
+ 
+     // request the inital placeholder asset
+     updatePlaceholder();
++
++    if (glitch.enabled)
++        plantGlitchTimer(true);
++}
++
++static void onGlitchTimer(AWP<CPasswordInputField> ref) {
++    if (const auto PP = ref.lock(); PP)
++        PP->startGlitch();
++}
++
++// The first burst after glitch_phase_ms when set, the others every
++// glitch_gap_min_ms..glitch_gap_max_ms after the previous one ends.
++void CPasswordInputField::plantGlitchTimer(bool first) {
++    static std::mt19937 rng{std::random_device{}()};
++    const int           MS = first && glitch.phaseMs > 0 ? glitch.phaseMs :
++                                                           std::uniform_int_distribution<int>(glitch.gapMinMs, std::max(glitch.gapMinMs, glitch.gapMaxMs))(rng);
++    glitch.timer           = g_pHyprlock->addTimer(std::chrono::milliseconds(MS), [REF = m_self](auto, auto) { onGlitchTimer(REF); }, nullptr, false);
++}
++
++void CPasswordInputField::startGlitch() {
++    if (glitch.timer) {
++        glitch.timer->cancel();
++        glitch.timer.reset();
++    }
++    glitch.active = true;
++    glitch.start  = std::chrono::steady_clock::now();
++    glitch.count++;
++    g_pHyprlock->renderOutput(outputStringPort);
+ }
+ 
+ void CPasswordInputField::reset() {
+@@ -107,6 +145,12 @@
+         fade.fadeOutTimer.reset();
+     }
+ 
++    if (glitch.timer) {
++        glitch.timer->cancel();
++        glitch.timer.reset();
++    }
++    glitch.active = false;
++
+     if (g_pHyprlock->m_bTerminate)
+         return;
+ 
+@@ -193,8 +237,29 @@
+     updateWidth();
+     updateHiddenInputState();
+ 
+-    CBox        inputFieldBox = {pos, size->value()};
+-    CBox        outerBox      = {pos - Vector2D{outThick, outThick}, size->value() + Vector2D{outThick * 2, outThick * 2}};
++    // Glitch: a burst on a newly failed attempt, besides the timer's. GSTEP is the
++    // burst's frame, -1 without one; a frame shifts the field sideways (JITTER).
++    if (glitch.enabled && displayFail && !glitch.lastFail)
++        startGlitch();
++    glitch.lastFail = displayFail;
++
++    static constexpr float GCURVE[6] = {1.f, 0.45f, 0.85f, 0.85f, 0.3f, 0.12f};
++    int                    GSTEP     = -1;
++    if (glitch.active) {
++        GSTEP = (std::chrono::steady_clock::now() - glitch.start) / std::chrono::milliseconds(glitch.frameMs);
++        if (GSTEP >= 6) {
++            GSTEP         = -1;
++            glitch.active = false;
++            plantGlitchTimer();
++        }
++    }
++    const float  GK = GSTEP >= 0 ? GCURVE[GSTEP] : 0.f;
++    std::mt19937 grng(glitch.count * 977 + GSTEP); // one pattern per frame
++    auto         gunit  = [&grng]() { return std::uniform_real_distribution<double>(0.0, 1.0)(grng); };
++    const double JITTER = GSTEP >= 0 ? std::round((gunit() * 2.0 - 1.0) * size->value().x * 0.04 * GK) : 0.0;
++
++    CBox        inputFieldBox = {pos + Vector2D{JITTER, 0.0}, size->value()};
++    CBox        outerBox      = {pos + Vector2D{JITTER, 0.0} - Vector2D{outThick, outThick}, size->value() + Vector2D{outThick * 2, outThick * 2}};
+ 
+     SRenderData shadowData = data;
+     shadowData.opacity *= fade.a->value();
+@@ -211,6 +276,18 @@
+     CHyprColor fontCol = colorState.font;
+     fontCol.a *= fade.a->value() * data.opacity;
+ 
++    // Ghosts in the two glitch colors, one each side, under the field.
++    if (GSTEP >= 0) {
++        const double S = std::max(1.0, std::round(size->value().x * 0.025 * GK));
++        for (const auto& [COL, DX] : {std::pair{glitch.ghost1, -S}, std::pair{glitch.ghost2, S}}) {
++            CHyprColor c = COL;
++            c.a *= 0.8 * fade.a->value() * data.opacity;
++            CBox ghost = outerBox;
++            ghost.x += DX;
++            g_pRenderer->renderRect(ghost, c, roundingForBox(ghost, rounding));
++        }
++    }
++
+     if (outThick > 0) {
+         const auto OUTERROUND = roundingForBorderBox(outerBox, rounding, outThick);
+         g_pRenderer->renderBorder(outerBox, colorState.outer->value(), outThick, OUTERROUND, fade.a->value() * data.opacity);
+@@ -324,7 +401,21 @@
+             forceReload = true;
+     }
+ 
+-    return redrawShadow || forceReload;
++    // Corrupted blocks and scanlines over the field.
++    if (GSTEP >= 0) {
++        const int BLOCKS = (int)std::round(gunit() * 3.0 * GK);
++        for (int i = 0; i < BLOCKS; i++) {
++            const double W = outerBox.w * (0.1 + gunit() * 0.3), H = std::max(2.0, std::round(outerBox.h * (0.08 + gunit() * 0.12)));
++            CHyprColor   c = glitch.block;
++            c.a *= fade.a->value() * data.opacity;
++            g_pRenderer->renderRect(CBox{outerBox.x + gunit() * (outerBox.w - W), outerBox.y + gunit() * (outerBox.h - H), W, H}.round(), c, 0);
++        }
++        const CHyprColor LINE{0.0, 0.0, 0.0, 0.45 * GK * fade.a->value() * data.opacity};
++        for (double y = std::round(outerBox.y); y < outerBox.y + outerBox.h; y += 4)
++            g_pRenderer->renderRect(CBox{outerBox.x, y, outerBox.w, 2}, LINE, 0);
++    }
++
++    return redrawShadow || forceReload || glitch.active;
+ }
+ 
+ void CPasswordInputField::updatePlaceholder() {
+--- a/src/renderer/widgets/PasswordInputField.hpp
++++ b/src/renderer/widgets/PasswordInputField.hpp
+@@ -31,6 +31,8 @@
+ 
+     void         reset();
+     void         onFadeOutTimer();
++    void         startGlitch();
++    void         plantGlitchTimer(bool first = false);
+ 
+   private:
+     AWP<CPasswordInputField> m_self;
+@@ -111,6 +113,19 @@
+         bool                swapFont     = false;
+     } colorConfig;
+ 
++    // Glitch bursts (Hydrix hyprlock-glitch-frames.patch): the workspace
++    // burst's 6-step curve, every gapMin..gapMax ms after phase, and on a failed attempt.
++    struct {
++        bool                                  enabled = false;
++        int                                   frameMs = 40, gapMinMs = 4000, gapMaxMs = 4000, phaseMs = 0;
++        CHyprColor                            ghost1, ghost2, block;
++        bool                                  active   = false;
++        bool                                  lastFail = false;
++        uint64_t                              count    = 0;
++        std::chrono::steady_clock::time_point start;
++        ASP<CTimer>                           timer;
++    } glitch;
++
+     struct {
+         PHLANIMVAR<CGradientValueData> outer;
+         PHLANIMVAR<CHyprColor>         inner;

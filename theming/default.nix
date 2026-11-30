@@ -10,6 +10,7 @@
     ./boot/grub-theme.nix
     ./boot/plymouth.nix
     ./boot/runtime-colors.nix
+    ./glitch
     ./dm/greetd.nix
     ./dm/sddm.nix
   ];

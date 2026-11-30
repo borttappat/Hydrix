@@ -40,6 +40,7 @@
     ../host/options.nix
     ../vm/options.nix
     ../theming/options.nix
+    ../theming/glitch/options.nix
   ];
 
   commonModules =
