@@ -98,6 +98,19 @@
     pillOpacity=${toString pill.opacity}
     pillShadow=${toString pill.shadow.room}
     pillShadowAlpha=${toString pill.shadowAlpha}
+
+    titleImage=${q (
+      if cfg.title.image == null
+      then ""
+      else cfg.title.image
+    )}
+    titleFrames=${toString cfg.title.frames}
+    titleFrameMs=${toString cfg.title.frameMs}
+    titleGapMin=${toString cfg.title.gapMinMs}
+    titleGapMax=${toString cfg.title.gapMaxMs}
+    titleHeight=${toString cfg.title.height}
+    titleRight=${toString cfg.title.right}
+    titleBottom=${toString cfg.title.bottom}
   '';
 
   theme = pkgs.runCommand "hydrix-sddm-theme" {} ''
@@ -192,6 +205,55 @@ in {
         restore-colorscheme, without a rebuild (theming/boot/runtime-colors.nix).
         Colors pinned explicitly in hydrix.sddm.colors stay pinned.
       '';
+    };
+
+    title = {
+      image = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Image shown in the bottom-right corner, like the Plymouth splash's
+          title. null: none. With frames > 0, <stem>-glitch-1.png ... -N.png
+          next to it (the image padded left and right by the same amount) play
+          in its place every gapMinMs to gapMaxMs. A theme.conf.user may point
+          titleImage elsewhere at runtime (a recolored copy).
+        '';
+      };
+      frames = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 0;
+        description = "Glitch frames next to the title image; 0 shows it still.";
+      };
+      frameMs = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 40;
+        description = "How long each glitch frame shows.";
+      };
+      gapMinMs = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 500;
+        description = "Shortest pause between glitch bursts.";
+      };
+      gapMaxMs = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 2000;
+        description = "Longest pause between glitch bursts.";
+      };
+      height = lib.mkOption {
+        type = lib.types.float;
+        default = 0.1;
+        description = "Title height, as a share of the screen height.";
+      };
+      right = lib.mkOption {
+        type = lib.types.float;
+        default = 0.03;
+        description = "Gap right of the title, as a share of the screen height.";
+      };
+      bottom = lib.mkOption {
+        type = lib.types.float;
+        default = 0.03;
+        description = "Gap below the title, as a share of the screen height.";
+      };
     };
 
     # Defaults resolve from the active hydrix.colorscheme (theming/lib.nix),

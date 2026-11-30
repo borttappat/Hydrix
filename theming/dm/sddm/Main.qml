@@ -433,6 +433,71 @@ Rectangle {
                 }
             }
         }
+
+        // ── title, bottom right like the Plymouth splash's (hydrix.sddm.title):
+        // its glitch frames, the image padded both sides, play centered on it.
+        Item {
+            id: title
+            anchors.fill: parent
+            visible: src !== ""
+            readonly property string src: root.cfgS("titleImage", "")
+            readonly property string stem: src.replace(/\.png$/, "")
+            readonly property int frames: root.cfgN("titleFrames", 0)
+            readonly property real h: root.height * root.cfgN("titleHeight", 0.1)
+            property int step: -1 // -1: the clean title
+
+            function gap() {
+                var lo = root.cfgN("titleGapMin", 500), hi = Math.max(lo, root.cfgN("titleGapMax", 2000))
+                return lo + Math.random() * (hi - lo)
+            }
+
+            Image {
+                id: titleClean
+                source: title.src === "" ? "" : "file://" + title.src
+                height: title.h
+                width: sourceSize.height > 0 ? sourceSize.width * height / sourceSize.height : 0
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: root.height * root.cfgN("titleRight", 0.03)
+                anchors.bottomMargin: root.height * root.cfgN("titleBottom", 0.03)
+                smooth: true
+                mipmap: true
+                visible: title.step < 0
+            }
+            Repeater {
+                model: title.src === "" ? 0 : title.frames
+                Image {
+                    required property int index
+                    source: "file://" + title.stem + "-glitch-" + (index + 1) + ".png"
+                    height: title.h
+                    width: sourceSize.height > 0 ? sourceSize.width * height / sourceSize.height : 0
+                    x: titleClean.x - (width - titleClean.width) / 2
+                    y: titleClean.y
+                    smooth: true
+                    mipmap: true
+                    visible: title.step === index
+                }
+            }
+            Timer {
+                id: titleGap
+                running: title.visible && title.frames > 0
+                interval: title.gap()
+                onTriggered: { title.step = 0; titleFrame.start() }
+            }
+            Timer {
+                id: titleFrame
+                interval: root.cfgN("titleFrameMs", 40)
+                repeat: true
+                onTriggered: {
+                    if (++title.step >= title.frames) {
+                        title.step = -1
+                        stop()
+                        titleGap.interval = title.gap()
+                        titleGap.restart()
+                    }
+                }
+            }
+        }
     }
 
     Component.onCompleted: {
