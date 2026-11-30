@@ -11,13 +11,14 @@
 //! Colors: wal's from DIR (default ~/.cache/wal) while a wal scheme is active,
 //! the given ones otherwise.
 //!
-//!   frames-raw [--frames N] [--unit PX] [--colors ...] [--wal-dir DIR] W H PREFIX
+//!   frames-raw [--frames N] [--unit PX] [--jitter] [--colors ...] [--wal-dir DIR] W H PREFIX
 //!
 //! The same for an image drawn elsewhere: W x H premultiplied ARGB32 pixels on
 //! stdin (cairo's FORMAT_ARGB32 on little endian), torn bands and blocks sized
 //! from --unit px (a text line; default H). Only what is drawn glitches (its
 //! bounds plus a unit of margin), placed back where it is, so a block on a large
-//! empty canvas glitches around itself.
+//! empty canvas glitches around itself. --jitter: only a light sideways jitter of
+//! bands (glitch::jitter), for text that must stay readable.
 
 use std::{
     fs,
@@ -58,6 +59,7 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
     let mut defaults = [[0.02, 0.69, 0.35], [0.0, 0.98, 0.49], [0.01, 0.84, 0.42], [0.0, 1.0, 0.5], [0.0, 0.98, 0.49]];
     let mut wal_dir = None;
     let mut unit = 0.0f32;
+    let mut light = false;
     let mut rest = Vec::new();
     let mut a = args.iter().cloned();
     while let Some(flag) = a.next() {
@@ -70,6 +72,7 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
             "--frames" => frames = num(val()?)?.max(1.0) as usize,
             "--wal-dir" => wal_dir = Some(PathBuf::from(val()?)),
             "--unit" => unit = num(val()?)?,
+            "--jitter" => light = true,
             "--colors" => {
                 let v: Vec<_> = val()?.split(',').map(parse_hex).collect::<Option<_>>().ok_or("--colors: five #rrggbb")?;
                 defaults = v.try_into().map_err(|_| "--colors: five #rrggbb")?;
@@ -122,7 +125,11 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
     let (part, x0, y0) = if raw { crop(&title, unit) } else { (title.clone(), 0, 0) };
     let pad = glitch::pad_for(title.w);
     for (i, k) in glitch::curve(frames).into_iter().enumerate() {
-        let g = glitch::frame(&part, k, i as u64, &c, unit, &spread);
+        let g = if light {
+            glitch::jitter(&part, k, i as u64, unit)
+        } else {
+            glitch::frame(&part, k, i as u64, &c, unit, &spread)
+        };
         // Every frame is the whole image padded by pad_for(its width), as a player expects.
         let mut f = Image::new(title.w + 2 * pad, title.h);
         f.composite(&g, (pad + x0) as i64 - glitch::pad_for(part.w) as i64, y0 as i64);

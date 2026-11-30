@@ -163,7 +163,7 @@
  }
  
  bool CImage::draw(const SRenderData& data) {
-@@ -199,6 +262,28 @@
+@@ -199,6 +262,30 @@
  
      pos = posFromHVAlign(viewport, tex->m_vSize, configPos, halign, valign, angle);
  
@@ -183,7 +183,9 @@
 +                CBox         box   = {pos.x + border - (frame->m_vSize.x - asset->m_vSize.x) / 2.0 * SCALE, pos.y + border, frame->m_vSize.x * SCALE,
 +                                      frame->m_vSize.y * SCALE};
 +                box.round();
-+                g_pRenderer->renderTexture(box, *frame, data.opacity, 0, HYPRUTILS_TRANSFORM_NORMAL);
++                // Flipped like the image's own framebuffer: a loaded texture drawn
++                // straight to the screen is upside down otherwise.
++                g_pRenderer->renderTexture(box, *frame, data.opacity, 0, HYPRUTILS_TRANSFORM_FLIPPED_180);
 +            }
 +            return true;
 +        }
@@ -192,7 +194,7 @@
      texbox.x = pos.x;
      texbox.y = pos.y;
  
-@@ -224,6 +309,9 @@
+@@ -224,6 +311,9 @@
          asset       = newAsset;
          resourceID  = id;
          firstRender = true;

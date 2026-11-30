@@ -11,6 +11,7 @@ pub const TEAR: f32 = 0.12; // max band shift, as a share of the text width
 pub const SPLIT: f32 = 0.025; // ghost offset, as a share of the text width
 const SCANLINES: f32 = 0.45; // how transparent the scanlines get at full strength
 const BURST: [f32; 5] = [1.0, 0.45, 0.85, 0.3, 0.12];
+const OPAQUE: usize = 250; // alpha from which a pixel casts a ghost with `opaque_ghosts`
 
 pub type Rgb = [f32; 3];
 
@@ -204,21 +205,27 @@ pub fn curve_smooth(frames: usize) -> Vec<f32> {
 /// also offset up and down, and column bands shift into `vpad` px of room
 /// above and below, and the ghosts fade with the strength (a translucent
 /// panel shows them through itself, so full ones tint it until the burst
-/// ends). `Spread::NONE` is the splash's burst.
+/// ends). `Spread::NONE` is the splash's burst. Without `scanlines` every
+/// pixel the glitch does not move keeps its value, so a player can tell the
+/// glitch from the image (a window's focus burst draws only that); with
+/// `opaque_ghosts` only the image's opaque pixels cast ghosts, so a
+/// translucent background is not tinted all over.
 pub struct Spread {
     pub vpad: usize,
     pub vsplit: f32, // ghost offset at full strength, as a share of the unit
     pub vtear: f32,  // max column shift at full strength, as a share of the unit
     pub fade_ghosts: bool,
+    pub scanlines: bool,
+    pub opaque_ghosts: bool,
 }
 
 impl Spread {
-    pub const NONE: Spread = Spread { vpad: 0, vsplit: 0.0, vtear: 0.0, fade_ghosts: false };
+    pub const NONE: Spread = Spread { vpad: 0, vsplit: 0.0, vtear: 0.0, fade_ghosts: false, scanlines: true, opaque_ghosts: false };
 
     /// Room for both movements at full strength, sized from `unit`.
     pub fn new(unit: usize, vsplit: f32, vtear: f32) -> Spread {
         let vpad = (unit as f32 * vsplit.max(vtear)).ceil() as usize + 2;
-        Spread { vpad, vsplit, vtear, fade_ghosts: true }
+        Spread { vpad, vsplit, vtear, fade_ghosts: true, scanlines: true, opaque_ghosts: false }
     }
 }
 
@@ -233,6 +240,42 @@ pub struct Colors {
 /// One glitched frame of `title` at strength `k`, seeded by `seed` (the frame
 /// number, so every burst looks the same). Torn bands and blocks are sized from
 /// `unit` px: the title's height, or a text line's for a taller image.
+/// A light glitch for text that has to stay readable: only uneven bands shifted
+/// sideways, by at most 3% of the width at full strength (no ghosts, blocks or
+/// scanlines). Padded like `frame`, so a player places both the same way.
+pub fn jitter(title: &Image, k: f32, seed: u64, unit: usize) -> Image {
+    const SHIFT: f32 = 0.03;
+    let rng = &mut Rng::new(seed);
+    let (w, h) = (title.w, title.h);
+    let u = unit.max(1) as f32;
+    let pad = pad_for(w);
+    let width = w + 2 * pad;
+    let mut frame = Image::new(width, h);
+    frame.composite(title, pad as i64, 0);
+    let lo = ((u * 0.3).round() as usize).max(1);
+    let hi = ((u * 1.0).round() as usize).max(2);
+    let mut y = 0;
+    while y < h {
+        let y2 = (y + rng.range(lo, hi)).min(h);
+        if rng.unit() < 0.4 * k {
+            let dx = ((rng.unit() * 2.0 - 1.0) * w as f32 * SHIFT * k).round() as i64;
+            let n = dx.unsigned_abs().min(width as u64) as usize;
+            for row in y..y2 {
+                let line = &mut frame.px[row * width..(row + 1) * width];
+                if dx > 0 {
+                    line.copy_within(..width - n, n);
+                    line[..n].fill(0);
+                } else if dx < 0 {
+                    line.copy_within(n.., 0);
+                    line[width - n..].fill(0);
+                }
+            }
+        }
+        y = y2;
+    }
+    frame
+}
+
 pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: &Spread) -> Image {
     let rng = &mut Rng::new(seed);
     let w = title.w;
@@ -249,7 +292,10 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
     let vs = (u * spread.vsplit * k).round() as i64;
     let ghost = if spread.fade_ghosts { 0.8 * k.min(1.0) } else { 0.8 };
     for (color, dx, dy) in [(c.split, -s, vs), (c.split2, s, -vs)] {
-        let tint: [u32; 256] = std::array::from_fn(|a| premul(color, a as f32 / 255.0 * ghost));
+        let tint: [u32; 256] = std::array::from_fn(|a| {
+            let cast = !spread.opaque_ghosts || a >= OPAQUE;
+            if cast { premul(color, a as f32 / 255.0 * ghost) } else { 0 }
+        });
         frame.composite_map(title, pad as i64 + dx, vpad as i64 + dy, |p| tint[(p >> 24) as usize]);
     }
     frame.composite(title, pad as i64, vpad as i64);
@@ -322,10 +368,12 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
     }
 
     // Scanlines: 2 faded rows out of every 4.
-    let f = factor(1.0 - SCANLINES * k);
-    for row in (0..h).filter(|r| r % 4 < 2) {
-        for p in &mut frame.px[row * width..(row + 1) * width] {
-            *p = scale(*p, f);
+    if spread.scanlines {
+        let f = factor(1.0 - SCANLINES * k);
+        for row in (0..h).filter(|r| r % 4 < 2) {
+            for p in &mut frame.px[row * width..(row + 1) * width] {
+                *p = scale(*p, f);
+            }
         }
     }
     frame
@@ -372,6 +420,22 @@ mod tests {
         assert!(((mixed >> 16) & 0xFF).abs_diff(127) <= 1 && (mixed & 0xFF).abs_diff(128) <= 1);
         assert_eq!(scale(0xFF80_4020, 256), 0xFF80_4020);
         assert_eq!(scale(0xFF80_4020, 0), 0);
+    }
+
+    #[test]
+    fn opaque_ghosts_leave_translucent_pixels_alone() {
+        // A uniformly translucent "window": every pixel of a burst is the image
+        // itself, cleared (a torn gap) or a block, unless ghosts tint it.
+        let img = Image { w: 200, h: 100, px: vec![premul([0.2, 0.2, 0.2], 0.8); 200 * 100] };
+        let c = Colors { text: [1.0; 3], split: [1.0, 0.0, 0.0], split2: [0.0, 0.0, 1.0], block: [0.0, 1.0, 0.0], block2: [1.0, 1.0, 0.0] };
+        let blocks = [premul(c.block, 1.0), premul(c.block2, 1.0)];
+        let tinted = |opaque_ghosts: bool| {
+            let spread = Spread { scanlines: false, opaque_ghosts, ..Spread::new(20, 0.08, 0.35) };
+            let f = frame(&img, 1.0, 3, &c, 20, &spread);
+            f.px.iter().filter(|&&p| p != 0 && p != img.px[0] && !blocks.contains(&p)).count()
+        };
+        assert_eq!(tinted(true), 0);
+        assert!(tinted(false) > 0);
     }
 
     #[test]
