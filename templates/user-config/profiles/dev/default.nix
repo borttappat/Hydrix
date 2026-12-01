@@ -66,14 +66,9 @@ in {
     persistence = {
       enable = true;
       homeSize = 51200; # 50GB
-      extraVolumes = [
-        {
-          name = "docker";
-          size = 20480;
-          mountPoint = "/var/lib/docker";
-        }
-      ];
     };
+    # Docker on demand (sudo systemctl start docker), images on a 20GB volume
+    docker.enable = true;
   };
   hydrix.networking.vmSubnet = meta.subnet;
 
@@ -83,15 +78,6 @@ in {
 
   # Tailscale VPN (run `tailscale up` after first boot to authenticate)
   services.tailscale.enable = true;
-
-  # Docker available but not started on boot
-  # Start on demand: sudo systemctl start docker
-  virtualisation.docker = {
-    enable = true;
-    enableOnBoot = false;
-  };
-
-  # No docker group: it is root without a password. docker runs through sudo, like pentest.
 
   # Kernel hardening (modules/vm-hardening.nix), loosened for development: debuggers attach
   # to your own processes, io_uring for root only. Docker and Tailscale modules are loaded

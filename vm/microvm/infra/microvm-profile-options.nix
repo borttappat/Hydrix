@@ -171,7 +171,7 @@
           };
         });
         default = [];
-        description = "Additional persistent volumes (e.g., docker)";
+        description = "Additional persistent volumes";
       };
 
       storeOverlaySize = lib.mkOption {

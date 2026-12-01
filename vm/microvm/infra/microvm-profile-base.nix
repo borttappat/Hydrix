@@ -50,6 +50,8 @@ in {
     ../../options.nix
     # Whole-USB-device passthrough target (opt-in, meta.nix usbPassthrough)
     ../usb-passthrough.nix
+    # Docker, opt-in (docker.enable), its data on a volume or inside the encrypted home
+    ../docker.nix
     # Writable store layer: a cache until purge, or wiped each boot (persistence.storeCache)
     ../store-cache.nix
     # Tier store (storeSource other than /nix/store): overlay lower, tierSystem, tierHost
@@ -63,7 +65,6 @@ in {
 
     # Graphical stack (Stylix theming, HM programs, fonts, colors)
     # Sub-modules handle VM differences internally (isVM checks)
-    # Also provides VM color sync scripts (wal-sync, refresh-colors, set-colorscheme-mode)
     ../../../theming/graphical
 
     # waypipe display mode handler (vsock:14509)
