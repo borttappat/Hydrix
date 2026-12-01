@@ -4,16 +4,22 @@
 # in and out, and so do windows as they open, take focus and fill a closed one's
 # space; waybar's pills and the lockscreen glitch with it.
 #
-# Strengths, frames and the window move time can also be tuned without a rebuild
-# in ~/.config/hydrix/glitch.conf (written commented on first activation; its
-# values win over these).
+# Runtime: ~/.config/hydrix/glitch.conf shows the active values of everything that
+# changes without a rebuild (bursts, times, notification size, strengths, frames,
+# the move time), each line noting what is declared here. Tweak it by hand or with
+# `hydrix-glitch set KEY VALUE` / `hydrix-glitch notify size +`, then copy the
+# values you keep here: every rebuild and boot rewrites it from these.
+# `hydrix-glitch off|on|toggle` drops or restores the bursts the same way;
+# `hydrix-glitch status` shows the state.
 #
 # enable = false leaves all of it out of the system: plain Plymouth, SDDM and
-# hyprlock, wofi as the menu, swaync for notifications. Each surface has its own
-# enable (default: follows enable).
+# hyprlock, wofi as the menu, swaync for notifications. bursts = false keeps all
+# of it and only drops the glitching. Each surface has its own enable (default:
+# follows enable).
 {lib, ...}: {
   hydrix.glitch = {
     enable = lib.mkDefault true;
+    # bursts = false;                      # DEFAULT: true - false: same surfaces and fades, drawn clean
 
     # One burst for every surface.
     # frames = lib.mkDefault 6;            # DEFAULT: 6
@@ -26,7 +32,7 @@
     # lock.enable = false;                 # hyprlock: "LOCKED", clock, date, field (modules/hyprland.nix)
 
     indicator = {
-      # enable = false;                    # workspace names, hydrix-glitch-say, shard's VM stages
+      # enable = false;                    # workspace names, hydrix-glitch say, shard's VM stages
       # showMs = lib.mkDefault 1000;       # DEFAULT: 1000 - clean after the burst
       # fadeMs = lib.mkDefault 200;        # DEFAULT: 200
       # glitchOut = false;                 # DEFAULT: true - glitch out while fading
@@ -37,7 +43,7 @@
     notifications = {
       # enable = false;                    # swaync instead; summaries still reach the indicator
       # showMs = lib.mkDefault 2000;       # DEFAULT: 2 x indicator.showMs
-      # scale = lib.mkDefault 1.0;         # DEFAULT: 1.0 - text size (hydrix-notify size: until reboot)
+      # scale = lib.mkDefault 1.0;         # DEFAULT: 1.0 - text size (runtime: hydrix-glitch notify size)
     };
 
     windows = {
@@ -49,6 +55,9 @@
       # focusStrength = lib.mkDefault 0.25; # DEFAULT: 0.25
       # focusFrames = lib.mkDefault 3;     # DEFAULT: 3 - frames of frameMs
       # fillStrength = lib.mkDefault 0.4;  # DEFAULT: 0.4
+      # spread = lib.mkDefault 0.5;        # DEFAULT: 0.5 - how far bursts move, share of the launcher's
+      # unit = lib.mkDefault 60;           # DEFAULT: 60 - largest grain, logical px; large windows keep it
+      # density = lib.mkDefault 1.0;       # DEFAULT: 1.0 - blocks per area, times the launcher's
       # moveMs = lib.mkDefault 150;        # DEFAULT: 150 - Hyprland's windowsMove with fill; 0: config's own
     };
 
@@ -59,6 +68,6 @@
       # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5
     };
 
-    # localSettings = false;               # DEFAULT: true - write the commented glitch.conf if missing
+    # localSettings = false;               # DEFAULT: true - rewrite glitch.conf at every activation
   };
 }

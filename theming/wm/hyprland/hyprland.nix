@@ -82,8 +82,9 @@
 
   xwaylandEnabled = config.hydrix.hyprland.xwayland.enable;
 
-  # hydrix.glitch.windows (theming/glitch, drawn by hydrix-glitch-title). A new window
-  # opens at full size, where its glitch is drawn; with the whole-window opening
+  # hydrix.glitch.windows (theming/glitch, drawn by hydrix-glitch). A new window
+  # opens at full size, where its glitch is drawn, and a closing one fades out at full
+  # size, like the windows filling its space; with the whole-window opening
   # style it also stays nearly transparent for the burst over it (cubic ease-in over
   # the burst's length). Set before the user's animations, which leave these
   # children alone when they set `fade` or `windows`.
@@ -139,6 +140,7 @@
       ${lib.optionalString glitch.windows.open ''
         animations {
           animation = windowsIn, 1, ${glitchBurst}, default, popin 100%
+          animation = windowsOut, 1, ${glitchBurst}, default, popin 100%
           ${lib.optionalString (glitch.windows.openStyle == "window") ''
           bezier = hydrixGlitchIn, 1, 0, 1, 0
           animation = fadeIn, 1, ${glitchBurst}, hydrixGlitchIn

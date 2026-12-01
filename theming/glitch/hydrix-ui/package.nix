@@ -1,4 +1,4 @@
-# The hydrix-ui Cargo workspace: hydrix-glitch-title and hydrix-launcher, built
+# The hydrix-ui Cargo workspace: hydrix-glitch and hydrix-launcher, built
 # together on the shared hydrix-ui library (glitch, text, panels, wal colors).
 {
   lib,

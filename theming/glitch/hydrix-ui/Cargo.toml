@@ -1,5 +1,5 @@
 [workspace]
-members = ["ui", "glitch-title", "launcher"]
+members = ["ui", "glitch", "launcher"]
 resolver = "2"
 
 [workspace.dependencies]

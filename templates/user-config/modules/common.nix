@@ -40,6 +40,13 @@
     VISUAL    = "vim";
   };
 
+  # ─── Panel opacity (host and VMs) ────────────────────────────────────
+  # Background opacity for alacritty, waybar, wofi, eww, notifications; layer blur
+  # follows it. Here rather than modules/graphical.nix so VM terminals get the
+  # host's value; a machine-level override reaches the host only.
+  # hydrix.graphical.ui.opacity.overlay          = lib.mkDefault 0.85;
+  # hydrix.graphical.ui.opacity.overlayOverrides = lib.mkDefault { };  # e.g. { alacritty = 0.95; }
+
   # ─── HiDPI / display scaling ─────────────────────────────────────────
   # 1.0 = no scaling (1080p/standard). For HiDPI: try GDK_SCALE = "1.5" + XCURSOR_SIZE = "32".
   # Override per-machine in machines/<serial>.nix to set different values per display.

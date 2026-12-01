@@ -1,17 +1,19 @@
-//! `hydrix-glitch-title frames`: a title and its glitch burst as PNGs, for
+//! `hydrix-glitch frames`: a title and its glitch burst as PNGs, for
 //! screens that play the frames themselves (the SDDM theme, hyprlock's patched
 //! image widget), in the same look as the workspace names.
 //!
-//!   frames --font F --height PX [--kerning-em E] [--frames N]
+//!   frames --font F --height PX [--kerning-em E] [--frames N] [--bursts on|off]
 //!          [--colors text,split,split2,block,block2] [--wal-dir DIR] PREFIX TEXT
 //!
 //! Writes PREFIX-glitch-1.png ... -N.png (the title padded left and right by the
 //! same amount, so a player centers them on it), then PREFIX.png (the title):
 //! a player that reloads when PREFIX.png changes finds its frames already new.
 //! Colors: wal's from DIR (default ~/.cache/wal) while a wal scheme is active,
-//! the given ones otherwise.
+//! the given ones otherwise. With bursts off (--bursts, or `bursts` in
+//! glitch.conf, hydrix_ui::local) every frame is the clean title: players keep
+//! their timing and show no glitch.
 //!
-//!   frames-raw [--frames N] [--unit PX] [--jitter] [--colors ...] [--wal-dir DIR] W H PREFIX
+//!   frames-raw [--frames N] [--bursts on|off] [--unit PX] [--jitter] [--colors ...] [--wal-dir DIR] W H PREFIX
 //!
 //! The same for an image drawn elsewhere: W x H premultiplied ARGB32 pixels on
 //! stdin (cairo's FORMAT_ARGB32 on little endian), torn bands and blocks sized
@@ -29,6 +31,7 @@ use std::{
 use ab_glyph::FontVec;
 use hydrix_ui::{
     glitch::{self, parse_hex, Colors, Image, Spread},
+    local::Local,
     png,
     wal::Palette,
 };
@@ -45,7 +48,7 @@ fn cli_with(args: &[String], raw: bool) -> i32 {
     match run(args, raw) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("hydrix-glitch-title frames: {e}");
+            eprintln!("hydrix-glitch frames: {e}");
             2
         }
     }
@@ -60,6 +63,7 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
     let mut wal_dir = None;
     let mut unit = 0.0f32;
     let mut light = false;
+    let mut bursts = true;
     let mut rest = Vec::new();
     let mut a = args.iter().cloned();
     while let Some(flag) = a.next() {
@@ -73,6 +77,13 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
             "--wal-dir" => wal_dir = Some(PathBuf::from(val()?)),
             "--unit" => unit = num(val()?)?,
             "--jitter" => light = true,
+            "--bursts" => {
+                bursts = match val()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--bursts: on or off, not {v}")),
+                }
+            }
             "--colors" => {
                 let v: Vec<_> = val()?.split(',').map(parse_hex).collect::<Option<_>>().ok_or("--colors: five #rrggbb")?;
                 defaults = v.try_into().map_err(|_| "--colors: five #rrggbb")?;
@@ -81,7 +92,9 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
         }
     }
 
-    // hydrix-glitch-title's mapping: text color1, ghosts color4/color3, blocks color2/color4.
+    let bursts = Local::load().flag_or("bursts", bursts);
+
+    // hydrix-glitch's mapping: text color1, ghosts color4/color3, blocks color2/color4.
     let wal = match &wal_dir {
         Some(dir) => Palette::load_from(dir, true),
         None => Palette::load(true),
@@ -125,7 +138,9 @@ fn run(args: &[String], raw: bool) -> Result<(), String> {
     let (part, x0, y0) = if raw { crop(&title, unit) } else { (title.clone(), 0, 0) };
     let pad = glitch::pad_for(title.w);
     for (i, k) in glitch::curve(frames).into_iter().enumerate() {
-        let g = if light {
+        let g = if !bursts {
+            glitch::padded(&part)
+        } else if light {
             glitch::jitter(&part, k, i as u64, unit)
         } else {
             glitch::frame(&part, k, i as u64, &c, unit, &spread)

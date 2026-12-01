@@ -1,13 +1,14 @@
 # The glitch look (options: theming/glitch/options.nix, hydrix.glitch).
 #
 # Everything draws with hydrix-ui (hydrix-ui/, Rust: the shared ui library,
-# hydrix-glitch-title and hydrix-launcher), placed and sized like the Plymouth
+# hydrix-glitch and hydrix-launcher), placed and sized like the Plymouth
 # splash title (theming/boot/plymouth.nix), so a burst on the desktop lands where
-# the splash's did.
+# the splash's did. `hydrix-glitch` is also the command line: on/off/toggle
+# (bursts), status, get/set (runtime settings), say, notify.
 #
-# - indicator: after each workspace switch the workspace name (and its VM) shows
-#   for showMs where the splash title sits, glitched, then fades. Once per login
-#   startupText. `hydrix-glitch-say [--top] TEXT` shows any text the same way
+# - indicator (service hydrix-glitch): after each workspace switch the workspace
+#   name (and its VM) shows for showMs where the splash title sits, glitched, then
+#   fades. Once per login startupText. `hydrix-glitch say [--top] TEXT` shows any text the same way
 #   (queued; --top: top right, below the bar); shard sends VM start stages
 #   through it (hydrix.microvmHost.statusCommand). A layer-shell surface over
 #   everything that never takes input. Glitch colors: the text in wal color1,
@@ -16,15 +17,18 @@
 # - notifications: the indicator is the notification daemon instead of swaync:
 #   host notifications bottom right, VM ones top right, all kept in
 #   $XDG_RUNTIME_DIR/hydrix-notify until reboot; category hydrix-log ones only
-#   there. `hydrix-notify list [N] | mute | unmute | size [+|-|SCALE] | clear |
-#   status`; `hydrix-notify-panel` lists them in a floating terminal.
+#   there. `hydrix-glitch notify list [N] | mute | unmute | size [+|-|SCALE] |
+#   clear | status`; `hydrix-notify-panel` lists them in a floating terminal.
 # - windows: the same service glitches new windows (windows.open), windows taking
 #   focus (windows.focus) and windows filling a closed one's space (windows.fill),
 #   as the launcher glitches in. The window's fade-in under it:
 #   theming/wm/hyprland/hyprland.nix.
-# - local settings: ~/.config/hydrix/glitch.conf overrides strengths, frames and the
-#   move time at runtime (hydrix-ui/ui/src/local.rs); written commented once
-#   (localSettings), never overwritten.
+# - runtime settings: ~/.config/hydrix/glitch.conf holds the active values of what
+#   can change without a rebuild (bursts, times, notification size, strengths,
+#   frames, the move time; hydrix-ui/ui/src/local.rs), rewritten from the declared
+#   ones at every activation (localSettings). bursts = false, or `hydrix-glitch
+#   off`, keeps every surface and draws it clean; onToggle carries a runtime
+#   switch to surfaces built from files (waybar).
 # - login, lock: "LOGIN" in SDDM (hydrix.sddm.title) and "LOCKED" frames for
 #   hyprlock (`tools.lockTitle`), rendered with the declared colors and again with
 #   wal's whenever the colorscheme changes.
@@ -40,21 +44,35 @@
   desktop = cfg.enable && config.hydrix.graphical.enable && config.hydrix.hyprland.enable;
 
   pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
-  # Only this program on PATH: the package's raw hydrix-launcher would shadow
-  # the wrapper launcher.nix installs.
-  titleBin = pkgs.runCommand "hydrix-glitch-title-bin" {} ''
-    mkdir -p $out/bin
-    ln -s ${pkg}/bin/hydrix-glitch-title $out/bin/
+  onOff = b:
+    if b
+    then "on"
+    else "off";
+  # onToggle with $state, failures ignored.
+  hooks =
+    lib.concatMapStrings (h: ''
+      ${h} "$state" || true
+    '')
+    cfg.onToggle;
+  # The command line on PATH (the package's raw hydrix-launcher would shadow the
+  # wrapper launcher.nix installs). on/off/toggle then run onToggle.
+  cli = pkgs.writeShellScriptBin "hydrix-glitch" ''
+    case "''${1:-}" in
+      on | off | toggle)
+        state=$(${pkg}/bin/hydrix-glitch "$1") || exit
+        echo "bursts $state (until the next rebuild or reboot)"
+        ${hooks}
+        ;;
+      *) exec ${pkg}/bin/hydrix-glitch "$@" ;;
+    esac
   '';
-  say = pkgs.writeShellScriptBin "hydrix-glitch-say" ''
-    exec ${pkg}/bin/hydrix-glitch-title say "$@"
-  '';
-  hydrixNotify = pkgs.writeShellScriptBin "hydrix-notify" ''
-    exec ${pkg}/bin/hydrix-glitch-title notify "$@"
+  # One executable for hydrix.microvmHost.statusCommand.
+  say = pkgs.writeShellScript "hydrix-glitch-say" ''
+    exec ${pkg}/bin/hydrix-glitch say "$@"
   '';
   panel = pkgs.writeShellScriptBin "hydrix-notify-panel" ''
     exec ${pkgs.alacritty}/bin/alacritty --class hypr-float -e ${pkgs.bash}/bin/bash -c \
-      '${hydrixNotify}/bin/hydrix-notify list 50 | ${pkgs.less}/bin/less -R +G'
+      '${pkg}/bin/hydrix-glitch notify list 50 | ${pkgs.less}/bin/less -R +G'
   '';
 
   # The border gradient's two stops, the host's or a VM's ($1: registry key or
@@ -79,8 +97,8 @@
     text=''${text%%$'\n'*}
     [ -n "$text" ] || exit 0
     case ''${SWAYNC_CATEGORY:-} in
-      hydrix-vm-*) exec ${say}/bin/hydrix-glitch-say --top "$text" ;;
-      *) exec ${say}/bin/hydrix-glitch-say "$text" ;;
+      hydrix-vm-*) exec ${say} --top "$text" ;;
+      *) exec ${say} "$text" ;;
     esac
   '';
 
@@ -96,7 +114,7 @@
   # Declared splash colors (text, ghosts, blocks); wal's replace them while active.
   declaredColors = with ply.colors; lib.concatStringsSep "," [accent highlight warn accentBright highlight];
 
-  framesCmd = "${pkg}/bin/hydrix-glitch-title frames ${lib.escapeShellArgs [
+  framesCmd = "${pkg}/bin/hydrix-glitch frames ${lib.escapeShellArgs [
     "--font"
     font
     "--height"
@@ -105,6 +123,8 @@
     kerningEm
     "--frames"
     (toString cfg.frames)
+    "--bursts"
+    (onOff cfg.bursts)
     "--colors"
     declaredColors
   ]}";
@@ -152,6 +172,8 @@
       (toString cfg.indicator.debounceMs)
       "--startup-text"
       cfg.indicator.startupText
+      "--bursts"
+      (onOff cfg.bursts)
       "--notify-scale"
       (toString cfg.notifications.scale)
       "--notify-show-ms"
@@ -175,30 +197,77 @@
       (toString cfg.windows.focusFrames)
       "--window-fill-strength"
       (toString cfg.windows.fillStrength)
+      "--window-spread"
+      (toString cfg.windows.spread)
+      "--window-unit"
+      (toString cfg.windows.unit)
+      "--window-density"
+      (toString cfg.windows.density)
       "--window-move-ms"
       (toString cfg.windows.moveMs)
     ]);
 
   windowsOn = cfg.windows.open || cfg.windows.focus || cfg.windows.fill;
 
-  # Every local key, commented out at its declared value.
-  localTemplate = pkgs.writeText "glitch.conf" ''
-    # Local glitch settings, read at runtime: no rebuild needed. Uncomment a line to
-    # change it; the values shown were declared (hydrix.glitch) when this file was
-    # written. The launcher reads it at every open, hydrix-glitch-title whenever it
-    # changes. Delete the file to get a fresh copy at the next rebuild.
+  # A float as written in Nix: 0.5, 1.0, not toString's 0.500000.
+  fmt = v:
+    if builtins.isFloat v
+    then let
+      s = toString v;
+      t = builtins.match "(-?[0-9]+[.][0-9]*[1-9])0*" s;
+    in
+      if t != null
+      then builtins.head t
+      else builtins.head (builtins.match "(-?[0-9]+)[.].*" s) + ".0"
+    else toString v;
+  # `key = value`, then the declared value and the option setting it.
+  setting = key: value: option: let
+    assign = "${key} = ${value}";
+  in "${assign}${lib.concatStrings (lib.genList (_: " ") (lib.max 1 (32 - lib.stringLength assign)))}# declared: ${value} (${option})";
+  n = key: v: option: setting key (fmt v) option;
 
-    # launcher.strength = ${toString cfg.launcher.strength}
-    # launcher.open_frames = ${toString cfg.launcher.openFrames}
-    # launcher.close_frames = ${toString cfg.launcher.closeFrames}
+  # The runtime settings, active as declared.
+  localTemplate = pkgs.writeText "glitch.conf" ''
+    # Runtime glitch settings, the values active now. Rewritten from hydrix.glitch
+    # at every rebuild and boot (the replaced file is kept as glitch.conf.prev).
+    # Edits apply without a rebuild: the menu reads this at every open, the
+    # hydrix-glitch service whenever it changes. "declared" is what your config
+    # sets (hydrix.glitch.<option>): to keep a tweak, set it there.
+    #
+    #   hydrix-glitch on | off | toggle   the bursts (waybar and the lock screen follow)
+    #   hydrix-glitch set KEY VALUE       any line below
+    #   hydrix-glitch notify size + | -   notifications.scale
+
+    # Glitch bursts on every surface. off: the same surfaces, timing and fades, clean.
+    ${setting "bursts" (onOff cfg.bursts) "bursts"}
+
+    # Workspace names and hydrix-glitch say: ms clean after the burst, ms to fade.
+    ${n "indicator.show_ms" cfg.indicator.showMs "indicator.showMs"}
+    ${n "indicator.fade_ms" cfg.indicator.fadeMs "indicator.fadeMs"}
+
+    # Notifications: text size relative to workspace names, ms clean after the burst.
+    ${n "notifications.scale" cfg.notifications.scale "notifications.scale"}
+    ${n "notifications.show_ms" cfg.notifications.showMs "notifications.showMs"}
+
+    # The menu: burst strength, frames glitching in and out (0: closes at once).
+    ${n "launcher.strength" cfg.launcher.strength "launcher.strength"}
+    ${n "launcher.open_frames" cfg.launcher.openFrames "launcher.openFrames"}
+    ${n "launcher.close_frames" cfg.launcher.closeFrames "launcher.closeFrames"}
 
     # Windows opening, taking focus and filling a closed window's space.
-    # windows.strength = ${toString cfg.windows.strength}
-    # windows.focus_strength = ${toString cfg.windows.focusStrength}
-    # windows.focus_frames = ${toString cfg.windows.focusFrames}
-    # windows.fill_strength = ${toString cfg.windows.fillStrength}
+    ${n "windows.strength" cfg.windows.strength "windows.strength"}
+    ${n "windows.focus_strength" cfg.windows.focusStrength "windows.focusStrength"}
+    ${n "windows.focus_frames" cfg.windows.focusFrames "windows.focusFrames"}
+    ${n "windows.fill_strength" cfg.windows.fillStrength "windows.fillStrength"}
+    # How far bursts spread sideways, as a share of the launcher's.
+    ${n "windows.spread" cfg.windows.spread "windows.spread"}
+    # Largest glitch grain on a window, logical px: small windows glitch at their
+    # own scale, large ones keep this one (the launcher's is about 60).
+    ${n "windows.unit" cfg.windows.unit "windows.unit"}
+    # Corrupted blocks, times the launcher's per area.
+    ${n "windows.density" cfg.windows.density "windows.density"}
     # How long windows take to move into freed space, ms (0: Hyprland's own).
-    # windows.move_ms = ${toString cfg.windows.moveMs}
+    ${n "windows.move_ms" cfg.windows.moveMs "windows.moveMs"}
   '';
 in {
   imports = [./plymouth.nix ./launcher.nix];
@@ -207,7 +276,8 @@ in {
     (lib.mkIf cfg.enable {
       hydrix.glitch.tools = {
         frames = framesCmd;
-        framesRaw = ["${pkg}/bin/hydrix-glitch-title" "frames-raw" "--frames" (toString cfg.frames) "--colors" declaredColors];
+        cli = "${cli}/bin/hydrix-glitch";
+        framesRaw = ["${pkg}/bin/hydrix-glitch" "frames-raw" "--frames" (toString cfg.frames) "--bursts" (onOff cfg.bursts) "--colors" declaredColors];
         hyprlockPatch = ./hyprlock-glitch-frames.patch;
         inherit titleSize refHeight rightRatio lockTitle;
         bottomRatio = ply.messageMargin;
@@ -225,22 +295,22 @@ in {
     })
 
     (lib.mkIf (desktop && cfg.indicator.enable) {
-      hydrix.microvmHost.statusCommand = "${say}/bin/hydrix-glitch-say";
+      hydrix.microvmHost.statusCommand = "${say}";
       hydrix.graphical.ui.notifications =
         if cfg.notifications.enable
         then {daemon = "none";}
         else {command = "${swayncHook}";};
 
       home-manager.users.${config.hydrix.username} = {
-        home.packages = [titleBin say] ++ lib.optionals cfg.notifications.enable [hydrixNotify panel];
-        systemd.user.services.hydrix-glitch-title = {
+        home.packages = lib.optional cfg.notifications.enable panel;
+        systemd.user.services.hydrix-glitch = {
           Unit = {
             Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable ", notifications"}${lib.optionalString windowsOn ", windows"}";
             After = ["hyprland-session.target"];
             PartOf = ["hyprland-session.target"];
           };
           Service = {
-            ExecStart = "${pkg}/bin/hydrix-glitch-title ${args}";
+            ExecStart = "${pkg}/bin/hydrix-glitch daemon ${args}";
             Restart = "on-failure";
             RestartSec = 2;
           };
@@ -265,14 +335,25 @@ in {
       );
     })
 
+    (lib.mkIf desktop {
+      home-manager.users.${config.hydrix.username}.home.packages = [cli];
+    })
+
+    # Back to the declared values; when that changes `bursts`, onToggle follows.
     # Function form so `lib` is home-manager's (lib.hm.dag).
-    (lib.mkIf (desktop && cfg.localSettings && (cfg.indicator.enable || cfg.launcher.enable)) {
+    (lib.mkIf (desktop && cfg.localSettings) {
       home-manager.users.${config.hydrix.username} = {lib, ...}: {
         home.activation.hydrixGlitchConf = lib.hm.dag.entryAfter ["writeBoundary"] ''
           conf="''${XDG_CONFIG_HOME:-$HOME/.config}/hydrix/glitch.conf"
-          if [ ! -e "$conf" ]; then
+          if ! ${pkgs.diffutils}/bin/cmp -s ${localTemplate} "$conf"; then
+            was=$(${pkgs.gnused}/bin/sed -n 's/^bursts *= *\([a-z0-9]*\).*/\1/p' "$conf" 2>/dev/null)
             run mkdir -p "$(dirname "$conf")"
+            [ -e "$conf" ] && run cp "$conf" "$conf.prev"
             run install -m 644 ${localTemplate} "$conf"
+            state=${onOff cfg.bursts}
+            if [ -n "$was" ] && [ "$was" != "$state" ]; then
+              ${hooks}
+            fi
           fi
         '';
       };
@@ -281,6 +362,11 @@ in {
     # The LOCKED frames, before any lock and after colorscheme changes
     # (refresh-colors writes the trigger for every walrgb/apply/restore).
     (lib.mkIf (desktop && cfg.lock.enable) {
+      hydrix.glitch.onToggle = [
+        "${pkgs.writeShellScript "hydrix-lock-title-rerender" ''
+          ${pkgs.systemd}/bin/systemctl --user start hydrix-lock-title.service
+        ''}"
+      ];
       home-manager.users.${config.hydrix.username} = {
         systemd.user.services.hydrix-lock-title = {
           Unit.Description = "Render the lock screen's glitched title";

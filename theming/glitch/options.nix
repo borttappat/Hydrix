@@ -3,7 +3,8 @@
 # One switch for all of it. With enable = false nothing of it is built or
 # installed: Plymouth, SDDM and hyprlock stay plain, the launcher is wofi and
 # notifications are swaync. Each surface has its own enable, defaulting to the
-# master switch, to leave single ones out.
+# master switch, to leave single ones out. bursts = false keeps every surface
+# and only drops the glitch itself; `hydrix-glitch on|off` flips it at runtime.
 {
   config,
   lib,
@@ -35,6 +36,31 @@ in {
       '';
     };
 
+    bursts = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        The glitch bursts themselves. false keeps every surface, its timing and its
+        fades (workspace names, notifications, the menu, the lock and login titles,
+        waybar's pills) and draws them clean; the splash is plain Plymouth. At runtime
+        `hydrix-glitch on|off|toggle` flips it (`bursts` in glitch.conf, see
+        `localSettings`) until the next rebuild or reboot: the services, the menu and
+        the lock screen follow at once, the login and splash titles keep the declared
+        value, other surfaces through `onToggle`.
+      '';
+    };
+
+    onToggle = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = ''
+        Executables run with `on` or `off` after `hydrix-glitch on|off|toggle`, and
+        after an activation that changes `bursts` back to the declared value: for
+        surfaces drawn from build-time files, such as a waybar stylesheet with and
+        without its bursts. Failures are ignored.
+      '';
+    };
+
     # One burst, shared by every surface.
     frames = lib.mkOption {
       type = lib.types.ints.between 1 30;
@@ -56,7 +82,7 @@ in {
     lock.enable = surface "the hyprlock title (\"LOCKED\", the frames its layout plays) and the patched hyprlock";
 
     indicator = {
-      enable = surface "workspace switches: the workspace name shows where the splash title sits, and `hydrix-glitch-say` shows any text the same way";
+      enable = surface "workspace switches: the workspace name shows where the splash title sits, and `hydrix-glitch say` shows any text the same way";
       showMs = ms 1000 "How long a workspace name stays clean after its burst.";
       fadeMs = ms 200 "How long it takes to fade out.";
       glitchOut = lib.mkOption {
@@ -80,7 +106,7 @@ in {
         description = ''
           The indicator is the notification daemon in place of swaync: host notifications
           show bottom right, VM ones top right, all are kept in a history until reboot
-          (`hydrix-notify`). Off with the indicator on: swaync stays and hands each summary
+          (`hydrix-glitch notify`). Off with the indicator on: swaync stays and hands each summary
           to the indicator.
         '';
       };
@@ -93,7 +119,7 @@ in {
       scale = lib.mkOption {
         type = lib.types.numbers.between 0.2 2.0;
         default = 1.0;
-        description = "Notification text size, relative to workspace names (`hydrix-notify size` changes it until reboot).";
+        description = "Notification text size, relative to workspace names (`hydrix-glitch notify size` or `notifications.scale` in glitch.conf change it at runtime).";
       };
     };
 
@@ -147,6 +173,21 @@ in {
         default = 0.4;
         description = "Fill burst strength, as a share of the titles'.";
       };
+      spread = lib.mkOption {
+        type = lib.types.numbers.between 0.05 1.0;
+        default = 0.5;
+        description = "How far window bursts spread sideways, as a share of the launcher's: ghosts and torn bands grow with the width, so a wide window's would reach far past it.";
+      };
+      unit = lib.mkOption {
+        type = lib.types.ints.between 8 400;
+        default = 60;
+        description = "Largest glitch grain on a window (torn band and block size), logical px. Small windows glitch at their own scale; larger ones keep this grain, as the launcher's (two menu rows), and tear sideways no further than a launcher-wide panel.";
+      };
+      density = lib.mkOption {
+        type = lib.types.numbers.between 0.0 8.0;
+        default = 1.0;
+        description = "Corrupted blocks on a window, as a multiple of the launcher's per area (so a large window gets more).";
+      };
       moveMs = lib.mkOption {
         type = lib.types.ints.between 0 2000;
         default = 150;
@@ -178,10 +219,13 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Write a commented ~/.config/hydrix/glitch.conf when there is none, listing what
-        it can change at runtime (launcher and window strengths and frames, the move
-        time). The file is the user's: it is never overwritten, and its values win over
-        these options without a rebuild.
+        Write ~/.config/hydrix/glitch.conf at every home-manager activation (rebuild,
+        boot) with the active runtime settings: `bursts`, the indicator's and
+        notifications' times, the notification size, launcher and window strengths,
+        frames and shape, the move time. Each line notes its declared value. Edits
+        (by hand or `hydrix-glitch set KEY VALUE`) apply without a rebuild and last
+        until the next activation, which keeps the replaced file as glitch.conf.prev.
+        Off: the declared values only, and `hydrix-glitch on|off` has no file to write.
       '';
     };
 
@@ -191,7 +235,8 @@ in {
       default = {};
       internal = true;
       description = ''
-        Set by theming/glitch while enabled (not for user configs to set): `frames` (command rendering a text's
+        Set by theming/glitch while enabled (not for user configs to set): `cli` (the
+        hydrix-glitch command: `get bursts` prints the runtime state), `frames` (command rendering a text's
         glitch frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (argv glitching
         drawn pixels), `hyprlockPatch` (lets hyprlock image widgets play frames),
         `titleSize`, `refHeight`, `rightRatio` and `bottomRatio` (the splash title's

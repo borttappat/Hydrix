@@ -1,8 +1,8 @@
 [package]
-name = "hydrix-glitch-title"
+name = "hydrix-glitch"
 version = "0.1.0"
 edition = "2021"
-description = "Glitched workspace name overlay for Hyprland, in the Plymouth title's style"
+description = "The Hydrix glitch: workspace names, notifications and window bursts for Hyprland, and their CLI"
 license = "MIT"
 
 [dependencies]

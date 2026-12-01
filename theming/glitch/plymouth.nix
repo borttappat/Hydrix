@@ -1,4 +1,5 @@
-# Glitch bursts on the Plymouth title (hydrix.glitch.splash), in the splash's own
+# Glitch bursts on the Plymouth title (hydrix.glitch.splash; none with bursts =
+# false: the plain splash), in the splash's own
 # colors (wal's while a wal scheme is active). It leaves theming/boot/plymouth.nix
 # as it is and patches what that renders, with plymouth-glitch.py:
 #   - build time: the declared theme plus glitch frames and a patched
@@ -73,7 +74,7 @@
     echo "Plymouth glitch: applied"
   '';
 in {
-  config = lib.mkIf (cfg.enable && cfg.splash.enable && ply.enable) {
+  config = lib.mkIf (cfg.enable && cfg.bursts && cfg.splash.enable && ply.enable) {
     boot.initrd.systemd.contents =
       lib.genAttrs (map (f: "/etc/hydrix-plymouth/${f}") themeFiles)
       (path: {source = lib.mkForce "${patched}/${baseNameOf path}";});

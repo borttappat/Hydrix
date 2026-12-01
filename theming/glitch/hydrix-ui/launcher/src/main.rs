@@ -15,10 +15,11 @@
 //!
 //! A layer-shell surface on the overlay layer, centred on the focused monitor,
 //! with the keyboard to itself. Drawn in physical pixels and shown through a
-//! viewport, as hydrix-glitch-title, so text stays sharp at fractional scales.
+//! viewport, as hydrix-glitch, so text stays sharp at fractional scales.
 //!
-//! `launcher.strength`, `launcher.open_frames` and `launcher.close_frames` in
-//! ~/.config/hydrix/glitch.conf override the flags at every open (hydrix_ui::local).
+//! `bursts`, `launcher.strength`, `launcher.open_frames` and
+//! `launcher.close_frames` in ~/.config/hydrix/glitch.conf override the flags at
+//! every open (hydrix_ui::local). Bursts off: the same fades, drawn clean.
 
 mod menu;
 
@@ -117,6 +118,7 @@ struct Config {
     close_frames: usize, // closing glitch frames, 0: close at once
     hold_ticks: u32,     // ticks (20 ms) each glitch frame shows
     strength: f32,       // glitch strength, times the splash's curve
+    bursts: bool,        // off: frames are the clean panel
     defaults: [Rgb; 3],  // background, foreground, accent without wal
 }
 
@@ -251,7 +253,7 @@ fn load_colors(d: &[Rgb; 3]) -> Palette3 {
     let wal = Palette::load(false);
     let get = |n: &str, f: Rgb| wal.as_ref().and_then(|p| p.get(n)).unwrap_or(f);
     let (bg, fg, accent) = (get("color0", d[0]), get("color7", d[1]), get("color4", d[2]));
-    // hydrix-glitch-title's burst colors: ghosts color4/color3, blocks color2/color4.
+    // hydrix-glitch's burst colors: ghosts color4/color3, blocks color2/color4.
     let burst = Colors { text: fg, split: accent, split2: get("color3", fg), block: get("color2", accent), block2: accent };
     Palette3 { bg, fg, accent, burst }
 }
@@ -313,7 +315,7 @@ impl App {
 
     fn redraw(&mut self) {
         if matches!(self.phase, Phase::Live) {
-            let frame = glitch::padded_spread(&self.current_panel(), self.spread.vpad);
+            let frame = glitch::padded_spread(&self.current_panel(), &self.spread);
             self.present(&frame, 1.0);
         }
     }
@@ -323,7 +325,7 @@ impl App {
         draw_panel(&self.cfg, l, &self.colors, base, &self.menu)
     }
 
-    /// Ticks every 20 ms while opening or closing, like hydrix-glitch-title.
+    /// Ticks every 20 ms while opening or closing, like hydrix-glitch.
     fn animate(&mut self) {
         if self.animating {
             return;
@@ -375,7 +377,11 @@ impl App {
                 (curve[i] * taper(i), i as u64)
             };
             let snap = self.snapshot.as_ref().unwrap();
-            let img = glitch::frame(snap, k * self.cfg.strength, seed, &self.colors.burst, self.unit, &self.spread);
+            let img = if self.cfg.bursts {
+                glitch::frame(snap, k * self.cfg.strength, seed, &self.colors.burst, self.unit, &self.spread)
+            } else {
+                glitch::padded_spread(snap, &self.spread)
+            };
             self.cur = Some((i, img));
         }
         let alpha = if closing {
@@ -625,6 +631,7 @@ fn parse_args() -> Result<Config, String> {
         close_frames: 5,
         hold_ticks: 2,
         strength: 0.75,
+        bursts: true,
         defaults: [[0.05, 0.05, 0.05], [0.85, 0.87, 0.91], [0.48, 0.64, 0.97]],
     };
     let mut mode = None;
@@ -652,6 +659,13 @@ fn parse_args() -> Result<Config, String> {
             "--frame-ticks" => cfg.hold_ticks = num(val()?)?.max(1.0) as u32,
             "--close-frames" => cfg.close_frames = num(val()?)?.max(0.0) as usize,
             "--strength" => cfg.strength = num(val()?)?.clamp(0.0, 2.0),
+            "--bursts" => {
+                cfg.bursts = match val()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--bursts: on or off, not {v}")),
+                }
+            }
             // Matching is always case-insensitive; accepted so wofi flags carry over.
             "--insensitive" | "-i" => {}
             "--colors" => {
@@ -664,6 +678,7 @@ fn parse_args() -> Result<Config, String> {
     }
     cfg.mode = mode.ok_or("no mode: dmenu, drun or run")?;
     let local = Local::load();
+    cfg.bursts = local.flag_or("bursts", cfg.bursts);
     cfg.strength = local.num_or("launcher.strength", cfg.strength, 0.0, 2.0);
     cfg.frames = local.num_or("launcher.open_frames", cfg.frames as f32, 1.0, 30.0) as usize;
     cfg.close_frames = local.num_or("launcher.close_frames", cfg.close_frames as f32, 0.0, 30.0) as usize;

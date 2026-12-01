@@ -1,4 +1,4 @@
-//! Shared drawing for the Hydrix desktop programs (hydrix-glitch-title,
+//! Shared drawing for the Hydrix desktop programs (hydrix-glitch,
 //! hydrix-launcher): the splash's glitch, text, panels, wal colors, outputs
 //! and Hyprland's sockets. Nothing here talks to a surface; each program owns
 //! its own Wayland state.

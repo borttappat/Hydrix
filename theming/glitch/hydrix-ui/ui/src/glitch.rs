@@ -161,12 +161,12 @@ pub fn pad_for(width: usize) -> usize {
 }
 
 pub fn padded(title: &Image) -> Image {
-    padded_spread(title, 0)
+    padded_spread(title, &Spread::NONE)
 }
 
-/// `padded` with `vpad` px of room above and below, as frames with a `Spread` have.
-pub fn padded_spread(title: &Image, vpad: usize) -> Image {
-    let pad = pad_for(title.w);
+/// `padded` with the room around it that frames with `spread` have.
+pub fn padded_spread(title: &Image, spread: &Spread) -> Image {
+    let (pad, vpad) = (spread.pad(title.w), spread.vpad);
     let mut frame = Image::new(title.w + 2 * pad, title.h + 2 * vpad);
     frame.composite(title, pad as i64, vpad as i64);
     frame
@@ -209,7 +209,10 @@ pub fn curve_smooth(frames: usize) -> Vec<f32> {
 /// pixel the glitch does not move keeps its value, so a player can tell the
 /// glitch from the image (a window's focus burst draws only that); with
 /// `opaque_ghosts` only the image's opaque pixels cast ghosts, so a
-/// translucent background is not tinted all over.
+/// translucent background is not tinted all over. `reach` scales the sideways
+/// movement (ghosts and torn bands, sized from the image's width): a wide
+/// window tears as far as a narrower panel would. `density` multiplies the
+/// corrupted blocks, so a large image gets as many per area as a small one.
 pub struct Spread {
     pub vpad: usize,
     pub vsplit: f32, // ghost offset at full strength, as a share of the unit
@@ -217,15 +220,22 @@ pub struct Spread {
     pub fade_ghosts: bool,
     pub scanlines: bool,
     pub opaque_ghosts: bool,
+    pub reach: f32,
+    pub density: f32,
 }
 
 impl Spread {
-    pub const NONE: Spread = Spread { vpad: 0, vsplit: 0.0, vtear: 0.0, fade_ghosts: false, scanlines: true, opaque_ghosts: false };
+    pub const NONE: Spread = Spread { vpad: 0, vsplit: 0.0, vtear: 0.0, fade_ghosts: false, scanlines: true, opaque_ghosts: false, reach: 1.0, density: 1.0 };
 
     /// Room for both movements at full strength, sized from `unit`.
     pub fn new(unit: usize, vsplit: f32, vtear: f32) -> Spread {
         let vpad = (unit as f32 * vsplit.max(vtear)).ceil() as usize + 2;
-        Spread { vpad, vsplit, vtear, fade_ghosts: true, scanlines: true, opaque_ghosts: false }
+        Spread { vpad, vsplit, vtear, fade_ghosts: true, scanlines: true, opaque_ghosts: false, reach: 1.0, density: 1.0 }
+    }
+
+    /// Side padding of a `w` wide image's frames: `pad_for` at this reach.
+    pub fn pad(&self, w: usize) -> usize {
+        (w as f32 * (TEAR + SPLIT) * self.reach).round() as usize + 2
     }
 }
 
@@ -280,7 +290,8 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
     let rng = &mut Rng::new(seed);
     let w = title.w;
     let u = unit.max(1) as f32;
-    let pad = pad_for(w);
+    let pad = spread.pad(w);
+    let reach = w as f32 * spread.reach;
     let vpad = spread.vpad;
     let width = w + 2 * pad;
     let h = title.h + 2 * vpad;
@@ -288,7 +299,7 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
 
     // Ghosts in two colorscheme colors, one each side (and up/down with a
     // spread), under the title.
-    let s = ((w as f32 * SPLIT * k).round() as i64).max(1);
+    let s = ((reach * SPLIT * k).round() as i64).max(1);
     let vs = (u * spread.vsplit * k).round() as i64;
     let ghost = if spread.fade_ghosts { 0.8 * k.min(1.0) } else { 0.8 };
     for (color, dx, dy) in [(c.split, -s, vs), (c.split2, s, -vs)] {
@@ -307,7 +318,7 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
     while y < h {
         let y2 = (y + rng.range(lo, hi)).min(h);
         if rng.unit() < 0.45 * k {
-            let dx = ((rng.unit() * 2.0 - 1.0) * w as f32 * TEAR * k).round() as i64;
+            let dx = ((rng.unit() * 2.0 - 1.0) * reach * TEAR * k).round() as i64;
             let n = dx.unsigned_abs().min(width as u64) as usize;
             for row in y..y2 {
                 let line = &mut frame.px[row * width..(row + 1) * width];
@@ -356,7 +367,7 @@ pub fn frame(title: &Image, k: f32, seed: u64, c: &Colors, unit: usize, spread: 
     }
 
     // Corrupted blocks over the title's area (and the room around it).
-    for _ in 0..rng.range(0, (6.0 * k).round() as usize) {
+    for _ in 0..rng.range(0, (6.0 * k * spread.density).round() as usize) {
         let bw = rng.range(((u * 0.4).round() as usize).max(2), ((u * 1.4).round() as usize).max(3));
         let bh = rng.range(((u * 0.08).round() as usize).max(1), ((u * 0.2).round() as usize).max(2));
         let x0 = rng.range(pad, pad.max((pad + w).saturating_sub(bw)));

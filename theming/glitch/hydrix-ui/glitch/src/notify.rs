@@ -2,10 +2,11 @@
 //! keeps every notification in a history file and hands its summary to the
 //! overlay. State lives in $XDG_RUNTIME_DIR/hydrix-notify (gone at reboot):
 //!   history.jsonl  one JSON object per notification, oldest first
-//!   muted          present: notifications are kept but not shown
-//!   size           display scale; the daemon writes the configured one at start,
-//!                  so `hydrix-notify size` lasts until the next start (reboot, rebuild)
-//! `hydrix-notify` (this program's `notify` subcommand) reads and writes them.
+//!   muted          present: notifications are kept but not shown (until the
+//!                  service restarts)
+//! The display size and time are runtime settings (`notifications.scale`,
+//! `notifications.show_ms` in glitch.conf, hydrix_ui::local).
+//! `hydrix-glitch notify` reads and writes them.
 
 use std::{
     collections::HashMap,
@@ -16,6 +17,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use hydrix_ui::local::{self, Local};
 use serde_json::{json, Value};
 use zbus::{interface, object_server::SignalEmitter, zvariant::OwnedValue};
 
@@ -60,20 +62,16 @@ pub fn muted() -> bool {
     state_dir().is_some_and(|d| d.join("muted").exists())
 }
 
-pub fn size(default: f32) -> f32 {
-    state_dir()
-        .and_then(|d| fs::read_to_string(d.join("size")).ok())
-        .and_then(|s| s.trim().parse::<f32>().ok())
-        .map(|s| s.clamp(SIZE_MIN, SIZE_MAX))
-        .unwrap_or(default)
+/// The notification size glitch.conf has (1.0 without one).
+pub fn size() -> f32 {
+    Local::load().num_or("notifications.scale", 1.0, SIZE_MIN, SIZE_MAX)
 }
 
-/// Daemon start: back to the configured state.
-pub fn reset(default_size: f32) {
+/// Daemon start: shown again.
+pub fn reset() {
     let Some(dir) = state_dir() else { return };
     let _ = fs::create_dir_all(&dir);
     let _ = fs::remove_file(dir.join("muted"));
-    let _ = fs::write(dir.join("size"), format!("{default_size}\n"));
 }
 
 pub fn record(n: &Notification) {
@@ -156,10 +154,10 @@ pub fn serve(tx: std::sync::mpsc::Sender<Notification>) -> zbus::Result<zbus::bl
         .build()
 }
 
-/// `hydrix-notify`: list, mute, unmute, size, clear, status. Returns the exit code.
+/// `hydrix-glitch notify`: list, mute, unmute, size, clear, status. Returns the exit code.
 pub fn cli(args: &[String]) -> i32 {
     let Some(dir) = state_dir() else {
-        eprintln!("hydrix-notify: XDG_RUNTIME_DIR is not set");
+        eprintln!("hydrix-glitch notify: XDG_RUNTIME_DIR is not set");
         return 1;
     };
     let _ = fs::create_dir_all(&dir);
@@ -194,7 +192,7 @@ pub fn cli(args: &[String]) -> i32 {
             0
         }
         "size" => {
-            let current = size(1.0);
+            let current = size();
             let new = match args.get(1).map(String::as_str) {
                 None => {
                     println!("{current:.2}");
@@ -208,13 +206,13 @@ pub fn cli(args: &[String]) -> i32 {
                 },
             }
             .clamp(SIZE_MIN, SIZE_MAX);
-            match fs::write(dir.join("size"), format!("{new:.2}\n")) {
+            match local::set("notifications.scale", &format!("{new:.2}")) {
                 Ok(()) => {
-                    println!("{new:.2} (until reboot or rebuild)");
+                    println!("{new:.2} (notifications.scale in glitch.conf, until the next rebuild or reboot)");
                     0
                 }
                 Err(e) => {
-                    eprintln!("hydrix-notify: {e}");
+                    eprintln!("hydrix-glitch notify: {e}");
                     1
                 }
             }
@@ -225,7 +223,7 @@ pub fn cli(args: &[String]) -> i32 {
         }
         "status" => {
             let count = fs::read_to_string(dir.join("history.jsonl")).map(|t| t.lines().count()).unwrap_or(0);
-            println!("{}, size {:.2}, {count} in history", if muted() { "muted" } else { "showing" }, size(1.0));
+            println!("{}, size {:.2}, {count} in history", if muted() { "muted" } else { "showing" }, size());
             0
         }
         _ => usage(),
@@ -234,7 +232,7 @@ pub fn cli(args: &[String]) -> i32 {
 
 fn usage() -> i32 {
     eprintln!(
-        "usage: hydrix-notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
+        "usage: hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
          list: the latest N notifications (default 10). mute and size last until reboot or rebuild."
     );
     2

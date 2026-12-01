@@ -1,4 +1,14 @@
-//! hydrix-glitch-title: shows the focused workspace's name (and its VM, from the
+//! hydrix-glitch: the glitch's desktop service and its command line.
+//!
+//!   hydrix-glitch daemon FLAGS       the service (hydrix-glitch.service)
+//!   hydrix-glitch say [--top] TEXT   show TEXT like a workspace name
+//!   hydrix-glitch notify ...         notification history, mute, size (notify.rs)
+//!   hydrix-glitch on | off | toggle  glitch bursts on every surface, until the next activation
+//!   hydrix-glitch status             bursts and the runtime settings file
+//!   hydrix-glitch get KEY | set KEY VALUE   a runtime setting (glitch.conf)
+//!   hydrix-glitch frames | frames-raw ...   PNG frames for SDDM and hyprlock (frames.rs)
+//!
+//! The service shows the focused workspace's name (and its VM, from the
 //! registry) for a moment after each switch, glitched like the Plymouth title
 //! and in the same place, then fades it out. Once per login it shows a startup
 //! text instead.
@@ -7,24 +17,26 @@
 //! it draws over everything and every click goes through. Switches are
 //! debounced: a run of quick switches plays once, for where it ends up.
 //!
-//! `hydrix-glitch-title say [--top] TEXT` shows TEXT the same way, through the
-//! running service's socket in XDG_RUNTIME_DIR (one message per line). Two
-//! places: bottom right where the splash title sits (workspace names, host
-//! messages) and, with --top, the top right corner below the bar (VM
-//! notifications), each with its own queue, so both can show at once. A
-//! workspace switch takes over the bottom at once, its queue carries on after.
-//! Everything shows in capitals, cut to fit the screen.
-//!
-//! `hydrix-glitch-title frames ...` writes a title and its burst as PNGs for
-//! screens that play them themselves (SDDM, hyprlock); see frames.rs.
+//! `say` hands TEXT to the running service through its socket in
+//! XDG_RUNTIME_DIR (one message per line). Two places: bottom right where the
+//! splash title sits (workspace names, host messages) and, with --top, the top
+//! right corner below the bar (VM notifications), each with its own queue, so
+//! both can show at once. A workspace switch takes over the bottom at once, its
+//! queue carries on after. Everything shows in capitals, cut to fit the screen.
 //!
 //! With --notifications it is also the session's notification daemon (notify.rs):
 //! host notifications show bottom right, VM ones top right, all kept in a history
-//! that `hydrix-glitch-title notify ...` (`hydrix-notify`) lists.
+//! that `hydrix-glitch notify` lists.
 //!
 //! With --windows-open, --windows-focus and --windows-fill windows glitch as
 //! they open, take focus and fill the space a closed one leaves, like the
 //! launcher (window.rs).
+//!
+//! Runtime settings (~/.config/hydrix/glitch.conf, hydrix_ui::local) are read
+//! again before anything shows: `bursts` (off: the same timing and fades, drawn
+//! clean; window bursts that only draw the glitch show nothing), the indicator's
+//! and notifications' show and fade times, the notification size, and the
+//! windows' strengths, shape and move time.
 
 mod frames;
 mod notify;
@@ -43,6 +55,7 @@ use ab_glyph::FontVec;
 use hydrix_ui::{
     glitch::{self, parse_hex, Colors, Rgb},
     hypr::{self, active_workspace},
+    local::{self, Local},
     output,
     wal::Palette,
 };
@@ -78,7 +91,7 @@ use wayland_client::{
 use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 
 const TICK_MS: u64 = 20; // 50 per second, the splash's refresh rate
-const NAMESPACE: &str = "hydrix-glitch-title";
+const NAMESPACE: &str = "hydrix-glitch-indicator";
 const MAX_CHARS: usize = 64; // longer messages are cut
 const MAX_QUEUED: usize = 16; // further messages are dropped until it drains
 
@@ -114,6 +127,7 @@ struct Config {
     glitch_out: bool, // everything glitches out while it fades
     debounce_ms: u64,
     startup_text: String,
+    bursts: bool,
     vm_registry: PathBuf, // /etc/hydrix/vm-registry.json: VM workspaces show the VM
     border_cmd: Option<PathBuf>, // prints "<first> <base>" border colors, for a VM given as $1
     notifications: bool,  // be the notification daemon
@@ -121,6 +135,29 @@ struct Config {
     notify_show_ms: u64,  // how long a notification stays clean
     windows: window::Settings,
     defaults: [Rgb; 5], // text, split, split2, block, block2
+}
+
+/// The declared settings glitch.conf can change, as it has them now.
+#[derive(Clone, Copy)]
+pub struct Live {
+    pub bursts: bool,
+    show_ms: u64,
+    fade_ms: u64,
+    notify_scale: f32,
+    notify_show_ms: u64,
+}
+
+impl Live {
+    fn new(cfg: &Config, l: &Local) -> Live {
+        let ms = |key, declared: u64| l.num_or(key, declared as f32, 0.0, 60000.0) as u64;
+        Live {
+            bursts: l.flag_or("bursts", cfg.bursts),
+            show_ms: ms("indicator.show_ms", cfg.show_ms),
+            fade_ms: ms("indicator.fade_ms", cfg.fade_ms),
+            notify_scale: l.num_or("notifications.scale", cfg.notify_scale, notify::SIZE_MIN, notify::SIZE_MAX),
+            notify_show_ms: ms("notifications.show_ms", cfg.notify_show_ms),
+        }
+    }
 }
 
 struct Overlay {
@@ -133,17 +170,17 @@ struct Overlay {
     clean: Vec<u8>,
     tick: u32,
     show_ticks: u32,
+    fade_ticks: u32,
     configured: bool,
     timer: Option<RegistrationToken>,
 }
 
-/// One queued display: its text, size (relative to workspace names), how long
-/// it stays clean, and the VM it is about (its glitch takes that VM's border
-/// colors; None: the host's).
+/// One queued display: its text, whether it is a notification (its own size
+/// and time), and the VM it is about (its glitch takes that VM's border colors;
+/// None: the host's).
 struct Item {
     text: String,
-    size: f32,
-    show_ms: u64,
+    notification: bool,
     vm: Option<String>,
 }
 
@@ -165,31 +202,95 @@ struct App {
     debounce: Option<RegistrationToken>,
     queues: [VecDeque<Item>; 2],
     windows: window::Windows,
+    local: Local,
+    live: Live,
 }
 
 fn main() {
     let argv: Vec<String> = env::args().collect();
-    if argv.get(1).map(String::as_str) == Some("say") {
-        let (slot, words) = match argv.get(2).map(String::as_str) {
-            Some("--top") => ("top", &argv[3..]),
-            _ => ("bottom", &argv[2..]),
-        };
-        std::process::exit(say(slot, &words.join(" ")));
-    }
-    if argv.get(1).map(String::as_str) == Some("frames") {
-        std::process::exit(frames::cli(&argv[2..]));
-    }
-    if argv.get(1).map(String::as_str) == Some("frames-raw") {
-        std::process::exit(frames::cli_raw(&argv[2..]));
-    }
-    if argv.get(1).map(String::as_str) == Some("notify") {
-        std::process::exit(notify::cli(&argv[2..]));
-    }
+    let rest = argv.get(2..).unwrap_or_default();
+    let code = match argv.get(1).map(String::as_str) {
+        Some("daemon") => daemon(rest),
+        Some("say") => match rest.first().map(String::as_str) {
+            Some("--top") => say("top", &rest[1..].join(" ")),
+            _ => say("bottom", &rest.join(" ")),
+        },
+        Some("frames") => frames::cli(rest),
+        Some("frames-raw") => frames::cli_raw(rest),
+        Some("notify") => notify::cli(rest),
+        Some(cmd @ ("on" | "off" | "toggle")) => bursts_cli(cmd),
+        Some("status") => status(),
+        Some("get") if rest.len() == 1 => match Local::load().get(&rest[0]) {
+            Some(v) => {
+                println!("{v}");
+                0
+            }
+            None => 1,
+        },
+        Some("set") if rest.len() == 2 => match local::set(&rest[0], &rest[1]) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("hydrix-glitch: {e}");
+                2
+            }
+        },
+        _ => usage(),
+    };
+    std::process::exit(code);
+}
 
-    let cfg = parse_args().unwrap_or_else(|e| {
-        eprintln!("hydrix-glitch-title: {e}");
-        std::process::exit(2);
-    });
+fn usage() -> i32 {
+    eprintln!(
+        "usage: hydrix-glitch on | off | toggle | status\n\
+         \x20      hydrix-glitch get KEY | set KEY VALUE\n\
+         \x20      hydrix-glitch say [--top] TEXT\n\
+         \x20      hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
+         \x20      hydrix-glitch frames | frames-raw ... | daemon FLAGS\n\
+         Settings live in {}, rewritten from hydrix.glitch at every rebuild and boot.",
+        local::path().map(|p| p.display().to_string()).unwrap_or_else(|| "~/.config/hydrix/glitch.conf".into())
+    );
+    2
+}
+
+/// on, off, toggle: writes `bursts` and prints the new state (on/off).
+fn bursts_cli(cmd: &str) -> i32 {
+    let on = match cmd {
+        "on" => true,
+        "off" => false,
+        _ => !Local::load().flag_or("bursts", true),
+    };
+    let state = if on { "on" } else { "off" };
+    match local::set("bursts", state) {
+        Ok(()) => {
+            println!("{state}");
+            0
+        }
+        Err(e) => {
+            eprintln!("hydrix-glitch: {e}");
+            1
+        }
+    }
+}
+
+fn status() -> i32 {
+    let l = Local::load();
+    println!("bursts {}", if l.flag_or("bursts", true) { "on" } else { "off" });
+    if let Some(p) = local::path() {
+        println!("settings {}{}", p.display(), if p.exists() { "" } else { " (missing: declared values)" });
+    }
+    let running = control_socket().is_some_and(|s| UnixStream::connect(s).is_ok());
+    println!("service {}", if running { "running" } else { "not running" });
+    0
+}
+
+fn daemon(args: &[String]) -> i32 {
+    let cfg = match parse_args(args) {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            eprintln!("hydrix-glitch: {e}");
+            return 2;
+        }
+    };
 
     let conn = Connection::connect_to_env().expect("no Wayland display");
     let (globals, mut queue) = registry_queue_init(&conn).expect("registry");
@@ -197,7 +298,9 @@ fn main() {
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("event loop");
 
     let shm = Shm::bind(&globals, &qh).expect("wl_shm");
-    let windows = window::Windows::new(cfg.windows);
+    let local = Local::load();
+    let live = Live::new(&cfg, &local);
+    let windows = window::Windows::new(cfg.windows, &local);
     let mut app = App {
         cfg,
         registry: RegistryState::new(&globals),
@@ -215,6 +318,8 @@ fn main() {
         debounce: None,
         queues: [VecDeque::new(), VecDeque::new()],
         windows,
+        local,
+        live,
     };
     // Without Hyprland's toplevel export, windows open and take focus plainly.
     let (win_open, win_focus, win_fill) = (app.cfg.windows.open, app.cfg.windows.focus, app.cfg.windows.fill);
@@ -242,17 +347,14 @@ fn main() {
             channel::Event::Msg(Msg::WindowClose(addr)) => app.window_gone(addr),
             channel::Event::Msg(Msg::Layout) => app.windows_layout(),
             channel::Event::Msg(Msg::Reloaded) => app.windows_animation(),
-            channel::Event::Msg(Msg::Say(slot, text)) => {
-                let show_ms = app.cfg.show_ms;
-                app.say(slot, Item { text, size: 1.0, show_ms, vm: None })
-            }
+            channel::Event::Msg(Msg::Say(slot, text)) => app.say(slot, Item { text, notification: false, vm: None }),
             channel::Event::Msg(Msg::Notify(n)) => app.notification(n),
             channel::Event::Closed => {}
         })
         .expect("channel");
 
     if app.cfg.notifications {
-        notify::reset(app.cfg.notify_scale);
+        notify::reset();
         let notify_tx = tx.clone();
         std::thread::spawn(move || {
             let (stx, srx) = std::sync::mpsc::channel();
@@ -324,11 +426,11 @@ fn main() {
 
     // Once per login: XDG_RUNTIME_DIR lives exactly as long as the session.
     if let Some(dir) = env::var_os("XDG_RUNTIME_DIR") {
-        let marker = PathBuf::from(dir).join("hydrix-glitch-title.started");
+        let marker = PathBuf::from(dir).join("hydrix-glitch.started");
         if !marker.exists() && fs::write(&marker, b"").is_ok() {
             let text = app.cfg.startup_text.clone();
             let monitor = active_workspace().map(|(_, m)| m);
-            let item = Item { text, size: 1.0, show_ms: app.cfg.show_ms, vm: None };
+            let item = Item { text, notification: false, vm: None };
             app.show(Slot::Bottom, item, monitor.as_deref());
         }
     }
@@ -339,6 +441,20 @@ fn main() {
 }
 
 impl App {
+    /// glitch.conf again, if it changed: the live settings, and a new move
+    /// time goes to Hyprland.
+    pub fn refresh_local(&mut self) {
+        if !self.local.refresh() {
+            return;
+        }
+        self.live = Live::new(&self.cfg, &self.local);
+        let move_ms = self.windows.set.move_ms;
+        self.windows.set = self.cfg.windows.with_local(&self.local);
+        if self.windows.set.move_ms != move_ms {
+            self.windows_animation();
+        }
+    }
+
     /// Restarts the debounce; the name is looked up only once switching stops.
     fn schedule(&mut self) {
         if let Some(t) = self.debounce.take() {
@@ -351,7 +467,7 @@ impl App {
                 app.debounce = None;
                 if let Some((name, monitor)) = active_workspace() {
                     let (text, vm) = workspace_text(&app.cfg.vm_registry, &name);
-                    let item = Item { text, size: 1.0, show_ms: app.cfg.show_ms, vm };
+                    let item = Item { text, notification: false, vm };
                     app.show(Slot::Bottom, item, Some(&monitor));
                 }
                 TimeoutAction::Drop
@@ -385,7 +501,7 @@ impl App {
         let Some(text) = clean(&n.headline()) else { return };
         let slot = if n.from_vm() { Slot::Top } else { Slot::Bottom };
         let vm = n.category.strip_prefix("hydrix-vm-").map(str::to_string);
-        let item = Item { text, size: notify::size(self.cfg.notify_scale), show_ms: self.cfg.notify_show_ms, vm };
+        let item = Item { text, notification: true, vm };
         self.say(slot, item);
     }
 
@@ -437,8 +553,11 @@ impl App {
     }
 
     fn show(&mut self, slot: Slot, item: Item, monitor: Option<&str>) {
-        let size = item.size;
-        let show_ticks = (item.show_ms / TICK_MS) as u32;
+        self.refresh_local();
+        let live = self.live;
+        let (size, show_ms) = if item.notification { (live.notify_scale, live.notify_show_ms) } else { (1.0, live.show_ms) };
+        let show_ticks = (show_ms / TICK_MS) as u32;
+        let fade_ticks = ((live.fade_ms / TICK_MS) as u32).max(1);
         let text = item.text.trim().to_uppercase();
         let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor) else {
             self.hide(slot);
@@ -468,7 +587,12 @@ impl App {
         }
         let pad = glitch::pad_for(title.w);
         let clean = glitch::padded(&title);
-        let burst: Vec<_> = glitch::burst(&title, self.cfg.frames, &c).iter().map(|f| f.to_argb()).collect();
+        // Bursts off: the same frames, timing and fade, every one clean.
+        let burst: Vec<_> = if live.bursts {
+            glitch::burst(&title, self.cfg.frames, &c).iter().map(|f| f.to_argb()).collect()
+        } else {
+            vec![clean.to_argb(); self.cfg.frames]
+        };
         let (w, h) = (clean.w as u32, clean.h as u32);
 
         let surface = self.compositor.create_surface(&self.qh);
@@ -500,7 +624,7 @@ impl App {
         viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
         layer.commit();
 
-        self.overlays[slot as usize] = Some(Overlay { output: shown_on, layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, configured: false, timer: None });
+        self.overlays[slot as usize] = Some(Overlay { output: shown_on, layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, fade_ticks, configured: false, timer: None });
     }
 
     /// wal's colors while a wal scheme is active, the declared ones otherwise.
@@ -579,7 +703,7 @@ impl App {
 /// the strongest as it vanishes), lasting at least the burst.
 fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
     let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
-    let mut fade_ticks = ((cfg.fade_ms / TICK_MS) as u32).max(1);
+    let mut fade_ticks = o.fade_ticks;
     if cfg.glitch_out {
         fade_ticks = fade_ticks.max(burst_ticks);
     }
@@ -630,21 +754,21 @@ fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
 /// ("top" or "bottom"). 0 on success.
 fn say(slot: &str, text: &str) -> i32 {
     let Some(path) = control_socket() else {
-        eprintln!("hydrix-glitch-title: XDG_RUNTIME_DIR is not set");
+        eprintln!("hydrix-glitch: XDG_RUNTIME_DIR is not set");
         return 1;
     };
     let msg: String = text.lines().map(|l| format!("{slot} {l}\n")).collect();
     match UnixStream::connect(&path).and_then(|mut s| s.write_all(msg.as_bytes())) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("hydrix-glitch-title: {}: {e} (is the service running?)", path.display());
+            eprintln!("hydrix-glitch: {}: {e} (is the service running?)", path.display());
             1
         }
     }
 }
 
 fn control_socket() -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hydrix-glitch-title.sock"))
+    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hydrix-glitch.sock"))
 }
 
 /// One display line: control characters dropped, trimmed, at most MAX_CHARS.
@@ -676,8 +800,7 @@ fn workspace_text(registry: &PathBuf, name: &str) -> (String, Option<String>) {
     (format!("{name} {label}"), Some(key.clone()))
 }
 
-fn parse_args() -> Result<Config, String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+fn parse_args(args: &[String]) -> Result<Config, String> {
     let path = args
         .iter()
         .position(|a| a == "--font")
@@ -700,6 +823,7 @@ fn parse_args() -> Result<Config, String> {
         glitch_out: false,
         debounce_ms: 250,
         startup_text: "HYDRIX INIT COMPLETE".into(),
+        bursts: true,
         vm_registry: PathBuf::from("/etc/hydrix/vm-registry.json"),
         border_cmd: None,
         notifications: false,
@@ -714,6 +838,9 @@ fn parse_args() -> Result<Config, String> {
             focus_strength: 0.25,
             focus_frames: 3,
             fill_strength: 0.4,
+            reach: 0.5,
+            unit: 60.0,
+            density: 1.0,
             move_ms: 150,
         },
         defaults: [[0.02, 0.69, 0.35], [0.0, 0.98, 0.49], [0.01, 0.84, 0.42], [0.0, 1.0, 0.5], [0.0, 0.98, 0.49]],
@@ -737,6 +864,13 @@ fn parse_args() -> Result<Config, String> {
             "--border-cmd" => cfg.border_cmd = Some(PathBuf::from(val()?)),
             "--notifications" => cfg.notifications = true,
             "--glitch-out" => cfg.glitch_out = true,
+            "--bursts" => {
+                cfg.bursts = match val()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--bursts: on or off, not {v}")),
+                }
+            }
             "--notify-show-ms" => cfg.notify_show_ms = num(val()?)? as u64,
             "--windows-open" => cfg.windows.open = true,
             "--windows-focus" => cfg.windows.focus = true,
@@ -752,6 +886,9 @@ fn parse_args() -> Result<Config, String> {
             "--window-focus-strength" => cfg.windows.focus_strength = num(val()?)?.clamp(0.0, 1.0),
             "--window-focus-frames" => cfg.windows.focus_frames = num(val()?)?.max(1.0) as usize,
             "--window-fill-strength" => cfg.windows.fill_strength = num(val()?)?.clamp(0.0, 1.0),
+            "--window-spread" => cfg.windows.reach = num(val()?)?.clamp(0.05, 1.0),
+            "--window-unit" => cfg.windows.unit = num(val()?)?.clamp(8.0, 400.0),
+            "--window-density" => cfg.windows.density = num(val()?)?.clamp(0.0, 8.0),
             "--window-move-ms" => cfg.windows.move_ms = num(val()?)?.max(0.0) as u32,
             "--notify-scale" => cfg.notify_scale = num(val()?)?.clamp(notify::SIZE_MIN, notify::SIZE_MAX),
             "--colors" => {

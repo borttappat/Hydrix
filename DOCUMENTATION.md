@@ -2588,15 +2588,17 @@ toggles, so it must never carry hand edits.
 the system: titles burst like a corrupted signal, ghosts split sideways, bands tear, blocks
 corrupt, scanlines fade. On by default. `hydrix.glitch.enable = false` leaves every part of it
 out of the system: plain Plymouth, SDDM and hyprlock, wofi as the menu, swaync for
-notifications, no Rust build. Each surface has its own `enable`, following the master switch:
+notifications, no Rust build. `hydrix.glitch.bursts = false` keeps every surface, its timing and
+its fades, and only drops the glitching (see "Bursts at runtime"). Each surface has its own
+`enable`, following the master switch:
 
 | Surface | Option | What it does |
 |---|---|---|
 | Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, `plymouth-glitch.py`), wal colors after each colorscheme change |
 | Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
-| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch-say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
-| Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-notify`; off: swaync, summaries still reach the indicator |
+| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
+| Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
 | Windows | `windows.*` | Windows glitch as they open (`open`: their border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
 
@@ -2608,13 +2610,23 @@ gradient's two stops, the host's or, for a VM's workspace or notification, that 
 (`theming/wm/hyprland/border-colors.nix`, hydrix-focus included).
 
 Everything draws with `hydrix-ui` (`theming/glitch/hydrix-ui/`, a Cargo workspace: the `ui`
-library with the glitch, text, panels and wal colors, `hydrix-glitch-title` and
-`hydrix-launcher`). A user's own layouts read `hydrix.glitch.tools`, set while enabled: `frames`
+library with the glitch, text, panels and wal colors, `hydrix-glitch` and
+`hydrix-launcher`). `hydrix-glitch` is the user service (`hydrix-glitch daemon`: indicator,
+notifications, windows; layer namespace `hydrix-glitch-indicator`) and the command line:
+
+```
+hydrix-glitch on | off | toggle | status   # bursts, until the next activation
+hydrix-glitch get KEY | set KEY VALUE      # a runtime setting (glitch.conf)
+hydrix-glitch say [--top] TEXT
+hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]
+```
+
+A user's own layouts read `hydrix.glitch.tools`, set while enabled: `cli`, `frames`
 (renders a text's frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (glitches drawn
 pixels), `hyprlockPatch`, `titleSize`, `refHeight`, `rightRatio`, `bottomRatio`, `lockTitle`.
 
 **Windows.** Opening, by default (`openStyle = "border"`), glitches the window's border:
-`hydrix-glitch-title` draws the ring as Hyprland does (`getprop` `border_size`, `rounding`,
+`hydrix-glitch` draws the ring as Hyprland does (`getprop` `border_size`, `rounding`,
 `rounding_power`, `active_border_color`; the outer corners round by rounding + border), bursts
 it, and draws only what the glitch moves or adds, over the real border. The window opens with the
 session's own animation, nothing of it is captured or redrawn, and a window without a border is
@@ -2649,15 +2661,36 @@ where they sat (a layout it reads on every open, focus change, `movewindowv2` an
 `changefloatingmode`); the ones that moved or grew get the border burst (`fillStrength`) once
 they have arrived, `moveMs` later. It sets Hyprland's `windowsMove` animation to `moveMs`
 (`hyprctl keyword`, again after each `configreloaded`), so the space is taken back quickly;
-`moveMs = 0` leaves the config's own. The focus change a close brings is left to the fill.
+`moveMs = 0` leaves the config's own. The focus change a close brings is left to the fill, and
+focus moving to a window on another workspace (another monitor) plays nothing. A closing window
+fades out at full size (`windowsOut`, `popin 100%`, with `open`). Window bursts adapt to the
+window's size: a small one glitches at its own scale (bands and blocks from 8% of its height),
+a large one keeps the menu's grain (at most `unit`, 60 logical px, about two menu rows), tears
+sideways no further than a menu-wide panel would (`Spread.reach`) and gets blocks per area like
+the menu (`Spread.density`, times `density`). `spread` (0.5) scales all of the movement.
 
-**Local settings.** `~/.config/hydrix/glitch.conf` (`$XDG_CONFIG_HOME`) overrides these at
-runtime, no rebuild: `key = value` lines, `#` comments. Keys: `launcher.strength`,
-`launcher.open_frames`, `launcher.close_frames` (read at every open), `windows.strength`,
-`windows.focus_strength`, `windows.focus_frames`, `windows.fill_strength`, `windows.move_ms`
-(read by `hydrix-glitch-title` whenever the file changes). What is switched on stays declared.
-With `localSettings` (default on) activation writes the file, every key commented at its
-declared value, when it does not exist; it is never overwritten.
+**Runtime settings.** `~/.config/hydrix/glitch.conf` (`$XDG_CONFIG_HOME`) holds the active
+values of everything that changes without a rebuild: `key = value` lines, each with a comment
+naming its declared value and option (`windows.unit = 80  # declared: 60 (windows.unit)`). Keys:
+`bursts`, `indicator.show_ms`, `indicator.fade_ms`, `notifications.scale`,
+`notifications.show_ms`, `launcher.strength`, `launcher.open_frames`, `launcher.close_frames`,
+`windows.strength`, `windows.focus_strength`, `windows.focus_frames`, `windows.fill_strength`,
+`windows.spread`, `windows.unit`, `windows.density`, `windows.move_ms`. The menu reads it at
+every open, the service before anything it shows. Edit it by hand or with `hydrix-glitch set`
+(`hydrix-glitch notify size +|-` for the notification size), then move the values worth keeping
+into the config: with `localSettings` (default on) every home-manager activation (rebuild,
+boot) writes it from the declared values again, keeping the replaced file as
+`glitch.conf.prev`. What is switched on (surfaces, window kinds) stays declared.
+
+**Bursts at runtime.** `hydrix-glitch off` writes `bursts = off`: workspace names,
+notifications, the menu and whole-window openings keep their timing and fades with clean
+frames; window border and focus bursts, which only draw the glitch, show nothing. The lock
+screen follows at its next lock: its title is re-rendered (an `onToggle` hook), clock, date
+and blocks render clean frames (`frames`/`framesRaw` read `bursts`), and a lockscreen can
+turn its field's bursts off from `tools.cli get bursts`. The login title and the splash keep
+the declared value. `onToggle` runs further hooks with `on`/`off` for surfaces built from
+files, such as a waybar stylesheet with and without its bursts; an activation that changes
+`bursts` back runs them too. `on` and `toggle` work the same way.
 
 ---
 

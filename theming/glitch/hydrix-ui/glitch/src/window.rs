@@ -26,7 +26,8 @@
 //! Only a change of the focused window counts: Hyprland repeats
 //! `activewindowv2` on every title change. A focus change that a workspace
 //! switch brings is left out: the windows are still sliding, and the
-//! indicator plays.
+//! indicator plays. So is focus moving to a window on another workspace
+//! (another monitor's).
 //!
 //! Filling: at `closewindow` the tiled windows on that workspace are compared
 //! with where they were (a layout kept from the last open, focus change or
@@ -36,9 +37,17 @@
 //! reload), so the space is taken back quickly. A focus change a close brings
 //! is left to the fill.
 //!
-//! Strengths, the focus frames and the move time can be changed at runtime in
+//! Bursts adapt to the window's size. A small window glitches at its own scale,
+//! as the launcher does; a large one keeps the launcher's grain (torn bands and
+//! blocks at most --window-unit logical px), tears sideways only as far as a
+//! launcher-wide panel would, and gets blocks per area like the launcher
+//! (times --window-density). --window-spread scales all movement.
+//!
+//! Strengths, the focus frames, spread, unit, density and the move time can be changed at runtime in
 //! ~/.config/hydrix/glitch.conf (`windows.*`, hydrix_ui::local), read again
-//! whenever it changes.
+//! whenever it changes. With `bursts` off the border and focus bursts, which
+//! draw only the glitch, show nothing; the whole-window opening plays its fade
+//! with the clean capture.
 //!
 //! A capture Hyprland never answers (the window closed, a permission prompt) is
 //! dropped after CAPTURE_TIMEOUT_MS.
@@ -103,8 +112,14 @@ const CAPTURE_TIMEOUT_MS: u64 = 300;
 const FOCUS_DEBOUNCE_MS: u64 = 60; // a run of focus changes plays once, for the last
 const SWITCH_QUIET_MS: u64 = 450; // focus changes this soon after a workspace switch are left out
 // The glitch unit (torn band and block size) as a share of the window's height,
-// and the launcher's vertical movement in it.
+// at most Settings::unit, and the launcher's vertical movement in it.
 const UNIT_SHARE: f32 = 0.08;
+// The launcher's panel in its own units (two list rows): a window tears sideways
+// at most as far as a panel this wide would, and gets blocks per area as the
+// panel does.
+const PANEL_W_UNITS: f32 = 13.0;
+const PANEL_AREA_UNITS: f32 = 90.0;
+const MAX_DENSITY: f32 = 16.0;
 const VSPLIT: f32 = 0.08;
 const VTEAR: f32 = 0.35;
 
@@ -125,6 +140,9 @@ pub struct Settings {
     pub focus_strength: f32,
     pub focus_frames: usize,
     pub fill_strength: f32,
+    pub reach: f32,   // how far bursts spread, as a share of the launcher's (sized from the width)
+    pub unit: f32,    // largest glitch grain (band and block size), logical px
+    pub density: f32, // corrupted blocks, times the launcher's per area
     pub move_ms: u32, // Hyprland's windowsMove animation; 0: left as configured
 }
 
@@ -136,6 +154,9 @@ impl Settings {
             focus_strength: l.num_or("windows.focus_strength", self.focus_strength, 0.0, 1.0),
             focus_frames: l.num_or("windows.focus_frames", self.focus_frames as f32, 1.0, 30.0) as usize,
             fill_strength: l.num_or("windows.fill_strength", self.fill_strength, 0.0, 1.0),
+            reach: l.num_or("windows.spread", self.reach, 0.05, 1.0),
+            unit: l.num_or("windows.unit", self.unit, 8.0, 400.0),
+            density: l.num_or("windows.density", self.density, 0.0, 8.0),
             move_ms: l.num_or("windows.move_ms", self.move_ms as f32, 0.0, 2000.0) as u32,
             ..*self
         }
@@ -238,22 +259,19 @@ pub struct Windows {
     pub last_switch: Option<Instant>,
     pub last_focus: Option<u64>,
     pub set: Settings, // the declared settings with the local file's overrides
-    local: Local,
     layout: HashMap<u64, Slot>,
     fill: Option<Fill>,
 }
 
 impl Windows {
-    pub fn new(declared: Settings) -> Windows {
-        let local = Local::load();
+    pub fn new(declared: Settings, local: &Local) -> Windows {
         Windows {
             manager: None,
             list: Vec::new(),
             focus_debounce: None,
             last_switch: None,
             last_focus: None,
-            set: declared.with_local(&local),
-            local,
+            set: declared.with_local(local),
             layout: HashMap::new(),
             fill: None,
         }
@@ -437,17 +455,6 @@ fn round_corners(img: &mut Image, radius: f32, power: f32) {
 }
 
 impl App {
-    /// The local file, if it changed since; a new move time goes to Hyprland.
-    fn windows_local(&mut self) {
-        if self.windows.local.refresh() {
-            let move_ms = self.windows.set.move_ms;
-            self.windows.set = self.cfg.windows.with_local(&self.windows.local);
-            if self.windows.set.move_ms != move_ms {
-                self.windows_animation();
-            }
-        }
-    }
-
     /// Hyprland's window move animation at the fill's pace: at start, after
     /// every config reload (which resets it) and when the local file changes it.
     pub fn windows_animation(&mut self) {
@@ -457,9 +464,9 @@ impl App {
         }
     }
 
-    /// Where windows sit now, for the next close to compare with.
+    /// Where windows sit now, for the next close (and focus change) to compare with.
     pub fn windows_layout(&mut self) {
-        if self.cfg.windows.fill {
+        if self.cfg.windows.fill || self.cfg.windows.focus {
             if let Some(l) = layout() {
                 self.windows.layout = l;
             }
@@ -468,7 +475,7 @@ impl App {
 
     /// socket2 `openwindow`.
     pub fn window_opened(&mut self, addr: u64) {
-        self.windows_local();
+        self.refresh_local();
         if self.cfg.windows.open {
             self.glitch_window(addr, Kind::Open);
         }
@@ -481,7 +488,7 @@ impl App {
         if !self.cfg.windows.fill {
             return;
         }
-        self.windows_local();
+        self.refresh_local();
         let Some(ws) = self.windows.layout.get(&addr).filter(|s| !s.floating).map(|s| s.ws) else { return };
         if self.windows.set.fill_strength <= 0.0 {
             return;
@@ -516,14 +523,22 @@ impl App {
 
     /// socket2 `activewindowv2`: debounced, then the window focused by then.
     pub fn window_focused(&mut self, addr: u64) {
-        if self.windows.last_focus.replace(addr) == Some(addr) {
+        let prev = self.windows.last_focus.replace(addr);
+        if prev == Some(addr) {
             return;
         }
+        let ws = |app: &App, a: Option<u64>| a.and_then(|a| app.windows.layout.get(&a)).map(|s| s.ws);
+        let from = ws(self, prev);
         self.windows_layout();
-        if !self.cfg.windows.focus {
+        // Focus moving to another workspace's window (another monitor) is a
+        // workspace change, not a window's.
+        if !self.cfg.windows.focus || from.is_some_and(|f| Some(f) != ws(self, Some(addr))) {
+            if let Some(t) = self.windows.focus_debounce.take() {
+                self.handle.remove(t);
+            }
             return;
         }
-        self.windows_local();
+        self.refresh_local();
         if let Some(t) = self.windows.focus_debounce.take() {
             self.handle.remove(t);
         }
@@ -565,10 +580,12 @@ impl App {
 
     fn glitch_window(&mut self, addr: u64, kind: Kind) {
         self.drop_window(addr);
-        if self.windows.list.len() >= MAX_WINDOWS {
+        let border = kind == Kind::Fill || (kind == Kind::Open && self.cfg.windows.open_border);
+        // Bursts off: only the whole-window opening draws anything (its fade).
+        if self.windows.list.len() >= MAX_WINDOWS || (!self.live.bursts && (border || kind == Kind::Focus)) {
             return;
         }
-        if kind == Kind::Fill || (kind == Kind::Open && self.cfg.windows.open_border) {
+        if border {
             let Some((mut place, vm)) = locate(addr) else { return };
             if place.border < 1 || place.gradient.is_empty() {
                 return;
@@ -631,7 +648,7 @@ impl App {
     /// `diff`: draw only what the glitch changes in `snap`, over the real thing.
     fn show_window(&mut self, i: usize, snap: Image, diff: bool) {
         let colors = self.colors(self.windows.list[i].vm.as_deref());
-        let set = &self.windows.set;
+        let set = self.windows.set;
         let (n, strength) = match self.windows.list[i].kind {
             Kind::Open => (self.cfg.frames, set.strength),
             Kind::Focus => (set.focus_frames, set.focus_strength),
@@ -641,9 +658,15 @@ impl App {
         let addr = win.addr;
         let Some(out) = hydrix_ui::output::pick(&self.outputs, Some(&win.place.monitor)) else { return self.drop_window(addr) };
         let p = &win.place;
-        let unit = ((snap.h as f32 * UNIT_SHARE) as usize).max(8);
-        let spread = Spread { scanlines: !diff, opaque_ghosts: diff, ..Spread::new(unit, VSPLIT, VTEAR) };
-        let pad = glitch::pad_for(snap.w) as i64;
+        // A small window glitches at its own size; a large one at the
+        // launcher's grain, as far sideways as a panel would, with more blocks.
+        let unit = ((snap.h as f32 * UNIT_SHARE).min(set.unit * p.scale) as usize).max(8);
+        let u = unit as f32;
+        let r = set.reach;
+        let reach = r * (PANEL_W_UNITS * u / snap.w.max(1) as f32).min(1.0);
+        let density = ((snap.w * snap.h) as f32 / (u * u * PANEL_AREA_UNITS)).clamp(1.0, MAX_DENSITY) * set.density;
+        let spread = Spread { scanlines: !diff, opaque_ghosts: diff, reach, density, ..Spread::new(unit, VSPLIT * r, VTEAR * r) };
+        let pad = spread.pad(snap.w) as i64;
         let vpad = spread.vpad as i64;
 
         // The padded frame on the monitor, clipped to it.
@@ -680,7 +703,8 @@ impl App {
         // Every frame now, in parallel, down to the surface's bytes: glitching and
         // copying a window sized image takes longer than a frame shows, so the
         // ticks only copy them. The launcher's curve, tapered towards the clean image.
-        let base = diff.then(|| glitch::padded_spread(&snap, spread.vpad));
+        let base = diff.then(|| glitch::padded_spread(&snap, &spread));
+        let bursts = self.live.bursts;
         let curve = glitch::curve(n);
         let (origin, opacity) = ((fx - sx, fy - sy), p.opacity);
         let frames: Vec<Vec<u8>> = std::thread::scope(|scope| {
@@ -689,7 +713,11 @@ impl App {
                     let (snap, base, colors, spread, curve) = (&snap, &base, &colors, &spread, &curve);
                     scope.spawn(move || {
                         let k = curve[j] * (n - j) as f32 / n as f32;
-                        let mut img = glitch::frame(snap, k * strength, addr.rotate_left(17) ^ j as u64, colors, unit, spread);
+                        let mut img = if bursts {
+                            glitch::frame(snap, k * strength, addr.rotate_left(17) ^ j as u64, colors, unit, spread)
+                        } else {
+                            glitch::padded_spread(snap, spread)
+                        };
                         if let Some(base) = base {
                             for (p, b) in img.px.iter_mut().zip(&base.px) {
                                 if p == b {
