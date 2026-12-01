@@ -8,6 +8,10 @@
 # copied into plain writable files instead, editable between rebuilds, like
 # hyprland/waybar/eww. Rebuild restores them to the settings/mappings/rifle
 # below.
+#
+# Image previews are text: ranger's own scope.sh with chafa rendering images as
+# 256-color symbols. Alacritty has no graphics protocol (kitty, sixel), so this
+# works in every terminal, including VM terminals forwarded over waypipe.
 
 { config, lib, pkgs, ... }:
 
@@ -15,14 +19,26 @@ let
   username = config.hydrix.username;
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
-    home-manager.users.${username} = { lib, pkgs, ... } @ hmArgs: {
+    home-manager.users.${username} = { lib, pkgs, ... } @ hmArgs: let
+      # ranger's scope.sh with its commented-out image-as-text line replaced
+      # by chafa, sized to the preview pane
+      scope = pkgs.runCommand "ranger-scope.sh" {} ''
+        cp ${hmArgs.config.programs.ranger.package}/share/doc/ranger/config/scope.sh $out
+        chmod +w $out
+        substituteInPlace $out --replace-fail \
+          '# img2txt --gamma=0.6 --width="''${PV_WIDTH}" -- "''${FILE_PATH}" && exit 4' \
+          '${pkgs.chafa}/bin/chafa --format symbols --colors 256 --polite on --animate off --size "''${PV_WIDTH}x''${PV_HEIGHT}" -- "''${FILE_PATH}" && exit 0'
+        chmod +x $out
+      '';
+    in {
       programs.ranger = {
         enable = lib.mkDefault true;
 
         settings = lib.mkDefault {
-          # Preview
-          preview_images = true;
-          preview_images_method = "kitty";
+          # Preview (images through chafa in scope.sh, see top)
+          preview_images = false;
+          use_preview_script = true;
+          preview_script = "~/.config/ranger/scope.sh";
           preview_files = true;
           preview_directories = true;
           collapse_preview = true;
@@ -69,7 +85,6 @@ in {
           # Toggle settings
           zh = "set show_hidden!";
           zp = "set preview_files!";
-          zi = "set preview_images!";
         };
 
         rifle = lib.mkDefault [
@@ -113,6 +128,8 @@ in {
         [ -L "$_dir/rifle.conf" ] && rm -f "$_dir/rifle.conf"
         cat ${hmArgs.config.xdg.configFile."ranger/rc.conf".source} > "$_dir/rc.conf"
         cat ${hmArgs.config.xdg.configFile."ranger/rifle.conf".source} > "$_dir/rifle.conf"
+        rm -f "$_dir/scope.sh"
+        install -m 755 ${scope} "$_dir/scope.sh"
       '';
     };
   };
