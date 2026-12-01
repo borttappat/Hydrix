@@ -2529,9 +2529,16 @@ regardless of any of this.
 
 ## Notifications
 
-Popups and the notification panel are swaync (`theming/programs/swaync.nix`), enabled with the
-Hyprland stack (`hydrix.hyprland.enable`), so microVMs never run a daemon. `$mod+Shift+N`
-(`swaync-client -t`) opens the panel: history, clear, do not disturb.
+The notification daemon runs with the Hyprland stack (`hydrix.hyprland.enable`), so microVMs
+never run one. By default it is the `hydrix-glitch` indicator (`hydrix.glitch.notifications`,
+see [Glitch](#glitch)): host notifications bottom right, VM ones top right, history in
+`hydrix-glitch notify list` and `hydrix-notify-panel`, no panel or actions. It sets
+`notifications.daemon = "none"`, so the rest of this section, swaync, applies only with
+`hydrix.glitch.enable` or `hydrix.glitch.notifications.enable` off. The summary rules and the
+VM relay below hold for both.
+
+With swaync (`theming/programs/swaync.nix`), `hydrix-notify-panel` (`swaync-client -t`) opens
+its panel: history, clear, do not disturb.
 
 - **Placement:** top-right. X = `ui.gaps + notifications.offset` from the screen edge, Y =
   `notifications.offset` under the bar's exclusive zone, the same clearance past a tiled
@@ -3039,6 +3046,13 @@ Declared in `hydrix-config/profiles/<name>/meta.nix`, auto-discovered by the fla
 
 Each is actually its own per-machine `microvm-<name>-<serial>` nixosConfiguration - see
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity).
+
+**Docker** is opt-in per profile: `hydrix.microvm.docker.enable = true` (dev and pentest in the
+templates; `vm/microvm/docker.nix`). It starts on demand (`sudo systemctl start docker`) and
+runs through sudo (no docker group). The VM's root is tmpfs, so its data gets a persistent
+`docker.qcow2` (`docker.volumeSize`, default 20GB, thin); with an encrypted home it goes to
+`/home/.docker` inside the LUKS volume instead, so containers never land on a plain disk;
+without persistence it stays in RAM.
 
 Custom profiles start at CID 107+. Use `new-profile <name>` to scaffold one.
 

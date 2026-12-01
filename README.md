@@ -34,19 +34,20 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [ ] **Router VM in VM installations**: works on real laptop hardware; breaks when Hydrix is running inside a VM (for testing purposes)
 - [ ] **Desktop / USB WiFi**: designed for laptops with native WiFi cards; desktops without one are untested; USB WiFi card behaviour unknown
 - [ ] **AMD hardware**: currently Intel/ASUS-specific (VFIO, ASUS driver, ZenBook audio); needs AMD parity and hardware testing
-- [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; the `encryption = true` flag in machine config is wired generically in `flake.nix`, so it extends to any profile without code changes. `shard purge` deletes the LUKS container (`*.luks`) but leaves `encryption = true` in machine config; `shard start` detects the built runner expects `/dev/mapper/vm-<name>-home` and the container is missing, and fails fast with a pointer to `shard encrypt-setup <name>`.
-- [x] **Encrypted VM launch via wofi**: `mod+d` on a stopped encrypted VM now detects the LUKS volume and prompts for the passphrase via `wofi --password` (same masked-input pattern as `vault-pick.nix`), unlocking before `shard start` runs. No terminal needed.
+- [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; `hydrix.microvmHost.byName.<name>.encryption = true` works for any profile, task slots set `hydrix.microvm.encryption.enable` directly. The first `shard -b` creates the container at the VM's own `homeSize`. `shard -p` deletes it; `shard -s` then fails fast and points at `shard -b <name>` to provision a new one.
+- [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
 - [x] **Builder build progress**: `shard builder build X` now streams live status (`Building...` / `OK building ...` / `DONE`/`ERROR`) instead of going silent; errors are visible without socat'ing into the builder. Still coarse-grained: not the full per-derivation live stream `shard build X` shows in administrative mode.
 - [ ] **Setup script** (`setup-hydrix.sh`): not fully end-to-end tested
-- [ ] **Installer post-reboot, gh auth**: the installer copies `~/.config/gh` into the new system, but carrying the login across the reboot is untested. Git identity is already declarative: `modules/user.nix` sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation, so no manual `git config` is needed.
-- [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](#infra-vm-persistence-model).
-- [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation. See [DOCUMENTATION.md § Clipboard Isolation](#clipboard-isolation-hypr-clip-guard).
+- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: `modules/user.nix` sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
+- [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
+- [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation, grouping VM clients by their host-side waypipe process. VM windows also cannot fullscreen, maximize, focus themselves or grab host keybinds.
 
 **Polish / lower priority**
 
 - [x] **Socat terminal output**: raw-mode attach/detach (`shard console <name>`) verified working. Removed the `screen` fallback: it was broken since `console.sock` is a UNIX socket rather than a character device, so screen tried to exec the socket path as a command instead of connecting to it. Console geometry: the serial line carries no window size, so the guest (`vm/common/serial-console.nix`, imported by all infra VMs) queries the attached terminal's size before each prompt and applies it with `stty`, so output follows the host window as it is resized.
 - [x] **Phase out xpra**: xpra, i3, and sway have been fully removed from the framework. Hyprland + waypipe is the only supported desktop stack.
 - [x] **Live-switch edge cases** (`shard switch`): fixed two silent-failure paths: the host-side nix-store DB registration step now surfaces errors instead of swallowing them, and `vm-switch` no longer mislabels hard failures (e.g. exit 100, incompatible init requiring reboot) as "OK, some units failed". Other edge cases may still surface; report if found.
+- [x] **Host clock after an RTC reset**: the host never lets the clock go back past the last known good time (`host/clock.nix`), so a dead CMOS battery no longer sends a lockdown host years into the past. Setting it forward from the always-online router is still open.
 
 ---
 
@@ -69,10 +70,13 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Store tiers** - profile VMs and task slots run from the profile store (built by `builder-profile`), the infra VMs (router, files, gitsync, hostsync, usb-sandbox, vault) from the infra store (built by `builder-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier builders only their own, and the host keeps only what it runs itself. The host builder and the fallback router `router-stable` stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
 - **VM generations** - every build is a generation; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest
 - **Per-VM store cache** - what a persistent VM fetches with `nix shell`/`run`/`develop` stays cached until `shard -p`; ephemeral VMs start from an empty store layer
-- **Gitsync VM** - push and pull git repos from lockdown mode without host internet
+- **Gitsync VM and declarative repos** - every repo is declared once (`hydrix.repos`); the host holds every clone and makes every commit with no GitHub credential, and the gitsync VM, the only holder of the GitHub key, clones, pushes and pulls them (`shard git push <repo>`), also from lockdown
+- **Repo views for VMs** - `hydrix.microvmHost.byName.<vm>.repos = { <repo> = "rw" | "ro"; }` shares a host working tree into a VM, with `.git`, `.claude` and `secrets` (or the whole repo) read-only, enforced on the host side so nothing in the VM can commit, plant hooks or touch keys. This is how a dedicated VM can edit the config repos while the host reviews, builds and commits
 - **Hostsync VM** - secure file inbox from VMs to host
 - **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), a floating fzf TUI on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
-- **USB sandbox VM** - safe handling of untrusted USB storage inside an isolated VM
+- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones. `usb host on` allows a trusted stick on the host until reboot
+- **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
+- **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
 
 - **Guest kernel hardening** - every profile VM hardens the stock kernel without a recompile: modules locked after boot, restricted kernel pointers, BPF, ptrace and io_uring, hardened allocator settings (`modules/vm-hardening.nix`)
 - **Trimmed guest kernel** (opt-in, one per tier) - drops hardware classes a microVM never sees, with signed modules and lockdown; compiled locally, so off by default (`modules/tier-kernels.nix`)
@@ -86,7 +90,8 @@ Some more visual/graphical features:
 - **Hyprland** - the only supported compositor. VM apps forwarded as native windows via waypipe over vsock. Set `hydrix.hyprland.enable = true` in your machine config. `hyprland-launch` restarts it after a crash and drops to a minimal fallback config if it keeps crashing.
 - **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `modules/vm-packages.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
 - **VM metrics polling** - status bar pulls live CPU, RAM, disk, uptime from each running VM via vsock
-- **Notification forwarding** - VM desktop notifications shown as tagged host popups over vsock, opt-in per VM via `hydrix.microvm.notifyForward.enable`
+- **Notification forwarding** - VM desktop notifications shown as tagged host popups over vsock, opt-in per VM via `hydrix.microvm.notifyForward.enable`; payloads are treated as untrusted (escaped, rate-limited, urgency capped)
+- **Glitch look** (`hydrix.glitch`, on by default) - one look across boot splash, SDDM, lockscreen, launcher, notifications, waybar pills, a workspace indicator and window open/focus bursts, all in wal colors. `hydrix.glitch.enable = false` leaves every part out (plain Plymouth, wofi, swaync); `hydrix-glitch off` drops only the bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
 - **Pywal colorscheme system** - three independent color layers per VM: declarative base scheme, live host wal-cache sync via virtiofs, and per-VM focus border color on the host
 
 ---
@@ -135,14 +140,18 @@ curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/setup-
 The script detects your current system (user, locale, WiFi), creates `~/hydrix-config/`, generates your machine config, and handles multi-machine setups. `system.stateVersion` is read from your existing `/etc/nixos/configuration.nix` (or prompted for manually if not found) rather than re-detected, since it must reflect this machine's original install, not its current release. Same three modes apply: **fresh** (new config), **add** (new machine to existing repo), **use-existing** (serial already present).
 
 
-# Start a profile VM (display tunnel starts automatically)
+Start a profile VM (the display tunnel starts automatically), or build and start several:
+
 ```bash
 shard -s browsing
+shard -bs browsing pentest dev comms lurking
 ```
 
-# Build and start all profile VMs at once
+After the first boot, clone your declared repos through the git VM (needs `secrets/github.yaml`
+and `shard -b gitsync`; works in lockdown):
+
 ```bash
-shard rebuild browsing pentest dev comms lurking
+ensure-repos
 ```
 
 ### Router-only (no desktop, hand-written flake)
@@ -259,7 +268,7 @@ Custom profiles start at CID 107+. Scaffold one with:
 ```bash
 new-profile myvm   # auto-assigns next free CID and workspace
 rebuild            # creates bridge, updates tap wiring and vm-registry.json
-shard rebuild router files   # pick up new bridge (router + files VM)
+shard -bR router files   # pick up the new bridge (router + files VM)
 shard -bs myvm
 ```
 
@@ -291,21 +300,21 @@ Restart (required for kernel, initrd, or runner changes)
 shard -R browsing
 ```
 
-Live switch (applies config changes without restart - no kernel/runner changes)
+Build and live switch (applies config changes without restart - no kernel/runner changes)
 ```bash
-shard switch browsing
+shard -r browsing
 ```
 
 Check running vs built state
 ```bash
-shard switch-status browsing
+shard -W browsing
 ```
 
 Operate on multiple VMs at once
 ```bash
-shard rebuild browsing pentest dev
-shard stop files pentest browsing router builder gitsync
-shard build files pentest browsing
+shard -r browsing pentest dev
+shard -S files pentest browsing router builder gitsync
+shard -b files pentest browsing
 ```
 
 In lockdown mode (no host internet), use the builder VM to fetch and build:
@@ -332,6 +341,13 @@ shard -g switch browsing prev   # run the previous one until the next start
 shard -g gc                     # keep only default and running, collect host and tier stores
 ```
 
+Backups (VM stopped):
+
+```bash
+shard backup create browsing before-update
+shard backup restore browsing before-update
+```
+
 ---
 
 ## Display Stack
@@ -352,7 +368,8 @@ Hyprland window via waypipe.
 |-----------|---------|
 | Compositor | Hyprland |
 | Status bar | waybar |
-| Launcher | wofi |
+| Launcher | hydrix-launcher via `hydrix-menu` (wofi without `hydrix.glitch`) |
+| Notifications | hydrix-glitch daemon (swaync without `hydrix.glitch`), history via `hydrix-glitch notify list` |
 | Lockscreen | hyprlock |
 | VM forwarding | waypipe (vsock) |
 
