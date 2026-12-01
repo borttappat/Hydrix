@@ -59,6 +59,9 @@
     SuspendThenHibernate = false;
   };
 
+  # Hydrix zeroes freed memory (init_on_free=1) and wipes free RAM at shutdown on hosts.
+  # hydrix.memoryWipe.enable = false;
+
   # Your password is in /etc/shadow (set by the installer), never in this file: a hash here
   # would be in git, readable by anyone with the repo (and by VMs that see it, such as dev).
   # Change it with `passwd`.

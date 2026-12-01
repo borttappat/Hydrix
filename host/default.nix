@@ -23,5 +23,6 @@
     ./passwords.nix       # Password frontends (vault, vault-pick) over the vault VM or host
     ./repos.nix           # hydrix.repos: host clones (ensure-repos), git boundary guards
     ./clock.nix           # Clock never goes back past the last known time (late RTC reset)
+    ./memory-wipe.nix     # init_on_free and a free-memory wipe at shutdown
   ];
 }

@@ -733,6 +733,15 @@ In **Administrative** mode:
 - Host gains internet via the router VM (`192.168.100.253` as default gateway)
 - All VM isolation properties remain unchanged; VMs still cannot reach the host on any other bridge
 
+### Memory Wipe (`hydrix.memoryWipe`)
+
+On by default for hosts (`host/memory-wipe.nix`), against reading RAM after power-off (cold boot):
+
+- `init_on_free=1` on every boot mode, fallback included: the kernel zeroes each page it frees, so memory of stopped services and VMs is gone once released.
+- `ram-wipe.service`, at the very end of shutdown and reboot (after `final.target`, before `systemd-poweroff`/`-reboot`): drops the page cache, turns zram off, then fills free memory with zeroes through a tmpfs capped at `MemAvailable` minus `marginMiB` (512). Power-off takes longer, roughly in proportion to free RAM; the unit gives up after 120 s.
+
+Not covered: kernel memory, the wipe's own pages, and the root dm-crypt key, which stays loaded until power is cut. `hydrix.memoryWipe.enable = false;` turns both parts off.
+
 ### WiFi Credentials and the Nix Store
 
 All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked into a VM's closure is readable by every VM, including a compromised browsing or pentest VM. WiFi credentials are therefore never part of a build: they live sops-encrypted in `secrets/wifi.yaml` and are delivered only to the router VM at boot via virtiofs. There is no Nix option for declaring networks (`hydrix.router.wifi.networks` was removed). See [Secrets Management](#secrets-management) for setup, and [WiFi Credential Management](#wifi-credential-management-wifi-sync) for the `wifi-sync` workflow.

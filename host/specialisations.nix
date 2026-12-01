@@ -120,7 +120,8 @@ in {
       # console. plymouth.enable=0 keeps Plymouth off and keeps the shared wal
       # overlay (/boot/hydrix/plymouth.cpio) off this entry's initrd line
       # (theming/boot/runtime-colors.nix).
-      boot.kernelParams = lib.mkOverride 10 [ "loglevel=3" "plymouth.enable=0" ];
+      boot.kernelParams = lib.mkOverride 10 ([ "loglevel=3" "plymouth.enable=0" ]
+        ++ lib.optional config.hydrix.memoryWipe.enable "init_on_free=1");
 
       # Plain boot: nothing between the kernel and the login prompt that a
       # theme or a runtime override can break. No Plymouth (its initrd theme,
