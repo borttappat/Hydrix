@@ -282,7 +282,13 @@
         ;;
 
       *)
-        echo "usage: usb list | attach <busid> <vm> [-y] | detach <busid> | host on|off|status"
+        echo "Usage: usb <command>"
+        echo ""
+        echo "  list                        storage devices, where attached, which VMs accept them"
+        echo "  attach <busid> <vm> [-y]    give a device to a microVM or libvirt domain (asks y/N)"
+        echo "  detach <busid>              release it"
+        echo "  host on [-y] | off | status host reads USB storage until off or reboot"
+        case "$cmd" in -h | --help | help) exit 0 ;; esac
         exit 1
         ;;
     esac

@@ -34,6 +34,13 @@
     name = "ensure-repos";
     runtimeInputs = with pkgs; [coreutils git systemd];
     text = ''
+      if [[ $# -gt 0 ]]; then
+        echo "Usage: ensure-repos"
+        echo "Clones every declared repo (hydrix.repos.entries, clone = true) whose path is empty,"
+        echo "through the git VM. Existing clones are never pulled."
+        [[ $1 == -h || $1 == --help || $1 == help ]] && exit 0
+        exit 1
+      fi
       log() { echo "[ensure-repos] $*"; }
 
       missing=()

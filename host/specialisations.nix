@@ -218,6 +218,13 @@ in {
               ;;
           esac
         else
+          case "$1" in
+            -h | --help | help)
+              echo "Usage: hydrix-switch [lockdown|administrative]"
+              echo "Switches the running system to that mode; no argument toggles between them."
+              exit 0
+              ;;
+          esac
           TARGET="$1"
         fi
 

@@ -386,5 +386,6 @@ case "${1:-}" in
   --rekey) rekey ;;
   --enroll-fido2) enroll_fido2 ;;
   --vault-key) shift; vault_key "$@" ;;
-  *) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
+  -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0" ;;
+  *) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

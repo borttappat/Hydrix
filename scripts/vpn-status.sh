@@ -9,6 +9,9 @@
 set -euo pipefail
 
 case "${1:-}" in
+    -h|--help|help)
+        sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"
+        ;;
     -w|--watch)
         watch -n 2 -c vpn-assign status
         ;;

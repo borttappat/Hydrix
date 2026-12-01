@@ -104,6 +104,7 @@ let
     set -euo pipefail
     C=qemu:///system
     vm=''${1:-}
+    case "$vm" in -h | --help | help) echo "usage: libvirt-tune <vm> [-y]  (QXL 64 MB, no SPICE USB redirection; VM shut off)"; exit 0 ;; esac
     [ -n "$vm" ] || { echo "usage: libvirt-tune <vm> [-y]" >&2; exit 1; }
     state=$(virsh --connect $C domstate "$vm" 2>/dev/null) || { echo "libvirt-tune: no domain $vm" >&2; exit 1; }
     [ "$state" = "shut off" ] || { echo "libvirt-tune: shut $vm down first (it is $state)" >&2; exit 1; }

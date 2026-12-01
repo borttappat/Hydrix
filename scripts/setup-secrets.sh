@@ -14,6 +14,7 @@
 #   5. Stages it for commit
 #
 set -euo pipefail
+case "${1:-}" in -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 
 # Colors
 RED='\033[0;31m'

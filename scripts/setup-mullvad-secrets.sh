@@ -13,6 +13,7 @@
 #
 # Usage: setup-mullvad-secrets [path/to/mullvad.nix]
 set -euo pipefail
+case "${1:-}" in -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 
 # HYDRIX_FLAKE_DIR is set by the mkHydrixScript wrapper; fall back for direct invocation.
 if [[ -n "${HYDRIX_FLAKE_DIR:-}" && -f "$HYDRIX_FLAKE_DIR/flake.nix" ]]; then

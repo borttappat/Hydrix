@@ -5099,6 +5099,10 @@
                   done
                   ;;
               gc)
+                  if [[ "''${1:-}" == -h || "''${1:-}" == --help || "''${1:-}" == help ]]; then
+                      echo "Usage: shard gc [-f]   list /var/lib/microvms/ dirs no declared VM uses, delete them after confirming (-f: no prompt)"
+                      exit 0
+                  fi
                   cmd_gc "''${1:-}"
                   ;;
               gc-check)
@@ -5107,7 +5111,11 @@
                   cmd_gc_check
                   ;;
               encrypt-setup)
-                  [[ $# -lt 1 ]] && { log_error "Usage: shard encrypt-setup <name> [size_mb]"; exit 1; }
+                  if [[ $# -lt 1 || "$1" == -h || "$1" == --help || "$1" == help ]]; then
+                      echo "Usage: shard encrypt-setup <name> [size_mb]   LUKS home volume, VM stopped (size defaults to its homeSize)"
+                      [[ $# -ge 1 ]] && exit 0
+                      exit 1
+                  fi
                   set -- "$(resolve_vm_name "$1")" "''${@:2}"
                   cmd_encrypt_setup "$@"
                   ;;

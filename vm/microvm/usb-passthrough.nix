@@ -72,8 +72,9 @@ in {
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "usb-rw" ''
           set -eu
+          case "''${1:-}" in -h | --help | help | "") echo "Usage: usb-rw /dev/sdX[N]  (makes the disk and its partitions writable)"; exit 0 ;; esac
           [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
-          dev=''${1:?usage: usb-rw /dev/sdX[N]}
+          dev=$1
           parent=$(${utils}/bin/lsblk -no PKNAME "$dev" 2>/dev/null | head -n1)
           disk=''${parent:+/dev/$parent}
           disk=''${disk:-$dev}
