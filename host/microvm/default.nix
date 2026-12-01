@@ -511,8 +511,7 @@ in {
           # Mode 0711 = rwx--x--x: owner full access, others can traverse (needed for 9p mounts)
           "z /home/${username} 0711 ${username} users -"
 
-          # Hydrix config directory (for scaling.json shared with VMs via 9p)
-          # Must exist before microVMs start, otherwise QEMU fails to mount
+          # Runtime settings (glitch.conf) and the wal colors libvirt VMs mount read-only
           "d /home/${username}/.config/hydrix 0755 ${username} users -"
         ]
         # hostsync virtiofs source - virtiofsd crashes if source path is missing at start.

@@ -78,9 +78,9 @@
 #   vm-dev run <name>         Run locally built package
 #   vm-dev list               List local packages
 #   vm-sync push --name <pkg> Stage package for host integration
-#   set-colorscheme-mode <m>  Set color inheritance (full/dynamic/none)
-#   get-colorscheme-mode      Show current color inheritance mode
 #   wal-sync                  Sync colors from host
+#   set-colorscheme-mode <m>  Set color inheritance, libvirt VMs (full/dynamic/none)
+#   get-colorscheme-mode      Show current color inheritance mode, libvirt VMs
 #
 # ============================================================================
 {

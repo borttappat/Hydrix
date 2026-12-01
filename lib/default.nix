@@ -134,7 +134,6 @@ in rec {
   #               allowing customization without losing base functionality
   # hostConfig:   Optional module with host settings VMs should inherit at build time
   #               (font family, etc.) Applied after base profile, before user overrides.
-  #               Runtime scaling (DPI, pixel sizes) comes from scaling.json automatically.
   mkMicroVM = {
     system ? "x86_64-linux",
     profile,

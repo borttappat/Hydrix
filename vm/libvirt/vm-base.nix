@@ -177,9 +177,8 @@ in {
       ];
     };
 
-    # ===== Host scaling config mount =====
-    # Shares ~/.config/hydrix/ from host for dynamic DPI scaling
-    # VM reads scaling.json to use same font sizes as host
+    # ===== Host config mount =====
+    # Host ~/.config/hydrix, read-only: wal-sync reads the host's colors from wal/
     fileSystems."/mnt/hydrix-config" = {
       device = "hydrix-config";
       fsType = "9p";
@@ -284,52 +283,6 @@ in {
         chown -h ${config.hydrix.username}:users "$USER_HOME/hydrix-config/profiles"
 
         echo "Profiles symlink created: $USER_HOME/hydrix-config/profiles -> /mnt/hydrix-profiles"
-      '';
-    };
-
-    # ===== Scaling config symlink =====
-    # Create ~/.config/hydrix symlink to /mnt/hydrix-config
-    # This allows apps to find scaling.json at the expected path
-    systemd.services.hydrix-config-link = {
-      description = "Create Hydrix config symlink for dynamic scaling";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "mnt-hydrix\\x2dconfig.mount" ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      path = [ pkgs.util-linux pkgs.coreutils ];
-      script = ''
-        USER_HOME="/home/${config.hydrix.username}"
-        CONFIG_DIR="$USER_HOME/.config/hydrix"
-
-        # Skip if mount doesn't exist
-        if ! mountpoint -q /mnt/hydrix-config 2>/dev/null; then
-          echo "Hydrix config mount not present, skipping"
-          exit 0
-        fi
-
-        # Create .config directory if needed
-        mkdir -p "$USER_HOME/.config"
-        chown ${config.hydrix.username}:users "$USER_HOME/.config"
-
-        # Create or update symlink
-        if [ -L "$CONFIG_DIR" ]; then
-          current=$(readlink "$CONFIG_DIR")
-          if [ "$current" != "/mnt/hydrix-config" ]; then
-            rm "$CONFIG_DIR"
-            ln -s /mnt/hydrix-config "$CONFIG_DIR"
-          fi
-        elif [ -d "$CONFIG_DIR" ]; then
-          # Directory exists, move aside and symlink
-          mv "$CONFIG_DIR" "$CONFIG_DIR.bak"
-          ln -s /mnt/hydrix-config "$CONFIG_DIR"
-        else
-          ln -s /mnt/hydrix-config "$CONFIG_DIR"
-        fi
-
-        chown -h ${config.hydrix.username}:users "$CONFIG_DIR"
-        echo "Config symlink created: $CONFIG_DIR -> /mnt/hydrix-config"
       '';
     };
 

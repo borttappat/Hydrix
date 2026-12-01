@@ -23,11 +23,7 @@
 #   wifi-sync                       Sync WiFi credentials from router VM
 #   display-recover                 Recover display after suspend/resume
 #
-# VM-ONLY COMMANDS
-# ----------------
-#   wal-sync                        Sync colors from host
-#   set-colorscheme-mode <mode>     Set inheritance mode (full/dynamic/none)
-#   get-colorscheme-mode            Show current inheritance mode
+# Libvirt VMs get wal-sync and set/get-colorscheme-mode from vm/theming/vm-theming.nix.
 #
 # UTILITY
 # -------
@@ -56,7 +52,6 @@
     if isVM
     then "false"
     else "true";
-  colorschemeInheritance = config.hydrix.colorschemeInheritance;
   jq = "${pkgs.jq}/bin/jq";
 
   # Package colorschemes for runtime access
@@ -649,163 +644,6 @@
     fi
   '';
 
-  # Script to set colorscheme inheritance mode at runtime
-  # Modes: full, dynamic, none
-  setColorschemeModeScript = pkgs.writeShellScriptBin "set-colorscheme-mode" ''
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    MODE_FILE="$HOME/.cache/wal/.colorscheme-mode"
-    VALID_MODES="full dynamic none"
-
-    show_help() {
-        echo "Usage: set-colorscheme-mode <mode>"
-        echo ""
-        echo "Modes:"
-        echo "  full    - All colors from host, no VM distinction"
-        echo "  dynamic - Host background + VM text colors (default)"
-        echo "  none    - VM's declared colorscheme only, ignore host"
-        echo ""
-        echo "Current mode: $(get-colorscheme-mode)"
-    }
-
-    if [ -z "''${1:-}" ]; then
-        show_help
-        exit 0
-    fi
-
-    MODE="$1"
-
-    if ! echo "$VALID_MODES" | grep -qw "$MODE"; then
-        echo "Error: Invalid mode '$MODE'"
-        echo "Valid modes: $VALID_MODES"
-        exit 1
-    fi
-
-    mkdir -p "$(dirname "$MODE_FILE")"
-    echo "$MODE" > "$MODE_FILE"
-    echo "Colorscheme inheritance mode set to: $MODE"
-
-    # Clear the sync hash to force re-sync on next poll
-    rm -f "$HOME/.cache/wal/.wal-sync-hash"
-
-    # If mode is 'none', restore VM colorscheme immediately
-    if [ "$MODE" = "none" ]; then
-        echo "Restoring VM colorscheme..."
-        restore-colorscheme
-    else
-        echo "Colors will sync on next poll cycle (within 5 seconds)"
-    fi
-  '';
-
-  # Script to get current colorscheme inheritance mode
-  getColorschemeModeScript = pkgs.writeShellScriptBin "get-colorscheme-mode" ''
-    #!/usr/bin/env bash
-    MODE_FILE="$HOME/.cache/wal/.colorscheme-mode"
-    DEFAULT_MODE="${colorschemeInheritance}"
-
-    if [ -f "$MODE_FILE" ]; then
-        cat "$MODE_FILE"
-    else
-        echo "$DEFAULT_MODE"
-    fi
-  '';
-
-  # VM-only script to sync wal colors from host based on inheritance mode
-  # Modes: full (all host), dynamic (host bg + VM text), none (VM only)
-  walSyncScript = pkgs.writeShellScriptBin "wal-sync" ''
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    HOST_WAL="/mnt/hydrix-config/wal/colors.json"
-    VM_COLORSCHEME_JSON="/etc/hydrix-colorscheme.json"
-    WAL_CACHE="$HOME/.cache/wal"
-    WAL_COLORS="$WAL_CACHE/colors.json"
-    WAL_ACTIVE="$WAL_CACHE/.active"
-    LAST_SYNC_HASH="$WAL_CACHE/.wal-sync-hash"
-    MODE_FILE="$WAL_CACHE/.colorscheme-mode"
-    DEFAULT_MODE="${colorschemeInheritance}"
-
-    # Get current inheritance mode (runtime override or default)
-    MODE="$DEFAULT_MODE"
-    if [ -f "$MODE_FILE" ]; then
-        MODE=$(${pkgs.coreutils}/bin/cat "$MODE_FILE")
-    fi
-
-    # Mode 'none' - don't sync from host at all
-    if [ "$MODE" = "none" ]; then
-        exit 0
-    fi
-
-    # Check if host wal colors exist
-    if [ ! -f "$HOST_WAL" ]; then
-        exit 0
-    fi
-
-    # Note: .active marker check removed — push model handles runtime updates.
-    # At boot time, host colors on 9p are valid regardless of .active state.
-
-    # Check if host colors have changed since last sync (skip if unchanged)
-    HOST_HASH=$(${pkgs.coreutils}/bin/md5sum "$HOST_WAL" | ${pkgs.coreutils}/bin/cut -d' ' -f1)
-    if [ -f "$LAST_SYNC_HASH" ] && [ "$(${pkgs.coreutils}/bin/cat "$LAST_SYNC_HASH")" = "$HOST_HASH" ]; then
-        exit 0
-    fi
-
-    echo "Syncing wal colors from host (mode: $MODE)..."
-    mkdir -p "$WAL_CACHE"
-
-    if [ "$MODE" = "full" ]; then
-        # Full mode: Use all host colors as-is
-        echo "Using all colors from host"
-        cp "$HOST_WAL" "$WAL_COLORS"
-
-    elif [ "$MODE" = "dynamic" ]; then
-        # Dynamic mode: Host background/special + VM text colors (color0-15)
-        if [ -f "$VM_COLORSCHEME_JSON" ]; then
-            echo "Merging: host background + VM text colors"
-            # Start with host colors
-            cp "$HOST_WAL" "$WAL_COLORS"
-            # Override all text colors (color0-15) with VM's colors
-            ${jq} -s '
-              .[0] as $host | .[1] as $vm |
-              $host | .colors = $vm.colors
-            ' "$HOST_WAL" "$VM_COLORSCHEME_JSON" > "$WAL_COLORS.tmp"
-            ${pkgs.coreutils}/bin/mv "$WAL_COLORS.tmp" "$WAL_COLORS"
-        else
-            echo "No VM colorscheme found, using host colors"
-            cp "$HOST_WAL" "$WAL_COLORS"
-        fi
-    fi
-
-    # Mark wal as active in VM
-    touch "$WAL_ACTIVE"
-
-    # Generate pywal cache files (Xresources, sequences, etc.) - suppress ImageMagick v7 warnings
-    echo "Generating pywal cache files..."
-    ${pkgs.pywal}/bin/wal -q --theme "$WAL_COLORS" 2>&1 | grep -v "WARNING: The convert command is deprecated" || true
-
-    # For dynamic mode, re-apply VM colors after pywal regenerates
-    # (pywal --theme overwrites colors.json)
-    if [ "$MODE" = "dynamic" ] && [ -f "$VM_COLORSCHEME_JSON" ]; then
-        ${jq} -s '
-          .[0] as $current | .[1] as $vm |
-          $current | .colors = $vm.colors
-        ' "$WAL_COLORS" "$VM_COLORSCHEME_JSON" > "$WAL_COLORS.tmp"
-        ${pkgs.coreutils}/bin/mv "$WAL_COLORS.tmp" "$WAL_COLORS"
-    fi
-
-    # Run nixwal to update nix-specific cache
-    ${nixWalScript}/bin/nixwal
-
-    # Refresh all color-aware apps
-    ${refreshColorsScript}/bin/refresh-colors
-
-    # Save hash to avoid re-syncing unchanged colors
-    echo "$HOST_HASH" > "$LAST_SYNC_HASH"
-
-    echo "VM wal sync complete!"
-  '';
-
   # Pomodoro timer script
   # CLI: pomo start|stop|pause|reset|<none>
   # State file: /tmp/pomodoro_state (STATE START_TIME)
@@ -1044,11 +882,6 @@ in {
         initWalCacheScript
         pomoScript
         writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
-      ]
-      ++ lib.optionals isVM [
-        walSyncScript
-        setColorschemeModeScript
-        getColorschemeModeScript
       ]
       ++ lib.optionals (!isVM) [
         pushColorsToVmsScript # Push colors to VMs via vsock (instant sync)

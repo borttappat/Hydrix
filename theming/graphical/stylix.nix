@@ -134,7 +134,7 @@ in {
         package = pkgs.noto-fonts-color-emoji;
         name = "Noto Color Emoji";
       };
-      # Base sizes - scaled per-app at runtime via scaling.json
+      # Base sizes
       sizes = {
         terminal = fontCfg.size;
         applications = fontCfg.size;

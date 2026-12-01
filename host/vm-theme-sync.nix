@@ -545,10 +545,10 @@ in {
         };
       };
 
-      # 8. Override scripts installed by vm-theming.nix with VM-local-cache versions
+      # 8. VM-local-cache scripts; refresh-colors replaces the theming/graphical one
       environment.systemPackages = [
         # wal-sync: pull host colors into VM's local cache (manual trigger)
-        (lib.hiPrio (pkgs.writeShellScriptBin "wal-sync" ''
+        (pkgs.writeShellScriptBin "wal-sync" ''
           WAL_DIR="$HOME/.cache/wal"
           if ! ${pkgs.util-linux}/bin/mountpoint -q /mnt/wal-cache 2>/dev/null; then
             echo "Host wal cache not mounted at /mnt/wal-cache — run walrgb on the host first"
@@ -558,7 +558,7 @@ in {
           ${pkgs.coreutils}/bin/cp -f /mnt/wal-cache/* "$WAL_DIR/" 2>/dev/null || true
           echo "Host colors synced to VM cache"
           refresh-colors
-        ''))
+        '')
 
         # write-alacritty-colors: regenerate colors-runtime.toml from local wal cache
         (pkgs.writeShellScriptBin "write-alacritty-colors" ''
@@ -597,7 +597,6 @@ in {
         '')
 
         # refresh-colors: regenerate TOML + push OSC sequences to all running terminals.
-        # Replaces the vm-theming.nix version which only writes to current stdout.
         (lib.hiPrio (pkgs.writeShellScriptBin "refresh-colors" ''
           WAL_COLORS="$HOME/.cache/wal/colors.json"
           if [ ! -f "$WAL_COLORS" ]; then

@@ -109,7 +109,6 @@
     # HOST CONFIG FOR VMS
     # =========================================================================
     # Settings inherited by all VMs at build time.
-    # (Runtime scaling, DPI and pixel sizes, comes from scaling.json automatically)
     #
     # IMPORTANT: Username must match hostUsername for 9p share paths to work.
     # Font family, colorscheme, etc. are also shared so VMs match the host.
