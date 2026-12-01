@@ -677,6 +677,9 @@
       disable_hyprland_logo    = true
       disable_splash_rendering = true
       focus_on_activate        = true
+      # A crashed hyprlock leaves the session locked; this lets a new lock
+      # client take over (from a TTY: loginctl lock-sessions).
+      allow_session_lock_restore = true
     }
 
     ecosystem {
@@ -852,6 +855,8 @@
     windowrule = no_anim 1,             match:class ^(wofi)$
     layerrule = no_anim 1, match:namespace ^(wofi)$
     layerrule = no_anim 1, match:namespace ^(eww-dashboard)$
+    layerrule = no_anim 1, match:namespace ^(hydrix-glitch-indicator)$
+    layerrule = no_anim 1, match:namespace ^(hydrix-launcher)$
     ${layerBlur}
 
     ${lib.optionalString config.hydrix.hyprland.hideBorderOnSingleWindow ''
