@@ -31,7 +31,8 @@
 #   switch to surfaces built from files (waybar).
 # - login, lock: "LOGIN" in SDDM (hydrix.sddm.title) and "LOCKED" frames for
 #   hyprlock (`tools.lockTitle`), rendered with the declared colors and again with
-#   wal's whenever the colorscheme changes.
+#   wal's whenever the colorscheme changes. SDDM's clock, date, field and options
+#   burst live in the theme (hydrix.sddm.glitch), in the same colors.
 # - splash: plymouth.nix. launcher: launcher.nix.
 {
   config,
@@ -162,7 +163,9 @@
     ${framesCmd} --wal-dir /nonexistent $out/login LOGIN
   '';
   # Runs after the boot-theme sync, which writes theme.conf.user only while a wal
-  # scheme is active.
+  # scheme is active: the title's frames and the live bursts' colors follow wal,
+  # mapped as hydrix-glitch maps them (text color1, ghosts color4/color3, blocks
+  # color2/color4).
   sddmDir = "/var/lib/hydrix-boot-theme/sddm";
   walDir = "${config.users.users.${config.hydrix.username}.home}/.cache/wal";
   sddmTitleSync = pkgs.writeShellScript "hydrix-sddm-title-sync" ''
@@ -170,6 +173,10 @@
     if [ -f ${sddmDir}/theme.conf.user ]; then
       ${framesCmd} --wal-dir ${walDir} ${sddmDir}/title/login LOGIN
       printf 'titleImage="%s"\n' ${sddmDir}/title/login.png >> ${sddmDir}/theme.conf.user
+      ${pkgs.jq}/bin/jq -r '.colors | [
+        "glitchText=\"\(.color1)\"", "glitchSplit=\"\(.color4)\"", "glitchSplit2=\"\(.color3)\"",
+        "glitchBlock=\"\(.color2)\"", "glitchBlock2=\"\(.color4)\""
+      ] | .[]' ${walDir}/colors.json >> ${sddmDir}/theme.conf.user
     else
       rm -rf ${sddmDir}/title
     fi
@@ -359,6 +366,26 @@ in {
         right = rightRatio;
         bottom = ply.messageMargin;
       };
+      # The lockscreen's look: the title's font and size, its declared colors.
+      hydrix.sddm.glitch = derived {
+        frames =
+          if cfg.bursts
+          then cfg.frames
+          else 0;
+        inherit (cfg) frameMs;
+        font = family;
+        kerningEm = 6.0 / titleSize;
+        clockHeight = titleSize;
+        dateHeight = builtins.floor (titleSize / 3);
+        colors = with ply.colors; {
+          text = accent;
+          split = highlight;
+          split2 = warn;
+          block = accentBright;
+          block2 = highlight;
+        };
+      };
+      fonts.packages = [ply.fontPackage];
       systemd.services = lib.mkIf config.hydrix.sddm.followWal (
         lib.genAttrs ["hydrix-boot-theme" "hydrix-boot-theme-init"]
         (_: {serviceConfig.ExecStartPost = [sddmTitleSync];})

@@ -1,10 +1,13 @@
 import QtQuick
 import QtQuick.Effects
 
-// Mirrors hyprlock 0.9's input field: outline drawn outside the box, dots
-// sized and spaced like its defaults, and its default animations (800 ms on
-// the hyprutils "default" bezier, field colors 800 ms linear). hyprlock font
-// sizes are points (pango at 96 dpi), hence pt().
+// Mirrors the glitching hyprlock lockscreen: clock and date stacked above the
+// password field, all three bursting in turn (Glitch.qml). The field follows
+// hyprlock 0.9's: outline drawn outside the box, dots sized and spaced like its
+// defaults, its default animations (800 ms on the hyprutils "default" bezier,
+// field colors 800 ms linear). hyprlock font sizes are points (pango at 96
+// dpi), hence pt(). Session and power options sit under the field, hidden
+// until Tab.
 Rectangle {
     id: root
     width: 1280
@@ -28,11 +31,25 @@ Rectangle {
     readonly property color cAccent: cfgS("accent", "#5EA4B8")
     readonly property color cWrong: cfgS("wrong", "#cc241d")
     readonly property string fontName: cfgS("font", "monospace")
-    readonly property int clockSize: cfgN("clockSize", 104)
     readonly property real fieldW: cfgN("fieldWidth", 300) * s
     readonly property real fieldH: cfgN("fieldHeight", 55) * s
     readonly property real outline: cfgN("border", 2) * s
     readonly property real rounding: cfgN("rounding", 2) * s
+
+    // glitch look shared with the lockscreen (hydrix.sddm.glitch): text color,
+    // ghosts, blocks; text heights in physical px like the hyprlock images
+    readonly property color gText: cfgS("glitchText", cAccent)
+    readonly property color gSplit: cfgS("glitchSplit", cAccent)
+    readonly property color gSplit2: cfgS("glitchSplit2", cWrong)
+    readonly property color gBlock: cfgS("glitchBlock", cAccent)
+    readonly property color gBlock2: cfgS("glitchBlock2", cAccent)
+    readonly property string gFont: cfgS("glitchFont", fontName)
+    readonly property real gKerning: cfgN("glitchKerningEm", 0)
+    readonly property int gFrames: cfgN("glitchFrames", 0)
+    readonly property int gFrameMs: cfgN("glitchFrameMs", 40)
+    readonly property int lockEvery: cfgN("lockIntervalMs", 3000)
+    readonly property int lockJitter: cfgN("lockJitterMs", 1000)
+    function px(v) { return v / Screen.devicePixelRatio }
 
     readonly property var easeDefault: [0.0, 0.75, 0.15, 1.0, 1.0, 1.0]
     readonly property int animMs: 800
@@ -45,7 +62,8 @@ Rectangle {
 
     // ── users / sessions ─────────────────────────────────────────────
     property int userIdx: Math.max(0, userModel.lastIndex)
-    property int sessionIdx: Math.max(0, sessionModel.lastIndex)
+    // the last session when the menu offers it, else the first it offers
+    property int sessionIdx: content.pickSession(sessionModel.lastIndex)
     Repeater { id: users; model: userModel; delegate: Item { required property string name } }
     function userAt(i) { return users.count > 0 && users.itemAt(i) ? users.itemAt(i).name : "" }
 
@@ -67,6 +85,18 @@ Rectangle {
         pwField.input.forceActiveFocus()
         failTimer.restart()
     }
+    property bool optionsOpen: false
+    function toggleOptions() {
+        optionsOpen = !optionsOpen
+        if (optionsOpen) {
+            hint.hide(); options.show()
+            content.optIdx = Math.max(0, content.offered.indexOf(sessionIdx))
+            optKeys.forceActiveFocus()
+        } else {
+            options.hide(); hint.show()
+            pwField.input.forceActiveFocus()
+        }
+    }
     function clearFail() { if (state_ === "fail") { state_ = "idle"; failTimer.stop() } }
 
     Timer { id: previewTimer; interval: 900; onTriggered: root.fail() }
@@ -78,7 +108,7 @@ Rectangle {
     }
 
     // hidden like hyprlock's hide_cursor until the mouse moves, so the
-    // session and power pills stay clickable
+    // options stay clickable
     property bool cursorShown: false
     MouseArea {
         anchors.fill: parent
@@ -140,25 +170,60 @@ Rectangle {
         property date now: new Date()
         Timer { interval: 1000; running: true; repeat: true; onTriggered: content.now = new Date() }
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -180 * root.s
-            text: Qt.formatTime(content.now, "HH:mm:ss")
-            color: root.cFg
-            renderType: Text.NativeRendering
-            font.family: root.fontName
-            font.pixelSize: root.pt(root.clockSize)
+        // Glitch text: the frames generator's look (font height = ascent +
+        // descent, kerning in em), so it matches the lockscreen's images.
+        component GlitchText: Glitch {
+            id: gt
+            property alias text: t.text
+            property real textHeight: 100
+            width: t.implicitWidth
+            height: textHeight
+            frames: root.gFrames
+            frameMs: root.gFrameMs
+            split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
+            scanColor: root.cBg
+            FontMetrics { id: fm; font.family: root.gFont; font.weight: Font.Bold; font.pixelSize: 100 }
+            readonly property real pixelSize: textHeight * 100 / (fm.ascent + fm.descent)
+            Text {
+                id: t
+                y: 0
+                color: root.gText
+                font.family: root.gFont
+                font.weight: Font.Bold
+                font.pixelSize: gt.pixelSize
+                font.letterSpacing: root.gKerning * gt.pixelSize
+                // the glyph box starts at the ascent line, like render_text
+                topPadding: 0
+                lineHeightMode: Text.FixedHeight
+                lineHeight: gt.textHeight
+            }
         }
-        Text {
+
+        // hyprlock's glitch stack (modules/hyprland.nix): field at 60 below
+        // centre, date and clock above it at equal gaps (y up in hyprlock).
+        readonly property real fieldY: -60 * root.s
+        readonly property real stackGap: 40 * root.s
+        readonly property real fieldBoxH: root.fieldH + 2 * root.outline
+        readonly property real clockH: root.px(root.cfgN("clockHeight", 172))
+        readonly property real dateH: root.px(root.cfgN("dateHeight", 57))
+        readonly property real dateY: fieldY + fieldBoxH / 2 + stackGap + dateH / 2
+        readonly property real clockY: dateY + dateH / 2 + stackGap + clockH / 2
+
+        GlitchText {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -100 * root.s
-            text: Qt.formatDate(content.now, "dddd, MMMM dd, yyyy")
-            color: root.cFg
-            renderType: Text.NativeRendering
-            font.family: root.fontName
-            font.pixelSize: root.pt(Math.floor(root.clockSize / 3))
+            anchors.verticalCenterOffset: -content.clockY
+            textHeight: content.clockH
+            text: Qt.formatTime(content.now, "HH:mm")
+            every: root.lockEvery; jitter: root.lockJitter; phase: root.lockEvery / 4
+        }
+        GlitchText {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: -content.dateY
+            textHeight: content.dateH
+            text: Qt.formatDate(content.now, "dddd dd MMMM yyyy").toUpperCase()
+            every: root.lockEvery; jitter: root.lockJitter; phase: root.lockEvery / 4
         }
 
         // ── input field (hyprlock input-field{}) ─────────────────────────
@@ -295,142 +360,173 @@ Rectangle {
             }
         }
 
-        // password keeps hyprlock's position (80 below centre), user sits above it
+        // password at the stack's field position, user above it
         Field {
             id: userField
             visible: root.askUser
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: 80 * root.s - height - 12 * root.s
+            anchors.verticalCenterOffset: -content.fieldY - height - 12 * root.s
             placeholder: "user"
             onSubmit: pwField.input.forceActiveFocus()
             onNext: pwField.input.forceActiveFocus()
         }
+        Glitch {
+            id: pwGlitch
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: -content.fieldY
+            width: pwField.width
+            height: pwField.height
+            frames: root.gFrames
+            frameMs: root.gFrameMs
+            every: root.lockEvery; jitter: root.lockJitter; phase: root.lockEvery / 2
+            split: root.cAccent; split2: root.cWrong; block: root.cAccent; block2: root.cAccent
+            scanColor: root.cBg
         Field {
             id: pwField
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: 80 * root.s
             secret: true
             failed: root.state_ === "fail"
             checking: root.state_ === "verify"
             placeholder: root.state_ === "fail" ? root.cfgS("wrongText", "Wrong password") : root.cfgS("text", "Locked")
             onSubmit: root.doLogin()
+            onNext: root.toggleOptions()
             onPrev: { root.askUser = true; userField.input.forceActiveFocus() }
         }
-
-        // ── footer: waybar island pills, sessions (left), power (right) ──
-        readonly property real gap: root.cfgN("gaps", 10) * root.s
-        readonly property real pillH: root.cfgN("pillHeight", 27) * root.s
-        readonly property real pillR: root.cfgN("pillRadius", 8) * root.s
-        readonly property color pillBg: Qt.rgba(root.cBg.r, root.cBg.g, root.cBg.b, root.cfgN("pillOpacity", 0.8))
-        readonly property color hoverBg: Qt.rgba(root.cFg.r, root.cFg.g, root.cFg.b, 0.9)
-        readonly property real shadowBlur: root.cfgN("pillShadow", 4) * root.s
-
-        component PillText: Text {
-            anchors.centerIn: parent
-            renderType: Text.NativeRendering
-            font.family: root.cfgS("pillFont", root.fontName)
-            font.pixelSize: root.cfgN("pillFontSize", 12) * root.s
         }
 
-        // hover fill: rounded only on the outer ends of a segmented pill
-        component HoverFill: Item {
-            property bool first: true
-            property bool last: true
-            property bool shown: false
-            anchors.fill: parent
-            opacity: shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
-            Rectangle { anchors.fill: parent; radius: content.pillR; color: content.hoverBg }
-            Rectangle { visible: !parent.first; width: parent.width / 2; height: parent.height; color: content.hoverBg }
-            Rectangle { visible: !parent.last; x: parent.width / 2; width: parent.width / 2; height: parent.height; color: content.hoverBg }
+        // ── options: session and power, under the field, hidden until Tab.
+        // Tab opens and closes them; while open, the arrows select and Enter
+        // picks (a session goes back to the password with it chosen).
+        readonly property real optFont: root.pt(Math.floor(root.fieldH / root.s / 4))
+        readonly property real optH: root.fieldH * 0.8
+        readonly property real optY: -fieldY + fieldBoxH / 2 + stackGap
+        readonly property color optBg: Qt.rgba(root.cBg.r, root.cBg.g, root.cBg.b, root.cfgN("optionsOpacity", 0.8))
+
+        // Sessions whose file is in `sessions` (all when empty), in model order.
+        Repeater {
+            id: sessionNames
+            model: sessionModel
+            delegate: Item { required property string name; required property string file }
+        }
+        readonly property var offered: {
+            var want = root.cfgS("sessions", "").split(",").map(function(f) { return f.trim() }).filter(function(f) { return f !== "" })
+            var a = []
+            for (var i = 0; i < sessionNames.count; i++) {
+                var it = sessionNames.itemAt(i)
+                if (!it) continue
+                var base = it.file.split("/").pop()
+                if (want.length === 0 || want.indexOf(base) >= 0) a.push(i)
+            }
+            return a
+        }
+        function pickSession(i) { return offered.indexOf(i) >= 0 ? i : offered.length > 0 ? offered[0] : Math.max(0, i) }
+        readonly property var optItems: {
+            var a = []
+            for (var j = 0; j < offered.length; j++)
+                a.push({ session: offered[j], label: sessionNames.itemAt(offered[j]).name.toUpperCase() })
+            if (sddm.canReboot) a.push({ session: -1, label: "REBOOT", act: "reboot" })
+            if (sddm.canPowerOff) a.push({ session: -1, label: "POWER OFF", act: "poweroff" })
+            return a
+        }
+        property int optIdx: 0
+        function optMove(d) { optIdx = (optIdx + d + optItems.length) % optItems.length }
+        function optPick(i) {
+            var it = optItems[i]
+            if (!it) return
+            if (it.session >= 0) { root.sessionIdx = it.session; root.toggleOptions(); return }
+            if (root.preview) { console.log("options:", it.act); return }
+            if (it.act === "reboot") sddm.reboot()
+            else sddm.powerOff()
         }
 
-        component PillShadow: MultiEffect {
-            shadowEnabled: content.shadowBlur > 0
-            shadowColor: Qt.rgba(0, 0, 0, root.cfgN("pillShadowAlpha", 0.5))
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: root.s
-            shadowBlur: 1.0
-            blurMax: Math.max(1, Math.round(content.shadowBlur))
-        }
+        Glitch {
+            id: options
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.verticalCenter
+            anchors.topMargin: content.optY
+            width: optCol.width
+            height: optCol.height
+            shown: false
+            frames: root.gFrames
+            frameMs: root.gFrameMs
+            split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
+            scanColor: root.cBg
 
-        // sessions, like waybar's workspaces: one segmented pill, the
-        // selected session in accent
-        Rectangle {
-            anchors { left: parent.left; bottom: parent.bottom; margins: content.gap }
-            visible: sessionRep.count > 0
-            width: sessionRow.width
-            height: content.pillH
-            radius: content.pillR
-            color: content.pillBg
-            layer.enabled: content.shadowBlur > 0
-            layer.effect: PillShadow {}
-
-            Row {
-                id: sessionRow
-                height: parent.height
-                Repeater {
-                    id: sessionRep
-                    model: sessionModel
-                    Item {
-                        id: seg
-                        required property int index
-                        required property string name
-                        width: label.implicitWidth + 24 * root.s
-                        height: parent.height
-                        HoverFill { first: seg.index === 0; last: seg.index === sessionRep.count - 1; shown: segMouse.containsMouse }
-                        PillText {
-                            id: label
-                            text: seg.name
-                            color: segMouse.containsMouse ? root.cBg
-                                 : seg.index === root.sessionIdx ? root.cAccent : root.cFg
-                        }
+            Column {
+                id: optCol
+                spacing: 10 * root.s
+                Row {
+                    id: optRow
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 8 * root.s
+                    Repeater {
+                        model: content.optItems
                         Rectangle {
-                            visible: seg.index < sessionRep.count - 1
-                            anchors.right: parent.right
-                            width: root.s; height: parent.height
-                            color: Qt.rgba(root.cFg.r, root.cFg.g, root.cFg.b, 0.2)
-                        }
-                        MouseArea {
-                            id: segMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.sessionIdx = seg.index
+                            id: opt
+                            required property var modelData
+                            required property int index
+                            readonly property bool sel: content.optIdx === index
+                            readonly property bool current: modelData.session === root.sessionIdx
+                            width: optLabel.implicitWidth + content.optH
+                            height: content.optH
+                            radius: Math.min(root.rounding, height / 2)
+                            color: sel ? root.cFg : content.optBg
+                            border.width: root.outline
+                            border.color: current ? root.cAccent : sel ? root.cFg : Qt.rgba(root.cFg.r, root.cFg.g, root.cFg.b, 0.25)
+                            Text {
+                                id: optLabel
+                                anchors.centerIn: parent
+                                text: opt.modelData.label
+                                color: opt.sel ? root.cBg : opt.current ? root.cAccent : root.cFg
+                                renderType: Text.NativeRendering
+                                font.family: root.fontName
+                                font.pixelSize: content.optFont
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: content.optIdx = opt.index
+                                onClicked: content.optPick(opt.index)
+                            }
                         }
                     }
                 }
             }
         }
 
-        Row {
-            anchors { right: parent.right; bottom: parent.bottom; margins: content.gap }
-            spacing: 4 * root.s
-            Repeater {
-                model: [
-                    { label: "reboot", ok: sddm.canReboot, act: function() { sddm.reboot() } },
-                    { label: "poweroff", ok: sddm.canPowerOff, act: function() { sddm.powerOff() } }
-                ]
-                Rectangle {
-                    id: pw
-                    required property var modelData
-                    visible: modelData.ok
-                    width: pwLabel.implicitWidth + 20 * root.s
-                    height: content.pillH
-                    radius: content.pillR
-                    color: content.pillBg
-                    layer.enabled: content.shadowBlur > 0
-                    layer.effect: PillShadow {}
-                    HoverFill { shown: pwMouse.containsMouse }
-                    PillText { id: pwLabel; text: pw.modelData.label; color: pwMouse.containsMouse ? root.cBg : root.cFg }
-                    MouseArea {
-                        id: pwMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (!root.preview) pw.modelData.act()
-                    }
-                }
+        Item {
+            id: optKeys
+            Keys.onPressed: (e) => {
+                if (e.key === Qt.Key_Left || e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) content.optMove(-1)
+                else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) content.optMove(1)
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) content.optPick(content.optIdx)
+                else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Escape) root.toggleOptions()
+                else return
+                e.accepted = true
+            }
+        }
+
+        Glitch {
+            id: hint
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.verticalCenter
+            anchors.topMargin: content.optY + (content.optH - height) / 2
+            width: hintText.implicitWidth
+            height: hintText.implicitHeight
+            frames: root.gFrames
+            frameMs: root.gFrameMs
+            every: 6000; jitter: 2000; phase: 2250
+            split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
+            scanColor: root.cBg
+            Text {
+                id: hintText
+                text: root.cfgS("optionsHint", "PRESS TAB FOR OPTIONS")
+                color: root.cFg
+                opacity: 0.8
+                renderType: Text.NativeRendering
+                font.family: root.fontName
+                font.pixelSize: content.optFont
             }
         }
 

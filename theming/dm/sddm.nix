@@ -1,15 +1,16 @@
 # SDDM login manager with a theme mirroring the Hyprland lockscreen (hyprlock).
 #
-# Theme sources live in ./sddm (Main.qml, metadata.desktop); theme.conf is
-# generated here from the same values hyprlock uses:
-#   - text/font/clock size/blur   hydrix.graphical.lockscreen.*
+# Theme sources live in ./sddm (Main.qml, Glitch.qml, metadata.desktop);
+# theme.conf is generated here from the same values hyprlock uses:
+#   - text/font/blur              hydrix.graphical.lockscreen.*
 #   - outline width               hydrix.graphical.scaling.computed.border
 #   - rounding                    hydrix.graphical.ui.cornerRadius (x2, min 2)
 #   - colors                      colorscheme slots matching colors-lock.conf
 #                                 (color0 bg, color7 fg, color4 accent, color1 wrong)
+#   - clock, date, field bursts   hydrix.sddm.glitch (set by hydrix.glitch)
 # The background defaults to the GRUB theme's image, so boot and login match.
-# The session and power pills at the bottom use the waybar island-pill
-# values (bar font, gaps, pill radius/padding/opacity, shared shadow).
+# Session and power options sit under the field, hidden until Tab; they offer
+# only hydrix.sddm.sessions.
 #
 # metadata.desktop must carry QtVersion=6: without it SDDM assumes a Qt5
 # greeter, which this build does not ship, and silently falls back to its
@@ -25,31 +26,14 @@
   ...
 }: let
   cfg = config.hydrix.sddm;
+  gl = cfg.glitch;
   gfx = config.hydrix.graphical;
   lk = gfx.lockscreen;
   sc = gfx.scaling.computed;
   ui = gfx.ui;
 
-  # Same derivation as the waybar module's island pills.
-  pill = let
-    fontSize = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.waybar or 1.0)));
-    padBottom = builtins.ceil (ui.gaps * 0.3);
-  in {
-    font = gfx.font.family;
-    inherit fontSize padBottom;
-    padTop = padBottom + 1;
-    height = builtins.ceil (fontSize * 1.5) + 2 * padBottom + 1;
-    radius =
-      if ui.pillRadius != null
-      then ui.pillRadius
-      else builtins.floor (ui.cornerRadius * ui.pillRadiusScale);
-    opacity = ui.opacity.overlayOverrides.waybar or ui.opacity.overlay;
-    shadow = sc.shadow {
-      blur = 4;
-      alpha = 0.5;
-    };
-    shadowAlpha = lib.min 1.0 (0.5 * ui.shadow.strength);
-  };
+  # The options' background opacity, as waybar's island pills.
+  optionsOpacity = ui.opacity.overlayOverrides.waybar or ui.opacity.overlay;
 
   scheme = (import ../lib.nix {inherit lib pkgs;}).resolveScheme config;
 
@@ -75,7 +59,6 @@
     wrong=${q cfg.colors.wrong}
 
     font=${q lk.font}
-    clockSize=${toString lk.clockSize}
     scale=${toString cfg.scale}
 
     fieldWidth=${toString cfg.fieldWidth}
@@ -90,14 +73,23 @@
     text=${q lk.text}
     wrongText=${q lk.wrongText}
 
-    gaps=${toString ui.gaps}
-    pillFont=${q pill.font}
-    pillFontSize=${toString pill.fontSize}
-    pillHeight=${toString pill.height}
-    pillRadius=${toString pill.radius}
-    pillOpacity=${toString pill.opacity}
-    pillShadow=${toString pill.shadow.room}
-    pillShadowAlpha=${toString pill.shadowAlpha}
+    optionsOpacity=${toString optionsOpacity}
+    optionsHint=${q cfg.optionsHint}
+    sessions=${q (lib.concatStringsSep "," cfg.sessions)}
+
+    glitchFrames=${toString gl.frames}
+    glitchFrameMs=${toString gl.frameMs}
+    lockIntervalMs=${toString gl.intervalMs}
+    lockJitterMs=${toString gl.jitterMs}
+    glitchFont=${q gl.font}
+    glitchKerningEm=${toString gl.kerningEm}
+    clockHeight=${toString gl.clockHeight}
+    dateHeight=${toString gl.dateHeight}
+    glitchText=${q gl.colors.text}
+    glitchSplit=${q gl.colors.split}
+    glitchSplit2=${q gl.colors.split2}
+    glitchBlock=${q gl.colors.block}
+    glitchBlock2=${q gl.colors.block2}
 
     titleImage=${q (
       if cfg.title.image == null
@@ -117,6 +109,7 @@
     dir=$out/share/sddm/themes/hydrix
     mkdir -p $dir
     cp ${./sddm/Main.qml} $dir/Main.qml
+    cp ${./sddm/Glitch.qml} $dir/Glitch.qml
     cp ${./sddm/metadata.desktop} $dir/metadata.desktop
     cp ${themeConf} $dir/theme.conf
     ${lib.optionalString cfg.followWal ''
@@ -144,7 +137,7 @@
       mkdir -p $out/share/wayland-sessions
       cat > $out/share/wayland-sessions/hyprland-hydrix.desktop << 'EOF'
       [Desktop Entry]
-      Name=Hyprland
+      Name=Hydrix
       Comment=Hyprland via hyprland-launch (supervised, logs to the journal)
       Exec=/run/current-system/sw/bin/hyprland-launch
       Type=Application
@@ -256,6 +249,86 @@ in {
       };
     };
 
+    sessions = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = ["hyprland-hydrix.desktop"];
+      example = ["hyprland-hydrix.desktop" "hyprland.desktop"];
+      description = ''
+        Session files the options menu offers, in the display manager's
+        order. Others stay installed but are not offered (the Hyprland package
+        brings its own hyprland.desktop and hyprland-uwsm.desktop, which skip
+        hyprland-launch). Empty: every session.
+      '';
+    };
+
+    optionsHint = lib.mkOption {
+      type = lib.types.str;
+      default = "PRESS TAB FOR OPTIONS";
+      description = "Shown under the password field while the options are hidden.";
+    };
+
+    # The lockscreen's glitch stack (theming/glitch sets these from
+    # hydrix.glitch); frames = 0 keeps the same layout, drawn still.
+    glitch = {
+      frames = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 0;
+        description = "Frames per burst of the clock, date, field, hint and options; 0: no bursts.";
+      };
+      frameMs = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 40;
+        description = "How long each burst frame shows.";
+      };
+      intervalMs = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 3000;
+        description = "Time between bursts of the clock, date and field, like the lockscreen's.";
+      };
+      jitterMs = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 1000;
+        description = "Randomness of intervalMs: each gap is intervalMs +- jitterMs.";
+      };
+      font = lib.mkOption {
+        type = lib.types.str;
+        default = lk.font;
+        defaultText = lib.literalExpression "config.hydrix.graphical.lockscreen.font";
+        description = "Font family of the clock and date, drawn bold.";
+      };
+      kerningEm = lib.mkOption {
+        type = lib.types.float;
+        default = 0.0;
+        description = "Extra space between clock and date letters, in em.";
+      };
+      clockHeight = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = builtins.floor (lk.clockSize * cfg.scale);
+        defaultText = lib.literalExpression "lockscreen.clockSize * scale";
+        description = "Clock text height (ascent + descent), physical px.";
+      };
+      dateHeight = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = builtins.floor (gl.clockHeight / 3);
+        defaultText = lib.literalExpression "clockHeight / 3";
+        description = "Date text height, physical px.";
+      };
+      # text, ghosts each side, corrupted blocks
+      colors = lib.genAttrs ["text" "split" "split2" "block" "block2"] (n:
+        lib.mkOption {
+          type = lib.types.str;
+          default =
+            if n == "split2"
+            then cfg.colors.wrong
+            else cfg.colors.accent;
+          defaultText = lib.literalExpression (
+            if n == "split2"
+            then "hydrix.sddm.colors.wrong"
+            else "hydrix.sddm.colors.accent"
+          );
+        });
+    };
+
     # Defaults resolve from the active hydrix.colorscheme (theming/lib.nix),
     # using the same pywal slots hyprlock reads from colors-lock.conf.
     colors = {
@@ -298,6 +371,11 @@ in {
         package = cfg.package;
         wayland.enable = true;
         theme = "hydrix";
+        # The theme's own store path, not /run/current-system/sw: Qt caches
+        # compiled QML by path and mtime, every store file has the same mtime,
+        # so behind a stable path the greeter kept running a stale Main.qml.
+        # nixpkgs' qtdeclarative never caches /nix/store paths.
+        settings.Theme.ThemeDir = "${theme}/share/sddm/themes";
       };
       services.displayManager.sessionPackages = [hyprlandSession];
       services.displayManager.defaultSession = "hyprland-hydrix";

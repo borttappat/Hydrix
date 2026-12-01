@@ -2611,7 +2611,7 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | Surface | Option | What it does |
 |---|---|---|
 | Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, `plymouth-glitch.py`), wal colors after each colorscheme change |
-| Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors |
+| Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors; the clock, date, password field and Tab options burst live like the lockscreen (`hydrix.sddm.glitch`, wal colors through `theme.conf.user`) |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
 | Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
