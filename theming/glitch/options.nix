@@ -79,7 +79,23 @@ in {
 
     splash.enable = surface "the Plymouth boot splash title";
     login.enable = surface "the SDDM login title (\"LOGIN\")";
-    lock.enable = surface "the hyprlock title (\"LOCKED\", the frames its layout plays) and the patched hyprlock";
+    lock = {
+      enable = surface "the lockscreen: the LOCKED title, clock, date, password field and blocks stacked and bursting in turn (the patched hyprlock)";
+      intervalMs = ms 3000 "Time between bursts of the clock, date and password field; their first bursts a quarter of it apart.";
+      jitterMs = ms 1000 "Randomness of intervalMs: each gap is drawn from intervalMs +- jitterMs, per widget.";
+      blockIntervalMs = ms 10000 "Time between a glitching block's bursts (slow); the blocks' first bursts are spread evenly over it.";
+      blockJitterMs = ms 3000 "Randomness of blockIntervalMs: each gap is drawn from blockIntervalMs +- blockJitterMs, per block.";
+      clockHeight = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        description = "Clock text height, px. null: the workspace names' size (the splash title's).";
+      };
+      dateHeight = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        description = "Date text height, px. null: a third of the workspace names' size.";
+      };
+    };
 
     indicator = {
       enable = surface "workspace switches: the workspace name shows where the splash title sits, and `hydrix-glitch say` shows any text the same way";

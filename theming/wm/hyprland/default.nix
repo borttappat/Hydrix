@@ -115,7 +115,7 @@ let
   '';
 
 in {
-  imports = [ ./hyprland.nix ./wofi.nix ./waypipe.nix ];
+  imports = [ ./hyprland.nix ./lockscreen.nix ./wofi.nix ./waypipe.nix ];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so

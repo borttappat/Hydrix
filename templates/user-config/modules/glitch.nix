@@ -29,7 +29,16 @@
 
     # splash.enable = false;               # Plymouth title
     # login.enable = false;                # SDDM "LOGIN"
-    # lock.enable = false;                 # hyprlock: "LOCKED", clock, date, field (modules/hyprland.nix)
+
+    lock = {
+      # enable = false;                    # hyprlock: "LOCKED", clock, date, field, blocks stacked and bursting
+      # intervalMs = lib.mkDefault 3000;   # DEFAULT: 3000 - clock, date and field, each in turn
+      # jitterMs = lib.mkDefault 1000;     # DEFAULT: 1000 - each gap intervalMs +- this
+      # blockIntervalMs = lib.mkDefault 10000; # DEFAULT: 10000 - lock blocks, slower, only a light jitter
+      # blockJitterMs = lib.mkDefault 3000;    # DEFAULT: 3000
+      # clockHeight = lib.mkDefault 172;   # DEFAULT: null - the workspace names' size
+      # dateHeight = lib.mkDefault 57;     # DEFAULT: null - a third of that
+    };
 
     indicator = {
       # enable = false;                    # workspace names, hydrix-glitch say, shard's VM stages

@@ -1231,6 +1231,66 @@ in {
       '';
     };
 
+    hyprlockBlocks = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          command = lib.mkOption {
+            type = lib.types.str;
+            description = "Prints the block's pango markup, run every 5s while locked. Empty output hides the block.";
+          };
+          x = lib.mkOption {
+            type = lib.types.str;
+            description = "hyprlock x position of the block's center, relative to the screen center (px or %). Every block's bottom edge sits on one line below the password field.";
+          };
+          group = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = "Blocks in the same group are drawn at the size of the largest one shown.";
+          };
+          fontSize = lib.mkOption {
+            type = lib.types.ints.positive;
+            default = (config.hydrix.graphical.font.size or 10) * 3 / 2;
+            defaultText = lib.literalExpression "hydrix.graphical.font.size * 3 / 2";
+            description = "Font size in hyprlock's units (pt at 96 dpi on the output's native pixels).";
+          };
+          opacity = lib.mkOption {
+            type = lib.types.numbers.between 0 1;
+            default = 0.6;
+            description = "Opacity of the rounded color0 background.";
+          };
+          glitch = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Glitch slowly with the lockscreen (hydrix.glitch.lock, blockIntervalMs).";
+          };
+          align = lib.mkOption {
+            type = lib.types.enum ["stack" "center"];
+            default = "center";
+            description = "With hydrix.glitch.lock: hang below the password field in the centered stack, or center vertically on the screen (side blocks). The plain lockscreen puts every block on one line below the field.";
+          };
+        };
+      });
+      default = {};
+      description = ''
+        Lockscreen blocks: text panels with rounded backgrounds, for other modules
+        to add lockscreen widgets. `battery` is added by Hydrix with
+        hydrix.graphical.lockscreen.battery.enable.
+      '';
+    };
+
+    hyprlock = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = {};
+      internal = true;
+      description = ''
+        Set by theming/wm/hyprland/lockscreen.nix (not for user configs to set):
+        `package` (hyprlock with Hydrix's fixes, glitch patch included with the
+        glitch lock), `widgets` (hyprlock.conf sections: password field, clock,
+        date, blocks, glitch title) and `run` (runs `package` with "$@" while
+        rendering the images `widgets` reads).
+      '';
+    };
+
     workspaceColors = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = {};
