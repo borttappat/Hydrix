@@ -1258,11 +1258,14 @@
     };
   };
 
-  configJson = builtins.toJSON (
+  bars =
     if barType == "monobar"
     then [monoBar]
-    else [topBar bottomBar]
-  );
+    else [topBar bottomBar];
+  # The waybar glitch (Hydrix hydrix.glitch.waybar, values in modules/glitch.nix):
+  # the bars with the pills' appear wrappers, and their keyframes in the stylesheet.
+  wg = config.hydrix.glitch.tools.waybar;
+  configJson = builtins.toJSON (wg.wrapBars bars);
 
   defaultColorsCSS = ''
     @define-color background #0c0c0c;
@@ -1273,9 +1276,12 @@
     @define-color color8     #4c566a;
     @define-color vram       #bf616a;
     @define-color vcpu       #bf616a;
+    @define-color color2     #a3be8c;
+    @define-color color4     #81a1c1;
   '';
 
-  styleCSS = ''
+  # The stylesheet with and without the glitch bursts (`hydrix-glitch on|off`).
+  styleFor = on: ''
     @import url("file://${homeDir}/.config/waybar/colors.css");
 
     * {
@@ -1370,16 +1376,18 @@
     #custom-battery.charging { color: @accent; }
     #custom-battery.full     { color: @accent; }
 
-    /* Below 5% - alternate the pill between the normal background and the critical fill every second */
-    @keyframes battery-flash {
-      0%     { background-color: alpha(@background, ${pillOpacity}); color: @foreground; }
-      49.9%  { background-color: alpha(@background, ${pillOpacity}); color: @foreground; }
-      50%    { background-color: @alert;      color: @background; }
-      99.9%  { background-color: @alert;      color: @background; }
-      100%   { background-color: alpha(@background, ${pillOpacity}); color: @foreground; }
-    }
+    /* Glitch bursts: a pill's state change, and the battery below 5% */
+    ${wg.css {
+        pills = wg.pills bars;
+        shadowCss = pillShadow.css;
+        opacity = pillOpacity;
+      }
+      on}
+
+    /* Below 5% - alternate the pill between the normal background and the critical fill
+       every second (battery-glitch: glitching at every switch with the glitch on) */
     #custom-battery.flashing {
-      animation: battery-flash 2s linear infinite;
+      animation: battery-glitch 2s linear infinite;
     }
 
     /* @accent - clock (time anchor) and pomo (active timer) */
@@ -1485,6 +1493,7 @@
       color: @foreground;
     }
   '';
+  styleCSS = styleFor wg.bursts;
 
   # Script that seeds waybar config files on first session - same content as the
   # home.activation hook but runs as a user service before waybar starts, ensuring
@@ -1511,6 +1520,8 @@ in {
   };
 
   config = lib.mkIf shouldActivate {
+    hydrix.glitch.waybar.style = styleFor;
+
     home-manager.users.${username} = {lib, ...}: {
       # All three waybar files are written as mutable regular files - not nix store symlinks.
       # This allows live editing (waybar reloads CSS on SIGUSR2, config on restart).

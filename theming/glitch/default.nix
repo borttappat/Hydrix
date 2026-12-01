@@ -270,7 +270,7 @@
     ${n "windows.move_ms" cfg.windows.moveMs "windows.moveMs"}
   '';
 in {
-  imports = [./plymouth.nix ./launcher.nix];
+  imports = [./plymouth.nix ./launcher.nix ./waybar.nix];
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {

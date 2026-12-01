@@ -77,6 +77,16 @@
       # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5
     };
 
+    # The bar's pills (modules/waybar.nix calls Hydrix's tools.waybar).
+    waybar = {
+      # enable = false;                    # plain pills, the battery alert only alternates
+      # idleIntervalMs = lib.mkDefault 10000; # DEFAULT: 10000 - random bursts while in a state
+      # idleJitterMs = lib.mkDefault 3000; # DEFAULT: 3000 - +- per gap
+      # strong = lib.mkDefault 2;          # DEFAULT: 2 - filled pills burst this much larger
+      # fills = lib.mkDefault ["custom-cpu.high" "custom-memory.high"]; # DEFAULT: these
+      # classes = lib.mkDefault ["high" "active" "connected" "warning" "critical" "charging" "full" "unsaved"]; # DEFAULT: these
+    };
+
     # localSettings = false;               # DEFAULT: true - rewrite glitch.conf at every activation
   };
 }

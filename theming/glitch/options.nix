@@ -231,6 +231,37 @@ in {
       };
     };
 
+    waybar = {
+      enable = surface "waybar's pills: they burst on appearing and disappearing, on a state change, on hover and at random moments while in a state; the battery below 5% at every switch of its alert flash";
+      idleIntervalMs = ms 10000 "Time between a pill's random bursts while it is in a state.";
+      idleJitterMs = ms 3000 "Randomness of idleIntervalMs: each gap is drawn from idleIntervalMs +- idleJitterMs (at build time, CSS has no random numbers).";
+      strong = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 2;
+        description = "How much larger the bursts of filled pills (`fills`) are.";
+      };
+      fills = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = ["custom-cpu.high" "custom-memory.high"];
+        description = "Pill states (`<pill id>.<class>`) drawn with a full color fill, which burst `strong` times larger.";
+      };
+      classes = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = ["high" "active" "connected" "warning" "critical" "charging" "full" "unsaved"];
+        description = "The state classes: a pill bursts when it gains or drops one, and at random while it has one.";
+      };
+      style = lib.mkOption {
+        type = lib.types.nullOr (lib.types.functionTo lib.types.str);
+        default = null;
+        internal = true;
+        description = ''
+          Set by the module that writes waybar's style.css: the stylesheet as a
+          function of the bursts (true/false). With it `hydrix-glitch on|off` swaps
+          the two (through onToggle).
+        '';
+      };
+    };
+
     localSettings = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -247,7 +278,7 @@ in {
 
     # For a user's own layouts (lockscreen, bar) to read.
     tools = lib.mkOption {
-      type = lib.types.attrsOf lib.types.anything;
+      type = lib.types.lazyAttrsOf lib.types.anything;
       default = {};
       internal = true;
       description = ''
@@ -256,7 +287,8 @@ in {
         glitch frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (argv glitching
         drawn pixels), `hyprlockPatch` (lets hyprlock image widgets play frames),
         `titleSize`, `refHeight`, `rightRatio` and `bottomRatio` (the splash title's
-        size and place), `lockTitle` (the LOCKED frames' path stem).
+        size and place), `lockTitle` (the LOCKED frames' path stem). Always set:
+        `waybar` (`wrapBars`, `pills`, `css`, `bursts`; see waybar.nix).
       '';
     };
   };
