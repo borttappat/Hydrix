@@ -55,6 +55,9 @@
     #
     # familyOverrides = lib.mkDefault {
     #   wofi = "Tamzen";
+    #   glitch = "CozetteVector";  # glitch titles: workspace names, notifications,
+    #                              # LOGIN/LOCKED, lock and SDDM clock; scalable
+    #                              # fonts only, a bitmap one falls back to the splash's
     # };
 
     # ─── Fixed size overrides (bypass DPI scaling) ─────────────────────

@@ -44,6 +44,9 @@
   desktop = cfg.enable && config.hydrix.graphical.enable && config.hydrix.hyprland.enable;
 
   pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
+  # Values derived for other modules' options: below a user's lib.mkDefault
+  # (1000), above the option's own default (1500), so any user setting wins.
+  derived = lib.mkOverride 1200;
   onOff = b:
     if b
     then "on"
@@ -109,7 +112,33 @@
   fontRatio = ply.fontSize / refHeight;
   titleRatio = titleSize / refHeight;
   rightRatio = ply.messageMargin + fontRatio / 6 + fontRatio * 0.9;
-  font = "${ply.fontPackage}/share/fonts/truetype/Iosevka-Bold.ttf";
+  # The titles' font (indicator, notifications, LOGIN, LOCKED, the lock clock):
+  # the system family (hydrix.graphical.font, familyOverrides.glitch for these
+  # only), its bold face found with fc-match in the family's package (packageMap,
+  # else every installed font). The renderer draws outlines from a single TTF or
+  # OTF, so a bitmap family or a font collection falls back to the splash's font.
+  gfont = config.hydrix.graphical.font;
+  family = gfont.familyOverrides.glitch or gfont.family;
+  bootFont = "${ply.fontPackage}/share/fonts/truetype/Iosevka-Bold.ttf";
+  font = toString (pkgs.runCommand "hydrix-glitch-font" {
+      FONTCONFIG_FILE = pkgs.makeFontsConf {
+        fontDirectories =
+          if gfont.packageMap ? ${family}
+          then [gfont.packageMap.${family}]
+          else config.fonts.packages;
+      };
+    } ''
+      export XDG_CACHE_HOME=$TMPDIR
+      IFS=$'\n' read -r -d "" file scalable got < <(${pkgs.fontconfig}/bin/fc-match \
+        -f '%{file}\n%{scalable}\n%{family}\n' ${lib.escapeShellArg "${family}:style=Bold"}) || true
+      case "''${file,,}" in *.ttf | *.otf) ok=1 ;; *) ok= ;; esac
+      if [ -n "$ok" ] && [ "$scalable" = True ] && [[ ",''${got,,}," == *,${lib.escapeShellArg (lib.toLower family)},* ]]; then
+        ln -s "$file" $out
+      else
+        echo "hydrix-glitch: no scalable single-file ${family} (got $got: $file), using the splash font" >&2
+        ln -s ${bootFont} $out
+      fi
+    '');
   kerningEm = toString (6.0 / titleSize);
   # Declared splash colors (text, ghosts, blocks); wal's replace them while active.
   declaredColors = with ply.colors; lib.concatStringsSep "," [accent highlight warn accentBright highlight];
@@ -295,11 +324,12 @@ in {
     })
 
     (lib.mkIf (desktop && cfg.indicator.enable) {
-      hydrix.microvmHost.statusCommand = "${say}";
-      hydrix.graphical.ui.notifications =
+      hydrix.microvmHost.statusCommand = derived "${say}";
+      hydrix.graphical.ui.notifications = derived (
         if cfg.notifications.enable
         then {daemon = "none";}
-        else {command = "${swayncHook}";};
+        else {command = "${swayncHook}";}
+      );
 
       home-manager.users.${config.hydrix.username} = {
         home.packages = lib.optional cfg.notifications.enable panel;
@@ -320,7 +350,7 @@ in {
     })
 
     (lib.mkIf (cfg.enable && cfg.login.enable && config.hydrix.sddm.enable) {
-      hydrix.sddm.title = {
+      hydrix.sddm.title = derived {
         image = "${loginFrames}/login.png";
         inherit (cfg) frames frameMs;
         gapMinMs = cfg.gap.minMs;

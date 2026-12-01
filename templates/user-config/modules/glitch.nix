@@ -16,6 +16,9 @@
 # hyprlock, wofi as the menu, swaync for notifications. bursts = false keeps all
 # of it and only drops the glitching. Each surface has its own enable (default:
 # follows enable).
+#
+# Font: the titles use the system family (modules/fonts.nix), or
+# familyOverrides.glitch there; a bitmap family falls back to the splash font.
 {lib, ...}: {
   hydrix.glitch = {
     enable = lib.mkDefault true;
@@ -88,5 +91,8 @@
     };
 
     # localSettings = false;               # DEFAULT: true - rewrite glitch.conf at every activation
+
+    # Plumbing, set by Hydrix and the bar module, not settings: onToggle (runtime
+    # on/off hooks), tools, waybar.style.
   };
 }

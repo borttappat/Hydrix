@@ -92,7 +92,8 @@
   '';
 in {
   config = lib.mkIf (cfg.enable && cfg.launcher.enable && config.hydrix.graphical.enable && config.hydrix.hyprland.enable) {
-    hydrix.graphical.ui.launcher.menu = "${launcher}/bin/hydrix-launcher";
+    # Below a user's lib.mkDefault (see default.nix, `derived`).
+    hydrix.graphical.ui.launcher.menu = lib.mkOverride 1200 "${launcher}/bin/hydrix-launcher";
     environment.systemPackages = [launcher];
   };
 }

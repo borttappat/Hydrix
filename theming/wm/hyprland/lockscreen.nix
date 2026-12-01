@@ -129,7 +129,7 @@
   lockWidgetsConfig = pkgs.writeText "hyprlock-widgets.json" (builtins.toJSON {
     canvas = blockCanvas;
     radius = lk.rounding;
-    font = config.hydrix.graphical.font.family or "Iosevka";
+    font = config.hydrix.graphical.font.family;
     blocks =
       lib.mapAttrs (_: b: {
         inherit (b) command fontSize opacity group glitch;
