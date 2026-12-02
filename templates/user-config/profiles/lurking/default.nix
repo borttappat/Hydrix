@@ -58,6 +58,8 @@ in {
   # MicroVM resources (ephemeral - no persistence)
   hydrix.microvm = {
     inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
+    # The VM keeps all of mem and returns cold page cache to the host itself.
+    # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence.enable = false;
   };
   hydrix.networking.vmSubnet = meta.subnet;

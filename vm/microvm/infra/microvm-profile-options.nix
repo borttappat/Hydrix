@@ -49,7 +49,40 @@
     mem = lib.mkOption {
       type = lib.types.int;
       default = 2304; # Avoid QEMU hang at exactly 2GB (microvm-nix#171)
-      description = "Memory ceiling in MB (balloon reclaims idle memory from guest). Read by the host to auto-populate hydrix.vmElastic.vms.<name>.memCeilingMb - see memLowFloorMb/memFloorMb below for the rest of that daemon's tuning.";
+      description = "Guest memory in MB. With memoryReclaim (default) the VM keeps all of it and returns what it does not use; with hydrix.vmElastic.shrinkMemory it is the ceiling the balloon works below. Read by the host to auto-populate hydrix.vmElastic.vms.<name>.memCeilingMb.";
+    };
+
+    # ===== Returning idle memory from inside the guest =====
+    memoryReclaim = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Let the guest drop cold page cache by itself, so the free pages go back
+          to the host through free page reporting. The VM keeps its whole `mem`
+          (no balloon wait when it needs memory) and costs the host only what it
+          uses. Pairs with hydrix.vmElastic.shrinkMemory = false on the host.
+        '';
+      };
+      intervalSec = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 30;
+        description = "Seconds between reclaim passes.";
+      };
+      percent = lib.mkOption {
+        type = lib.types.ints.between 1 100;
+        default = 50;
+        description = "Share of the inactive (cold) file cache reclaimed per pass. Cache in use stays on the active list and is kept.";
+      };
+      reportingOrder = lib.mkOption {
+        type = lib.types.nullOr (lib.types.ints.between 0 10);
+        default = 5;
+        description = ''
+          Smallest free block the guest reports to the host, as a page order
+          (5: 128KB). The kernel default (9, 2MB) leaves scattered free memory with
+          the host, more so with page_alloc.shuffle. null keeps the default.
+        '';
+      };
     };
 
     # ===== Elastic CPU/RAM floors =====
@@ -60,25 +93,25 @@
     memLowFloorMb = lib.mkOption {
       type = lib.types.int;
       default = 2048;
-      description = "Elastic CPU/RAM daemon: resting point when usage is low but a window is open.";
+      description = "Elastic daemon, with hydrix.vmElastic.shrinkMemory only: memory resting point when usage is low but a window is open.";
     };
 
     memFloorMb = lib.mkOption {
       type = lib.types.int;
       default = 1536;
-      description = "Elastic CPU/RAM daemon: absolute floor when no windows are open at all.";
+      description = "Elastic daemon, with hydrix.vmElastic.shrinkMemory only: memory floor when no windows are open at all.";
     };
 
     cpuLowFloorPct = lib.mkOption {
       type = lib.types.int;
       default = 60;
-      description = "Elastic CPU/RAM daemon: CPU floor (percent of one core) while RAM is still deflating.";
+      description = "Elastic daemon: CPU floor (percent of one core) while a window is open but idle, or while the balloon is still shrinking.";
     };
 
     cpuFloorPct = lib.mkOption {
       type = lib.types.int;
       default = 20;
-      description = "Elastic CPU/RAM daemon: true CPU floor (percent of one core) once RAM has settled.";
+      description = "Elastic daemon: true CPU floor (percent of one core) with no windows open and memory settled.";
     };
 
     vsockCid = lib.mkOption {

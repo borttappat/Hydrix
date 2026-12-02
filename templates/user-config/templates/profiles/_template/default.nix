@@ -45,17 +45,25 @@ let meta = import ./meta.nix; in
   # Presets: "edge-windows" | "chrome-windows" | "chrome-mac" | "safari-mac" | "firefox-windows"
   # hydrix.graphical.firefox.userAgent = "edge-windows";
 
-  # MicroVM resources. mem/vcpu are ceilings; the elastic CPU/RAM daemon
-  # (hydrix.vmElastic, auto-enabled per profile from these meta.nix values)
-  # deflates down to memLowFloorMb/cpuLowFloorPct while a window is open but
-  # idle, and further to memFloorMb/cpuFloorPct once no windows are open at
-  # all. To override any of these for just one machine, plain-assign the
-  # field on hydrix.vmElastic.vms.__NAME__ in machines/<serial>.nix instead
-  # of editing this profile, e.g.:
-  #   hydrix.vmElastic.vms.__NAME__.memFloorMb = 2048;
+  # MicroVM resources. mem/vcpu are ceilings. The VM keeps all of mem: it drops
+  # cold page cache itself and the freed memory goes back to the host
+  # (memoryReclaim below), so it only costs what it uses and never waits for
+  # memory. The elastic daemon (hydrix.vmElastic, auto-enabled per profile from
+  # these meta.nix values) scales CPU down to cpuLowFloorPct while a window is
+  # open but idle and to cpuFloorPct with no windows open. The RAM floors
+  # (memLowFloorMb/memFloorMb) only apply with hydrix.vmElastic.shrinkMemory,
+  # which balloons idle VMs instead. To override for just one machine,
+  # plain-assign the field on hydrix.vmElastic.vms.__NAME__ in
+  # machines/<serial>.nix instead of editing this profile, e.g.:
+  #   hydrix.vmElastic.vms.__NAME__.cpuFloorPct = 40;
+  #   memoryReclaim.intervalSec = 30; # seconds between passes
+  #   memoryReclaim.percent = 50;     # share of the cold cache dropped per pass
+  #   memoryReclaim.reportingOrder = 5; # smallest free block reported (128KB), null: kernel default
   hydrix.microvm = {
     notifyForward.enable = meta.notifyForward;
     inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
+    # The VM keeps all of mem and returns cold page cache to the host itself.
+    # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
       enable = true;
       homeSize = 10240;  # 10GB — adjust as needed

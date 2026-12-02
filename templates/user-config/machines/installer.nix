@@ -384,9 +384,13 @@
   # Every profile VM gets hydrix.vmElastic.vms.<profile> enabled automatically,
   # with mem/vcpu ceilings and floor values read straight from that profile's
   # own profiles/<name>/meta.nix - no boilerplate needed here by default.
+  # Memory: by default VMs keep their whole mem and return cold page cache
+  # themselves (hydrix.microvm.memoryReclaim in the guest); the daemon scales CPU.
+  # hydrix.vmElastic.shrinkMemory = false;             # true: also balloon idle VMs down to the floors
   # Override any single field for just this machine with a plain assignment:
-  # hydrix.vmElastic.vms.lurking.memFloorMb = 2048;    # absolute floor, no windows open
-  # hydrix.vmElastic.vms.lurking.memLowFloorMb = 3072; # resting point, window open but idle
+  # hydrix.vmElastic.vms.lurking.shrinkMemory = true;  # balloon just this VM
+  # hydrix.vmElastic.vms.lurking.memFloorMb = 2048;    # absolute floor, no windows open (shrinkMemory)
+  # hydrix.vmElastic.vms.lurking.memLowFloorMb = 3072; # resting point, window open but idle (shrinkMemory)
   # hydrix.vmElastic.vms.lurking.cpuFloorPct = 20;     # true CPU floor once RAM has settled
   # hydrix.vmElastic.vms.lurking.cpuLowFloorPct = 60;  # CPU floor while RAM is still deflating
   # hydrix.vmElastic.vms.lurking.enable = false;       # opt this VM out of elastic management entirely

@@ -21,6 +21,7 @@
 }: let
   vmName = config.hydrix.vm.storeName;
   vmCollectInterval = config.hydrix.vmMetrics.vmCollectInterval;
+  reclaim = config.hydrix.microvm.memoryReclaim;
 
   # Compiled metrics server, zero shell/binary execs at runtime.
   # Reads /proc directly; serves snapshot over vsock:14501.
@@ -364,6 +365,36 @@ in {
       };
     };
 
+    # ===== Returning idle memory to the host =====
+    # Each pass reclaims part of the cold file cache (memory.reclaim on the root
+    # cgroup; no swap here, so only cache and slab go). Free page reporting hands
+    # the freed pages to QEMU, which releases them on the host.
+    systemd.services.hydrix-memory-reclaim = lib.mkIf reclaim.enable {
+      description = "Return cold page cache to the host";
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "simple";
+        Nice = 19;
+        Restart = "always";
+        RestartSec = 5;
+        ExecStart = pkgs.writeShellScript "hydrix-memory-reclaim" ''
+          # read -t on a pipe nobody writes to: a fork-free sleep.
+          exec {tick}<> <(:)
+          while true; do
+            read -rt ${toString reclaim.intervalSec} -u "$tick" || true
+            inactive=0
+            while read -r key val _; do
+              if [ "$key" = "Inactive(file):" ]; then inactive=$val; break; fi
+            done < /proc/meminfo
+            amount=$((inactive * ${toString reclaim.percent} / 100))
+            # Under 64MB is not worth a pass.
+            [ "$amount" -ge 65536 ] || continue
+            # EAGAIN when it reclaimed less than asked: fine, next pass.
+            { echo "''${amount}K" > /sys/fs/cgroup/memory.reclaim; } 2>/dev/null || true
+          done
+        '';
+      };
+    };
     # ===== VM Staging Server for Host Package Sync =====
     # Persistent no-fork vsock server (port 14502). Host queries via:
     #   echo "list" | socat - VSOCK-CONNECT:CID:14502
@@ -492,10 +523,14 @@ in {
     ];
 
     # Entropy settings
-    boot.kernelParams = [
-      "random.trust_cpu=on"
-      "rng_core.default_quality=1000"
-    ];
+    boot.kernelParams =
+      [
+        "random.trust_cpu=on"
+        "rng_core.default_quality=1000"
+      ]
+      # Report smaller free blocks to the host (memoryReclaim above).
+      ++ lib.optional (reclaim.enable && reclaim.reportingOrder != null)
+      "page_reporting.page_reporting_order=${toString reclaim.reportingOrder}";
 
     # ===== Networking =====
     # Derive staticIp from vmSubnet + the VM's own CID if not explicitly set.
@@ -556,7 +591,6 @@ in {
       restartIfChanged = false;
       stopIfChanged = false;
     };
-
 
     # ===== Dev environment initialization =====
     # Creates ~/dev/packages/ and ~/staging/ directories with proper structure

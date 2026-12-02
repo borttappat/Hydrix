@@ -58,6 +58,8 @@ in {
     # Toggle via notifyForward in meta.nix (also gates the host listener).
     notifyForward.enable = meta.notifyForward;
     inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
+    # The VM keeps all of mem and returns cold page cache to the host itself.
+    # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
       enable = true;
       homeSize = 10240; # 10GB - accounts, chat history, credentials

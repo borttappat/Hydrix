@@ -38,6 +38,9 @@
       VM_DIR="/var/lib/microvms/${vmCfg.unitName}"
       UNIT="microvm@${vmCfg.unitName}.service"
       HOST_UID=$(id -u ${vmCfg.hostUsername})
+      # hyprctl runs through setpriv, not runuser: runuser opens a PAM session
+      # per call, two journal lines each, several times per tick per VM.
+      HOST_GID=$(id -g ${vmCfg.hostUsername})
       # Keyed by unitName (matches the vm_name field waybar's poller already
       # writes to its cache) so the display side can find this without any
       # separate name-mapping. This is the only place cur_mem is visible
@@ -49,6 +52,11 @@
       # number - not what "VRAM" should mean here).
       STATE_FILE="/run/vm-elastic-mem-${vmCfg.unitName}"
       CEILING_MB=${toString vmCfg.memCeilingMb}
+      SHRINK_MEM=${
+        if vmCfg.shrinkMemory
+        then "1"
+        else "0"
+      }
 
       mem_low_streak=0
       cpu_low_streak=0
@@ -68,21 +76,42 @@
       # this loop entirely if the guest signals real pressure - if we stop
       # asking once we think we're converged, we'd never notice and the
       # guest would just creep upward uncorrected.
+      #
+      # Talks QMP directly instead of running microvm.nix's microvm-balloon:
+      # that script prints the last BALLOON_CHANGE event it happens to catch,
+      # and when the balloon is already at the target no event comes, so it
+      # prints 0. cur_mem then froze at a stale value while the balloon sat
+      # elsewhere, and the next step's target equalled the real size, so
+      # nothing ever changed again (config VM stuck at "5192" with 4564 real).
+      # query-balloon returns the real size every time. The socket path comes
+      # from microvm-balloon itself, relative to VM_DIR like the runner's.
+      # Without a target it only reads the size (the startup read below).
       set_mem() {
-        local target=$1
-        local out
-        out=$(cd "$VM_DIR" && ./current/bin/microvm-balloon "$target" 2>/dev/null) || return
-        # "0" is a known spurious/flaky read from this script, never a real
-        # value - no VM here is ever plausibly at 0MB, and cur_mem is used
-        # as a divisor elsewhere, so treat it the same as an empty/non-numeric
-        # read rather than accepting it.
-        case "$out" in "" | "0" | *[!0-9]*) return ;; esac
+        local target=''${1:-}
+        local sock out req=""
+        sock=$(grep -o 'UNIX:[^,]*' "$VM_DIR/current/bin/microvm-balloon" 2>/dev/null | head -n 1) || return 0
+        sock=''${sock#UNIX:}
+        [ -n "$sock" ] || return 0
+        [ -n "$target" ] && req="{\"execute\":\"balloon\",\"arguments\":{\"value\":$((target * 1048576))}}"
+        out=$(
+          printf '%s\n' '{"execute":"qmp_capabilities"}' $req '{"execute":"query-balloon"}' \
+            | (cd "$VM_DIR" && socat -t1 STDIO "UNIX:$sock,shut-none") 2>/dev/null \
+            | jq -r 'select(.return.actual? != null) | .return.actual / 1048576 | floor' 2>/dev/null \
+            | tail -n 1
+        ) || return 0
+        case "$out" in "" | "0" | *[!0-9]*) return 0 ;; esac
         if [ "$out" != "$cur_mem" ]; then
-          echo "vm-elastic-${name}: mem -> ''${out}MB (target ''${target}MB)"
+          echo "vm-elastic-${name}: mem -> ''${out}MB (target ''${target:-none}MB)"
           cur_mem=$out
           printf '%s %s\n' "$cur_mem" "$CEILING_MB" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"
         fi
       }
+
+      # Start from the real size: a daemon restarted by activation used to
+      # assume the ceiling, so its first step down could grow the VM instead
+      # (config at 5980 asked for 6964). Before QEMU's socket exists, as at
+      # VM start, cur_mem stays the ceiling, which is then also the truth.
+      set_mem
 
       # Always re-issues, same reasoning as set_mem: cur_cpu starts as an
       # assumption (the declared ceiling), not a real read of the systemd
@@ -120,12 +149,43 @@
       relieve_mem() {
         local target=$1
         local tries=0
+        # Second argument names the trigger, logged only when it grows the VM.
+        [ -n "''${2:-}" ] && [ "$cur_mem" -lt "$target" ] && echo "vm-elastic-${name}: relieve ($2)"
         set_mem "$target"
         while [ "$cur_mem" -lt "$target" ] && [ "$tries" -lt 30 ]; do
           sleep 1
           set_mem "$target"
           tries=$((tries + 1))
         done
+      }
+
+      # One step down toward $1, stopping where MemAvailable would fall under
+      # memHeadroomHighMb. The floors are guesses; real need differs per VM
+      # and session. Stepping past it dropped MemAvailable under
+      # memAvailableMinMb, which sends the VM back to its ceiling: config
+      # (about 2.2GB in use) hit 405MB available at 2874MB, browsing 295MB at
+      # 4.1GB, one full 8GB sawtooth a minute. mem_settled says no step is
+      # left, for the CPU floor below.
+      step_down() {
+        local floor=$1 step new
+        # shrinkMemory off: the VM keeps its whole mem and returns cold cache
+        # itself (hydrix.microvm.memoryReclaim), so only CPU steps down here.
+        if [ "$SHRINK_MEM" = 0 ]; then
+          mem_settled=1
+          return 0
+        fi
+        step=$(( (cur_mem - floor) * ${toString vmCfg.stepPct} / 100 ))
+        if [ -n "$availmb_now" ] && [ "$step" -gt $((availmb_now - ${toString vmCfg.memHeadroomHighMb})) ]; then
+          step=$((availmb_now - ${toString vmCfg.memHeadroomHighMb}))
+        fi
+        if [ "$step" -lt 32 ]; then
+          mem_settled=1
+          return 0
+        fi
+        mem_settled=0
+        new=$((cur_mem - step))
+        [ "$new" -lt "$floor" ] && new=$floor
+        set_mem "$new"
       }
 
       # read -t on a pipe nobody writes to: a fork-free sleep.
@@ -198,16 +258,24 @@
         # a target being too aggressive for what this guest actually needs,
         # not something to keep pushing toward. Relieve immediately rather
         # than trust a static floor value can never be wrong.
+        #
+        # Only while MemAvailable is short too: every step down makes the
+        # guest drop page cache to fill the balloon, so kswapd shows up as
+        # top on a guest with gigabytes available. Treating that as distress
+        # snapped browsing back to its ceiling after every step (8192 ->
+        # 6962 -> 5980 -> 8192 with 3GB used, 4.3GB available).
         case "$top" in
           kswapd*)
-            mem_low_streak=0
-            cpu_low_streak=0
-            # Restore CPU too, not just RAM: a throttled CPU quota starves
-            # the guest's own reclaim work of the cycles it needs to
-            # recover, which is what makes real distress slow to clear.
-            set_cpu ${toString vmCfg.cpuCeilingPct}
-            relieve_mem ${toString vmCfg.memCeilingMb}
-            continue
+            if [ -z "$availmb_now" ] || [ "$availmb_now" -lt ${toString vmCfg.memHeadroomHighMb} ]; then
+              mem_low_streak=0
+              cpu_low_streak=0
+              # Restore CPU too, not just RAM: a throttled CPU quota starves
+              # the guest's own reclaim work of the cycles it needs to
+              # recover, which is what makes real distress slow to clear.
+              set_cpu ${toString vmCfg.cpuCeilingPct}
+              relieve_mem ${toString vmCfg.memCeilingMb} "kswapd, ''${availmb_now:-?}MB available"
+              continue
+            fi
             ;;
         esac
 
@@ -228,7 +296,7 @@
           mem_low_streak=0
           cpu_low_streak=0
           set_cpu ${toString vmCfg.cpuCeilingPct}
-          relieve_mem ${toString vmCfg.memCeilingMb}
+          relieve_mem ${toString vmCfg.memCeilingMb} "''${availmb_now}MB available"
           continue
         fi
 
@@ -246,7 +314,7 @@
         # caught up, even at a 2s poll interval). Switching to the
         # workspace, even before any window has opened yet, holds ceiling
         # unconditionally - same priority as genuine load below.
-        active_ws=$(runuser -u ${vmCfg.hostUsername} -- \
+        active_ws=$(setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
           env XDG_RUNTIME_DIR="/run/user/$HOST_UID" HYPRLAND_INSTANCE_SIGNATURE="$HYPR_SIG" hyprctl activeworkspace -j 2>/dev/null \
           | jq -r '.id' 2>/dev/null) || active_ws=""
 
@@ -258,13 +326,13 @@
         if [ "$active_ws" = "${toString vmCfg.workspace}" ]; then
           mem_low_streak=0
           cpu_low_streak=0
-          relieve_mem ${toString vmCfg.memCeilingMb}
+          relieve_mem ${toString vmCfg.memCeilingMb} "workspace ${toString vmCfg.workspace} active"
           set_cpu ${toString vmCfg.cpuCeilingPct}
           high=1
         fi
         if [ "$headroom" -lt ${toString vmCfg.memHeadroomLowMb} ]; then
           mem_low_streak=0
-          relieve_mem ${toString vmCfg.memCeilingMb}
+          relieve_mem ${toString vmCfg.memCeilingMb} "headroom ''${headroom}MB"
           high=1
         fi
         if [ "$cpu" -gt ${toString vmCfg.highPct} ]; then
@@ -278,7 +346,7 @@
         # since the workspace can also hold unrelated host-side windows
         # (terminals, etc.) that would otherwise be mistaken for this VM
         # being in use.
-        windows=$(runuser -u ${vmCfg.hostUsername} -- \
+        windows=$(setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
           env XDG_RUNTIME_DIR="/run/user/$HOST_UID" HYPRLAND_INSTANCE_SIGNATURE="$HYPR_SIG" hyprctl clients -j 2>/dev/null \
           | jq "[.[] | select(.title | startswith(\"${vmCfg.titlePrefix}\"))] | length" 2>/dev/null) || windows=""
 
@@ -291,11 +359,9 @@
           # guest to give up several GB in one shot. An instant jump from
           # ceiling to floor can overwhelm the guest's reclaim path badly
           # enough to read as real distress and trigger a violent snap back.
+          mem_settled=1
           if [ "$cur_mem" -gt ${toString vmCfg.memFloorMb} ]; then
-            mem_step=$(( (cur_mem - ${toString vmCfg.memFloorMb}) * ${toString vmCfg.stepPct} / 100 ))
-            new_mem=$(( cur_mem - mem_step ))
-            [ "$new_mem" -lt ${toString vmCfg.memFloorMb} ] && new_mem=${toString vmCfg.memFloorMb}
-            set_mem "$new_mem"
+            step_down ${toString vmCfg.memFloorMb}
           fi
 
           # Keep CPU at the less-aggressive floor until RAM has actually
@@ -304,7 +370,7 @@
           # the cycles it needs to process its own memory transition, badly
           # enough to make waypipe/display-mode stop answering entirely.
           mem_diff=$((cur_mem > ${toString vmCfg.memFloorMb} ? cur_mem - ${toString vmCfg.memFloorMb} : ${toString vmCfg.memFloorMb} - cur_mem))
-          if [ "$mem_diff" -le 64 ]; then
+          if [ "$mem_diff" -le 64 ] || [ "$mem_settled" = "1" ]; then
             set_cpu ${toString vmCfg.cpuFloorPct}
           else
             set_cpu ${toString vmCfg.cpuLowFloorPct}
@@ -319,10 +385,7 @@
         if [ "$headroom" -gt ${toString vmCfg.memHeadroomHighMb} ]; then
           mem_low_streak=$((mem_low_streak + 1))
           if [ "$mem_low_streak" -ge ${toString vmCfg.lowDebounceTicks} ]; then
-            mem_step=$(( (cur_mem - ${toString vmCfg.memLowFloorMb}) * ${toString vmCfg.stepPct} / 100 ))
-            new_mem=$(( cur_mem - mem_step ))
-            [ "$new_mem" -lt ${toString vmCfg.memLowFloorMb} ] && new_mem=${toString vmCfg.memLowFloorMb}
-            set_mem "$new_mem"
+            step_down ${toString vmCfg.memLowFloorMb}
           fi
         else
           mem_low_streak=0
@@ -345,6 +408,13 @@
   vmSubmodule = lib.types.submodule {
     options = {
       enable = lib.mkEnableOption "elastic CPU/RAM scaling for this VM";
+
+      shrinkMemory = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.shrinkMemory;
+        defaultText = lib.literalExpression "config.hydrix.vmElastic.shrinkMemory";
+        description = "Balloon this VM down while idle. See hydrix.vmElastic.shrinkMemory.";
+      };
 
       unitName = lib.mkOption {
         type = lib.types.str;
@@ -431,6 +501,18 @@
     };
   };
 in {
+  options.hydrix.vmElastic.shrinkMemory = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Balloon idle VMs down toward memLowFloorMb/memFloorMb. Off (default): every
+      VM keeps its whole mem, so it never waits for the balloon to grow back, and
+      each guest returns cold page cache itself (hydrix.microvm.memoryReclaim,
+      on by default), which free page reporting hands back to the host. Turn it
+      on for a VM whose guest has memoryReclaim off. CPU scaling is unaffected.
+    '';
+  };
+
   options.hydrix.vmElastic.vms = lib.mkOption {
     type = lib.types.attrsOf vmSubmodule;
     default = {};
