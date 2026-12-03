@@ -259,9 +259,15 @@
     # style.css (which imports colors.css). SIGUSR2 would rebuild every module,
     # racing the hyprland/workspaces reinit that `hyprctl reload` triggers.
     # The watch needs a content write in place; touch or mv does not fire it.
+    # GTK keeps a running animation's colors while its name stays, so endless
+    # loops named with -wal0-/-wal1- (glitch idle bursts, battery flash) swap names here
+    # and restart in the new palette.
     _style="$HOME/.config/waybar/style.css"
     if [ -f "$_style" ]; then
       _css=$(cat "$_style"; echo x)
+      _css=''${_css//-wal0-/-walT-}
+      _css=''${_css//-wal1-/-wal0-}
+      _css=''${_css//-walT-/-wal1-}
       printf '%s' "''${_css%x}" > "$_style"
     fi
   '';

@@ -1385,9 +1385,9 @@
       on}
 
     /* Below 5% - alternate the pill between the normal background and the critical fill
-       every second (battery-glitch: glitching at every switch with the glitch on) */
+       every second (glitching at every switch with the glitch on) */
     #custom-battery.flashing {
-      animation: battery-glitch 2s linear infinite;
+      animation: battery-glitch-wal0-flash 2s linear infinite;
     }
 
     /* @accent - clock (time anchor) and pomo (active timer) */

@@ -233,6 +233,11 @@ in {
 
     waybar = {
       enable = surface "waybar's pills: they burst on appearing and disappearing, on a state change, on hover and at random moments while in a state; the battery below 5% at every switch of its alert flash";
+      idle = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Random bursts while a pill is in a state (idleIntervalMs). false: pills burst only on appearing, disappearing, a state change and hover.";
+      };
       idleIntervalMs = ms 10000 "Time between a pill's random bursts while it is in a state.";
       idleJitterMs = ms 3000 "Randomness of idleIntervalMs: each gap is drawn from idleIntervalMs +- idleJitterMs (at build time, CSS has no random numbers).";
       strong = lib.mkOption {

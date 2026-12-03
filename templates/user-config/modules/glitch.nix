@@ -83,6 +83,7 @@
     # The bar's pills (modules/waybar.nix calls Hydrix's tools.waybar).
     waybar = {
       # enable = false;                    # plain pills, the battery alert only alternates
+      # idle = false;                      # DEFAULT: true - false: no random bursts while in a state
       # idleIntervalMs = lib.mkDefault 10000; # DEFAULT: 10000 - random bursts while in a state
       # idleJitterMs = lib.mkDefault 3000; # DEFAULT: 3000 - +- per gap
       # strong = lib.mkDefault 2;          # DEFAULT: 2 - filled pills burst this much larger

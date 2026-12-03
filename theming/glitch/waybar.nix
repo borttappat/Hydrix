@@ -7,7 +7,8 @@
 #   #workspaces, "custom/cpu" #custom-cpu), custom/sep left out.
 # - css { pills, shadowCss, opacity } BURSTS: the keyframes and rules, with or
 #   without the bursts (`hydrix-glitch off` keeps the fades). When off, only the
-#   battery's plain alert flash (`battery-glitch`, the bar's below-5% animation).
+#   battery's plain alert flash (`battery-glitch-wal0-flash`, the bar's below-5%
+#   animation; -wal0- lets hypr-apply-colors restart it in new colors).
 # - bursts: which of the two the stylesheet starts with.
 #
 # Setting `hydrix.glitch.waybar.style` (the stylesheet as a function of BURSTS)
@@ -140,6 +141,7 @@
   # random-looking gaps (idleIntervalMs +- idleJitterMs, drawn at build time): a
   # looping pill-glitch-idle-N of idleBursts bursts, idleVariants variants spread
   # over the pills, each pill's loop starting after its own drawn delay.
+  # No idle loops with waybar.idle off.
   # css false (hydrix.glitch.bursts, `hydrix-glitch off`): the same
   # animations with clean frames, so a disappearance still fades; no idle loops.
   glitchCss = {
@@ -228,6 +230,13 @@
     # after its own drawn delay: a pill repeats itself only after about a minute.
     idleVariants = 8;
     idleBursts = 6;
+    # GTK computes an animation's colors when it starts and keeps it while its name
+    # stays in the list, so an endless loop would keep the palette it started with.
+    # hypr-apply-colors flips -wal0- and -wal1- in style.css on every colorscheme
+    # change: the new names start fresh loops in the new colors.
+    idleOn = on && w.idle;
+    idleName = "pill-glitch-idle-wal0";
+    idleStrongName = "pill-glitch-idle-strong-wal0";
     rand = seed: let
       hex = c: lib.lists.findFirstIndex (x: x == c) 0 (lib.stringToCharacters "0123456789abcdef");
       digits = lib.stringToCharacters (builtins.substring 0 6 (builtins.hashString "sha256" seed));
@@ -280,18 +289,18 @@
         } ${toString burstMs}ms linear 1";
         loop = "${
           if strongOnes
-          then "pill-glitch-idle-strong"
-          else "pill-glitch-idle"
+          then idleStrongName
+          else idleName
         }-${toString v} ${toString (builtins.elemAt idle v).total}ms linear ${toString delay}ms infinite";
       in
         lib.optionalString (sels != []) (''
             ${lib.concatMapStringsSep ",\n" (x: "#${x}") sels} {
-              animation: ${entry}${lib.optionalString on ", ${loop}"};
+              animation: ${entry}${lib.optionalString idleOn ", ${loop}"};
             }
           ''
           + lib.concatMapStrings (x: ''
             ${lib.concatMapStringsSep ",\n" (sel: "#${sel}.pop-${x}") sels} {
-              animation: pill-glitch-pop-${x} ${toString burstMs}ms linear 1, ${entry}${lib.optionalString on ", ${loop}"};
+              animation: pill-glitch-pop-${x} ${toString burstMs}ms linear 1, ${entry}${lib.optionalString idleOn ", ${loop}"};
             }
           '') ["a" "b"]);
     in
@@ -301,7 +310,7 @@
     # Off: no bursts, the battery below 5% only alternates.
     if !enabled
     then ''
-      @keyframes battery-glitch {
+      @keyframes battery-glitch-wal0-flash {
         0% { ${normal} }
         49.9% { ${normal} }
         50% { ${alert} }
@@ -316,11 +325,11 @@
       ${onceWith strong "pill-glitch-strong"}
       ${once "pill-glitch-pop-a"}
       ${once "pill-glitch-pop-b"}
-      ${lib.optionalString on (lib.concatImapStrings (i: v: idleKeyframes 1 "pill-glitch-idle" (i - 1) v) idle)}
-      ${lib.optionalString on (lib.concatImapStrings (i: v: idleKeyframes strong "pill-glitch-idle-strong" (i - 1) v) idle)}
+      ${lib.optionalString idleOn (lib.concatImapStrings (i: v: idleKeyframes 1 idleName (i - 1) v) idle)}
+      ${lib.optionalString idleOn (lib.concatImapStrings (i: v: idleKeyframes strong idleStrongName (i - 1) v) idle)}
 
       /* 2 s: normal half, alert half, each opening with the burst */
-      @keyframes battery-glitch {
+      @keyframes battery-glitch-wal0-flash {
       ${burst 0.0 2000 normal}
         ${toString (burstEnd 0.0 2000)}% { ${clean}${normal} }
         49.9% { ${clean}${normal} }
