@@ -1162,6 +1162,15 @@ The installer detects and populates these from your current system during a fres
 }
 ```
 
+Intel integrated graphics (i915/xe) keep freed GPU buffer pages in a TTM pool, up to half
+of RAM, and `MemAvailable` never counts them: on a busy Hyprland/waypipe desktop several
+GB can sit there as "used". Cap it in the machine config, e.g. at 512MB (4KB pages), and
+check with `sudo cat /sys/kernel/debug/ttm/page_pool | tail -n 1`:
+
+```nix
+boot.kernelParams = ["ttm.page_pool_size=131072"];
+```
+
 ### Webcam Passthrough
 
 Passes a USB webcam exclusively to a profile VM. Find your webcam's IDs with `lsusb`:
