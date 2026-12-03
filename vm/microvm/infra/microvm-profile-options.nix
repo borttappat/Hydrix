@@ -74,6 +74,26 @@
         default = 50;
         description = "Share of the inactive (cold) file cache reclaimed per pass. Cache in use stays on the active list and is kept.";
       };
+      compactMinMb = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = 256;
+        description = ''
+          Compact guest memory when more than this many MB sit free in blocks
+          smaller than reportingOrder: freed memory comes back fragmented, and
+          free page reporting skips those pieces, so the host keeps them. null:
+          never compact.
+        '';
+      };
+      compactIntervalSec = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 300;
+        description = "Least time between two compactions (each moves pages, which costs CPU).";
+      };
+      compactRetrySec = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 60;
+        description = "Time before the next compaction when one left more than compactMinMb in small blocks, as a busy guest's churn can.";
+      };
       reportingOrder = lib.mkOption {
         type = lib.types.nullOr (lib.types.ints.between 0 10);
         default = 5;

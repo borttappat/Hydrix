@@ -22,6 +22,11 @@
   vmName = config.hydrix.vm.storeName;
   vmCollectInterval = config.hydrix.vmMetrics.vmCollectInterval;
   reclaim = config.hydrix.microvm.memoryReclaim;
+  # Order free page reporting starts at (the kernel's own when not set).
+  reportOrder =
+    if reclaim.reportingOrder != null
+    then reclaim.reportingOrder
+    else 9;
 
   # Compiled metrics server, zero shell/binary execs at runtime.
   # Reads /proc directly; serves snapshot over vsock:14501.
@@ -380,6 +385,17 @@ in {
         ExecStart = pkgs.writeShellScript "hydrix-memory-reclaim" ''
           # read -t on a pipe nobody writes to: a fork-free sleep.
           exec {tick}<> <(:)
+          # Free memory (KB) in blocks below the reporting order, into $small.
+          count_small() {
+            small=0
+            while read -r -a f; do
+              for ((i = 0; i < ${toString reportOrder}; i++)); do
+                small=$((small + ''${f[4 + i]:-0} * (4 << i)))
+              done
+            done < /proc/buddyinfo
+          }
+          last_compact=0
+          compact_wait=0
           while true; do
             read -rt ${toString reclaim.intervalSec} -u "$tick" || true
             inactive=0
@@ -387,10 +403,34 @@ in {
               if [ "$key" = "Inactive(file):" ]; then inactive=$val; break; fi
             done < /proc/meminfo
             amount=$((inactive * ${toString reclaim.percent} / 100))
-            # Under 64MB is not worth a pass.
-            [ "$amount" -ge 65536 ] || continue
-            # EAGAIN when it reclaimed less than asked: fine, next pass.
-            { echo "''${amount}K" > /sys/fs/cgroup/memory.reclaim; } 2>/dev/null || true
+            # Under 64MB is not worth a pass. EAGAIN when it reclaimed less than
+            # asked: fine, next pass.
+            if [ "$amount" -ge 65536 ]; then
+              { echo "''${amount}K" > /sys/fs/cgroup/memory.reclaim; } 2>/dev/null || true
+            fi
+            ${lib.optionalString (reclaim.compactMinMb != null) ''
+            # Free memory in blocks below the reporting order never reaches the
+            # host: freed program memory comes back in 4-64KB pieces (more so with
+            # page_alloc.shuffle), measured 1.1GB of 6.9GB free in config.
+            # Compaction merges them into reportable blocks.
+            # A pass that leaves it over compactMinMb (a busy Firefox needed two,
+            # 2453MB then 1377MB) is retried after compactRetrySec, not the full
+            # compactIntervalSec.
+            [ $((SECONDS - last_compact)) -ge "$compact_wait" ] || continue
+            count_small
+            if [ "$small" -ge $((${toString reclaim.compactMinMb} * 1024)) ]; then
+              before=$small
+              echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+              last_compact=$SECONDS
+              count_small
+              if [ "$small" -ge $((${toString reclaim.compactMinMb} * 1024)) ]; then
+                compact_wait=${toString reclaim.compactRetrySec}
+              else
+                compact_wait=${toString reclaim.compactIntervalSec}
+              fi
+              echo "compacted: $((before / 1024))MB -> $((small / 1024))MB free in blocks too small to report, next check in ''${compact_wait}s"
+            fi
+          ''}
           done
         '';
       };
