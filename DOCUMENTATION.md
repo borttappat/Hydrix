@@ -1385,26 +1385,57 @@ hydrix.microvmHost.coupleProfiles = true;
 
 ### Elastic CPU/RAM (`hydrix.vmElastic`)
 
-A host-side daemon per profile VM that ballons memory (QMP `balloon`) and throttles CPU
-(cgroup `CPUQuota` on the VM's own systemd unit) down while idle, and restores both to
-their ceiling immediately under real load or while the VM is still booting. Mechanism:
+Profile VMs aim for a balance: full power the moment they need it, and on the host only
+the memory they actually use. Three parts do this.
 
-- **RAM**: microvm.nix's `microvm-balloon` script (QMP `balloon`, requires `microvm.balloon
-  = true`, already on for all profile VMs). Tracks headroom (`cur_mem - real usage`, from
-  vm-metrics' `rammb` field) rather than a percentage - a percentage-of-current-allocation
-  ratio necessarily drifts toward 100% as the balloon squeezes `cur_mem` down near a VM's
-  real baseline usage, causing false "distress" reactions that have nothing to do with
-  actual memory pressure.
-- **CPU**: `systemctl set-property --runtime <unit> CPUQuota=<pct>%` - no vCPU hotplug
-  exists under the `"microvm"` qemu machine type (no ACPI), and a cgroup quota is fluid
-  rather than a hard allocation anyway, the guest never sees its vCPU count change.
-- **Workspace-hold**: the VM's assigned Hyprland workspace being the active one holds
-  ceiling unconditionally, same priority as real load - see below for why this exists.
-- **Idle-absolute**: zero Hyprland clients matching the VM's waypipe `[name]` title prefix
-  -> immediate step-down toward the floor, no debounce.
-- Otherwise: guest CPU/RAM headroom below the low threshold for `lowDebounceTicks`
-  consecutive polls -> gradual step down toward the low floor. Headroom below the high
-  threshold (real distress) -> immediate step up to ceiling. Between the two: hold.
+**Memory, in the guest (`hydrix.microvm.memoryReclaim`, on by default).** A VM keeps all
+of its `mem` at all times, so it never waits for memory. `hydrix-memory-reclaim` returns
+what it doesn't use:
+
+- Every `intervalSec` (30) it reclaims `percent` (50) of the cold file cache through the
+  root cgroup's `memory.reclaim`. Cache in use stays on the active list and is kept.
+- Free page reporting (`free-page-reporting=on` on the balloon device) hands free guest
+  memory to QEMU, which releases it on the host. The guest reports blocks from
+  `reportingOrder` (5, 128KB) up; the kernel default (2MB) left much freed memory behind.
+- Freed program memory comes back fragmented (more so with `page_alloc.shuffle`), in
+  pieces too small to report. When more than `compactMinMb` (256) sits in such pieces, it
+  compacts guest memory, at most every `compactIntervalSec` (300), or after
+  `compactRetrySec` (60) when one pass left too much behind. Logged as
+  `compacted: <before>MB -> <after>MB ...` in `journalctl -u hydrix-memory-reclaim`.
+
+Memory handed back to a guest costs the host nothing until the guest touches it again. A
+VM's QEMU process on the host therefore tracks its real working set within a minute or
+two. `memoryReclaim.enable = false` in a profile turns this off.
+
+**CPU, on the host (`vm-elastic-<vm>`).** A daemon per profile VM sets a cgroup
+`CPUQuota` on the VM's unit: ceiling (`vcpu * 100`) while its workspace is active or it
+is busy, `cpuLowFloorPct` while a window is open but idle, `cpuFloorPct` with no windows.
+There is no vCPU hotplug under the `"microvm"` machine type; a quota is fluid and the
+guest never sees its vCPU count change.
+
+**Host pressure (`hydrix.vmElastic.hostPressure`, on by default).** If the VMs together
+outgrow the host (host `MemAvailable` under `lowPct`, 10% of RAM), every daemon balloons
+its VM down to the guest's real usage plus `memHeadroomHighMb` (768), so cache and slack
+go first. The VM on the active workspace keeps its size, and a VM that runs short grows
+1GB at a time. Above `highPct` (20%) the VMs get their whole `mem` back. Idle otherwise.
+
+`hydrix.vmElastic.shrinkMemory = true` (or per VM, `vms.<name>.shrinkMemory`) brings back
+the older mode: the daemon balloons idle VMs down to `memLowFloorMb`/`memFloorMb` itself.
+Use it for a VM with `memoryReclaim` off. The subsections below on the balloon, `rammb`,
+`availmb` and workspace-hold describe that path, which host pressure also uses.
+
+How the balloon path works:
+
+- **Size**: the daemon sends QMP `balloon` and reads the real size back with
+  `query-balloon` (microvm.nix's `microvm-balloon` prints the last event it caught, and
+  `0` when none came, which stalled the daemon on a stale size).
+- **Descent**: gradual steps toward the floor while the guest has headroom (`cur_mem -
+  rammb` above `memHeadroomHighMb`), each step stopping where the guest would keep less
+  than `memHeadroomHighMb` available, so it settles just above its real need instead of
+  overshooting into the emergency branch.
+- **Relief**: `availmb` under `memAvailableMinMb`, headroom under `memHeadroomLowMb`, or
+  `kswapd` busy while `availmb` is low grows the VM back (to its ceiling, 1GB at a time
+  under host pressure). Every relief logs its trigger: `relieve (<reason>)`.
 
 Every profile VM is enabled automatically, with `memCeilingMb`/`cpuCeilingPct` and the
 four floor values all derived from that profile's own `meta.nix` (`mem`, `vcpu`,
@@ -1414,11 +1445,14 @@ machine, plain-assign it directly - it wins over the profile's `meta.nix`-derive
 
 ```nix
 # machines/<serial>.nix
-hydrix.vmElastic.vms.lurking.memFloorMb = 2048;
 hydrix.vmElastic.vms.lurking.cpuLowFloorPct = 100;
-hydrix.vmElastic.vms.lurking.memAvailableMinMb = 768;  # see § availmb below
+hydrix.vmElastic.vms.lurking.shrinkMemory = true;  # balloon this VM (memoryReclaim off there)
+hydrix.vmElastic.vms.lurking.memFloorMb = 2048;     # shrinkMemory only
+hydrix.vmElastic.hostPressure.lowPct = 15;          # shrink VMs earlier under host pressure
 hydrix.vmElastic.vms.dev.enable = false;  # opt this VM out of elastic management entirely
 ```
+
+Watch it with `journalctl -u 'vm-elastic-*' -g 'pressure|mem ->|relieve|cpu ->'`.
 
 `unitName`/`cid`/`titlePrefix`/`workspace` are structural (derived from the profile name,
 machine serial, and the profile's own `meta.nix`) and are not meant to be overridden.
@@ -1450,9 +1484,8 @@ resources," but that reasoning doesn't hold once a VM is under real elastic mana
   live: doubling a profile's `vcpu` (2 -> 4) measurably improved how quickly real
   workloads (e.g. a browser cold-starting) felt responsive once ceiling was granted, with
   no change to idle-time host CPU.
-- The same logic applies to `mem` - a higher ceiling only matters once the balloon
-  actually needs to grant more, and the daemon's own floor values are what determines how
-  aggressively it deflates when idle, not the ceiling.
+- The same logic applies to `mem`: a VM's host cost follows what the guest uses (it
+  returns the rest, see above), not what it was given.
 
 In short: a generous ceiling only costs something once the VM is genuinely working hard
 enough to use it - which is exactly when you want it available. Prefer erring high on
@@ -1477,9 +1510,10 @@ usage. Stepping away from the workspace releases it back to the normal idle-abso
 low-band behavior immediately - there is no extra debounce for leaving, only for
 entering.
 
-This is why "the VM shows high CPU/RAM while I'm actively looking at its workspace" is
+This is why "the VM shows high CPU while I'm actively looking at its workspace" is
 expected, not a bug - that's the ceiling being held on purpose for exactly as long as
-you're there.
+you're there. For memory the hold only matters with `shrinkMemory`, and under host
+pressure the active VM keeps its size rather than growing to its ceiling.
 
 #### The `set_cpu` stale-quota bug (fixed, worth understanding if this class of bug resurfaces)
 
@@ -1556,8 +1590,10 @@ those categories while `rammb` reports no change at all.
 kernel's own reclaim-aware estimate of how much memory a new allocation could get without
 swapping. `vm-elastic` checks this as a second, independent condition alongside the
 existing `kswapd`-in-`top` check: if `availmb` drops below `memAvailableMinMb` (default
-512), the daemon immediately relieves to ceiling, the same response as a `kswapd`
-sighting.
+512), the daemon immediately relieves (to ceiling, or 1GB at a time under host pressure).
+A `kswapd` sighting counts only while `availmb` is also under `memHeadroomHighMb`: every
+step down makes the guest drop cache, so `kswapd` shows up on guests with gigabytes
+available, and treating that as distress snapped VMs back to their ceiling after each step.
 
 This check is deliberately *not* used as the primary descent signal the way `rammb` is.
 `MemAvailable` has the same mechanical coupling to the balloon that made `MemTotal -

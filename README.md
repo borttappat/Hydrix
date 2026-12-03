@@ -239,10 +239,10 @@ profiles/browsing/
     └── default.nix   # managed by vm-sync, do not edit manually
 ```
 
-Every profile VM is managed by the elastic CPU/RAM daemon automatically - `mem`/`vcpu`
-are the *ceiling* the daemon deflates from while idle, not a fixed allocation, so prefer
-setting them generously rather than conservatively (an idle vCPU/unused balloon headroom
-costs essentially nothing on the host). See
+Every profile VM keeps all of its `mem`/`vcpu` and costs the host only what it uses: the
+guest returns cold cache and free memory itself, a host daemon scales its CPU quota, and
+VMs are shrunk only if together they outgrow the host. Set `mem`/`vcpu` generously rather
+than conservatively (unused memory and idle vCPUs cost essentially nothing). See
 [DOCUMENTATION.md § Elastic CPU/RAM](DOCUMENTATION.md#elastic-cpuram-hydrixvmelastic).
 
 Built-in profiles and their defaults:
