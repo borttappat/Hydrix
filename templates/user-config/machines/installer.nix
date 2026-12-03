@@ -387,6 +387,11 @@
   # Memory: by default VMs keep their whole mem and return cold page cache
   # themselves (hydrix.microvm.memoryReclaim in the guest); the daemon scales CPU.
   # hydrix.vmElastic.shrinkMemory = false;             # true: also balloon idle VMs down to the floors
+  # Host-pressure fallback: while host available memory is under lowPct of RAM,
+  # VMs are ballooned down to their real usage plus a margin; back to full above highPct.
+  # hydrix.vmElastic.hostPressure.enable = true;
+  # hydrix.vmElastic.hostPressure.lowPct = 10;          # start shrinking below 10% available
+  # hydrix.vmElastic.hostPressure.highPct = 20;         # give memory back above 20%
   # Override any single field for just this machine with a plain assignment:
   # hydrix.vmElastic.vms.lurking.shrinkMemory = true;  # balloon just this VM
   # hydrix.vmElastic.vms.lurking.memFloorMb = 2048;    # absolute floor, no windows open (shrinkMemory)

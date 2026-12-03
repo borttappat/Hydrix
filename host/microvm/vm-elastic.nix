@@ -57,6 +57,16 @@
         then "1"
         else "0"
       }
+      # Host pressure (hydrix.vmElastic.hostPressure): 1 while host MemAvailable
+      # is under lowPct of RAM, back to 0 once it is over highPct again. Off:
+      # a low line of 0%, which MemAvailable never goes under.
+      pressure=0
+      PRESSURE_LOW=${toString (
+        if cfg.hostPressure.enable
+        then cfg.hostPressure.lowPct
+        else 0
+      )}
+      PRESSURE_HIGH=${toString cfg.hostPressure.highPct}
 
       mem_low_streak=0
       cpu_low_streak=0
@@ -149,6 +159,11 @@
       relieve_mem() {
         local target=$1
         local tries=0
+        # Under host pressure a VM that runs short grows 1GB at a time, not to
+        # its ceiling, so relieving one guest cannot undo the squeeze at once.
+        if [ "$pressure" = 1 ] && [ "$target" -gt $((cur_mem + 1024)) ]; then
+          target=$((cur_mem + 1024))
+        fi
         # Second argument names the trigger, logged only when it grows the VM.
         [ -n "''${2:-}" ] && [ "$cur_mem" -lt "$target" ] && echo "vm-elastic-${name}: relieve ($2)"
         set_mem "$target"
@@ -170,7 +185,7 @@
         local floor=$1 step new
         # shrinkMemory off: the VM keeps its whole mem and returns cold cache
         # itself (hydrix.microvm.memoryReclaim), so only CPU steps down here.
-        if [ "$SHRINK_MEM" = 0 ]; then
+        if [ "$SHRINK_MEM" = 0 ] && [ "$pressure" = 0 ]; then
           mem_settled=1
           return 0
         fi
@@ -189,9 +204,32 @@
       }
 
       # read -t on a pipe nobody writes to: a fork-free sleep.
+      check_host_pressure() {
+        local key val _ total=0 avail=0 pct
+        while read -r key val _; do
+          case "$key" in
+            MemTotal:) total=$val ;;
+            MemAvailable:)
+              avail=$val
+              break
+              ;;
+          esac
+        done < /proc/meminfo
+        [ "$total" -gt 0 ] || return 0
+        pct=$((avail * 100 / total))
+        if [ "$pressure" = 0 ] && [ "$pct" -lt "$PRESSURE_LOW" ]; then
+          pressure=1
+          echo "vm-elastic-${name}: host pressure, $((avail / 1024))MB available ($pct%), shrinking"
+        elif [ "$pressure" = 1 ] && [ "$pct" -ge "$PRESSURE_HIGH" ]; then
+          pressure=0
+          echo "vm-elastic-${name}: host pressure over, $((avail / 1024))MB available ($pct%)"
+        fi
+      }
+
       exec {tick}<> <(:)
       while true; do
         read -rt ${toString vmCfg.pollIntervalSec} -u "$tick" || true
+        check_host_pressure
 
         # Hold ceiling unconditionally until waypipe has actually finished
         # connecting - gated on the real readiness signal (display-mode's
@@ -300,6 +338,12 @@
           continue
         fi
 
+        # Host pressure over: a VM that returns memory itself gets all of it
+        # back at once. Free for the host until the guest touches it.
+        if [ "$SHRINK_MEM" = 0 ] && [ "$pressure" = 0 ] && [ "$cur_mem" -lt ${toString vmCfg.memCeilingMb} ]; then
+          relieve_mem ${toString vmCfg.memCeilingMb} "host pressure over"
+        fi
+
         # hyprctl needs both vars - XDG_RUNTIME_DIR alone isn't enough, it
         # fails outright without HYPRLAND_INSTANCE_SIGNATURE. Computed once
         # here, reused for both the workspace-active check below and the
@@ -326,7 +370,10 @@
         if [ "$active_ws" = "${toString vmCfg.workspace}" ]; then
           mem_low_streak=0
           cpu_low_streak=0
-          relieve_mem ${toString vmCfg.memCeilingMb} "workspace ${toString vmCfg.workspace} active"
+          # Under host pressure the VM in use keeps its size but does not grow.
+          if [ "$pressure" = 0 ]; then
+            relieve_mem ${toString vmCfg.memCeilingMb} "workspace ${toString vmCfg.workspace} active"
+          fi
           set_cpu ${toString vmCfg.cpuCeilingPct}
           high=1
         fi
@@ -513,11 +560,43 @@ in {
     '';
   };
 
+  options.hydrix.vmElastic.hostPressure = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Shrink running VMs while the host runs short of memory. Below lowPct of
+        host RAM available, every elastic daemon balloons its VM down, keeping
+        the guest's real usage plus memHeadroomHighMb (cache and slack go first);
+        the VM on the active workspace keeps its size, and a VM that runs short
+        grows 1GB at a time. Above highPct again, VMs without shrinkMemory get
+        their whole mem back. Idle unless the VMs together outgrow the host.
+      '';
+    };
+    lowPct = lib.mkOption {
+      type = lib.types.ints.between 1 99;
+      default = 10;
+      description = "Host MemAvailable, in percent of RAM, below which VMs are shrunk.";
+    };
+    highPct = lib.mkOption {
+      type = lib.types.ints.between 1 99;
+      default = 20;
+      description = "Host MemAvailable, in percent of RAM, above which shrunk VMs get their memory back. Above lowPct, so the two do not flap.";
+    };
+  };
+
   options.hydrix.vmElastic.vms = lib.mkOption {
     type = lib.types.attrsOf vmSubmodule;
     default = {};
     description = "Per-VM elastic CPU/RAM scaling policies (balloon + cgroup CPUQuota). Mutually exclusive with hydrix.microvmHost.balloonTrim for the same VM - both manipulate the same balloon device.";
   };
+
+  config.assertions = [
+    {
+      assertion = cfg.hostPressure.highPct > cfg.hostPressure.lowPct;
+      message = "hydrix.vmElastic.hostPressure.highPct must be above lowPct, or VMs flap between shrunk and full.";
+    }
+  ];
 
   config.systemd.services =
     lib.mapAttrs' (
