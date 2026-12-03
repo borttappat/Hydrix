@@ -11,7 +11,7 @@
 # ┌─── HOST ────────────────────────────────────────────────────────────┐
 # │ walrgb <image>                                                      │
 # │   └→ pywal generates ~/.cache/wal/{colors.json, sequences, ...}     │
-# │        └→ systemd path unit detects change to colors.json           │
+# │        └→ refresh-colors restarts wal-cache-notify (last step)      │
 # │             └→ wal-cache-notify sends "REFRESH" to VM vsock:14503   │
 # └─────────────────────────────────────────────────────────────────────┘
 #          │ virtiofs share (wal-cache tag)
@@ -73,8 +73,8 @@
 #
 #   wal-cache-ensure    — oneshot: mkdir ~/.cache/wal (virtiofs needs it)
 #   wal-cache-init      — oneshot: pre-populate wal cache from wallpaper/colorscheme
-#   wal-cache-notify    — path unit watches colors.json, service sends
-#                         REFRESH to vsock:14503 on all known VM CIDs
+#   wal-cache-notify    : oneshot started by refresh-colors, sends
+#                         REFRESH to vsock:14503 on all running VMs
 #   hydrix-focus        — CLI: toggle per-VM override colors (on/off/toggle/status)
 #
 # ═══════════════════════════════════════════════════════════════════════
@@ -251,7 +251,6 @@ in {
         description = "Initialize wal cache from declared colorscheme";
         wantedBy = ["default.target"];
         after = ["wal-cache-ensure.service"];
-        before = ["wal-cache-notify.path"];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
@@ -280,19 +279,15 @@ in {
         '';
       };
 
-      # 3. Path watcher for automatic VM notification on color changes
-      systemd.user.paths.wal-cache-notify = {
-        description = "Watch wal cache for color changes";
-        wantedBy = ["default.target"];
-        pathConfig = {
-          PathChanged = "/home/${username}/.cache/wal/colors.json";
-          Unit = "wal-cache-notify.service";
-        };
-      };
-
-      # 3. Notify all running VMs to refresh colors
+      # 3. Notify all running VMs to refresh colors. Started by the host's
+      # refresh-colors (restart --no-block), the last step of every color change,
+      # so VMs copy a complete wal cache and a newer change replaces a push still
+      # in flight. No path unit on colors.json: systemd stops watching while the
+      # service runs (drops the last of quick changes), and quick applies hit the
+      # start limit, which fails the path unit for the rest of the session.
       systemd.user.services.wal-cache-notify = {
         description = "Notify VMs of color change via vsock";
+        unitConfig.StartLimitIntervalSec = 0;
         serviceConfig = {
           Type = "oneshot";
           ExecStart = let
@@ -302,18 +297,16 @@ in {
               VM_REGISTRY="/etc/hydrix/vm-registry.json"
               log() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
 
-              if [[ -f "$VM_REGISTRY" ]]; then
-                while IFS= read -r key; do
-                  [[ -z "$key" ]] && continue
-                  vm=$(${pkgs.jq}/bin/jq -r --arg k "$key" '.[$k].vmName // empty' "$VM_REGISTRY")
-                  cid=$(${pkgs.jq}/bin/jq -r --arg k "$key" '.[$k].cid // empty' "$VM_REGISTRY")
-                  [[ -z "$vm" || -z "$cid" ]] && continue
-                  if systemctl is-active --quiet "microvm@$vm.service" 2>/dev/null; then
-                    result=$(echo "REFRESH" | ${pkgs.socat}/bin/socat -t5 - "VSOCK-CONNECT:$cid:$PORT" 2>/dev/null || echo "FAIL")
-                    log "$vm (cid=$cid): $result"
-                  fi
-                done < <(${pkgs.jq}/bin/jq -r 'keys[]' "$VM_REGISTRY")
-              fi
+              [[ -f "$VM_REGISTRY" ]] || exit 0
+              while IFS=$'\t' read -r vm cid; do
+                [[ -z "$vm" || -z "$cid" ]] && continue
+                systemctl is-active --quiet "microvm@$vm.service" 2>/dev/null || continue
+                (
+                  result=$(echo "REFRESH" | ${pkgs.socat}/bin/socat -t5 - "VSOCK-CONNECT:$cid:$PORT" 2>/dev/null || echo "FAIL")
+                  log "$vm (cid=$cid): $result"
+                ) &
+              done < <(${pkgs.jq}/bin/jq -r '.[] | select(.vmName and .cid) | [.vmName, (.cid | tostring)] | @tsv' "$VM_REGISTRY")
+              wait
             '';
           in
             notifyScript;

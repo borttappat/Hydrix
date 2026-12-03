@@ -180,7 +180,7 @@
     if ${onHost} && [ -d "$HYDRIX_CONFIG" ] && [ -f "$WAL_COLORS" ]; then
         echo "  Syncing wal cache to hydrix-config..."
         mkdir -p "$HYDRIX_CONFIG/wal"
-        cp -n "$WAL_COLORS" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
+        cp -f "$WAL_COLORS" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
         # Also sync the .active marker so VMs know when wal is active
         if [ -f "$WAL_ACTIVE" ]; then
             touch "$HYDRIX_CONFIG/wal/.active"
@@ -194,6 +194,10 @@
       # A root path unit watches this file and re-renders from the wal cache.
       mkdir -p "$HOME/.cache/hydrix"
       date +%s%N > "$HOME/.cache/hydrix/boot-theme.trigger"
+
+      # === Running microVMs (host/vm-theme-sync.nix) ===
+      # Restart, not start: a push still in flight carries the previous colors.
+      systemctl --user restart --no-block wal-cache-notify.service 2>/dev/null || true
     ''}
     echo "Colors refreshed!"
   '';
@@ -605,7 +609,7 @@
         HYDRIX_CONFIG="$HOME/.config/hydrix"
         if ${onHost}; then
             mkdir -p "$HYDRIX_CONFIG/wal"
-            cp -n "$WAL_CACHE/colors.json" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
+            cp -f "$WAL_CACHE/colors.json" "$HYDRIX_CONFIG/wal/colors.json" 2>/dev/null || true
             echo "Synced to hydrix-config"
         fi
 
