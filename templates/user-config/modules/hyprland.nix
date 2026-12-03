@@ -340,12 +340,17 @@
 
   # Writes ~/.config/hypr/hypridle.conf with the current timeout then starts hypridle.
   # hypridle uses a config file rather than CLI args, so we regenerate it each time.
+  # lock_cmd handles loginctl lock events. Before any sleep (keybind, lid, idle)
+  # hypridle locks and holds a logind delay inhibitor until hyprlock reports the
+  # session locked (inhibit_sleep = 3), so the machine never sleeps unlocked.
   startHypridle = pkgs.writeShellScript "start-hypridle" ''
         _t=$(cat "$HOME/.local/state/lock-timeout" 2>/dev/null || echo "${idleTimeout}")
         mkdir -p "$HOME/.config/hypr"
         cat > "$HOME/.config/hypr/hypridle.conf" <<EOF
     general {
       lock_cmd = ${lockScreen}
+      before_sleep_cmd = ${pkgs.systemd}/bin/loginctl lock-session
+      inhibit_sleep = 3
     }
 
     listener {
@@ -715,22 +720,10 @@ in {
       });
     '';
 
-    # Send Lock signal to all sessions before the system goes to sleep.
-    # hypridle's lock_cmd fires in response and starts hyprlock.
-    # The 2s pause gives hyprlock time to grab input before suspend completes.
-    systemd.services."lock-before-sleep" = {
-      description = "Lock screen before sleep";
-      before = ["sleep.target" "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target"];
-      wantedBy = ["sleep.target" "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target"];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = pkgs.writeShellScript "lock-before-sleep" ''
-          ${pkgs.systemd}/bin/loginctl lock-sessions
-          sleep 2
-        '';
-        TimeoutSec = 15;
-      };
-    };
+    # hypridle's sleep inhibitor waits for the lock (see startHypridle). The
+    # lockscreen renders its widgets before hyprlock starts, so a cold lock can
+    # outlast logind's default 5s cap, after which it would sleep unlocked.
+    services.logind.settings.Login.InhibitDelayMaxSec = lib.mkDefault "15s";
 
     home-manager.users.${username} = {lib, ...}: {
       # Blue light filter, wlroots-native, works directly with Hyprland.
