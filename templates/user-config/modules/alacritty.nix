@@ -12,6 +12,7 @@
 #   cursor.blinkTimeout    = 0            (0 = never stop blinking)
 #   cursor.blinkInterval   = 500
 #   selection.saveToClipboard = false
+#   vmCtrlVPaste           = true         (VMs: Ctrl+V pastes via Alacritty)
 #
 # Opacity is set via hydrix.graphical.ui.opacity.overlay in graphical.nix.
 #
@@ -113,6 +114,11 @@ in {
 
   # ── Selection ──────────────────────────────────────────────────────────────
   hydrix.graphical.alacritty.selection.saveToClipboard = lib.mkDefault false;
+
+  # ── Paste ─────────────────────────────────────────────────────────────────
+  # In VMs, Ctrl+V pastes through Alacritty instead of fish's wl-paste, which
+  # maps a blank window there. Off: Ctrl+V reaches programs (vim block select).
+  # hydrix.graphical.alacritty.vmCtrlVPaste = lib.mkDefault true;
 
   # ── Vi mode and hints ─────────────────────────────────────────────────────────
   # Lists concatenate with the framework's keyboard.bindings. Setting

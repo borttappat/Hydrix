@@ -447,6 +447,17 @@ in {
       description = "Copy selected text to the system clipboard automatically.";
     };
 
+    alacritty.vmCtrlVPaste = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        In VMs, Ctrl+V pastes through Alacritty (outside vi mode) instead of
+        reaching the shell. fish binds Ctrl+V to wl-paste, which has no
+        data-control in a VM and maps a blank window it cannot close.
+        Programs in a VM terminal no longer receive Ctrl+V (vim's block select).
+      '';
+    };
+
     ranger.extraMappings = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = {};
