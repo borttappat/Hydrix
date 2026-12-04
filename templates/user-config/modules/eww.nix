@@ -14,7 +14,8 @@
 #   TRAFFIC     2 minute graph of combined throughput across all bridges
 #   GIT         working-tree state of hydrix-config, hydrix.repos.entries and
 #               dashboard.git.extraRepos (local only, fine in lockdown mode)
-#   TODO        ~/.local/share/hydrix/todo.txt; click to tick, `todo` to edit
+#   TODO        todo.txt in the config repo (hydrix.paths.configDir);
+#               click to tick, `todo` to edit
 #   WEATHER     dashboard.weather.locations, fetched by the router VM since the
 #               host has no internet in lockdown mode (router WEATHER command)
 #   CPU         2 minute usage graph, load average
@@ -70,7 +71,6 @@
     patches = (old.patches or []) ++ [./eww-reload-css.patch];
   });
   ui = config.hydrix.graphical.ui;
-  sc = config.hydrix.graphical.scaling.computed;
   gaps = let
     v = ui.gaps or null;
   in
@@ -80,7 +80,7 @@
   # Matches gaps_in in modules/hyprland.nix: the inset toward a neighbouring
   # tiled window, as opposed to the full outer gap at the screen edge.
   gapsIn = (gaps + 1) / 2;
-  blockShadow = sc.shadow {
+  blockShadow = ui.shadowFor {
     blur = 3;
     alpha = 0.8;
   };
@@ -100,7 +100,7 @@
   wlEnabled = cfg.enable && cfg.image != null;
   dash = config.hydrix.eww.dashboard;
 
-  panelRadius = toString sc.panelRadius;
+  panelRadius = toString ui.panelRadius;
   panelOpacity = toString (ui.opacity.overlayOverrides.eww or ui.opacity.overlay);
   blockPadding = let
     p = ui.padding or 8;
@@ -108,7 +108,7 @@
 
   routerAllCache = "/tmp/hydrix-eww-router-all.json";
   vmStatusCache = "/tmp/hydrix-eww-vm-status.json";
-  todoFile = "$HOME/.local/share/hydrix/todo.txt";
+  todoFile = "${config.hydrix.paths.configDir}/todo.txt";
 
   # name|path per line. hydrix-config first, then extras, then declared repos; a path
   # listed twice (hydrix-config is usually a declared repo too) shows once.
@@ -509,8 +509,11 @@
     '';
   };
 
-  # Plain-text TODO list shared with the dashboard's todo block. One item
-  # per line: "[ ] text" or "[x] text". Item numbers are 1-based.
+  # TODO list shared with the dashboard's todo block, kept in the config repo.
+  # An item starts with "[ ] text" or "[x] text"; the lines after it until the
+  # next item (indented notes, blank lines) belong to it and move with it.
+  # Lines before the first item are a preamble, kept as-is. Item numbers are
+  # 1-based and count items only.
   todo = pkgs.writeShellApplication {
     name = "todo";
     runtimeInputs = [pkgs.fzf pkgs.jq pkgs.gawk pkgs.coreutils pkgs.gnugrep pkgs.bash];
@@ -520,8 +523,11 @@
       mkdir -p "$(dirname "$file")"
       [ -f "$file" ] || : > "$file"
       self=$(readlink -f "$0")
+      item='^\[[ x]\] '
+      # awk prelude: k is the number of the item the current line belongs to (0: preamble).
+      at='{ if ($0 ~ /^\[[ x]\] /) k++ }'
 
-      count() { grep -c "" "$file" || true; }
+      count() { grep -c "$item" "$file" || true; }
 
       valid() {
         [[ "''${1:-}" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le "$(count)" ] \
@@ -538,10 +544,11 @@
         cat <<USAGE
       usage: todo                 interactive editor
              todo ls              list items
+             todo show N          item N with its notes
              todo add TEXT...     append an item
              todo toggle N        tick/untick item N
-             todo edit N TEXT...  replace the text of item N
-             todo rm N            delete item N
+             todo edit N TEXT...  replace the text of item N (notes stay)
+             todo rm N            delete item N and its notes
              todo mv N M          move item N to position M
              todo clear           delete all ticked items
              todo json            items as JSON (eww widget)
@@ -568,6 +575,7 @@
           --disabled --no-sort --ansi --cycle --layout=reverse --border=rounded \
           --border-label=' todo ' --prompt='new> ' --info=hidden --pointer='>' \
           --header="$help" --header-first \
+          --preview "$self show \$(({n}+1))" --preview-window='down,40%,wrap,border-top' \
           --bind "enter:execute-silent($self _enter {q} {n})+clear-query+reload($self _fzf)" \
           --bind "ctrl-r:execute-silent([ -n {q} ] && $self edit \$(({n}+1)) {q})+clear-query+reload($self _fzf)" \
           --bind "ctrl-d:execute-silent($self rm \$(({n}+1)))+reload($self _fzf)" \
@@ -583,50 +591,63 @@
       case "$cmd" in
         "") tui ;;
         ls)
-          awk '{ printf "%3d %s\n", NR, $0 }' "$file" ;;
+          grep "$item" "$file" | awk '{ printf "%3d %s\n", NR, $0 }' ;;
+        show)
+          valid "''${1:-}"
+          awk -v n="$1" "$at"' k == n' "$file" ;;
         add)
           [ $# -gt 0 ] || { usage >&2; exit 1; }
+          # Items with notes are separated by blank lines; keep that when the file uses it.
+          if [ -s "$file" ] && grep -q '^$' "$file" && [ -n "$(tail -n1 "$file")" ]; then
+            echo >> "$file"
+          fi
           printf '[ ] %s\n' "$*" >> "$file" ;;
         toggle)
           valid "''${1:-}"
-          apply -v n="$1" 'NR==n { if (sub(/^\[x\]/, "[ ]") == 0) sub(/^\[ \]/, "[x]") } 1' ;;
+          apply -v n="$1" "$at"' k == n && /^\[[ x]\] / { if (sub(/^\[x\]/, "[ ]") == 0) sub(/^\[ \]/, "[x]") } 1' ;;
         edit)
           valid "''${1:-}"; n=$1; shift
           [ $# -gt 0 ] || { usage >&2; exit 1; }
-          TODO_TEXT="$*" apply -v n="$n" 'NR==n { $0 = substr($0, 1, 4) ENVIRON["TODO_TEXT"] } 1' ;;
+          TODO_TEXT="$*" apply -v n="$n" "$at"' k == n && /^\[[ x]\] / { $0 = substr($0, 1, 4) ENVIRON["TODO_TEXT"] } 1' ;;
         rm)
           valid "''${1:-}"
-          apply -v n="$1" 'NR!=n' ;;
+          apply -v n="$1" "$at"' k != n' ;;
         mv)
           valid "''${1:-}"; from=$1; to=''${2:-}
           [[ "$to" =~ ^[0-9]+$ ]] || exit 0
           total=$(count); [ "$to" -lt 1 ] && to=1; [ "$to" -gt "$total" ] && to=$total
-          apply -v f="$from" -v t="$to" '
-            { l[NR] = $0 } NR==f { m = $0 }
+          # Blocks are reassembled without their trailing blank lines, then joined
+          # with one blank line if any block had one.
+          apply -v f="$from" -v t="$to" "$at"'
+            k == 0 { pre = pre $0 "\n"; next }
+            { b[k] = b[k] $0 "\n" }
             END {
+              for (i = 1; i <= k; i++) { if (b[i] ~ /\n\n+$/) sep = "\n"; sub(/\n+$/, "\n", b[i]) }
               j = 0
-              for (i = 1; i <= NR; i++) { if (i == f) continue; o[++j] = l[i] }
-              for (i = 1; i <= NR; i++) {
-                if (i == t) print m
-                if (i <= j) print o[i]
+              for (i = 1; i <= k; i++) { if (i == f) continue; o[++j] = b[i] }
+              printf "%s", pre
+              m = 0
+              for (i = 1; i <= k; i++) {
+                if (i == t) s = b[f]; else s = o[++m]
+                printf "%s%s", s, (i < k ? sep : "")
               }
             }' ;;
         clear)
-          apply '!/^\[x\]/' ;;
+          apply '{ if ($0 ~ /^\[[ x]\] /) d = ($0 ~ /^\[x\]/) } !d' ;;
         json)
-          jq -Rnc '[inputs | select(length > 0)] | to_entries
-            | map({i: (.key + 1), done: (.value | startswith("[x]")), text: .value[4:]})' < "$file" ;;
+          grep "$item" "$file" | jq -Rnc '[inputs] | to_entries
+            | map({i: (.key + 1), done: (.value | startswith("[x]")), text: .value[4:]})' ;;
         _enter)
           # fzf enter: add the typed query if there is one, else tick the cursor item.
           if [ -n "''${1:-}" ]; then "$self" add "$1"
           elif [ -n "''${2:-}" ]; then "$self" toggle "$(( $2 + 1 ))"
           fi ;;
         _fzf)
-          awk '{
+          grep "$item" "$file" | awk '{
             done = ($0 ~ /^\[x\]/); t = substr($0, 5)
             if (done) printf "\033[2m[x] %s\033[0m\n", t
             else      printf "[ ] %s\n", t
-          }' "$file" ;;
+          }' ;;
         -h|--help|help) usage ;;
         *) usage >&2; exit 1 ;;
       esac
