@@ -194,6 +194,11 @@ in {
         default = true;
         description = "Draw the block under windows (the bottom layer), so it only shows where no window covers it. false: over everything, like the titles.";
       };
+      loginSummary = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.console.enable;
+        description = "Once per login, show the VMs that are running and the WiFi connection (the router's, or the host's own without a router) in the console block, in the host's colors.";
+      };
     };
 
     windows = {

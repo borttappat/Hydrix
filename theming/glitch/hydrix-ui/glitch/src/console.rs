@@ -295,7 +295,8 @@ impl App {
         let set = self.console_settings();
         let monitor = active_workspace().map(|(_, m)| m);
         let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor.as_deref()) else { return };
-        let colors = self.colors(Some(&vm));
+        // "host": the login summary, in the host's colors.
+        let colors = self.colors(Some(vm.as_str()).filter(|v| *v != "host"));
 
         let ph = phys_h as f32;
         let edge = ph * self.cfg.right_ratio;

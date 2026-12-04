@@ -22,6 +22,8 @@
 # - console: the same service shows a starting VM's console lines, small, above
 #   the bottom title; shard pipes the VM's journal through `hydrix-glitch console
 #   <vm>` (hydrix.microvmHost.consoleCommand) while it boots.
+#   Once per login (console.loginSummary, user service
+#   hydrix-glitch-login-summary) it lists the running VMs and the WiFi connection.
 # - windows: the same service glitches new windows (windows.open), windows taking
 #   focus (windows.focus) and windows filling a closed one's space (windows.fill),
 #   as the launcher glitches in. The window's fade-in under it:
@@ -81,6 +83,87 @@
   consoleCmd = pkgs.writeShellScript "hydrix-glitch-console" ''
     exec ${pkg}/bin/hydrix-glitch console "$@"
   '';
+  # Once per login, in the console block: the running VMs (registry keys, by
+  # CID), then the WiFi connection once known. A running router (any registry key
+  # with "router" in it) is asked over router-stats-server (POLL), for up to
+  # 20 s while it does not answer or has no SSID yet; without one, the host's own
+  # NetworkManager (fallback mode). The SSID is untrusted: the console CLI keeps
+  # printable ASCII only.
+  loginSummary = pkgs.writeShellApplication {
+    name = "hydrix-glitch-login-summary";
+    runtimeInputs = with pkgs; [coreutils gawk jq socat systemd];
+    text = ''
+      marker="$XDG_RUNTIME_DIR/hydrix-glitch-login.shown"
+      if [[ -e "$marker" ]]; then exit 0; fi
+      : > "$marker"
+      registry=/etc/hydrix/vm-registry.json
+      for _ in $(seq 20); do
+        if [[ -S "$XDG_RUNTIME_DIR/hydrix-glitch.sock" ]]; then break; fi
+        sleep 0.5
+      done
+
+      running=$(systemctl list-units --type=service --state=active --plain --no-legend 'microvm@*.service' \
+        | awk '{ sub(/^microvm@/, "", $1); sub(/[.]service$/, "", $1); print $1 }')
+      vms=""
+      if [[ -r "$registry" ]]; then vms=$(jq -r --arg r "$running" '
+        ($r | split("\n")) as $up
+        | [to_entries[] | select(.value.vmName as $n | any($up[]; . == $n))]
+        | unique_by(.value.vmName) | sort_by(.value.cid) | .[] | "\(.key) \(.value.cid)"
+      ' "$registry" 2>/dev/null) || vms=""; fi
+
+      wifi() {
+        local key cid reply ssid answered=0
+        local routers=()
+        while read -r key cid; do
+          if [[ "$key" == *router* ]]; then routers+=("$cid"); fi
+        done <<< "$vms"
+        if [[ ''${#routers[@]} -gt 0 ]]; then
+          for _ in $(seq 20); do
+            for cid in "''${routers[@]}"; do
+              reply=$(echo POLL | timeout 3 socat -t2 - "VSOCK-CONNECT:$cid:14506" 2>/dev/null | head -c 65536) || true
+              if [[ -n "$reply" ]]; then answered=1; fi
+              ssid=$(jq -r '.current // empty' <<< "$reply" 2>/dev/null) || ssid=""
+              if [[ -n "$ssid" ]]; then
+                echo "CONNECTED TO WIFI - $ssid"
+                return
+              fi
+            done
+            sleep 1
+          done
+          if [[ "$answered" -eq 0 ]]; then
+            echo "ROUTER NOT ANSWERING, WIFI UNKNOWN"
+            return
+          fi
+        elif command -v nmcli > /dev/null; then
+          ssid=$(nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null \
+            | awk -F: '$1 == "wifi" && $2 == "connected" { sub(/^[^:]*:[^:]*:/, ""); print; exit }') || ssid=""
+          if [[ -n "$ssid" ]]; then
+            echo "CONNECTED TO WIFI - $ssid"
+            return
+          fi
+        fi
+        echo "NO WIFI CONNECTION ACTIVE"
+      }
+
+      {
+        if [[ -z "$vms" ]]; then
+          echo "NO VMS RUNNING"
+        else
+          line="VMS RUNNING:"
+          while read -r key _; do
+            if [[ $(( ''${#line} + ''${#key} + 1 )) -gt 48 ]]; then
+              echo "$line"
+              line=" "
+            fi
+            line="$line $key"
+          done <<< "$vms"
+          echo "$line"
+        fi
+        wifi
+        sleep 6
+      } | ${pkg}/bin/hydrix-glitch console host
+    '';
+  };
   panel = pkgs.writeShellScriptBin "hydrix-notify-panel" ''
     exec ${pkgs.alacritty}/bin/alacritty --class hypr-float -e ${pkgs.bash}/bin/bash -c \
       '${pkg}/bin/hydrix-glitch notify list 50 | ${pkgs.less}/bin/less -R +G'
@@ -382,6 +465,20 @@ in {
             ExecStart = "${pkg}/bin/hydrix-glitch daemon ${args}";
             Restart = "on-failure";
             RestartSec = 2;
+          };
+          Install.WantedBy = ["hyprland-session.target"];
+        };
+        systemd.user.services.hydrix-glitch-login-summary = lib.mkIf (cfg.console.enable && cfg.console.loginSummary) {
+          Unit = {
+            Description = "Running VMs and WiFi, once per login";
+            After = ["hydrix-glitch.service"];
+            Wants = ["hydrix-glitch.service"];
+            PartOf = ["hyprland-session.target"];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${loginSummary}/bin/hydrix-glitch-login-summary";
+            TimeoutStartSec = 60;
           };
           Install.WantedBy = ["hyprland-session.target"];
         };

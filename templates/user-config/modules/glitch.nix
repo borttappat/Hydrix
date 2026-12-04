@@ -66,6 +66,7 @@
       # maxHeight = 0.15;                  # DEFAULT: null - share of the screen height, fewer lines if needed
       # maxWidth = 0.4;                    # DEFAULT: null - share of the screen width, lines cut to fit
       # belowWindows = false;              # DEFAULT: true - under windows; false: over everything
+      # loginSummary = false;              # DEFAULT: true - running VMs and WiFi, once per login
     };
 
     windows = {
