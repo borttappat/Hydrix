@@ -3,7 +3,7 @@
 # This module provides the common foundation for microVM-based VMs:
 # - QEMU hypervisor with vsock support
 # - virtiofs for shared /nix/store
-# - 9p shares for vm-config and vm-persist
+# - 9p vm-config share (live-switch store registration)
 # - TAP networking for bridge attachment
 # - waypipe for seamless app forwarding to host
 # - Full graphical stack (Stylix theming, HM programs, fonts, colors)
@@ -226,7 +226,8 @@ in {
       # ===== Shared Filesystems =====
       shares =
         [
-          # VM config directory (required by microvm, can be empty)
+          # VM config directory: carries .switch-reg, the nix DB dump of a new
+          # closure that vm-switch loads before a live switch (shard -r/-w).
           {
             tag = "vm-config";
             source = config.hydrix.microvm.configPath;
