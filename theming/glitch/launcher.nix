@@ -6,7 +6,7 @@
 # it fades on Escape or a choice.
 #
 # Sizes come from the same options the wofi style used (font relation `wofi`,
-# ui.rofiWidth/rofiHeight, panelRadius, shadow strength); opacity from
+# ui.launcher.width/height, panelRadius, shadow strength); opacity from
 # ui.opacity.overlayOverrides.launcher, else wofi's;
 # colors from wal at every open (color0/color7/color4). Glitch timing from
 # hydrix.glitch (frames held frameMs, in 20 ms ticks).
@@ -22,7 +22,6 @@
 }: let
   font = config.hydrix.graphical.font;
   ui = config.hydrix.graphical.ui;
-  sc = config.hydrix.graphical.scaling.computed;
 
   cfg = config.hydrix.glitch;
   pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
@@ -31,12 +30,12 @@
   fallbackFont = "${pkgs.iosevka}/share/fonts/truetype/Iosevka-Regular.ttf";
   # Same size as the wofi style: base x relation, at least 11px.
   fontSize = lib.max 11 (builtins.floor (font.size * (font.relations.wofi or 1.0)));
-  # scaling.computed.shadow {blur = 2; alpha = 0.9;}, as numbers.
+  # ui.shadowFor {blur = 2; alpha = 0.9;}, as numbers.
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
   shadowBlur =
     if shadowOn
     then
-      (sc.shadow {
+      (ui.shadowFor {
         blur = 2;
         alpha = 0.9;
       }).room
@@ -55,11 +54,11 @@
     "--font-size"
     (toString fontSize)
     "--width"
-    (toString ui.rofiWidth)
+    (toString ui.launcher.width)
     "--height"
-    (toString ui.rofiHeight)
+    (toString ui.launcher.height)
     "--radius"
-    (toString sc.panelRadius)
+    (toString ui.panelRadius)
     "--shadow-blur"
     (toString shadowBlur)
     "--shadow-alpha"

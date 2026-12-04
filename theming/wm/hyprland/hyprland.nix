@@ -23,7 +23,6 @@
 }: let
   username = config.hydrix.username;
   cfg = config.hydrix.graphical;
-  sc = config.hydrix.graphical.scaling.computed;
 
   gaps = config.hydrix.graphical.ui.gaps or 10;
 

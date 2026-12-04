@@ -164,7 +164,7 @@ in {
       waypipe
       socat
     ]
-    # Launcher (replaces rofi), unless hydrix.graphical.ui.launcher.menu replaces it
+    # wofi, unless hydrix.graphical.ui.launcher.menu replaces it
     ++ lib.optional (cfg.ui.launcher.menu == null) wofi;
 
     # Polkit agent (needed by Hyprland for auth dialogs)

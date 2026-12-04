@@ -1,4 +1,4 @@
-# Wofi Launcher - Wayland Equivalent of host-rofi
+# Wofi Launcher
 #
 # Workspace-aware launcher (wofi-launcher, vm-launch) that:
 # - Host workspace: shows host drun (applications)
@@ -9,7 +9,6 @@
 # accessible from the host without SSH. Selected app is launched inside the
 # VM via hypr-ws-app.
 #
-# Mirrors host-rofi functionality for Wayland/Hyprland.
 # Gated on hydrix.hyprland.enable.
 #
 # Every menu goes through hydrix-menu (menu.nix): wofi by default, or the
@@ -41,9 +40,9 @@
       else raw
     );
 
-  sc = config.hydrix.graphical.scaling.computed;
-  wofiCornerRadius = toString sc.panelRadius;
-  wofiShadow = sc.shadow {
+  ui = config.hydrix.graphical.ui;
+  wofiCornerRadius = toString ui.panelRadius;
+  wofiShadow = ui.shadowFor {
     blur = 2;
     alpha = 0.9;
   };
@@ -400,7 +399,7 @@
         ${menu} drun || true
     }
 
-    # ── Host Run Launcher (run — typed commands, like rofi -show run) ──────
+    # ── Host Run Launcher (run: typed commands) ──────
 
     show_host_run_launcher() {
         ${menu} run || true

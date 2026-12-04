@@ -24,10 +24,6 @@ in {
       familyOverrides = lib.mkDefault {};
     };
 
-    hydrix.graphical.scaling = {
-      standaloneScaleFactor = lib.mkDefault 0.9;
-    };
-
     hydrix.graphical.ui = {
       # Extra bottom padding so the underline is more visible
       barPadding = lib.mkDefault 1;

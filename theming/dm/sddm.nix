@@ -3,7 +3,7 @@
 # Theme sources live in ./sddm (Main.qml, Glitch.qml, metadata.desktop);
 # theme.conf is generated here from the same values hyprlock uses:
 #   - text/font/blur              hydrix.graphical.lockscreen.*
-#   - outline width               hydrix.graphical.scaling.computed.border
+#   - outline width               hydrix.graphical.ui.border
 #   - rounding                    hydrix.graphical.ui.cornerRadius (x2, min 2)
 #   - colors                      colorscheme slots matching colors-lock.conf
 #                                 (color0 bg, color7 fg, color4 accent, color1 wrong)
@@ -29,7 +29,6 @@
   gl = cfg.glitch;
   gfx = config.hydrix.graphical;
   lk = gfx.lockscreen;
-  sc = gfx.scaling.computed;
   ui = gfx.ui;
 
   # The options' background opacity, as waybar's island pills.
@@ -68,7 +67,7 @@
       then ui.cornerRadius * 2
       else 2
     )}
-    border=${toString (sc.border or 2)}
+    border=${toString ui.border}
 
     text=${q lk.text}
     wrongText=${q lk.wrongText}

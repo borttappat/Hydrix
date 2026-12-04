@@ -173,10 +173,10 @@ in {
       default = let
         scale = config.hydrix.graphical.scaling.hyprInternalScale;
       in
-        builtins.floor (config.hydrix.graphical.scaling.computed.panelRadius
+        builtins.floor (config.hydrix.graphical.ui.panelRadius
           * (if scale == null then 1.0 else scale)
           + 0.5);
-      defaultText = lib.literalExpression "scaling.computed.panelRadius * scaling.hyprInternalScale, rounded";
+      defaultText = lib.literalExpression "ui.panelRadius * scaling.hyprInternalScale, rounded";
       description = ''
         Corner radius of the selected menu entry, matching the eww panels and
         hyprlock by default. GRUB draws at the native resolution, so this is

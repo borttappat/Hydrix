@@ -31,7 +31,6 @@
   cfg = config.hydrix.graphical;
   ui = cfg.ui;
   n = ui.notifications;
-  sc = cfg.scaling.computed;
 
   package = pkgs.swaynotificationcenter.overrideAttrs (old: {
     patches = (old.patches or []) ++ [./swaync-category-class.patch];
@@ -39,7 +38,7 @@
   client = "${package}/bin/swaync-client";
   borderColors = import ../wm/hyprland/border-colors.nix {inherit config lib pkgs;};
 
-  shadow = sc.shadow {
+  shadow = ui.shadowFor {
     blur = 2;
     alpha = 0.9;
   };
@@ -127,7 +126,7 @@
 
     :root {
       --noti-bg-alpha: ${opacity};
-      --border-radius: ${toString sc.panelRadius}px;
+      --border-radius: ${toString ui.panelRadius}px;
       --border: ${toString ui.border}px solid transparent;
       --font-size-body: ${toString fontSize}px;
       --font-size-summary: ${toString fontSize}px;

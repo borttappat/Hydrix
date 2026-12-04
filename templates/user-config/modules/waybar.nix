@@ -59,7 +59,7 @@
     o = config.hydrix.graphical.ui.opacity;
   in
     toString (o.overlayOverrides.waybar or o.overlay);
-  pillShadow = config.hydrix.graphical.scaling.computed.shadow {
+  pillShadow = config.hydrix.graphical.ui.shadowFor {
     blur = 4;
     alpha = 0.5;
   };

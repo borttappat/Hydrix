@@ -23,7 +23,7 @@ let
   username = config.hydrix.username;
 
   # Scaling values
-  sc = config.hydrix.graphical.scaling.computed;
+  ui = config.hydrix.graphical.ui;
 
   # Font configuration from unified options
   fontCfg = config.hydrix.graphical.font;
@@ -235,7 +235,7 @@ in {
               general  = lib.mkDefault "Alacritty";
               instance = lib.mkDefault "Alacritty";
             };
-            padding = { x = sc.padding; y = sc.padding + 2; };
+            padding = { x = ui.padding; y = ui.padding + 2; };
           };
 
           # Selection colors - use CellForeground to keep original text colors visible

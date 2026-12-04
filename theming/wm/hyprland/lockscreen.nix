@@ -17,9 +17,9 @@
   pkgs,
   ...
 }: let
-  sc = config.hydrix.graphical.scaling.computed;
+  ui = config.hydrix.graphical.ui;
   lk = config.hydrix.graphical.lockscreen;
-  borderSize = toString (sc.border or 2);
+  borderSize = toString ui.border;
   glitch = config.hydrix.glitch;
   gl = glitch.lock;
   glitchOn = glitch.enable && gl.enable;
@@ -61,7 +61,7 @@
     if gl.dateHeight != null
     then gl.dateHeight
     else builtins.floor (glitch.tools.titleSize / 3);
-  fieldH = 55 + 2 * (sc.border or 2);
+  fieldH = 55 + 2 * ui.border;
   stackGap = 40;
   fieldY = -60;
   dateY = fieldY + fieldH / 2 + stackGap + dateHeight / 2;

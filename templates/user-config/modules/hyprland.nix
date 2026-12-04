@@ -26,7 +26,6 @@
   hyprlandPkg = pkgs.hyprland;
 
   username = config.hydrix.username;
-  sc = config.hydrix.graphical.scaling.computed;
   ui = config.hydrix.graphical.ui;
   # Window shadow at ui.shadow.strength 1.0: range 4, 25% black (0x40), power 2.
   # Hyprland starts at full alpha at the window edge where a GTK box-shadow
@@ -61,8 +60,8 @@
   # Round rather than floor: plain `gaps / 2` truncates (5 -> 2), visibly
   # undersizing the inner gap relative to gaps_out for odd values.
   gapsIn = (gaps + 1) / 2;
-  borderSize = toString (sc.border or 2);
-  rounding = toString (sc.cornerRadius or 0);
+  borderSize = toString ui.border;
+  rounding = toString ui.cornerRadius;
   lkRounding = toString (
     if (ui.cornerRadius or 0) > 0
     then ui.cornerRadius * 2

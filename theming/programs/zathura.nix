@@ -24,7 +24,7 @@
   ...
 }: let
   username = config.hydrix.username;
-  sc = config.hydrix.graphical.scaling.computed;
+  ui = config.hydrix.graphical.ui;
   z = config.hydrix.graphical.zathura;
   jq = "${pkgs.jq}/bin/jq";
   gdbus = "${pkgs.glib}/bin/gdbus";
@@ -52,9 +52,9 @@
     set recolor-keephue       ${boolStr z.recolorKeepHue}
 
     # UI (scaled by DPI)
-    set statusbar-h-padding ${toString sc.padding}
-    set statusbar-v-padding ${toString sc.padding}
-    set page-v-padding      ${toString sc.border}
+    set statusbar-h-padding ${toString ui.padding}
+    set statusbar-v-padding ${toString ui.padding}
+    set page-v-padding      ${toString ui.border}
 
     # Clipboard
     set selection-clipboard ${z.selectionClipboard}

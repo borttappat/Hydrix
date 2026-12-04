@@ -10,9 +10,15 @@
 }: let
   cfg = config.hydrix;
 in {
-  imports = [
-    (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "opacity" "alacritty"] "Use hydrix.graphical.ui.opacity.overlay (or overlayOverrides.alacritty).")
-  ];
+  imports =
+    [
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "opacity" "alacritty"] "Use hydrix.graphical.ui.opacity.overlay (or overlayOverrides.alacritty).")
+      (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiWidth"] ["hydrix" "graphical" "ui" "launcher" "width"])
+      (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiHeight"] ["hydrix" "graphical" "ui" "launcher" "height"])
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" "computed"] "Read hydrix.graphical.ui.* directly; panelRadius and shadowFor moved there.")
+    ]
+    ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" o] "X11 DPI scaling is gone; Hyprland uses scaling.hyprInternalScale.")
+    ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"];
 
   options.hydrix.graphical = {
     enable = lib.mkEnableOption "Hydrix graphical environment";
@@ -768,6 +774,44 @@ in {
         };
       };
 
+      # A Hyprland window's visible corner is its rounding plus the border
+      # drawn outside it; GTK panels (eww blocks, wofi) sit one px under that
+      # so their plain circular corners read the same as the squarer windows.
+      panelRadius = lib.mkOption {
+        type = lib.types.int;
+        readOnly = true;
+        default = lib.max 0 (cfg.graphical.ui.cornerRadius + cfg.graphical.ui.border - 1);
+        description = "Corner radius for GTK panels (eww, wofi, notifications), derived from cornerRadius and border.";
+      };
+
+      # GTK box-shadow for a surface, from that surface's baseline blur (px)
+      # and alpha at strength 1.0. `room` is the space the shadow needs around
+      # the surface (one px more at the bottom for the 1px drop), 0 when
+      # shadows are off.
+      shadowFor = lib.mkOption {
+        type = lib.types.functionTo lib.types.attrs;
+        readOnly = true;
+        default = {
+          blur,
+          alpha,
+        }: let
+          sh = cfg.graphical.ui.shadow;
+          b = builtins.floor (blur * sh.strength + 0.5);
+        in
+          if sh.enable && sh.strength > 0
+          then {
+            css = "0 1px ${toString b}px rgba(0, 0, 0, ${toString (lib.min 1.0 (alpha * sh.strength))})";
+            room = b;
+            roomBottom = b + 1;
+          }
+          else {
+            css = "none";
+            room = 0;
+            roomBottom = 0;
+          };
+        description = "`{ blur, alpha }` to `{ css, room, roomBottom }`: a GTK box-shadow scaled by ui.shadow.";
+      };
+
       workspaceLabels = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = {
@@ -823,16 +867,16 @@ in {
         };
       };
 
-      rofiWidth = lib.mkOption {
+      launcher.width = lib.mkOption {
         type = lib.types.int;
         default = 800;
-        description = "Rofi window width";
+        description = "Launcher (hydrix-menu) window width";
       };
 
-      rofiHeight = lib.mkOption {
+      launcher.height = lib.mkOption {
         type = lib.types.int;
         default = 400;
-        description = "Rofi window height";
+        description = "Launcher (hydrix-menu) window height";
       };
 
       launcher.menu = lib.mkOption {
@@ -1061,24 +1105,6 @@ in {
 
     # Scaling
     scaling = {
-      auto = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Enable automatic DPI detection";
-      };
-
-      applyOnLogin = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Apply xrandr changes on login";
-      };
-
-      referenceDpi = lib.mkOption {
-        type = lib.types.int;
-        default = 96;
-        description = "Reference DPI for base values";
-      };
-
       hyprInternalOutput = lib.mkOption {
         type = lib.types.str;
         default = "eDP-1";
@@ -1096,12 +1122,6 @@ in {
           Only the named output (hyprInternalOutput) is affected; external
           monitors fall back to scale 1 via the catch-all monitor rule.
         '';
-      };
-
-      standaloneScaleFactor = lib.mkOption {
-        type = lib.types.float;
-        default = 1.0;
-        description = "Scale multiplier for standalone mode";
       };
     };
 
@@ -1160,14 +1180,14 @@ in {
         default = let
           scale = cfg.graphical.scaling.hyprInternalScale;
         in
-          builtins.floor (cfg.graphical.scaling.computed.panelRadius
+          builtins.floor (cfg.graphical.ui.panelRadius
             * (
               if scale == null
               then 1.0
               else scale
             )
             + 0.5);
-        defaultText = lib.literalExpression "scaling.computed.panelRadius * scaling.hyprInternalScale, rounded";
+        defaultText = lib.literalExpression "ui.panelRadius * scaling.hyprInternalScale, rounded";
         description = ''
           Corner radius of the password field and lockscreen blocks, matching
           the eww panels by default. hyprlock draws at the output's native

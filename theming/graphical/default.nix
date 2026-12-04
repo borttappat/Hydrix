@@ -21,13 +21,10 @@
 let
   cfg = config.hydrix.graphical;
   username = config.hydrix.username;
-  vmType = config.hydrix.vmType or null;
-  isHost = vmType == "host";
 in {
   imports = [
     # Options are in theming/options.nix
     ./packages.nix         # WM, X11, theming packages
-    ./scaling.nix          # Compatibility layer for scaling.computed.*
     ./native-theme.nix     # Fonts, console colors (always on, no Stylix needed)
     ./home.nix             # Home Manager programs
     ./scripts.nix          # Colorscheme management scripts
@@ -40,17 +37,8 @@ in {
   ] ++ lib.optional hasStylix ./stylix.nix;  # Opt-in: only if the consuming flake supplies the `stylix` input
 
   config = lib.mkMerge [
-    # Host defaults. graphical.enable is NOT force-defaulted true here (it's a plain
-    # `mkEnableOption`, false by default) so a plumbing-only host stays desktop-free
-    # with zero opt-out needed -- setup-hydrix/install-hydrix's generated machine
-    # configs explicitly set hydrix.graphical.enable = true alongside hyprland.enable.
-    (lib.mkIf isHost {
-      hydrix.graphical = {
-        scaling.auto = lib.mkDefault true;
-      };
-    })
-
-    # When graphical is enabled
+    # graphical.enable is a plain mkEnableOption (false), so a plumbing-only host
+    # stays desktop-free; generated machine configs set it alongside hyprland.enable.
     (lib.mkIf cfg.enable {
       home-manager.backupFileExtension = "hm-backup";
 

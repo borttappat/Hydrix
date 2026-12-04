@@ -43,10 +43,10 @@ in
       else ''
         # use_search_box=false: a plain entry, without GtkSearchEntry's glyph and
         # clear button. no_actions=true: no expander on multi-action entries.
-        common=(--style="$HOME/.config/wofi/style.css" --width=${toString ui.rofiWidth}
+        common=(--style="$HOME/.config/wofi/style.css" --width=${toString ui.launcher.width}
           --define=use_search_box=false --define=no_actions=true --insensitive)
         if [ "$mode" != dmenu ]; then
-          exec ${wofi} --show "$mode" "''${common[@]}" --height=${toString ui.rofiHeight} \
+          exec ${wofi} --show "$mode" "''${common[@]}" --height=${toString ui.launcher.height} \
             --show-icons --define=icon_theme=Papirus --prompt= 2>/dev/null
         fi
         args=() lines=""
@@ -63,7 +63,7 @@ in
         if [ -n "$lines" ]; then
           args+=(--lines="$lines" --define=dynamic_lines=true --hide-scroll)
         else
-          args+=(--height=${toString ui.rofiHeight})
+          args+=(--height=${toString ui.launcher.height})
         fi
         exec ${wofi} --show dmenu "''${common[@]}" "''${args[@]}" 2>/dev/null
       ''

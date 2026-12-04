@@ -41,12 +41,6 @@
     #   add control = Control_L Control_R
     # '';
 
-    # ─── DPI scaling ───────────────────────────────────────────────────
-    # scaling.auto                = lib.mkDefault true;
-    # scaling.referenceDpi        = lib.mkDefault 96;
-    # scaling.standaloneScaleFactor = lib.mkDefault 1.0;        # scale in VM standalone mode
-    # scaling.applyOnLogin        = lib.mkDefault true;
-
     # ─── Blue light filter ─────────────────────────────────────────────
     # bluelight.enable       = lib.mkDefault true;
     # bluelight.defaultTemp  = lib.mkDefault 4500;
