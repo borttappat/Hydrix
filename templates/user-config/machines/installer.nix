@@ -123,6 +123,13 @@
       #   delivered on every boot either way; wifi-sync pull saves new ones)
     };
 
+    # ── Host clock ──────────────────────────────────────────────────────
+    # The host has no NTP in lockdown: it takes the router's synchronized time
+    # (vsock 14506 TIME) every 5 min, and never boots older than the last known
+    # time (a dead CMOS battery resets the RTC). hydrix-clock status shows both.
+    # clock.fromRouter.enable = false;  # DEFAULT: true with the microvm router
+    # clock.floor.enable = false;       # DEFAULT: true
+
       # ─── Mullvad VPN (optional) ────────────────────────────────────────
       # 1. mullvad.net -> Account -> WireGuard config -> select server -> download .conf
       # 2. sops secrets/mullvad.yaml: one key per network, the conf text as its value

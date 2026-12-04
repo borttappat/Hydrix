@@ -18,6 +18,10 @@
  * more lines after), gets one response, connection closes.
  *
  *   PING            -> "PONG"
+ *   TIME            -> {"epoch":<seconds>,"synced":bool}: the router's clock and
+ *                      whether timesyncd has synchronized it (the kernel's
+ *                      STA_UNSYNC flag is clear). The router starts with the host's
+ *                      clock, so only a synced reply is worth anything to the host.
  *   POLL | STATUS   -> contents of /tmp/wifi-sync-status.json
  *   NET             -> {"wan":{"iface","rx","tx"},"vms":[{"vm","rx","tx"}]}, bytes/s
  *                      since the previous NET/ALL (zeros on the first request)
@@ -46,6 +50,7 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <time.h>
+#include <sys/timex.h>
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <linux/wireguard.h>
@@ -704,6 +709,14 @@ static void handle_conn(int cfd) {
 
     if (!strcmp(lines[0], "PING")) {
         send_all(cfd, "PONG", 4);
+    } else if (!strcmp(lines[0], "TIME")) {
+        struct timex tx;
+        memset(&tx, 0, sizeof(tx));
+        int state = adjtimex(&tx);
+        int synced = state != -1 && !(tx.status & STA_UNSYNC);
+        int n = snprintf(out, sizeof(out), "{\"epoch\":%lld,\"synced\":%s}",
+                         (long long)time(NULL), synced ? "true" : "false");
+        if (n > 0) send_all(cfd, out, (size_t)n);
     } else if (!strcmp(lines[0], "POLL") || !strcmp(lines[0], "STATUS")) {
         size_t n = read_cache(WIFI_CACHE, WIFI_DEFAULT, out, sizeof(out));
         send_all(cfd, out, n);

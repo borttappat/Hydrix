@@ -1238,6 +1238,28 @@ shard rebuild comms
 }
 ```
 
+### Host Clock
+
+The host has no NTP of its own in lockdown mode, and a dead CMOS battery resets the
+hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix` covers both:
+
+- **Router time** (`hydrix.clock.fromRouter.enable`, on with the microvm router):
+  `hydrix-clock-sync.timer` asks the router every 5 minutes (router-stats-server `TIME`,
+  vsock 14506, which replies `{"epoch":N,"synced":bool}`). The router starts with the host's
+  clock, so only a reply it marks synchronized (its timesyncd has set it) counts. The reply is
+  untrusted VM output: it is refused before the last known time, more than three years ahead
+  of it, or more than five minutes back. An accepted time is set when it differs by more than
+  two seconds, written to the RTC and saved in `/var/lib/hydrix-clock/last-good`. When the
+  host's own NTP is synchronized (administrative, fallback) the host saves its own time and
+  leaves the clock alone.
+- **Boot floor** (`hydrix.clock.floor.enable`): at boot and whenever an RTC registers (a late
+  `acpi-tad` sets the clock once more), the clock moves forward to the newest of timesyncd's
+  saved time, `last-good` and the nixpkgs commit the system was built from. It never moves
+  back. timesyncd's saved time alone is not enough: offline it saves whatever the clock reads.
+
+`hydrix-clock status` shows the clock, the floor and the router's reply; `journalctl -u
+hydrix-clock-sync -u hydrix-clock-floor` lists every change.
+
 ### WiFi Credential Management (wifi-sync)
 
 `wifi-sync` manages WiFi networks stored sops-encrypted in `secrets/wifi.yaml`. It communicates with the router VM over vsock port 14506. See [Secrets Management](#secrets-management) for the sops setup; `wifi-sync` creates `secrets/wifi.yaml` on its first save.
@@ -2907,9 +2929,14 @@ live system (its switch service), so it is right after live switches too.
 `hydrix.microvmHost.statusCommand` (an executable, default none) gets one line per stage of
 `shard -s` and `shard -R`: `BOOTING <LABEL> VM` (`RESTARTING` on a restart), `<LABEL> VM BOOTED,
 INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYPIPE ACTIVE`, or a
-failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT READY`, `<LABEL> WAYPIPE NOT CONFIRMED`). Only starts without
+failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT CONFIRMED`); `<LABEL> WAYPIPE RETRYING` when a
+`waypipe-connect` cycle fails, after which shard keeps watching its retries for up to 90s. Only starts without
 a terminal call it (the wofi VM menu, scripts); in a terminal shard's own output shows the stages.
-It runs as the user calling shard, at most 2s per stage, and failures are ignored.
+It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
+watches, `waypipe-connect` keeps its `<LABEL> connected` notification in the history only
+(`HYDRIX_NOTIFY_QUIET_UNTIL`); a tunnel that comes up after that (a later cycle, or `Tunnel live
+(late)`: the VM connecting to a listener whose confirm window had passed, as an app launch does)
+gets a visible one.
 
 `hydrix.microvmHost.consoleCommand` (default none; `hydrix-glitch console` with
 `hydrix.glitch.console`) gets a starting graphical VM's console under the same condition: shard
