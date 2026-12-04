@@ -8,6 +8,9 @@
 //! and dim. The whole block glitches out once the stream ends (or goes quiet).
 //! One block at a time: lines from another VM replace it.
 //!
+//! By default on the bottom layer, under windows: it shows on an empty or
+//! partly covered workspace without drawing over what you work in.
+//!
 //! VM output is untrusted: escape sequences are dropped whole, only printable
 //! ASCII is kept, lines are cut and rate limited, and the block only ever draws
 //! in its own place, small and in that VM's border colors.
@@ -40,7 +43,7 @@ use smithay_client_toolkit::{
 use crate::{control_socket, paint, valid_vm, App, Overlay, TICK_MS};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
-const IDLE_MS: u64 = 10_000; // a stream this quiet ends
+const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
 const MAX_RATE: usize = 25; // lines per second, more are dropped
 const MAX_BYTES: usize = 512; // the CLI's cut; the daemon cuts to `chars`
 const LINE_GAP: f32 = 0.3; // between lines, as a share of the text height
@@ -54,6 +57,7 @@ pub struct Settings {
     pub lines: usize,
     pub scale: f32,
     pub chars: usize,
+    pub below: bool, // under windows (the bottom layer), not over everything
 }
 
 impl Settings {
@@ -108,8 +112,7 @@ pub fn cli(args: &[String]) -> i32 {
         }
     };
     for raw in std::io::stdin().lock().split(b'\n').map_while(Result::ok) {
-        let text = sanitize(&raw, MAX_BYTES);
-        if !text.is_empty() {
+        if let Some(text) = readable(&sanitize(&raw, MAX_BYTES)) {
             send(format!("console {vm} {text}\n"));
         }
     }
@@ -147,6 +150,41 @@ pub fn sanitize(raw: &[u8], max: usize) -> String {
         }
     }
     out
+}
+
+/// A sanitized line worth showing: the kernel's `[    1.234567] ` timestamp
+/// cut off, and None for an empty line or one that is mostly hex (the kernel
+/// decompressor's `input_len: 0x...`, the memory map's `[mem 0x...-0x...]`).
+pub fn readable(line: &str) -> Option<String> {
+    let line = match line.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((stamp, rest)) if !stamp.trim().is_empty() && stamp.trim().bytes().all(|b| b.is_ascii_digit() || b == b'.') => rest.trim_start(),
+        _ => line,
+    };
+    let total = line.bytes().filter(|b| !b.is_ascii_whitespace()).count();
+    if total == 0 {
+        return None;
+    }
+    // Characters in 0x-numbers and long bare hex runs.
+    let mut hex = 0;
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let prefixed = b[i] == b'0' && b.get(i + 1).is_some_and(|c| *c == b'x' || *c == b'X');
+        let start = if prefixed { i + 2 } else { i };
+        let mut end = start;
+        while end < b.len() && b[end].is_ascii_hexdigit() {
+            end += 1;
+        }
+        let run = end - start;
+        let at_word_start = i == 0 || !b[i - 1].is_ascii_alphanumeric();
+        if at_word_start && ((prefixed && run > 0) || run >= 8) {
+            hex += end - i;
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    (hex * 2 <= total).then(|| line.to_string())
 }
 
 /// Past an escape sequence whose ESC is just before `i`.
@@ -268,7 +306,8 @@ impl App {
         let (w, h) = ((inner + 2 * pad) as u32, (line_h * layout.lines) as u32);
 
         let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some(NAMESPACE), Some(&output));
+        let level = if set.below { Layer::Bottom } else { Layer::Overlay };
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, level, Some(NAMESPACE), Some(&output));
         let logical = |px: f32| (px / scale).round() as i32;
         layer.set_size(logical(w as f32).max(1) as u32, logical(h as f32).max(1) as u32);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -477,5 +516,19 @@ mod tests {
         assert_eq!(sanitize("caf\u{e9} \x00x".as_bytes(), 72), "caf x");
         assert_eq!(sanitize(b"\x1b(Bplain", 72), "plain");
         assert_eq!(sanitize(b"abcdef", 3), "abc");
+    }
+
+    #[test]
+    fn readable_drops_hex_noise() {
+        use super::readable;
+        assert_eq!(readable("input_len: 0x0000000000d198a6"), None);
+        assert_eq!(readable("trampoline_32bit: 0x0000000000000000"), None);
+        assert_eq!(readable("[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable"), None);
+        assert_eq!(readable(""), None);
+        assert_eq!(readable("[    0.000000]"), None);
+        assert_eq!(readable("[    0.000000] Linux version 7.1.5 (nixbld@localhost)").as_deref(), Some("Linux version 7.1.5 (nixbld@localhost)"));
+        assert_eq!(readable("Booting the kernel (entry_offset: 0x00000000029e4130).").as_deref(), Some("Booting the kernel (entry_offset: 0x00000000029e4130)."));
+        assert_eq!(readable("[ OK ] Started Foo.").as_deref(), Some("[ OK ] Started Foo."));
+        assert_eq!(readable("Physical KASLR using RDRAND RDTSC...").as_deref(), Some("Physical KASLR using RDRAND RDTSC..."));
     }
 }

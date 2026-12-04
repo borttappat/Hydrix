@@ -15,6 +15,8 @@ pub const KEYS: &[&str] = &[
     "indicator.fade_ms",
     "notifications.scale",
     "notifications.show_ms",
+    "console.lines",
+    "console.scale",
     "launcher.strength",
     "launcher.open_frames",
     "launcher.close_frames",

@@ -2,6 +2,7 @@
 //!
 //!   hydrix-glitch daemon FLAGS       the service (hydrix-glitch.service)
 //!   hydrix-glitch say [--top] TEXT   show TEXT like a workspace name
+//!   hydrix-glitch console VM         stdin lines as a VM's boot console (console.rs)
 //!   hydrix-glitch notify ...         notification history, mute, size (notify.rs)
 //!   hydrix-glitch on | off | toggle  glitch bursts on every surface, until the next activation
 //!   hydrix-glitch status             bursts and the runtime settings file
@@ -28,6 +29,9 @@
 //! host notifications show bottom right, VM ones top right, all kept in a history
 //! that `hydrix-glitch notify` lists.
 //!
+//! With --console it shows a starting VM's console lines, small, above the
+//! bottom place (console.rs).
+//!
 //! With --windows-open, --windows-focus and --windows-fill windows glitch as
 //! they open, take focus and fill the space a closed one leaves, like the
 //! launcher (window.rs).
@@ -38,6 +42,7 @@
 //! and notifications' show and fade times, the notification size, and the
 //! windows' strengths, shape and move time.
 
+mod console;
 mod frames;
 mod notify;
 mod window;
@@ -104,6 +109,8 @@ enum Msg {
     Reloaded, // Hyprland's config: animations back to configured
     Say(Slot, String),
     Notify(notify::Notification),
+    Console(String, String), // VM, line
+    ConsoleEnd(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -133,6 +140,7 @@ struct Config {
     notifications: bool,  // be the notification daemon
     notify_scale: f32,    // notification text size, relative to workspace names
     notify_show_ms: u64,  // how long a notification stays clean
+    console: console::Settings,
     windows: window::Settings,
     defaults: [Rgb; 5], // text, split, split2, block, block2
 }
@@ -202,6 +210,7 @@ struct App {
     debounce: Option<RegistrationToken>,
     queues: [VecDeque<Item>; 2],
     windows: window::Windows,
+    console: console::Console,
     local: Local,
     live: Live,
 }
@@ -218,6 +227,7 @@ fn main() {
         Some("frames") => frames::cli(rest),
         Some("frames-raw") => frames::cli_raw(rest),
         Some("notify") => notify::cli(rest),
+        Some("console") => console::cli(rest),
         Some(cmd @ ("on" | "off" | "toggle")) => bursts_cli(cmd),
         Some("status") => status(),
         Some("get") if rest.len() == 1 => match Local::load().get(&rest[0]) {
@@ -244,6 +254,7 @@ fn usage() -> i32 {
         "usage: hydrix-glitch on | off | toggle | status\n\
          \x20      hydrix-glitch get KEY | set KEY VALUE\n\
          \x20      hydrix-glitch say [--top] TEXT\n\
+         \x20      hydrix-glitch console VM < LINES\n\
          \x20      hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
          \x20      hydrix-glitch frames | frames-raw ... | daemon FLAGS\n\
          Settings live in {}, rewritten from hydrix.glitch at every rebuild and boot.",
@@ -318,6 +329,7 @@ fn daemon(args: &[String]) -> i32 {
         debounce: None,
         queues: [VecDeque::new(), VecDeque::new()],
         windows,
+        console: console::Console::default(),
         local,
         live,
     };
@@ -349,6 +361,8 @@ fn daemon(args: &[String]) -> i32 {
             channel::Event::Msg(Msg::Reloaded) => app.windows_animation(),
             channel::Event::Msg(Msg::Say(slot, text)) => app.say(slot, Item { text, notification: false, vm: None }),
             channel::Event::Msg(Msg::Notify(n)) => app.notification(n),
+            channel::Event::Msg(Msg::Console(vm, line)) => app.console_line(vm, line),
+            channel::Event::Msg(Msg::ConsoleEnd(vm)) => app.console_end(vm),
             channel::Event::Closed => {}
         })
         .expect("channel");
@@ -378,12 +392,26 @@ fn daemon(args: &[String]) -> i32 {
     let _ = fs::remove_file(&sock);
     let listener = UnixListener::bind(&sock).expect("control socket");
     let say_tx = tx.clone();
+    let console_chars = app.cfg.console.chars;
     std::thread::spawn(move || {
         for conn in listener.incoming().map_while(Result::ok) {
             let _ = conn.set_read_timeout(Some(Duration::from_secs(1)));
             let mut buf = String::new();
             let _ = conn.take(4096).read_to_string(&mut buf);
             for line in buf.lines() {
+                // A VM's console (console.rs): `console VM LINE`, `console-end VM`.
+                let console = if let Some((vm, text)) = line.strip_prefix("console ").and_then(|r| r.split_once(' ')) {
+                    let text = console::sanitize(text.as_bytes(), console_chars);
+                    Some((valid_vm(vm) && !text.is_empty()).then(|| Msg::Console(vm.to_string(), text)))
+                } else {
+                    line.strip_prefix("console-end ").map(|vm| valid_vm(vm).then(|| Msg::ConsoleEnd(vm.to_string())))
+                };
+                if let Some(msg) = console {
+                    if msg.is_some_and(|m| say_tx.send(m).is_err()) {
+                        return;
+                    }
+                    continue;
+                }
                 let (slot, rest) = match line.split_once(' ') {
                     Some(("top", rest)) => (Slot::Top, rest),
                     Some(("bottom", rest)) => (Slot::Bottom, rest),
@@ -518,7 +546,13 @@ impl App {
     /// frees the slot: a switch to another monitor ends it there instead of
     /// cutting it off.
     fn retire(&mut self, slot: Slot) {
-        let Some(mut o) = self.overlays[slot as usize].take() else { return };
+        if let Some(o) = self.overlays[slot as usize].take() {
+            self.leave(o);
+        }
+    }
+
+    /// Plays out `o`'s fade (or glitch-out) where it is, on its own.
+    fn leave(&mut self, mut o: Overlay) {
         if let Some(t) = o.timer.take() {
             self.handle.remove(t);
         }
@@ -654,7 +688,7 @@ impl App {
         let mut command = std::process::Command::new(cmd);
         if let Some(vm) = vm {
             // A registry key or label, from the host relay's category or the registry.
-            if vm.is_empty() || vm.len() > 64 || !vm.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            if !valid_vm(vm) {
                 return None;
             }
             command.arg(vm);
@@ -767,6 +801,11 @@ fn say(slot: &str, text: &str) -> i32 {
     }
 }
 
+/// A registry key or label as the socket and the border command take it.
+fn valid_vm(vm: &str) -> bool {
+    !vm.is_empty() && vm.len() <= 64 && vm.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn control_socket() -> Option<PathBuf> {
     Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hydrix-glitch.sock"))
 }
@@ -829,6 +868,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         notifications: false,
         notify_scale: 1.0,
         notify_show_ms: 2000,
+        console: console::Settings { enable: false, lines: 6, scale: 0.3, chars: 72, below: false },
         windows: window::Settings {
             open: false,
             open_border: true,
@@ -863,6 +903,11 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--vm-registry" => cfg.vm_registry = PathBuf::from(val()?),
             "--border-cmd" => cfg.border_cmd = Some(PathBuf::from(val()?)),
             "--notifications" => cfg.notifications = true,
+            "--console" => cfg.console.enable = true,
+            "--console-lines" => cfg.console.lines = num(val()?)?.clamp(1.0, 20.0) as usize,
+            "--console-scale" => cfg.console.scale = num(val()?)?.clamp(0.1, 1.0),
+            "--console-chars" => cfg.console.chars = num(val()?)?.clamp(8.0, 200.0) as usize,
+            "--console-below" => cfg.console.below = true,
             "--glitch-out" => cfg.glitch_out = true,
             "--bursts" => {
                 cfg.bursts = match val()?.as_str() {
@@ -927,7 +972,7 @@ impl OutputHandler for App {
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        if self.window_closed(layer) {
+        if self.window_closed(layer) || self.console_closed(layer) {
             return;
         }
         if let Some(slot) = self.slot_of(layer) {
@@ -936,7 +981,7 @@ impl LayerShellHandler for App {
         }
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, _: LayerSurfaceConfigure, _: u32) {
-        if self.window_configured(layer) {
+        if self.window_configured(layer) || self.console_configured(layer) {
             return;
         }
         let Some(slot) = self.slot_of(layer) else { return };

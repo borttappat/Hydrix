@@ -19,6 +19,9 @@
 #   $XDG_RUNTIME_DIR/hydrix-notify until reboot; category hydrix-log ones only
 #   there. `hydrix-glitch notify list [N] | mute | unmute | size [+|-|SCALE] |
 #   clear | status`; `hydrix-notify-panel` lists them in a floating terminal.
+# - console: the same service shows a starting VM's console lines, small, above
+#   the bottom title; shard pipes the VM's journal through `hydrix-glitch console
+#   <vm>` (hydrix.microvmHost.consoleCommand) while it boots.
 # - windows: the same service glitches new windows (windows.open), windows taking
 #   focus (windows.focus) and windows filling a closed one's space (windows.fill),
 #   as the launcher glitches in. The window's fade-in under it:
@@ -73,6 +76,10 @@
   # One executable for hydrix.microvmHost.statusCommand.
   say = pkgs.writeShellScript "hydrix-glitch-say" ''
     exec ${pkg}/bin/hydrix-glitch say "$@"
+  '';
+  # And one for hydrix.microvmHost.consoleCommand.
+  consoleCmd = pkgs.writeShellScript "hydrix-glitch-console" ''
+    exec ${pkg}/bin/hydrix-glitch console "$@"
   '';
   panel = pkgs.writeShellScriptBin "hydrix-notify-panel" ''
     exec ${pkgs.alacritty}/bin/alacritty --class hypr-float -e ${pkgs.bash}/bin/bash -c \
@@ -221,6 +228,16 @@
     ]
     ++ lib.optional cfg.indicator.glitchOut "--glitch-out"
     ++ lib.optional cfg.notifications.enable "--notifications"
+    ++ lib.optionals cfg.console.enable [
+      "--console"
+      "--console-lines"
+      (toString cfg.console.lines)
+      "--console-scale"
+      (toString cfg.console.scale)
+      "--console-chars"
+      (toString cfg.console.chars)
+    ]
+    ++ lib.optional (cfg.console.enable && cfg.console.belowWindows) "--console-below"
     ++ lib.optionals cfg.windows.open ["--windows-open" "--windows-open-style" cfg.windows.openStyle]
     ++ lib.optional cfg.windows.focus "--windows-focus"
     ++ lib.optional cfg.windows.fill "--windows-fill"
@@ -285,6 +302,10 @@
     ${n "notifications.scale" cfg.notifications.scale "notifications.scale"}
     ${n "notifications.show_ms" cfg.notifications.showMs "notifications.showMs"}
 
+    # A starting VM's console: lines shown, text size relative to workspace names.
+    ${n "console.lines" cfg.console.lines "console.lines"}
+    ${n "console.scale" cfg.console.scale "console.scale"}
+
     # The menu: burst strength, frames glitching in and out (0: closes at once).
     ${n "launcher.strength" cfg.launcher.strength "launcher.strength"}
     ${n "launcher.open_frames" cfg.launcher.openFrames "launcher.openFrames"}
@@ -332,6 +353,7 @@ in {
 
     (lib.mkIf (desktop && cfg.indicator.enable) {
       hydrix.microvmHost.statusCommand = derived "${say}";
+      hydrix.microvmHost.consoleCommand = lib.mkIf cfg.console.enable (derived "${consoleCmd}");
       hydrix.graphical.ui.notifications = derived (
         if cfg.notifications.enable
         then {daemon = "none";}
@@ -342,7 +364,7 @@ in {
         home.packages = lib.optional cfg.notifications.enable panel;
         systemd.user.services.hydrix-glitch = {
           Unit = {
-            Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable ", notifications"}${lib.optionalString windowsOn ", windows"}";
+            Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable ", notifications"}${lib.optionalString cfg.console.enable ", VM consoles"}${lib.optionalString windowsOn ", windows"}";
             After = ["hyprland-session.target"];
             PartOf = ["hyprland-session.target"];
           };

@@ -58,6 +58,14 @@
       # scale = lib.mkDefault 1.0;         # DEFAULT: 1.0 - text size (runtime: hydrix-glitch notify size)
     };
 
+    console = {
+      # enable = false;                    # a starting VM's console lines above the bottom title
+      # lines = lib.mkDefault 6;           # DEFAULT: 6
+      # scale = lib.mkDefault 0.3;         # DEFAULT: 0.3 - text size, relative to workspace names
+      # chars = lib.mkDefault 72;          # DEFAULT: 72 - per line, longer ones are cut
+      # belowWindows = false;              # DEFAULT: true - under windows; false: over everything
+    };
+
     windows = {
       # open = false;                      # new windows glitch as they open
       # openStyle = "window";              # DEFAULT: "border" - the border ring glitches; "window": all of it, like the menu

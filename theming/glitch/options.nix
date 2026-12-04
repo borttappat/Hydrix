@@ -139,6 +139,43 @@ in {
       };
     };
 
+    console = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.indicator.enable;
+        defaultText = lib.literalExpression "config.hydrix.glitch.indicator.enable";
+        description = ''
+          A starting VM's console, small, stacked above where the bottom title sits: shard
+          pipes the VM's journal through `hydrix-glitch console <vm>`, then its own `WAYPIPE:`
+          steps and the waypipe-connect log, from the start until the tunnel is up
+          (hydrix.microvmHost.consoleCommand), only when it runs without a terminal, like the
+          start stages. The newest line glitches in, older ones dim; the block glitches out at
+          the end. VM output is untrusted: escape sequences are dropped, only printable ASCII
+          shows.
+        '';
+      };
+      lines = lib.mkOption {
+        type = lib.types.ints.between 1 20;
+        default = 6;
+        description = "Lines the block shows (`console.lines` in glitch.conf changes it at runtime).";
+      };
+      scale = lib.mkOption {
+        type = lib.types.numbers.between 0.1 1.0;
+        default = 0.3;
+        description = "Text size, relative to workspace names (`console.scale` in glitch.conf).";
+      };
+      chars = lib.mkOption {
+        type = lib.types.ints.between 8 200;
+        default = 72;
+        description = "Characters per line; longer lines are cut. Also the block's width.";
+      };
+      belowWindows = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Draw the block under windows (the bottom layer), so it only shows where no window covers it. false: over everything, like the titles.";
+      };
+    };
+
     windows = {
       open = lib.mkOption {
         type = lib.types.bool;

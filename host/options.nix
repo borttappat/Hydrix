@@ -637,6 +637,19 @@ in {
         '';
       };
 
+      consoleCommand = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Executable `shard -s`/`-R` pipes a starting graphical VM's console into, line by line
+          on stdin (its microvm@ unit's journal), with the VM's registry key as its argument,
+          from the start until its waypipe tunnel is up (shard's waypipe steps and the
+          waypipe-connect log join as `WAYPIPE:` lines); stdin then closes. Gated like
+          statusCommand (no terminal only). Run as the user calling shard, at most 180s. The
+          lines are mostly the VM's own output: untrusted. null: none.
+        '';
+      };
+
       keepGenerations = lib.mkOption {
         type = lib.types.ints.unsigned;
         default = 10;

@@ -113,6 +113,72 @@
           timeout 2 "$STATUS_COMMAND" "$1" </dev/null >/dev/null 2>&1 || true
       }
 
+      # A starting VM's console (its microvm@ unit's journal) goes line by line to
+      # hydrix.microvmHost.consoleCommand, gated like the stages, until its waypipe tunnel is
+      # up: shard's own waypipe steps (console_note) and the waypipe-connect log
+      # (console_follow_log) join it. console_follow_stop ends the followers and closes the
+      # command's stdin; every side also ends on its own within 180s.
+      CONSOLE_COMMAND=$(jq -r '.consoleCommand // empty' /etc/hydrix/host-config.json 2>/dev/null || true)
+      CONSOLE_FD=""
+      CONSOLE_PIDS=()
+      # shellcheck disable=SC2329 # called from cmd_start/cmd_restart, dispatched by name
+      console_follow_start() {
+          local vm_name="$1" key
+          [[ -n "$CONSOLE_COMMAND" ]] && status_active || return 0
+          console_follow_stop
+          # Registry key: the glitch takes that VM's border colors.
+          key=$(jq -r --arg v "$vm_name" 'first(to_entries[] | select(.value.vmName == $v) | .key) // empty' \
+              "$VM_REGISTRY" 2>/dev/null || true)
+          key="''${key:-''${vm_name#microvm-}}"
+          exec {CONSOLE_FD}> >(timeout 180 "$CONSOLE_COMMAND" "$key" >/dev/null 2>&1)
+          timeout 180 journalctl "_SYSTEMD_UNIT=microvm@''${vm_name}.service" \
+              --follow --since "@$(date +%s)" --output cat --no-pager 1>&"$CONSOLE_FD" 2>/dev/null &
+          CONSOLE_PIDS+=("$!")
+      }
+
+      # One line of shard's own into the console. In a subshell: a write after the command
+      # has gone ends that subshell (SIGPIPE), not shard.
+      # shellcheck disable=SC2329 # called from cmd_start/cmd_restart, dispatched by name
+      console_note() {
+          [[ -n "$CONSOLE_FD" ]] || return 0
+          (printf '%s\n' "$1" 1>&"$CONSOLE_FD") 2>/dev/null || true
+      }
+
+      # A log file into the console from its start, each line prefixed.
+      # shellcheck disable=SC2329 # called from connect_waypipe_tunnel, dispatched by name
+      console_follow_log() {
+          local file="$1" prefix="$2"
+          [[ -n "$CONSOLE_FD" ]] || return 0
+          {
+              timeout 180 tail -n +1 -F "$file" 2>/dev/null | sed -u "s|^|''${prefix} |"
+          } 1>&"$CONSOLE_FD" 2>/dev/null &
+          CONSOLE_PIDS+=("$!")
+      }
+
+      # Becomes a command without the console's pipe: a process that outlives the start
+      # (waypipe-connect) would otherwise hold the pipe open, and the block would stay up
+      # until it exits. Only as a background job (`console_exec_detached cmd ... &`): it
+      # replaces the job's shell.
+      # shellcheck disable=SC2329 # called from connect_waypipe_tunnel, dispatched by name
+      console_exec_detached() {
+          [[ -z "$CONSOLE_FD" ]] || exec {CONSOLE_FD}>&-
+          exec "$@"
+      }
+
+      # shellcheck disable=SC2329 # called from cmd_start/cmd_restart, dispatched by name
+      console_follow_stop() {
+          local pid
+          for pid in "''${CONSOLE_PIDS[@]}"; do
+              pkill -P "$pid" 2>/dev/null || true
+              kill "$pid" 2>/dev/null || true
+          done
+          CONSOLE_PIDS=()
+          if [[ -n "$CONSOLE_FD" ]]; then
+              exec {CONSOLE_FD}>&-
+              CONSOLE_FD=""
+          fi
+      }
+
       # Notification category: hydrix-log (kept in the history, not shown again) once the
       # stages have shown it, otherwise hydrix-host (an ordinary host notification).
       ready_category() {
@@ -1602,25 +1668,34 @@
           local label
           label=$(vm_label "$vm_name")
           log "Starting VM waypipe service..."
+          console_note "WAYPIPE: STARTING THE VM SERVICE"
           vsock_query "$cid" "$DISPLAY_MODE_PORT" "waypipe" 3 5 >/dev/null 2>&1 || true
           log "Waiting for VM to settle..."
-          sleep 10
+          local _s
+          for _s in 10 8 6 4 2; do
+              console_note "WAYPIPE: VM SETTLING, ''${_s}S"
+              sleep 2
+          done
           pkill -f "waypipe-connect ''${vm_name}$" 2>/dev/null || true
           sleep 0.5
           log "Connecting host waypipe tunnel..."
+          console_note "WAYPIPE: CONNECTING THE HOST TUNNEL"
           local log_only=0
           if status_active; then log_only=1; fi
-          HYDRIX_NOTIFY_LOG_ONLY=$log_only setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
+          HYDRIX_NOTIFY_LOG_ONLY=$log_only console_exec_detached setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
           disown
+          console_follow_log "$logf" "WAYPIPE:"
           local _i
           for _i in $(seq 1 60); do
               sleep 0.5
               if grep -q '^Tunnel live' "$logf" 2>/dev/null; then
+                  console_note "WAYPIPE: TUNNEL LIVE"
                   vm_status "''${label} WAYPIPE ACTIVE"
                   log_success "waypipe tunnel live"
                   return 0
               fi
               if grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
+                  console_note "WAYPIPE: TUNNEL NOT READY, STILL RETRYING"
                   vm_status "''${label} WAYPIPE NOT READY"
                   log_warn "waypipe tunnel not ready in the VM (waypipe-connect keeps retrying):"
                   grep -E '^Tunnel |^  VM: ' "$logf" | tail -n 11 | sed 's/^/     /'
@@ -1628,6 +1703,7 @@
                   return 0
               fi
           done
+          console_note "WAYPIPE: TUNNEL NOT CONFIRMED AFTER 30S"
           vm_status "''${label} WAYPIPE NOT CONFIRMED"
           log_warn "waypipe tunnel not confirmed after 30s, see ''${logf}"
       }
@@ -1669,6 +1745,7 @@
           local label
           label=$(vm_label "$vm_name")
           vm_status "BOOTING ''${label} VM"
+          is_headless "$vm_name" || console_follow_start "$vm_name"
 
           sudo systemctl start "microvm@''${vm_name}.service"
 
@@ -1721,6 +1798,7 @@
           done
 
           if [[ $dm_ready -eq 0 ]]; then
+              console_follow_stop
               vm_status "''${label} VM NOT RESPONDING"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
@@ -1754,6 +1832,7 @@
               fi
           fi
 
+          console_follow_stop
           if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
@@ -1974,6 +2053,7 @@
           tier_view_sync "$vm_name" exact || return 1
 
           log "Starting service..."
+          is_headless "$vm_name" || console_follow_start "$vm_name"
           sudo systemctl start "microvm@''${vm_name}.service"
 
           # Headless VMs (router, builder) - no display forwarding
@@ -2001,6 +2081,7 @@
           done
 
           if [[ $dm_ready -eq 0 ]]; then
+              console_follow_stop
               vm_status "''${label} VM NOT RESPONDING"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
@@ -2030,6 +2111,7 @@
               fi
           fi
 
+          console_follow_stop
           if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)

@@ -351,6 +351,8 @@ in {
           keepGenerations = cfg.keepGenerations;
           # shard: VM start stages (hydrix.microvmHost.statusCommand)
           statusCommand = cfg.statusCommand;
+          # shard: a starting VM's console (hydrix.microvmHost.consoleCommand)
+          consoleCommand = cfg.consoleCommand;
         };
         mode = "0644";
       };

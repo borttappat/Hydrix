@@ -2659,6 +2659,7 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors; the clock, date, password field and Tab options burst live like the lockscreen (`hydrix.sddm.glitch`, wal colors through `theme.conf.user`) |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
 | Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
+| VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
 | Windows | `windows.*` | Windows glitch as they open (`open`: their border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
@@ -2679,6 +2680,7 @@ notifications, windows; layer namespace `hydrix-glitch-indicator`) and the comma
 hydrix-glitch on | off | toggle | status   # bursts, until the next activation
 hydrix-glitch get KEY | set KEY VALUE      # a runtime setting (glitch.conf)
 hydrix-glitch say [--top] TEXT
+hydrix-glitch console VM < LINES           # a VM's boot console, until stdin closes
 hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]
 ```
 
@@ -2908,6 +2910,17 @@ INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYP
 failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT READY`, `<LABEL> WAYPIPE NOT CONFIRMED`). Only starts without
 a terminal call it (the wofi VM menu, scripts); in a terminal shard's own output shows the stages.
 It runs as the user calling shard, at most 2s per stage, and failures are ignored.
+
+`hydrix.microvmHost.consoleCommand` (default none; `hydrix-glitch console` with
+`hydrix.glitch.console`) gets a starting graphical VM's console under the same condition: shard
+follows the VM's `microvm@` journal (`_SYSTEMD_UNIT`, read as the user) into its stdin, with the
+VM's registry key as argument, from just before the start until its waypipe tunnel is up (or
+the VM fails to answer), then closes it. shard's own waypipe steps and the `waypipe-connect` log
+join the stream as `WAYPIPE:` lines; every side stops on its own after 180s. The lines are the VM's own
+output, so `hydrix-glitch` drops escape sequences whole, keeps printable ASCII, cuts each line
+(`console.chars`), takes at most 25 lines a second, and draws them only in their own small block
+in that VM's border colors. A user who cannot read the system journal (not in `wheel`,
+`systemd-journal` or `adm`) sees nothing.
 
 Each VM keeps its newest `hydrix.microvmHost.keepGenerations` (default 10, the default
 generation included; 0 keeps all): a build that records a new one drops the oldest roots.
