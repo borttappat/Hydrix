@@ -17,6 +17,8 @@ pub const KEYS: &[&str] = &[
     "notifications.show_ms",
     "console.lines",
     "console.scale",
+    "console.max_height",
+    "console.max_width",
     "launcher.strength",
     "launcher.open_frames",
     "launcher.close_frames",

@@ -283,6 +283,18 @@
     log_vm_diag() {
       vm_cmd DIAG | tr -cd '[:print:]\n' | head -n 10 | cut -c1-200 | sed 's/^/  VM: /' >&2
     }
+    # "Tunnel live" in the log (shard waits for it) and a "connected" notification: in the
+    # history only (hydrix-log) until HYDRIX_NOTIFY_QUIET_UNTIL (epoch s), while shard's start
+    # stages are watching and will say it, shown after that. $1 "late": it came up after the
+    # cycle's confirm window had passed.
+    announce_live() {
+      local when="" category=hydrix-host
+      [[ "''${1:-}" == late ]] && when=" (late)"
+      [[ "$(date +%s)" -lt "''${HYDRIX_NOTIFY_QUIET_UNTIL:-0}" ]] && category=hydrix-log
+      echo "Tunnel live''${when}: $VM (CID $CID, port $PORT)"
+      ${pkgs.libnotify}/bin/notify-send -a waypipe -u normal --category="$category" "$LABEL connected" \
+        "waypipe tunnel live''${when}, WS''${VM_WS:-?} ready (CID $CID, port $PORT)" 2>/dev/null || true
+    }
 
     while true; do
       _cycle=$((_cycle + 1))
@@ -375,16 +387,23 @@
           echo "Tunnel lost right after going live: $VM (waypipe exited), reconnecting" >&2
           log_vm_diag
         else
-          echo "Tunnel live: $VM (CID $CID, port $PORT)"
-          # hydrix-log (history only) when shard already showed the start stages.
-          _category=hydrix-host
-          [[ "''${HYDRIX_NOTIFY_LOG_ONLY:-0}" == 1 ]] && _category=hydrix-log
-          ${pkgs.libnotify}/bin/notify-send -a waypipe -u normal --category="$_category" "$LABEL connected" \
-            "waypipe tunnel live, WS''${VM_WS:-?} ready (CID $CID, port $PORT)" 2>/dev/null || true
+          announce_live
         fi
       else
         echo "Tunnel did not confirm within 15s: $VM (last STATUS: ''${ST:-no reply})" >&2
         log_vm_diag
+        # The listener stays up, and the VM can still connect to it later (its waypipe
+        # restarts, or an app launch brings it up). Watch for that while waiting, so a late
+        # tunnel is announced too.
+        _w=0
+        while kill -0 "$WAYPIPE_PID" 2>/dev/null; do
+          if [[ "$(vm_cmd STATUS)" == "waypipe" ]]; then
+            announce_live late
+            break
+          fi
+          _w=$((_w + 1))
+          if [[ "$_w" -lt 30 ]]; then sleep 2; else sleep 5; fi
+        done
       fi
 
       # 5. Wait for waypipe to exit (VM disconnected or error).

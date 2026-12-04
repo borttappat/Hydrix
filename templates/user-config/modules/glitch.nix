@@ -63,6 +63,8 @@
       # lines = lib.mkDefault 6;           # DEFAULT: 6
       # scale = lib.mkDefault 0.3;         # DEFAULT: 0.3 - text size, relative to workspace names
       # chars = lib.mkDefault 72;          # DEFAULT: 72 - per line, longer ones are cut
+      # maxHeight = 0.15;                  # DEFAULT: null - share of the screen height, fewer lines if needed
+      # maxWidth = 0.4;                    # DEFAULT: null - share of the screen width, lines cut to fit
       # belowWindows = false;              # DEFAULT: true - under windows; false: over everything
     };
 

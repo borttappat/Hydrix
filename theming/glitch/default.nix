@@ -238,6 +238,8 @@
       (toString cfg.console.chars)
     ]
     ++ lib.optional (cfg.console.enable && cfg.console.belowWindows) "--console-below"
+    ++ lib.optionals (cfg.console.enable && cfg.console.maxHeight != null) ["--console-max-height" (toString cfg.console.maxHeight)]
+    ++ lib.optionals (cfg.console.enable && cfg.console.maxWidth != null) ["--console-max-width" (toString cfg.console.maxWidth)]
     ++ lib.optionals cfg.windows.open ["--windows-open" "--windows-open-style" cfg.windows.openStyle]
     ++ lib.optional cfg.windows.focus "--windows-focus"
     ++ lib.optional cfg.windows.fill "--windows-fill"
@@ -261,6 +263,11 @@
     ]);
 
   windowsOn = cfg.windows.open || cfg.windows.focus || cfg.windows.fill;
+
+  orZero = v:
+    if v == null
+    then 0
+    else v;
 
   # A float as written in Nix: 0.5, 1.0, not toString's 0.500000.
   fmt = v:
@@ -305,6 +312,9 @@
     # A starting VM's console: lines shown, text size relative to workspace names.
     ${n "console.lines" cfg.console.lines "console.lines"}
     ${n "console.scale" cfg.console.scale "console.scale"}
+    # Shares of the screen's height and width the block may take, 0: no limit.
+    ${n "console.max_height" (orZero cfg.console.maxHeight) "console.maxHeight"}
+    ${n "console.max_width" (orZero cfg.console.maxWidth) "console.maxWidth"}
 
     # The menu: burst strength, frames glitching in and out (0: closes at once).
     ${n "launcher.strength" cfg.launcher.strength "launcher.strength"}

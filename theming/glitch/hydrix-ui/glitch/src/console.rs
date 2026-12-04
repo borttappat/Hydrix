@@ -58,14 +58,19 @@ pub struct Settings {
     pub scale: f32,
     pub chars: usize,
     pub below: bool, // under windows (the bottom layer), not over everything
+    pub max_height: f32, // share of the screen's height the block may take, 0: no limit
+    pub max_width: f32,  // share of its width, 0: no limit
 }
 
 impl Settings {
-    /// With glitch.conf's `console.lines` and `console.scale`.
+    /// With glitch.conf's `console.lines`, `console.scale`, `console.max_height` and
+    /// `console.max_width`.
     pub fn with_local(self, l: &Local) -> Settings {
         Settings {
             lines: l.num_or("console.lines", self.lines as f32, 1.0, 20.0) as usize,
             scale: l.num_or("console.scale", self.scale, 0.1, 1.0),
+            max_height: l.num_or("console.max_height", self.max_height, 0.0, 1.0),
+            max_width: l.num_or("console.max_width", self.max_width, 0.0, 1.0),
             ..self
         }
     }
@@ -299,10 +304,16 @@ impl App {
         let room = (phys_w as f32 - 2.0 * edge) / (1.0 + 2.0 * (glitch::TEAR + glitch::SPLIT));
         let sample = "0".repeat(set.chars.max(1));
         let widest = glitch::render_text(&self.cfg.font, &sample, height, self.cfg.kerning_em, colors.text).w;
+        // max_width counts the torn bands' room too, as the block's full width.
+        let room = if set.max_width > 0.0 { room.min(phys_w as f32 * set.max_width / (1.0 + 2.0 * (glitch::TEAR + glitch::SPLIT))) } else { room };
         let inner = (widest as f32).min(room).max(1.0) as usize;
         let pad = glitch::pad_for(inner);
         let line_h = (height * (1.0 + LINE_GAP)).ceil() as usize;
-        let layout = Layout { height, inner, pad, line_h, lines: set.lines.max(1) };
+        let mut lines = set.lines.max(1);
+        if set.max_height > 0.0 {
+            lines = lines.min(((ph * set.max_height) / line_h as f32).floor().max(1.0) as usize);
+        }
+        let layout = Layout { height, inner, pad, line_h, lines };
         let (w, h) = ((inner + 2 * pad) as u32, (line_h * layout.lines) as u32);
 
         let surface = self.compositor.create_surface(&self.qh);
@@ -530,5 +541,15 @@ mod tests {
         assert_eq!(readable("Booting the kernel (entry_offset: 0x00000000029e4130).").as_deref(), Some("Booting the kernel (entry_offset: 0x00000000029e4130)."));
         assert_eq!(readable("[ OK ] Started Foo.").as_deref(), Some("[ OK ] Started Foo."));
         assert_eq!(readable("Physical KASLR using RDRAND RDTSC...").as_deref(), Some("Physical KASLR using RDRAND RDTSC..."));
+        // From a real boot: the memory map, gaps included, and terminal replies on the serial line.
+        let e820 = sanitize(b"[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000bfffefff]  System RAM", 200);
+        assert_eq!(readable(&e820), None);
+        let gap = sanitize(b"[    0.000000] BIOS-e820: [gap 0x00000000c0000000-0x00000000feffbfff]", 200);
+        assert_eq!(readable(&gap), None);
+        let replies = sanitize(b"\x1b[58;1R\x1b[58;127R\x1b[?0u[  OK  ] Finished Cleanup udev Database.", 200);
+        assert_eq!(readable(&replies).as_deref(), Some("[ OK ] Finished Cleanup udev Database."));
+        let osc = sanitize(b"\x1b]11;rgb:0505/0505/0505\x1b\\\x1b[?6c\x1b[8;58;127t[  OK  ] Started Foo.", 200);
+        assert_eq!(readable(&osc).as_deref(), Some("[ OK ] Started Foo."));
+        assert_eq!(readable(&sanitize(b"\x1b[58;1R\x1b[58;127R", 200)), None);
     }
 }

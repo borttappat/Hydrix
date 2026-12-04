@@ -132,7 +132,7 @@
           key="''${key:-''${vm_name#microvm-}}"
           exec {CONSOLE_FD}> >(timeout 180 "$CONSOLE_COMMAND" "$key" >/dev/null 2>&1)
           timeout 180 journalctl "_SYSTEMD_UNIT=microvm@''${vm_name}.service" \
-              --follow --since "@$(date +%s)" --output cat --no-pager 1>&"$CONSOLE_FD" 2>/dev/null &
+              --follow --since "@$(date +%s)" --output cat --all --no-pager 1>&"$CONSOLE_FD" 2>/dev/null &
           CONSOLE_PIDS+=("$!")
       }
 
@@ -1680,13 +1680,16 @@
           sleep 0.5
           log "Connecting host waypipe tunnel..."
           console_note "WAYPIPE: CONNECTING THE HOST TUNNEL"
-          local log_only=0
-          if status_active; then log_only=1; fi
-          HYDRIX_NOTIFY_LOG_ONLY=$log_only console_exec_detached setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
+          # waypipe-connect retries a cycle that fails (did not confirm, lost right after going
+          # live); shard watches all of them for watch_s. While it does, the stages say how it
+          # ends, so waypipe-connect keeps its own "connected" notification in the history only.
+          local watch_s=90 quiet_until=0
+          if status_active; then quiet_until=$(( $(date +%s) + watch_s + 5 )); fi
+          HYDRIX_NOTIFY_QUIET_UNTIL=$quiet_until console_exec_detached setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
           disown
           console_follow_log "$logf" "WAYPIPE:"
-          local _i
-          for _i in $(seq 1 60); do
+          local _i _retrying=0
+          for _i in $(seq 1 $((watch_s * 2))); do
               sleep 0.5
               if grep -q '^Tunnel live' "$logf" 2>/dev/null; then
                   console_note "WAYPIPE: TUNNEL LIVE"
@@ -1694,18 +1697,17 @@
                   log_success "waypipe tunnel live"
                   return 0
               fi
-              if grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
-                  console_note "WAYPIPE: TUNNEL NOT READY, STILL RETRYING"
-                  vm_status "''${label} WAYPIPE NOT READY"
-                  log_warn "waypipe tunnel not ready in the VM (waypipe-connect keeps retrying):"
+              if [[ "$_retrying" -eq 0 ]] && grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
+                  _retrying=1
+                  console_note "WAYPIPE: NOT READY YET, RETRYING"
+                  vm_status "''${label} WAYPIPE RETRYING"
+                  log_warn "waypipe tunnel not ready yet, waypipe-connect retries (watching up to ''${watch_s}s):"
                   grep -E '^Tunnel |^  VM: ' "$logf" | tail -n 11 | sed 's/^/     /'
-                  log_warn "Full log: ''${logf}"
-                  return 0
               fi
           done
-          console_note "WAYPIPE: TUNNEL NOT CONFIRMED AFTER 30S"
+          console_note "WAYPIPE: NOT LIVE AFTER ''${watch_s}S, A NOTIFICATION FOLLOWS WHEN IT CONNECTS"
           vm_status "''${label} WAYPIPE NOT CONFIRMED"
-          log_warn "waypipe tunnel not confirmed after 30s, see ''${logf}"
+          log_warn "waypipe tunnel not live after ''${watch_s}s (waypipe-connect keeps retrying), see ''${logf}"
       }
 
       cmd_start() {

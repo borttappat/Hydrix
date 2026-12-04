@@ -868,7 +868,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         notifications: false,
         notify_scale: 1.0,
         notify_show_ms: 2000,
-        console: console::Settings { enable: false, lines: 6, scale: 0.3, chars: 72, below: false },
+        console: console::Settings { enable: false, lines: 6, scale: 0.3, chars: 72, below: false, max_height: 0.0, max_width: 0.0 },
         windows: window::Settings {
             open: false,
             open_border: true,
@@ -908,6 +908,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--console-scale" => cfg.console.scale = num(val()?)?.clamp(0.1, 1.0),
             "--console-chars" => cfg.console.chars = num(val()?)?.clamp(8.0, 200.0) as usize,
             "--console-below" => cfg.console.below = true,
+            "--console-max-height" => cfg.console.max_height = num(val()?)?.clamp(0.0, 1.0),
+            "--console-max-width" => cfg.console.max_width = num(val()?)?.clamp(0.0, 1.0),
             "--glitch-out" => cfg.glitch_out = true,
             "--bursts" => {
                 cfg.bursts = match val()?.as_str() {

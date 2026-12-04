@@ -169,6 +169,26 @@ in {
         default = 72;
         description = "Characters per line; longer lines are cut. Also the block's width.";
       };
+      maxHeight = lib.mkOption {
+        type = lib.types.nullOr (lib.types.numbers.between 0.05 1.0);
+        default = null;
+        example = 0.15;
+        description = ''
+          Share of the screen's height the block may take: fewer lines than `lines` when they
+          would not fit. null: `lines` decides (the default 6 lines at scale 0.3 take about 22%).
+          `console.max_height` in glitch.conf (0: no limit).
+        '';
+      };
+      maxWidth = lib.mkOption {
+        type = lib.types.nullOr (lib.types.numbers.between 0.05 1.0);
+        default = null;
+        example = 0.4;
+        description = ''
+          Share of the screen's width the block may take: lines are cut to fit. null: `chars`
+          decides (72 characters at scale 0.3: roughly two thirds of a 16:10 screen, by font).
+          `console.max_width` in glitch.conf (0: no limit).
+        '';
+      };
       belowWindows = lib.mkOption {
         type = lib.types.bool;
         default = true;
