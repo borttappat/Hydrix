@@ -14,11 +14,11 @@ Discl **AI** mer - **AI** was used in setting this project up, do not use unless
 
 **Everything** seen here is still under development. Once I end up with a solid prototype that has been more battle-tested and ran on different hardware, I will try to make some sort of numbered release.
 
-UPDATE 1 - 10/07
-Setup with installer should now produce a working system, after testing on a different set of laptops(all Intel-based, still needs testing with AMD hardwar[testers needed]).  
+The installer produces a working system on the Intel laptops it has been tested on; AMD hardware is still untested (testers needed).
 
+Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, so in the default lockdown mode the host has no network at all: it runs the desktop, reviews and commits, while browsing, development, pentesting, nix builds and git pushes each happen in their own VM. VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs no longer share the host's `/nix/store`: each runs from a store tier and sees only its own closure.
 
-Hydrix is an options-driven NixOS framework that provides complete network isolation through VM compartmentalization. Your WiFi hardware is passed directly to a router VM via VFIO, giving you granular control over network traffic while maintaining a hardened host. Qubes will always be a better setup, and from a security and segmentation standpoint, Hydrix makes(at least as of now) sacrifices such as a shared Host -> Guest shared /nix/store. Further development is neccessary to fully find ways of approximating Qubes, but expect manually reading through all of the code of this setup and tweaking things yourself to tailor settings to your security preferences. The heavy lifting here is all done with [MicroVMs](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro. 
+Hydrix is not Qubes. There is no Xen: VMs run under KVM on a NixOS host that also runs the compositor, so the host stays the single point of trust. Expect to read through the code and tune it to your own threat model. The heavy lifting is done by [microvm.nix](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro.
 
 For full documentation see [DOCUMENTATION.md](DOCUMENTATION.md).
 
@@ -387,6 +387,35 @@ after two quick crashes. Hyprland follows the system nixpkgs;
 See [DOCUMENTATION.md § Wayland Stack](DOCUMENTATION.md#wayland-stack-hyprland).
 
 Keybindings live in `modules/hyprland.nix`.
+
+### How VM windows reach the host (waypipe)
+
+VMs have no display of their own. Each graphical VM runs a waypipe server that apps connect
+to as their Wayland compositor; it connects out over vsock to a waypipe client on the host
+(port `14600 + CID - 100`), and every VM app becomes its own native Hyprland window.
+
+```
+VM: app -> waypipe server --vsock-->  host: waypipe client -> hydrix-secctx -> Hyprland
+```
+
+- **Connecting**: `shard -s <vm>` waits for the VM's readiness gate (`PING` on vsock 14509),
+  then starts `waypipe-connect <vm>`, which opens the host listener and tells the VM to
+  connect. Both ends restart on their own if the tunnel drops. VMs already running when
+  Hyprland starts are connected by `waypipe-connect-all`.
+- **Launching**: `Super+Return` (or `hypr-ws-app <cmd>`) on a VM's workspace sends the
+  command to the VM over vsock 14508; `shard -a <vm> <cmd>` does the same from a terminal.
+- **The host decides identity and rights, never the VM**: the host client sets the window
+  title prefix (`[browsing] ...`, which routes the window to its workspace and picks its
+  border and clipboard group), accepts only that VM's CID (patched waypipe), and connects
+  through a Wayland security context (`hydrix-secctx`), so neither the VM's apps nor waypipe
+  itself get screencopy, background clipboard access, virtual input or layer-shell. The
+  client runs in a sandboxed user unit (`waypipe-client-<vm>`) with no home, no network and
+  only the compositor socket.
+- **Inside Hyprland**: the `hypr-clip-guard` plugin keeps clipboards per VM group and stops
+  VM windows from fullscreening, maximizing, focusing themselves or grabbing host keybinds.
+
+Details, services and troubleshooting:
+[DOCUMENTATION.md § waypipe VM Forwarding](DOCUMENTATION.md#waypipe-vm-forwarding).
 
 Sway, i3, and xpra have been fully removed from the framework - there is no
 `hydrix.sway.enable` or `hydrix.i3.enable` option anymore.
