@@ -238,8 +238,6 @@ in {
       vsock.cid = lib.mkDefault 201;
     };
 
-    nix.settings.auto-optimise-store = lib.mkForce false;
-
     # ===== Kernel =====
     boot.initrd.availableKernelModules = [
       "virtio_balloon"

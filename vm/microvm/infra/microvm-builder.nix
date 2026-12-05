@@ -39,6 +39,8 @@
   ownStoreView = "/var/lib/hydrix/stores/views/${vmName}/nix/store";
 in {
   imports = [
+    # Features, jobs, binary caches (the builder skips shared/core)
+    ../../../shared/nix-settings.nix
     # The host cache is unsigned now (read with ?trusted=1, see nix.settings below)
     (lib.mkRemovedOptionModule ["hydrix" "builder" "hostCachePublicKey"] ''
       The host cache is no longer signed: a tier builder reads it read-only and trusted
@@ -261,30 +263,17 @@ in {
         # can build but cannot pass options such as --option sandbox false.
         trusted-users = lib.mkDefault ["root"];
         auto-optimise-store = lib.mkDefault false; # Host manages optimization
-        max-jobs = lib.mkDefault "auto";
-        cores = lib.mkDefault 0; # Use all available
         # Every build runs sandboxed: only its declared inputs, no network
         # (except fixed-output fetches), no view of /mnt/hydrix or other builds.
         # This VM holds the host store read-write, so a build that reached root
         # here would reach the host.
         sandbox = lib.mkDefault true;
         sandbox-fallback = false;
-        # Enable flakes and nix-command
-        experimental-features = lib.mkDefault ["nix-command" "flakes"];
-        # Use substituters for faster builds
-        substituters = lib.mkDefault [
-          "https://cache.nixos.org"
-          "https://nix-community.cachix.org"
-        ];
         # Cache negative narinfo results permanently (reduces redundant DB lookups)
         narinfo-cache-negative-ttl = lib.mkDefault 0;
         # Parallel substituter downloads
         http-connections = lib.mkDefault 128;
         max-substitution-jobs = lib.mkDefault 32;
-        trusted-public-keys = lib.mkDefault [
-          "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-          "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-        ];
         # The host cache, unsigned and trusted: only host root writes it, and it reaches
         # this VM through a read-only share enforced on the host. A signature would add
         # nothing here (its key would sit next to the cache) and cost a key per machine.
@@ -755,21 +744,26 @@ in {
     # (ensures timezone and keymap match the host for interactive shell access)
 
     # ===== MOTD =====
-    users.motd = ''
+    users.motd =
+      if tierMode
+      then ''
 
-      +-------------------------------------------------+
-      |  HYDRIX BUILDER VM                              |
-      +-------------------------------------------------+
-      |  This VM builds packages for the host's store   |
-      |  Host nix-daemon is STOPPED while this runs     |
-      |                                                 |
-      |  Commands from host (via vsock):                |
-      |    builder build <flake>  - Build a flake       |
-      |    builder status         - Check status        |
-      |    builder stop           - Stop builder VM     |
-      +-------------------------------------------------+
+        HYDRIX BUILDER: ${lib.toUpper tier} TIER
+        Builds the ${tier} store tier (/var/lib/hydrix/stores/${tier} on the host, /mnt/store
+        here) for the VMs on it. The host store stays read-only to it; the host keeps running.
 
-    '';
+        From the host:  shard -b <${tier} VM>   shard -g gc   shard -S ${lib.removePrefix "microvm-" vmName}
+
+      ''
+      else ''
+
+        HYDRIX BUILDER
+        Builds and fetches into the host's /nix/store (read-write). The host nix-daemon is
+        stopped while it runs.
+
+        From the host:  shard builder build|fetch|switch|update|status|stop
+
+      '';
 
     # ===== Startup Banner =====
     systemd.services.builder-banner = {
