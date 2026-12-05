@@ -5049,12 +5049,12 @@ A persistent `WAYLAND_DISPLAY` in the systemd user environment after the composi
 new-profile myprofile
 ```
 
-The script scans existing profiles for the next free CID (starts at 107), prompts for any values it can't auto-derive, copies `templates/profiles/_template/`, substitutes `__PLACEHOLDER__` values, and runs `git add`. Profile VMs are **auto-discovered** by the flake, no manual wiring in `flake.nix` required.
+The script scans existing profiles for the next free CID (starts at 107), prompts for any values it can't auto-derive, copies `templates/profiles/_template/`, substitutes `__PLACEHOLDER__` values, and runs `git add`. Profile VMs are **auto-discovered** by the flake and enabled on the host (`hydrix.microvmHost.knownVms`), no manual wiring in `flake.nix` or the machine config required. It then offers the host `rebuild` (bridge, registry), one `shard -b router files <name>` (files left out with `filesAccess = false`) and a restart of router and files.
 
 **After scaffolding, complete integration manually:**
 
 1. Declare in `machines/<serial>.nix` (optional, only for non-default settings): `hydrix.microvmHost.byName.myprofile = { autostart = false; };`
-2. Customise `profiles/myprofile/default.nix` ,colorscheme, RAM/vCPUs, packages
+2. Customise `profiles/myprofile/default.nix`: colorscheme, RAM/vCPUs, packages
 3. Add VPN if needed: `"myprofile"` in `hydrix.router.vpn.mullvad.networks`, its conf as key `myprofile` in `secrets/mullvad.yaml`
 4. Rebuild in order (router and files VM have TAPs baked into their QEMU runner):
 ```bash
