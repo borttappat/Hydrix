@@ -11,7 +11,7 @@ let
     zsh = pkgs.zsh;
   }.${cfg.shell};
 in {
-  config = lib.mkIf (cfg.vmType == "host") {
+  config = lib.mkIf (cfg.isHost) {
     # Set mainUser for virt.nix (adds virtualization groups)
     virtualisation.mainUser = cfg.username;
 

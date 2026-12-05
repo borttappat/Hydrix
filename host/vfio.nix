@@ -8,7 +8,7 @@ let
   vfioCfg = cfg.hardware.vfio;
   platform = cfg.hardware.platform;
 in {
-  config = lib.mkIf (cfg.vmType == "host" && vfioCfg.enable) {
+  config = lib.mkIf (cfg.isHost && vfioCfg.enable) {
     # IOMMU kernel parameters
     boot.kernelParams = [
       # Platform-specific IOMMU

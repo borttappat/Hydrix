@@ -19,7 +19,7 @@
 }: let
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
     # vi key bindings on (framework default)
@@ -169,7 +169,7 @@ in {
             ai = "aichat -H --save-session -s";
             nf = "nix search nixpkgs";
           }
-          // lib.optionalAttrs (!isVM) {
+          // lib.optionalAttrs isHost {
             suspend = "systemctl suspend";
             x = "startx";
             w = "hyprland-launch";
@@ -250,7 +250,7 @@ in {
               end
             '';
           }
-          // lib.optionalAttrs (!isVM) {
+          // lib.optionalAttrs isHost {
             # Start X session
             x = "startx";
             # Start Hyprland

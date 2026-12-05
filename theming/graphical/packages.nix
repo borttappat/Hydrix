@@ -16,7 +16,7 @@
 }: let
   cfg = config.hydrix.graphical;
   username = config.hydrix.username;
-  isHost = config.hydrix.vmType == null || config.hydrix.vmType == "host";
+  isHost = config.hydrix.isHost;
 in {
   config = lib.mkIf cfg.enable {
     # Fonts (populated by hydrix.graphical.font.packages option)

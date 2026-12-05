@@ -52,7 +52,7 @@
     else vmColorscheme;
 
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
 
   # Check for pre-converted base16 YAML
   base16YamlPath = ../colorschemes/base16/${colorscheme}.yaml;
@@ -104,7 +104,7 @@ in {
         then builtins.dirOf pywalJsonPath + "/${wallpaperField}"
         else null;
       wallpaperFromScheme =
-        if !isVM && wallpaperCandidate != null && builtins.pathExists wallpaperCandidate
+        if isHost && wallpaperCandidate != null && builtins.pathExists wallpaperCandidate
         then wallpaperCandidate
         else null;
     in

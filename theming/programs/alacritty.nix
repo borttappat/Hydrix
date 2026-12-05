@@ -31,7 +31,7 @@ let
 
   # User-configurable cursor + selection options
   alCfg = config.hydrix.graphical.alacritty;
-  isVM = config.hydrix.vmType != null && config.hydrix.vmType != "host";
+  isHost = config.hydrix.isHost;
 
   # VM Colors support
   vmColorsEnabled = config.hydrix.vmColors.enable;
@@ -212,7 +212,7 @@ in {
           # and maps a blank surface to take focus, one that VM rules keep from closing.
           # Alacritty pastes through its own focused window instead. Vi mode keeps its
           # Ctrl+V block selection.
-          ++ lib.optional (isVM && alCfg.vmCtrlVPaste)
+          ++ lib.optional (!isHost && alCfg.vmCtrlVPaste)
             { action = "Paste"; key = "V"; mods = "Control"; mode = "~Vi"; };
 
           # Window

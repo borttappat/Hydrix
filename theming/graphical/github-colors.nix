@@ -22,7 +22,7 @@ let
   cfg = config.hydrix.graphical;
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
   jq = "${pkgs.jq}/bin/jq";
 
   # Export wal colors to GitHub Pages CSS
@@ -112,7 +112,7 @@ let
   '';
 
 in {
-  config = lib.mkIf (cfg.enable && !isVM) {
+  config = lib.mkIf (cfg.enable && isHost) {
     # Only install on host (not in VMs - they don't need GitHub site access)
     environment.systemPackages = [
       exportGithubColorsScript

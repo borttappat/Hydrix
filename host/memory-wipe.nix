@@ -47,7 +47,7 @@ in {
   options.hydrix.memoryWipe = {
     enable = lib.mkOption {
       type = lib.types.bool;
-      default = config.hydrix.vmType == "host";
+      default = config.hydrix.isHost;
       description = ''
         Zero memory as the kernel frees it (init_on_free=1) and overwrite free memory at
         the end of shutdown and reboot. The wipe makes power-off slower, roughly in

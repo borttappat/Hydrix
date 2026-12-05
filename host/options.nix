@@ -959,7 +959,7 @@ in {
 
     # Boot loader defaults for non-disko installs (GRUB, matching stable behavior)
     # Disko installs set their own boot.loader in host/disko.nix
-    (lib.mkIf (cfg.vmType == "host" && !cfg.disko.enable) {
+    (lib.mkIf (cfg.isHost && !cfg.disko.enable) {
       boot.loader = lib.mkDefault {
         grub = {
           enable = true;

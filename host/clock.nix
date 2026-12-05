@@ -137,7 +137,7 @@ in {
   options.hydrix.clock = {
     floor.enable = lib.mkOption {
       type = lib.types.bool;
-      default = config.hydrix.vmType == "host";
+      default = config.hydrix.isHost;
       description = ''
         Keep the host clock from going back past the last known time when an RTC driver
         that loads late resets it, as after a dead CMOS battery: the newest of timesyncd's
@@ -148,7 +148,7 @@ in {
 
     fromRouter.enable = lib.mkOption {
       type = lib.types.bool;
-      default = config.hydrix.vmType == "host" && config.hydrix.router.type == "microvm";
+      default = config.hydrix.isHost && config.hydrix.router.type == "microvm";
       description = ''
         Set the host clock from the router VM's NTP-synchronized time every few minutes
         (router-stats-server TIME, vsock 14506), so it is right in lockdown mode too.

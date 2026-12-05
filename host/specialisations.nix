@@ -40,7 +40,7 @@ let
   # boot.loader.grub.configurationName has no charset restriction.
   tagSegment = lib.optionalString (buildTag != "") " (${buildTag})";
 in {
-  config = lib.mkIf (cfg.vmType == "host" && cfg.router.type != "none") {
+  config = lib.mkIf (cfg.isHost && cfg.router.type != "none") {
 
     # =========================================================================
     # BASE = LOCKDOWN (default boot mode)

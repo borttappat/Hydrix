@@ -308,7 +308,7 @@ in {
     '';
   };
 
-  config = lib.mkIf (config.hydrix.vmType == "host") (lib.mkMerge [
+  config = lib.mkIf (config.hydrix.isHost) (lib.mkMerge [
     {environment.systemPackages = [usbCli];}
 
     (lib.mkIf (staticDevices != []) {

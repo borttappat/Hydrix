@@ -112,7 +112,7 @@
 #   avoids the "option does not exist" error at evaluation time.
 #
 # Infinite recursion: the plain `if` guard must NOT reference config.*
-#   values (like isVM), only options-level checks. Config values inside
+#   values (like isHost), only options-level checks. Config values inside
 #   are wrapped in mkIf for proper lazy evaluation.
 #
 {
@@ -125,8 +125,7 @@
   cfg = config.hydrix.vmThemeSync;
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "" && vmType != "host";
-  isHost = !isVM;
+  isHost = config.hydrix.isHost;
   hasMicrovmShares = (options ? microvm) && (options.microvm ? shares);
   # Same plain-`if` guard as hasMicrovmShares above (not mkIf) for the same
   # reason: mkIf false does not prevent "option does not exist" errors.
@@ -385,7 +384,7 @@ in {
     (
       if hasMicrovmShares
       then {
-        microvm.shares = lib.mkIf (isVM && cfg.useHostWal) [
+        microvm.shares = lib.mkIf (!isHost && cfg.useHostWal) [
           {
             tag = "wal-cache";
             source = "/home/${username}/.cache/wal";
@@ -398,7 +397,7 @@ in {
       else {}
     )
 
-    (lib.mkIf (isVM && cfg.useHostWal) {
+    (lib.mkIf (!isHost && cfg.useHostWal) {
       # 6. Copy host wal cache into VM's own local directory
       # The VM has an isolated ~/.cache/wal — writes from restore-colorscheme,
       # wal-sync, pywal, etc. stay inside the VM and never reach the host.
@@ -651,7 +650,7 @@ in {
     (
       if hasStylix
       then {
-        stylix.targets.fish.enable = lib.mkIf (isVM && cfg.useHostWal && !config.hydrix.graphical.stylix.exclusive) (lib.mkForce false);
+        stylix.targets.fish.enable = lib.mkIf (!isHost && cfg.useHostWal && !config.hydrix.graphical.stylix.exclusive) (lib.mkForce false);
       }
       else {}
     )
@@ -659,7 +658,7 @@ in {
     # =========================================================================
     # VM-SIDE: useHostWal = false (keep existing behavior)
     # =========================================================================
-    (lib.mkIf (isVM && !cfg.useHostWal) {
+    (lib.mkIf (!isHost && !cfg.useHostWal) {
       # No virtiofs share, no symlink
       # Existing init-wal-cache handles wal generation from /etc/hydrix-colorscheme.json
       # Disable the old vsock BG-hex handler too (module handles its own colors)

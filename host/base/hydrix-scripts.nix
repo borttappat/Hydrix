@@ -177,7 +177,7 @@
     exec ${pkgs.glow}/bin/glow -p -- ${hydrixInfoDoc}
   '';
 in {
-  config = lib.mkIf (config.hydrix.vmType == "host" || config.hydrix.vmType == null) {
+  config = lib.mkIf (config.hydrix.isHost) {
     environment.systemPackages =
       scriptPackages
       ++ [

@@ -20,9 +20,9 @@
 
   # Detect if we're in a VM (for keybinding differences)
   # "host" is not a VM, it's the physical machine
-  isVM = config.hydrix.vmType != null && config.hydrix.vmType != "host";
+  isHost = config.hydrix.isHost;
   modKey =
-    if isVM
+    if !isHost
     then "Mod1"
     else "Mod4";
 in {
@@ -47,7 +47,7 @@ in {
           # Make variables available to program modules
           home.sessionVariables = {
             HYDRIX_IS_VM =
-              if isVM
+              if !isHost
               then "1"
               else "0";
             HYDRIX_MOD_KEY = modKey;

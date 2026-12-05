@@ -57,7 +57,7 @@ let
   };
 
 in {
-  config = lib.mkIf (cfg.vmType == "host" && diskoCfg.enable) {
+  config = lib.mkIf (cfg.isHost && diskoCfg.enable) {
     disko.devices = lib.mkMerge [
       # =========================================================================
       # FULL DISK PLAIN (no encryption)

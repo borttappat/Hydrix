@@ -46,10 +46,10 @@
     else ownColorscheme;
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
   # Shell test for "running on the host", fixed at build time (VMs have no host config share).
   onHost =
-    if isVM
+    if !isHost
     then "false"
     else "true";
   jq = "${pkgs.jq}/bin/jq";
@@ -189,7 +189,7 @@
         fi
     fi
 
-    ${lib.optionalString (!isVM) ''
+    ${lib.optionalString isHost ''
       # === Boot theme (GRUB/Plymouth, theming/boot/runtime-colors.nix) ===
       # A root path unit watches this file and re-renders from the wal cache.
       mkdir -p "$HOME/.cache/hydrix"
@@ -325,7 +325,7 @@
     # Refresh all color-aware apps
     ${refreshColorsScript}/bin/refresh-colors
 
-    ${lib.optionalString (!isVM) ''
+    ${lib.optionalString isHost ''
       # Restore the wallpaper declared by the colorscheme itself (colocated
       # image, "wallpaper" field resolved relative to the JSON's own directory)
       WALLPAPER_FIELD=$(${jq} -r '.wallpaper // empty' "$SCHEME_JSON_USED" 2>/dev/null || true)
@@ -595,7 +595,7 @@
         # Save scheme name for change detection on next boot
         echo "$SCHEME_NAME" > "$SCHEME_MARKER"
 
-        ${lib.optionalString (!isVM) ''
+        ${lib.optionalString isHost ''
       # Refresh all color-aware apps with the new wal cache
       # (wallpaper itself is never touched here -- see restore-colorscheme
       # and the restore-wallpaper systemd unit for the only places that do)
@@ -887,7 +887,7 @@ in {
         pomoScript
         writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
       ]
-      ++ lib.optionals (!isVM) [
+      ++ lib.optionals isHost [
         pushColorsToVmsScript # Push colors to VMs via vsock (instant sync)
         pkgs.socat # For vsock communication with VMs
       ];
@@ -900,7 +900,7 @@ in {
           {
             Description = "Initialize pywal cache from colorscheme";
           }
-          // lib.optionalAttrs (!isVM) {
+          // lib.optionalAttrs isHost {
             # Host: wait for graphical session
             After = ["graphical-session-pre.target"];
             PartOf = ["graphical-session.target"];
@@ -917,7 +917,7 @@ in {
           # VMs: run on default.target (graphical-session never activates in microVMs)
           # Host: run on graphical-session.target as before
           WantedBy =
-            if isVM
+            if !isHost
             then ["default.target"]
             else ["graphical-session.target"];
         };
@@ -928,7 +928,7 @@ in {
       # declared colorscheme's wallpaper" — the ConditionPathExists guard makes
       # this a permanent no-op after the first successful run, independent of
       # how often the unit itself gets restarted by home-manager.
-      systemd.user.services.restore-wallpaper = lib.mkIf (!isVM) {
+      systemd.user.services.restore-wallpaper = lib.mkIf isHost {
         Unit = {
           Description = "One-time wallpaper restore on first login";
           ConditionPathExists = "!%h/.cache/hydrix/wallpaper-initialized";
@@ -952,13 +952,13 @@ in {
 
       # VM: watch wal colors and update Firefox via pywalfox in the user session.
       # Runs in proper user context (full env) — the sudo'd vsock handler lacks it.
-      systemd.user.paths.pywalfox-update = lib.mkIf isVM {
+      systemd.user.paths.pywalfox-update = lib.mkIf (!isHost) {
         Unit.Description = "Watch wal colors for pywalfox";
         Path.PathChanged = "%h/.cache/wal/colors.json";
         Install.WantedBy = ["default.target"];
       };
 
-      systemd.user.services.pywalfox-update = lib.mkIf isVM {
+      systemd.user.services.pywalfox-update = lib.mkIf (!isHost) {
         Unit.Description = "Update Firefox colors via pywalfox";
         Service = {
           Type = "oneshot";

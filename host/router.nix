@@ -9,7 +9,7 @@ let
   netCfg = cfg.networking;
   vfioCfg = cfg.hardware.vfio;
 in {
-  config = lib.mkIf (cfg.vmType == "host" && routerCfg.type == "microvm") {
+  config = lib.mkIf (cfg.isHost && routerCfg.type == "microvm") {
     # MicroVM router is handled by microvmHost module
     # Just ensure it's enabled when router.type == "microvm"
     hydrix.microvmHost.vms."${cfg.microvmHost.vmNames.router}" = {

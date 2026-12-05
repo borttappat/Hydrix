@@ -14,7 +14,7 @@
 }: let
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
   fishCfg = config.hydrix.graphical.fish;
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
@@ -40,7 +40,7 @@ in {
           # Disable greeting
           set -g fish_greeting
 
-          ${lib.optionalString (!isVM) ''
+          ${lib.optionalString isHost ''
             # Apply pywal colors to terminal (host only)
             # VMs use alacritty's live_config_reload via colors-runtime.toml instead
             if test -f ~/.cache/wal/sequences
@@ -81,7 +81,7 @@ in {
             bind -M insert \cr fzf-history-widget
             bind -M default \cr fzf-history-widget
 
-            ${lib.optionalString (!isVM) ''
+            ${lib.optionalString isHost ''
               # Lockdown-aware git wrapper: routes push/pull/fetch through gitsync VM
               function git --wraps git
                 if contains -- $argv[1] push pull fetch
@@ -119,7 +119,7 @@ in {
             # Used by double-Escape bind in user config
             sudo_last_command = "commandline -r \"sudo $history[1]\"";
           }
-          // lib.optionalAttrs (!isVM) {
+          // lib.optionalAttrs isHost {
             # Router console shortcut (host-only infrastructure)
             rc = ''
               set _router_vm (jq -r '.routerVmName // "microvm-router"' /etc/hydrix/host-config.json 2>/dev/null; or echo "microvm-router")

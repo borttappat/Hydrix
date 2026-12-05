@@ -20,7 +20,7 @@
 }: let
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
-  isVM = vmType != null && vmType != "host";
+  isHost = config.hydrix.isHost;
   colorschemeInheritance = config.hydrix.colorschemeInheritance or "dynamic";
   jq = "${pkgs.jq}/bin/jq";
 
@@ -182,7 +182,7 @@
     refresh-colors 2>/dev/null || true
   '';
 in {
-  config = lib.mkIf isVM {
+  config = lib.mkIf (!isHost) {
     environment.systemPackages = [
       refreshColorsScript
       setColorschemeModeScript

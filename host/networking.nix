@@ -34,7 +34,7 @@ let
   };
 
 in {
-  config = lib.mkIf (cfg.vmType == "host" && cfg.router.type != "none") {
+  config = lib.mkIf (cfg.isHost && cfg.router.type != "none") {
     # Disable NetworkManager - router VM handles networking
     networking.networkmanager.enable = lib.mkForce false;
     networking.useDHCP = lib.mkForce false;

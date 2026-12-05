@@ -121,6 +121,16 @@ in {
       description = "System type: host or VM profile type (e.g. browsing, pentest, dev, or any user-defined profile name)";
     };
 
+    isHost = lib.mkOption {
+      type = lib.types.bool;
+      readOnly = true;
+      default = config.hydrix.vmType == "host";
+      description = ''
+        True on the host (vmType "host", set by mkHost), false in every VM. Profile VMs carry
+        their profile name in vmType; infra VMs leave it null.
+      '';
+    };
+
     # =========================================================================
     # TOR HARDENING
     # =========================================================================

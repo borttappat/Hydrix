@@ -303,7 +303,7 @@
 
   # On hosts, Firefox is only included when hostEnable is true.
   # VMs always get Firefox when graphical is enabled.
-  isHost = vmType == "host" || vmType == null;
+  isHost = config.hydrix.isHost;
   firefoxEnabled =
     config.hydrix.graphical.enable
     && (!isHost || ffCfg.hostEnable);

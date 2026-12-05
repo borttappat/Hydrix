@@ -82,7 +82,7 @@
   shouldActivate =
     (config.hydrix.hyprland.enable or false)
     && (config.hydrix.graphical.enable or false);
-  isVM = (config.hydrix.vmType or null) != null && (config.hydrix.vmType or null) != "host";
+  isHost = config.hydrix.isHost;
 
   # ── Scripts ───────────────────────────────────────────────────────────────
   # Use pkgs.writeShellScript → clean nix store paths in JSON, no inline escaping.
@@ -1589,7 +1589,7 @@ in {
 
       # VM metrics poller: polls current workspace VM and writes /tmp/hydrix-metrics-current
       # so that all VM bottom-bar modules (vm-cpu, vm-ram, rproc-bottom, etc.) have data.
-      systemd.user.services.hydrix-vm-poller = lib.mkIf (!isVM) {
+      systemd.user.services.hydrix-vm-poller = lib.mkIf isHost {
         Unit = {
           Description = "Hydrix VM metrics poller";
           After = ["graphical-session.target"];

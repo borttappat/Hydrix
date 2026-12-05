@@ -8,7 +8,7 @@
 # - waypipe for seamless app forwarding to host
 # - Full graphical stack (Stylix theming, HM programs, fonts, colors)
 #
-# The graphical modules handle VM vs host differences internally via isVM checks
+# The graphical modules handle VM vs host differences internally via hydrix.isHost
 # (mod key adjusted, xsession adapted for VMs).
 # Graphical is enabled by default (opt-out with hydrix.graphical.enable = false).
 #
@@ -70,7 +70,7 @@ in {
     ../../../shared/core
 
     # Graphical stack (Stylix theming, HM programs, fonts, colors)
-    # Sub-modules handle VM differences internally (isVM checks)
+    # Sub-modules handle VM differences internally (hydrix.isHost)
     ../../../theming/graphical
 
     # waypipe display mode handler (vsock:14509)
