@@ -22,8 +22,8 @@ in {
     ./vault-agent.nix
     # Git VM: push/pull hydrix.repos entries for the host (opt-in, infra/gitsync)
     ./gitsync-agent.nix
-    # Tier store (storeSource other than /nix/store, storeTier in meta.nix)
-    ../store-tier.nix
+    # The store share (a tier store with storeTier in meta.nix)
+    ../store.nix
   ];
 
   config = {
@@ -66,15 +66,6 @@ in {
       ];
 
       shares = [
-        {
-          tag = "nix-store";
-          source = config.hydrix.microvm.storeSource;
-          mountPoint = "/nix/.ro-store";
-          proto = "virtiofs";
-          # Host-enforced (virtiofsd --readonly): the guest's own ro mount
-          # can be remounted rw by guest root.
-          readOnly = true;
-        }
         # Host secrets directory - always mounted; host pre-creates for all enabled VMs.
         # Empty when no secrets are provisioned (vms.<name>.secrets = [] in machine config).
         {
@@ -96,7 +87,7 @@ in {
       ];
 
       # No writableStoreOverlay is set - /nix/store stays read-only in these VMs (on a
-      # store tier, store-tier.nix adds one with its upper on the tmpfs root).
+      # store tier, store.nix adds one with its upper on the tmpfs root).
       # Ephemeral by default: any state a VM needs to survive restarts must come
       # from an explicit volume or virtiofs share declared in its own default.nix.
       volumes = [];

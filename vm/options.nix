@@ -69,7 +69,7 @@ in {
         Host directory shared read-only as the VM's store (with shareStore). Any other value
         than /nix/store is a tier store written by a tier builder (hydrix.builder.storeTier):
         the VM's system is built there, and the runner the host builds no longer references
-        it, so the VM's closure never enters the host store (vm/microvm/store-tier.nix).
+        it, so the VM's closure never enters the host store (vm/microvm/store.nix).
       '';
     };
 

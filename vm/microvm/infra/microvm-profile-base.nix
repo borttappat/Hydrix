@@ -60,8 +60,8 @@ in {
     ../docker.nix
     # Writable store layer: a cache until purge, or wiped each boot (persistence.storeCache)
     ../store-cache.nix
-    # Tier store (storeSource other than /nix/store): overlay lower, tierSystem, tierHost
-    ../store-tier.nix
+    # The store share (host or tier store): overlay lower, tierSystem, tierHost
+    ../store.nix
     # Base system modules
     ../../common/users-vm.nix
     ../../../host/base/networking.nix
@@ -235,20 +235,6 @@ in {
             proto = "9p";
             readOnly = true;
           }
-        ]
-        ++ lib.optionals config.hydrix.microvm.shareStore [
-          # Share host /nix/store via virtiofs (read-only base)
-          # Mounted at .ro-store, then overlaid at /nix/store for writes
-          {
-            tag = "nix-store";
-            source = config.hydrix.microvm.storeSource;
-            mountPoint = "/nix/.ro-store";
-            proto = "virtiofs";
-            readOnly = true;
-            cache = config.hydrix.microvm.storeCache;
-          }
-        ]
-        ++ [
           # Host secrets directory, always mounted; host pre-creates for all enabled VMs.
           # Empty when no secrets are provisioned (vms.<name>.secrets = [] in machine config).
           # VM-side provisioning service checks for file existence before copying.

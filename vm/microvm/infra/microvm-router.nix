@@ -324,8 +324,8 @@ in {
     ./vm-switch.nix
     # Serial console follows the attached terminal's size
     ../../common/serial-console.nix
-    # Tier store (storeSource other than /nix/store)
-    ../store-tier.nix
+    # The store share (host or tier store)
+    ../store.nix
   ];
 
   config = {
@@ -385,8 +385,6 @@ in {
       balloon = true;
       deflateOnOOM = true;
 
-      # No store disk - we'll use virtiofs like other microvms
-      storeDiskType = "squashfs";
       writableStoreOverlay = "/nix/.rw-store";
 
       # Headless - no graphics
@@ -429,24 +427,9 @@ in {
 
       # Limit virtiofsd threads: default spawns nproc threads per share, wasteful when idle
       virtiofsd.threadPoolSize = 1;
-      # Use auto cache mode (matches microvm-profile-base.nix): /nix/store files
-      # have stable mtimes so they stay cached indefinitely once faulted in -
-      # without this, poller-forked binaries (iw, grep, wg, jq...) re-validate
-      # with the host virtiofsd on every exec instead of hitting guest cache.
-      virtiofsd.extraArgs = ["--cache" "auto"];
 
       # ===== Shared Filesystems =====
       shares = [
-        # Share host /nix/store via virtiofs
-        {
-          tag = "nix-store";
-          source = config.hydrix.microvm.storeSource;
-          mountPoint = "/nix/.ro-store";
-          proto = "virtiofs";
-          # Host-enforced (virtiofsd --readonly): the guest's own ro mount
-          # can be remounted rw by guest root.
-          readOnly = true;
-        }
         # VM config directory - used by vm-switch to receive .switch-reg nix DB dump.
         # Created by `shard build` at /var/lib/microvms/<name>/config on the host.
         {

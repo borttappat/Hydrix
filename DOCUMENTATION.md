@@ -4353,7 +4353,7 @@ cache. A tier VM cannot be coupled to the host build (an assertion), and a fresh
 `hydrix-firstboot-vms` leaves tier VMs out: build them with `shard -b` once their tier
 builder is built.
 
-Infra VMs on a tier have no writable store layer of their own; `vm/microvm/store-tier.nix`
+Infra VMs on a tier have no writable store layer of their own; `vm/microvm/store.nix`
 gives them an overlay with its upper on the tmpfs root (microvm.nix mounts a store share that
 is not `/nix/store` only through an overlay), so nothing persists. A VM moved to a tier keeps
 booting its last host-store build until its first `shard -b` (`shard -s` says so).

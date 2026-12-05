@@ -159,6 +159,8 @@ in {
     (modulesPath + "/profiles/qemu-guest.nix")
     # Serial console follows the attached terminal's size
     ../../common/serial-console.nix
+    # The store share; router-stable stays on the host store (storeSource default)
+    ../store.nix
   ];
 
   config = {
@@ -184,7 +186,6 @@ in {
       balloon = true;
       deflateOnOOM = true;
 
-      storeDiskType = "squashfs";
       writableStoreOverlay = "/nix/.rw-store";
       graphics.enable = false;
 
@@ -221,15 +222,6 @@ in {
         ++ routerNics.qemuArgs tapBridgeScript nics;
 
       shares = [
-        {
-          tag = "nix-store";
-          source = "/nix/store";
-          mountPoint = "/nix/.ro-store";
-          proto = "virtiofs";
-          # Host-enforced (virtiofsd --readonly): the guest's own ro mount
-          # can be remounted rw by guest root.
-          readOnly = true;
-        }
         {
           tag = "router-config";
           source = "/var/lib/microvms/${vmName}/config";
