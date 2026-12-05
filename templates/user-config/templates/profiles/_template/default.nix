@@ -9,7 +9,7 @@
 let meta = import ./meta.nix; in
 {
   imports = [
-    # Core VM packages (editors, shell, utils) — shared across all VMs
+    # Core VM packages (editors, shell, utils), shared across all VMs
     ../../modules/vm-packages.nix
     # Guest kernel hardening on the stock kernel (sysctls, boot parameters, module lock)
     ../../modules/vm-hardening.nix
@@ -68,9 +68,10 @@ let meta = import ./meta.nix; in
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
-      enable = true;
-      homeSize = 10240;  # 10GB — adjust as needed
+      enable = true;     # false: ephemeral, a fresh home each boot (comms, lurking)
+      homeSize = 10240;  # 10GB, adjust as needed
     };
+    # docker.enable = true; # data on its own volume, or inside the encrypted home
   };
   hydrix.networking.vmSubnet = meta.subnet;
 
@@ -89,7 +90,7 @@ let meta = import ./meta.nix; in
   #   vpn-assign __NAME__ blocked  # kill switch
 
   # =========================================================================
-  # EXTRA PACKAGES (optional — prefer packages.nix for larger sets)
+  # EXTRA PACKAGES (optional, prefer packages.nix for larger sets)
   # =========================================================================
 
   # environment.systemPackages = with pkgs; [

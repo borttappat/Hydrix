@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# new-profile — scaffold a new Hydrix VM profile
+# new-profile: scaffold a new Hydrix VM profile
 #
 # Usage: new-profile [<name>]
 #
 # Copies ~/hydrix-config/templates/profiles/_template/ into
-# profiles/<name>/, substitutes all placeholders, stages with git add,
-# and optionally triggers rebuild.
+# profiles/<name>/, substitutes all placeholders and stages it with git add.
+# The VM is enabled on its own (hydrix.microvmHost.knownVms); it then offers
+# the host rebuild (bridge, registry) and one build of router, files and the VM.
 #
 # CID / subnet / workspace convention: all three use the same number.
 # Reserved CIDs are auto-discovered from /etc/hydrix/vm-registry.json (infra VMs).
@@ -42,7 +43,7 @@ if [[ -z "$PROFILE_NAME" ]]; then
 fi
 
 if [[ ! "$PROFILE_NAME" =~ ^[a-z][a-z0-9-]*$ ]]; then
-    err "Invalid name '$PROFILE_NAME' — use lowercase letters, digits, hyphens; must start with a letter."
+    err "Invalid name '$PROFILE_NAME': use lowercase letters, digits, hyphens; must start with a letter."
     exit 1
 fi
 
@@ -71,7 +72,7 @@ if [[ -f "$VM_REGISTRY" ]]; then
     mapfile -t USED_OCTETS < <(jq -r '.[].subnet // empty' "$VM_REGISTRY" 2>/dev/null | cut -d. -f3 | sort -un)
 else
     # Fallback for pre-activation / fresh installs
-    RESERVED_CIDS=(200 209 210 211 212 213 214)
+    RESERVED_CIDS=(200 201 209 210 211 212 213 214 216 217)
     USED_OCTETS=()
 fi
 declare -a USED_CIDS=() USED_WORKSPACES=()
@@ -262,18 +263,18 @@ INFRA=(router)
 printf "Rebuild host now? Y/n: "
 read -r do_rebuild
 if [[ ! "${do_rebuild:-Y}" =~ ^[Yy]$ ]]; then
-    info "Skipping. When ready: rebuild, shard -b ${INFRA[*]}, shard -R ${INFRA[*]}, shard -b ${PROFILE_NAME}"
+    info "Skipping. When ready: rebuild, shard -b ${INFRA[*]} ${PROFILE_NAME}, shard -R ${INFRA[*]}"
     exit 0
 fi
 rebuild || exit 1
 
-printf "Build %s now (shard -b)? Y/n: " "${INFRA[*]}"
-read -r do_infra
-if [[ ! "${do_infra:-Y}" =~ ^[Yy]$ ]]; then
-    info "Skipping. When ready: shard -b ${INFRA[*]}, shard -R ${INFRA[*]}, shard -b ${PROFILE_NAME}"
+printf "Build %s now (shard -b)? Y/n: " "${INFRA[*]} ${PROFILE_NAME}"
+read -r do_build
+if [[ ! "${do_build:-Y}" =~ ^[Yy]$ ]]; then
+    info "Skipping. When ready: shard -b ${INFRA[*]} ${PROFILE_NAME}, shard -R ${INFRA[*]}"
     exit 0
 fi
-shard -b "${INFRA[@]}" || exit 1
+shard -b "${INFRA[@]}" "$PROFILE_NAME" || exit 1
 
 printf "Restart %s now? Networking drops briefly for every VM. y/N: " "${INFRA[*]}"
 read -r do_restart
@@ -282,4 +283,4 @@ if [[ "${do_restart:-N}" =~ ^[Yy]$ ]]; then
 else
     info "Restart when convenient: shard -R ${INFRA[*]}"
 fi
-info "Build the VM: shard -b ${PROFILE_NAME}"
+info "Start the VM: shard -s ${PROFILE_NAME}"

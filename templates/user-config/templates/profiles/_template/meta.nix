@@ -1,14 +1,14 @@
-# __NAME_CAP__ VM identity — read by flake.nix at eval time
+# __NAME_CAP__ VM identity: read by flake.nix at eval time
 # All values here flow into vmRegistry → /etc/hydrix/vm-registry.json
 #
 # Convention: vsockCid = subnet last octet = workspace number.
-# Avoid reserved CIDs: 200 (router), 210 (builder), 211 (gitsync).
+# new-profile skips CIDs and subnets already in /etc/hydrix/vm-registry.json.
 {
   vsockCid  = __CID__;
   bridge    = "__BRIDGE__";
   tapId     = "__TAP_ID__";
   routerTap = "__ROUTER_TAP__";  # ≤15 chars (Linux iface limit)
-  subnet    = "__SUBNET__";      # /24 prefix — matches CID last octet
+  subnet    = "__SUBNET__";      # /24 prefix, matches CID last octet
   workspace = __WORKSPACE__;
   label     = "__LABEL__";
   focusBorder = "__FOCUS_COLOR__";  # red, orange, yellow, green, cyan, blue, purple, pink, magenta
@@ -17,6 +17,8 @@
   storeTier = "profile";   # runs from the profile store tier, built by builder-profile (remove: host store)
   # filesAccess = false;  # keep the files VM off this bridge (no transfers in/out);
   #                        # the router then is the only way in (see allowedAccessTo)
+  # usbPassthrough = true;           # accept USB devices (usb attach <busid> __NAME__)
+  # usbDevices = [ "vvvv:pppp" ];    # attached at start and on replug (implies usbPassthrough)
 
   mem  = __MEM__;                       # ceiling, MB - balloon reclaims idle memory
   vcpu = __VCPU__;                      # ceiling
