@@ -24,7 +24,7 @@ let
     case "''${1:-status}" in
         off)
             rm -f "$FOCUS_FILE"
-            ${pkgs.libnotify}/bin/notify-send -a focus -t 3000 "Focus mode off" "VM keybindings follow the workspace again"
+            ${pkgs.libnotify}/bin/notify-send -a focus -t 3000 "Focus mode off" "VM keybindings follow the workspace again" || true
             ;;
         status)
             if [[ -f "$FOCUS_FILE" ]]; then
@@ -49,7 +49,7 @@ let
             fi
             mkdir -p "$(dirname "$FOCUS_FILE")"
             echo "$1" > "$FOCUS_FILE"
-            ${pkgs.libnotify}/bin/notify-send -a focus -t 3000 "Focus mode on: $1" "VM keybindings go to $1 on every workspace but 1 and 10"
+            ${pkgs.libnotify}/bin/notify-send -a focus -t 3000 "Focus mode on: $1" "VM keybindings go to $1 on every workspace but 1 and 10" || true
             ;;
     esac
   '';

@@ -17,6 +17,23 @@
 #else
 #define CLIPGUARD_WINDOWS() g_pCompositor->m_windows
 #endif
+// Hyprland 0.57 split CWindow into a backend and controllers (metadata, fullscreen policy)
+// and moved hyprctl commands to IPC::Socket1.
+#if __has_include(<hyprland/src/desktop/view/window/Window.hpp>)
+#define CLIPGUARD_057 1
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
+#include <hyprland/src/desktop/view/window/WindowMetadata.hpp>
+#include <hyprland/src/desktop/view/window/WindowFullscreenPolicy.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
+#include <hyprland/src/ipc/s1/S1.hpp>
+using CgFormat = IPC::Socket1::eOutputFormat;
+#define CG_FORMAT_NORMAL IPC::Socket1::FORMAT_NORMAL
+#else
+using CgFormat = eHyprCtlOutputFormat;
+#define CG_FORMAT_NORMAL eHyprCtlOutputFormat::FORMAT_NORMAL
+#endif
 #include <wayland-server-core.h>
 #include <cstring>
 #include <unordered_map>
@@ -151,13 +168,29 @@ static std::string vmGroupFromProcess(pid_t pid);
 static std::string vmGroupFromCmdline(pid_t pid);
 static pid_t       getPpid(pid_t pid);
 
+static const std::string& windowClass(PHLWINDOW w) {
+#ifdef CLIPGUARD_057
+    return w->metadata().appID();
+#else
+    return w->m_class;
+#endif
+}
+
+static const std::string& windowTitle(PHLWINDOW w) {
+#ifdef CLIPGUARD_057
+    return w->metadata().title();
+#else
+    return w->m_title;
+#endif
+}
+
 static std::string classifyWindow(PHLWINDOW w) {
     // A VM window's group comes from its host waypipe process; its title is VM-controlled.
     if (auto g = vmGroupFromProcess(getPid(clientFromWindow(w))); !g.empty())
         return g;
-    if (isLibvirtViewerClass(w->m_class))
+    if (isLibvirtViewerClass(windowClass(w)))
         return "libvirt";
-    return extractVmGroup(w->m_title);
+    return extractVmGroup(windowTitle(w));
 }
 
 // waypipe's client serves each forwarded application from a "client-conn" child whose
@@ -243,12 +276,17 @@ static std::string vmGroupFromCmdline(pid_t pid) {
 static wl_client* clientFromWindow(PHLWINDOW w) {
     if (!w)
         return nullptr;
+#ifdef CLIPGUARD_057
+    if (auto surf = w->backend().surface())
+        return surf->client();
+#else
     auto xdg = w->m_xdgSurface.lock();
     if (xdg) {
         auto surf = xdg->m_surface.lock();
         if (surf)
             return surf->client();
     }
+#endif
     return nullptr;
 }
 
@@ -324,11 +362,27 @@ static void onWindowOpenEarly(PHLWINDOW w) {
     auto g = vmGroupFromProcess(getPid(clientFromWindow(w)));
     if (g.empty())
         return;
+#ifdef CLIPGUARD_057
+    // openEarly comes after the static rules set the window's request suppression, which
+    // is private now: fullscreen requests go through the fullscreen policy, and activation
+    // through focus_on_activate, which CWindow::activate checks first (as setprop does).
+    w->fullscreenPolicy().setRequestSuppression({.fullscreen = true, .maximize = true, .fullscreenOutput = true});
+    w->m_ruleApplicator->focusOnActivateOverride(Desktop::Types::COverridableVar<bool>(false, Desktop::Types::PRIORITY_SET_PROP));
+    // A Lua config's dispatch takes Lua, so tag the window directly (what the tag
+    // dispatcher does).
+    bool tagged = w->m_ruleApplicator->m_tagKeeper.applyTag("+hydrix-vm");
+    tagged      = w->m_ruleApplicator->m_tagKeeper.applyTag("+vm-" + g) || tagged;
+    if (tagged) {
+        w->m_ruleApplicator->propertiesChanged(Desktop::Rule::RULE_PROP_TAG);
+        w->presentation().refreshValues();
+    }
+#else
     w->m_suppressedEvents |= Desktop::View::SUPPRESS_FULLSCREEN | Desktop::View::SUPPRESS_MAXIMIZE | Desktop::View::SUPPRESS_ACTIVATE |
         Desktop::View::SUPPRESS_ACTIVATE_FOCUSONLY | Desktop::View::SUPPRESS_FULLSCREEN_OUTPUT;
     const auto addr = std::format("address:0x{:x}", (uintptr_t)w.get());
     HyprlandAPI::invokeHyprctlCommand("dispatch", "tagwindow +hydrix-vm " + addr);
     HyprlandAPI::invokeHyprctlCommand("dispatch", "tagwindow +vm-" + g + " " + addr);
+#endif
 }
 
 static void onWindowOpen(PHLWINDOW w) {
@@ -592,7 +646,7 @@ static bool armBridgeTrack(bool& armed, std::string& bridgeGroup, uint64_t& arme
     return true;
 }
 
-static std::string handleBridgeArm(eHyprCtlOutputFormat fmt) {
+static std::string handleBridgeArm(CgFormat fmt) {
     bool selWasArmed = s_selBridgeArmed, priWasArmed = s_priBridgeArmed;
 
     bool selArmed = armBridgeTrack(s_selBridgeArmed, s_selBridgeSourceGroup, s_selBridgeArmedAtMs, s_selSourceGroup);
@@ -604,7 +658,7 @@ static std::string handleBridgeArm(eHyprCtlOutputFormat fmt) {
 
     logEvent("bridge-arm", group.empty() ? "-" : group, "-", 0, armed);
 
-    if (fmt == eHyprCtlOutputFormat::FORMAT_NORMAL) {
+    if (fmt == CG_FORMAT_NORMAL) {
         if (!armed)
             return "clip-guard bridge: nothing to bridge (focused window isn't the source of the current clipboard)\n";
         return "clip-guard bridge: armed from '" + group + "'"
@@ -787,7 +841,7 @@ static std::string eventsToJson() {
     return out;
 }
 
-static std::string handleStatusDump(eHyprCtlOutputFormat fmt) {
+static std::string handleStatusDump(CgFormat fmt) {
     std::string out;
 
     expireBridgesIfNeeded();
@@ -795,7 +849,7 @@ static std::string handleStatusDump(eHyprCtlOutputFormat fmt) {
     uint64_t totalBlocked = s_statsData.blocked + s_statsPri.blocked + s_statsWlr.blocked + s_statsExt.blocked;
     uint64_t totalAllowed = s_statsData.allowed + s_statsPri.allowed + s_statsWlr.allowed + s_statsExt.allowed;
 
-    if (fmt == eHyprCtlOutputFormat::FORMAT_NORMAL) {
+    if (fmt == CG_FORMAT_NORMAL) {
         out = "clip-guard status\n";
         out += "  selection source: " + s_selSourceGroup + " (target: "
              + (s_selTargetLocked ? s_selTargetGroup + ", locked" : "live focus, chasing") + ")\n";
@@ -843,7 +897,7 @@ static std::string handleStatusDump(eHyprCtlOutputFormat fmt) {
     return out;
 }
 
-static std::string handleHyprctl(eHyprCtlOutputFormat fmt, std::string req) {
+static std::string handleHyprctl(CgFormat fmt, std::string req) {
     CVarList vars(req, 0, ' ');
     if (vars.size() >= 2 && vars[1] == "bridge")
         return handleBridgeArm(fmt);
@@ -922,11 +976,19 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     HyprlandAPI::addNotification(handle, "[clip-guard] hooked " + std::to_string(hooked) + "/6 clipboard methods", CHyprColor{0.2, 0.8, 0.4, 1.0}, 3000);
 
+#ifdef CLIPGUARD_057
+    HyprlandAPI::registerHyprCtlCommand(handle, IPC::Socket1::SCommand{
+        .name    = "clipguard",
+        .match   = IPC::Socket1::COMMAND_MATCH_PREFIX,
+        .handler = [](const IPC::Socket1::SRequest& req) -> IPC::Socket1::SResponse { return handleHyprctl(req.format, req.command); },
+    });
+#else
     HyprlandAPI::registerHyprCtlCommand(handle, SHyprCtlCommand{
         .name  = "clipguard",
         .exact = false,
         .fn    = handleHyprctl,
     });
+#endif
 
     return {"hypr-clip-guard", "VM clipboard isolation", "hydrix", "0.6.0"};
 }

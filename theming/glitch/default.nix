@@ -329,6 +329,10 @@
     ++ [
       "--window-strength"
       (toString cfg.windows.strength)
+      "--window-open-frames"
+      (toString cfg.windows.openFrames)
+      "--window-border-reach"
+      (toString cfg.windows.borderReach)
       "--window-focus-strength"
       (toString cfg.windows.focusStrength)
       "--window-focus-frames"
@@ -406,6 +410,10 @@
 
     # Windows opening, taking focus and filling a closed window's space.
     ${n "windows.strength" cfg.windows.strength "windows.strength"}
+    # Frames of frameMs an opening (and a fill) glitches; how far a fill's burst
+    # reaches out of the border, logical px.
+    ${n "windows.open_frames" cfg.windows.openFrames "windows.openFrames"}
+    ${n "windows.border_reach" cfg.windows.borderReach "windows.borderReach"}
     ${n "windows.focus_strength" cfg.windows.focusStrength "windows.focusStrength"}
     ${n "windows.focus_frames" cfg.windows.focusFrames "windows.focusFrames"}
     ${n "windows.fill_strength" cfg.windows.fillStrength "windows.fillStrength"}
@@ -417,10 +425,14 @@
     # Corrupted blocks, times the launcher's per area.
     ${n "windows.density" cfg.windows.density "windows.density"}
     # How long windows take to move into freed space, ms (0: Hyprland's own).
-    ${n "windows.move_ms" cfg.windows.moveMs "windows.moveMs"}
+    ${n "windows.move_ms" cfg.windows.moveMs "windows.moveMs"}${lib.optionalString cfg.windows.hyprimate.enable ''
+
+      # GPU window open and close glitch duration, ms (hyprimate).
+      ${n "windows.open_ms" cfg.windows.hyprimate.openMs "windows.hyprimate.openMs"}
+      ${n "windows.close_ms" cfg.windows.hyprimate.closeMs "windows.hyprimate.closeMs"}''}
   '';
 in {
-  imports = [./plymouth.nix ./launcher.nix ./waybar.nix];
+  imports = [./plymouth.nix ./launcher.nix ./waybar.nix ./hyprimate.nix];
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
@@ -460,6 +472,9 @@ in {
             Description = "Glitched workspace names${lib.optionalString cfg.notifications.enable ", notifications"}${lib.optionalString cfg.console.enable ", VM consoles"}${lib.optionalString windowsOn ", windows"}";
             After = ["hyprland-session.target"];
             PartOf = ["hyprland-session.target"];
+            # Keeps retrying while the compositor is away (a restart, a stale session
+            # environment) instead of giving up after a few quick failures.
+            StartLimitIntervalSec = 0;
           };
           Service = {
             ExecStart = "${pkg}/bin/hydrix-glitch daemon ${args}";
@@ -478,9 +493,13 @@ in {
           Service = {
             Type = "oneshot";
             ExecStart = "${loginSummary}/bin/hydrix-glitch-login-summary";
-            TimeoutStartSec = 60;
+            TimeoutStartSec = 120;
           };
-          Install.WantedBy = ["hyprland-session.target"];
+          # Pulled in by the daemon, not the target: a target is ordered after what
+          # it wants, and the daemon is ordered after the target, so WantedBy the
+          # target is a cycle systemd breaks by dropping this job. The marker keeps
+          # daemon restarts from showing it again.
+          Install.WantedBy = ["hydrix-glitch.service"];
         };
       };
     })

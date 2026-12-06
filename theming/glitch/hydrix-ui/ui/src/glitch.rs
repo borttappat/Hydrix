@@ -67,7 +67,7 @@ impl Image {
     }
 
     /// `composite` with every source pixel passed through `f` first.
-    fn composite_map(&mut self, src: &Image, x0: i64, y0: i64, f: impl Fn(u32) -> u32) {
+    pub fn composite_map(&mut self, src: &Image, x0: i64, y0: i64, f: impl Fn(u32) -> u32) {
         let xs = (-x0).max(0) as usize;
         let xe = (self.w as i64 - x0).min(src.w as i64).max(0) as usize;
         if xs >= xe {

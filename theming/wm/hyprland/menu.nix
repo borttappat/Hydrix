@@ -38,7 +38,11 @@ in
         [ "$mode" = dmenu ] && exec ${menu} dmenu "$@"
         cmd=$(${menu} "$mode" "$@") || exit 1
         [ -n "$cmd" ] || exit 1
-        ${hyprctl} dispatch exec "$cmd" >/dev/null
+        ${
+          if config.hydrix.hyprland.configFormat == "lua"
+          then ''${hyprctl} dispatch "hl.dsp.exec_cmd([==[$cmd]==])" >/dev/null''
+          else ''${hyprctl} dispatch exec "$cmd" >/dev/null''
+        }
       ''
       else ''
         # use_search_box=false: a plain entry, without GtkSearchEntry's glyph and

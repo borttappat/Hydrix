@@ -27,6 +27,16 @@ pub fn command(cmd: &str) -> Option<String> {
     Some(out)
 }
 
+/// Sets one animation leaf (speed in Hyprland's units, a named curve) in the
+/// running config's language: `hl.animation` through `eval` for the Lua config
+/// (Hyprland 0.57 and later), else a `keyword`, which older ones answer instead.
+pub fn set_animation(leaf: &str, speed: f32, bezier: &str) -> bool {
+    let ok = |r: Option<String>| r.is_some_and(|r| r.trim() == "ok");
+    ok(command(&format!(
+        "eval hl.animation({{ leaf = \"{leaf}\", enabled = true, speed = {speed}, bezier = \"{bezier}\" }})"
+    ))) || ok(command(&format!("keyword animation {leaf},1,{speed},{bezier}")))
+}
+
 /// The instance from HYPRLAND_INSTANCE_SIGNATURE, else the newest one.
 pub fn socket(name: &str) -> Option<PathBuf> {
     let base = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hypr");

@@ -27,50 +27,67 @@ let
   # Minimal session used when the real config is missing or keeps crashing Hyprland: a
   # terminal, a launcher and window management, nothing that could be the crash cause (no
   # plugins, no VM integration). waypipe-connect refuses VMs here, as hypr-clip-guard is absent.
-  fallbackConf = pkgs.writeText "hyprland-fallback.conf" ''
-    ${lib.optionalString ((cfg.scaling.hyprInternalScale or null) != null)
-      "monitor = ${cfg.scaling.hyprInternalOutput or "eDP-1"}, preferred, 0x0, ${toString cfg.scaling.hyprInternalScale}"}
-    monitor = , preferred, auto, 1
-
-    input {
-      kb_layout  = ${kb.layout}
-      kb_variant = ${kb.variant}
-      kb_options = ${kb.xkbOptions}
-    }
-
-    misc {
-      disable_hyprland_logo    = true
-      disable_splash_rendering = true
-      background_color         = 0xff000000
-      disable_watchdog_warning = true
-    }
-
-    exec-once = hyprctl seterror "rgba(ff5555ff)" "Hydrix fallback session: the regular Hyprland config is missing or crashed Hyprland. No VM windows here. SUPER+Return terminal, SUPER+D launcher, SUPER+CTRL+SHIFT+E exit (log in again for the regular session). Log: journalctl -t hyprland"
-
-    bind = SUPER, Return, exec, ${term}
-    bind = SUPER, D, exec, ${menu}/bin/hydrix-menu drun
-    bind = SUPER, Q, killactive,
-    bind = SUPER, F, fullscreen, 0
-    bind = SUPER SHIFT, space, togglefloating,
-    bind = SUPER CTRL SHIFT, E, exit,
-    ${lib.concatMapStrings (d: ''
-        bind = SUPER, ${d.k}, movefocus, ${d.d}
-        bind = SUPER, ${d.a}, movefocus, ${d.d}
-        bind = SUPER SHIFT, ${d.k}, movewindow, ${d.d}
-        bind = SUPER SHIFT, ${d.a}, movewindow, ${d.d}
-      '') [
-        {k = "h"; a = "left"; d = "l";}
-        {k = "j"; a = "down"; d = "d";}
-        {k = "k"; a = "up"; d = "u";}
-        {k = "l"; a = "right"; d = "r";}
-      ]}
-    ${lib.concatMapStrings (n: ''
-      bind = SUPER, ${toString n}, workspace, ${toString n}
-      bind = SUPER SHIFT, ${toString n}, movetoworkspace, ${toString n}
-    '') (lib.range 1 9)}
-    bindm = SUPER, mouse:272, movewindow
-    bindm = SUPER, mouse:273, resizewindow
-  '';
+  # One model (render.nix), rendered in the language the running Hyprland reads.
+  render = import ./render.nix { inherit lib; };
+  lua = config.hydrix.hyprland.configFormat == "lua";
+  bind = mods: key: dispatch: { inherit mods key dispatch; };
+  fallbackModel = {
+    monitors =
+      lib.optional ((cfg.scaling.hyprInternalScale or null) != null) {
+        output = cfg.scaling.hyprInternalOutput or "eDP-1";
+        position = "0x0";
+        scale = toString cfg.scaling.hyprInternalScale;
+      }
+      ++ [ { output = ""; scale = "1"; } ];
+    settings = {
+      input = {
+        kb_layout = kb.layout;
+        kb_variant = kb.variant;
+        kb_options = kb.xkbOptions;
+      };
+      misc = {
+        disable_hyprland_logo = true;
+        disable_splash_rendering = true;
+        background_color = render.mkRaw { conf = "0xff000000"; lua = "\"rgba(000000ff)\""; };
+        disable_watchdog_warning = true;
+      };
+    };
+    execOnce = [
+      ''hyprctl seterror "rgba(ff5555ff)" "Hydrix fallback session: the regular Hyprland config is missing or crashed Hyprland. No VM windows here. SUPER+Return terminal, SUPER+D launcher, SUPER+CTRL+SHIFT+E exit (log in again for the regular session). Log: journalctl -t hyprland"''
+    ];
+    binds =
+      [
+        (bind [ "SUPER" ] "Return" { exec = term; })
+        (bind [ "SUPER" ] "D" { exec = "${menu}/bin/hydrix-menu drun"; })
+        (bind [ "SUPER" ] "Q" { "window.close" = { }; })
+        (bind [ "SUPER" ] "F" { "window.fullscreen" = { mode = "fullscreen"; }; })
+        (bind [ "SUPER" "SHIFT" ] "space" { "window.float" = { }; })
+        (bind [ "SUPER" "CTRL" "SHIFT" ] "E" { exit = { }; })
+      ]
+      ++ lib.concatMap (d: [
+        (bind [ "SUPER" ] d.k { focus.direction = d.d; })
+        (bind [ "SUPER" ] d.a { focus.direction = d.d; })
+        (bind [ "SUPER" "SHIFT" ] d.k { "window.move".direction = d.d; })
+        (bind [ "SUPER" "SHIFT" ] d.a { "window.move".direction = d.d; })
+      ]) [
+        { k = "h"; a = "left"; d = "left"; }
+        { k = "j"; a = "down"; d = "down"; }
+        { k = "k"; a = "up"; d = "up"; }
+        { k = "l"; a = "right"; d = "right"; }
+      ]
+      ++ lib.concatMap (n: [
+        (bind [ "SUPER" ] (toString n) { focus.workspace = n; })
+        (bind [ "SUPER" "SHIFT" ] (toString n) { "window.move".workspace = n; })
+      ]) (lib.range 1 9)
+      ++ [
+        ((bind [ "SUPER" ] "mouse:272" { "window.drag" = { }; }) // { mouse = true; })
+        ((bind [ "SUPER" ] "mouse:273" { "window.resize" = { }; }) // { mouse = true; })
+      ];
+  };
+  fallbackConf =
+    if lua
+    then pkgs.writeText "hyprland-fallback.lua" (render.renderLua fallbackModel)
+    else pkgs.writeText "hyprland-fallback.conf" (render.renderConf fallbackModel);
 
   # Supervises Hyprland in place of start-hyprland, whose watchdog restarts a crashed
   # Hyprland in safe mode: upstream's example config (kitty on SUPER+Q) until "Load config"
@@ -81,7 +98,7 @@ let
   hyprlandSupervise = pkgs.writeShellScript "hyprland-supervise" ''
     cfgdir="''${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
     mode=regular
-    [ -e "$cfgdir/hyprland.conf" ] || [ -e "$cfgdir/hyprland.lua" ] || mode=fallback
+    [ -e "$cfgdir/hyprland.${if lua then "lua" else "conf"}" ] || mode=fallback
     stopping=0
     trap 'stopping=1' TERM HUP INT
     quick=0
@@ -115,7 +132,7 @@ let
   '';
 
 in {
-  imports = [ ./hyprland.nix ./lockscreen.nix ./wofi.nix ./waypipe.nix ];
+  imports = [ ./hyprland.nix ./hyprimate.nix ./lockscreen.nix ./wofi.nix ./waypipe.nix ];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so
@@ -134,6 +151,16 @@ in {
       # instead (`xwayland { enabled = false }` in hydrix-generated.conf).
       xwayland.enable = lib.mkDefault true;
     };
+
+    # Runtime scripts speak one config language; Hyprland 0.57 and later read only Lua.
+    assertions = [
+      {
+        assertion =
+          (config.hydrix.hyprland.configFormat == "lua")
+          == lib.versionAtLeast config.programs.hyprland.package.version "0.57";
+        message = "hydrix.hyprland.configFormat is \"${config.hydrix.hyprland.configFormat}\", but Hyprland is ${config.programs.hyprland.package.version}: \"lua\" needs 0.57 or later, \"conf\" 0.56 or earlier.";
+      }
+    ];
 
     # XDG portal for screen sharing, file pickers, etc.
     # xdg-desktop-portal-hyprland is intentionally NOT listed here —

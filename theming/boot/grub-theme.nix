@@ -13,9 +13,12 @@ let
   # Boot-time identity font — deliberately independent of hydrix.graphical.font.family
   # (that's the desktop UI font; font packages don't share a uniform Regular/Bold TTF
   # naming convention, so auto-deriving a boot font from it is unreliable). Still
-  # overridable via cfg.fontPackage if you want a different boot-screen font.
-  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/Iosevka-Regular.ttf";
-  fontBold    = "${cfg.fontPackage}/share/fonts/truetype/Iosevka-Bold.ttf";
+  # overridable via cfg.fontPackage/fontFileNames/fontName if you want a different
+  # boot-screen font. fontName must match the family name embedded in the font itself
+  # (check with `fc-scan --format '%{family}\n' <ttf>`), since GRUB resolves a pf2 by
+  # that name, not by the source filename.
+  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.regular}";
+  fontBold    = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.bold}";
 
   # Resolve the active colorscheme at build time (theming/lib.nix), so colors
   # below follow hydrix.colorscheme instead of a fixed hex default.
@@ -91,7 +94,7 @@ let
 title-text: ""
 desktop-image: "background.png"
 desktop-color: "$BG"
-terminal-font: "Iosevka Regular ${toString menuSize}"
+terminal-font: "${cfg.fontName} Regular ${toString menuSize}"
 terminal-left: "0"
 terminal-top: "0"
 terminal-width: "100%"
@@ -104,9 +107,9 @@ terminal-box: "terminal_box_*.png"
   top = 30%
   width = 38%
   height = 45%
-  item_font = "Iosevka Regular ${toString menuSize}"
+  item_font = "${cfg.fontName} Regular ${toString menuSize}"
   item_color = "$FG"
-  selected_item_font = "Iosevka Bold ${toString menuSize}"
+  selected_item_font = "${cfg.fontName} Bold ${toString menuSize}"
   selected_item_color = "$ACCENT_BRIGHT"
   item_height = ${toString (builtins.floor (menuSize * 2.2))}
   item_padding = ${toString (builtins.floor (menuSize * 0.5))}
@@ -120,7 +123,7 @@ terminal-box: "terminal_box_*.png"
   top = 85%
   width = 100%
   text = "HYDRIX"
-  font = "Iosevka Bold ${toString titleSize}"
+  font = "${cfg.fontName} Bold ${toString titleSize}"
   color = "$ACCENT"
   align = "center"
 }
@@ -130,7 +133,7 @@ terminal-box: "terminal_box_*.png"
   top = 90%
   width = 100%
   text = "Use arrow keys to select, Enter to boot"
-  font = "Iosevka Regular ${toString hintSize}"
+  font = "${cfg.fontName} Regular ${toString hintSize}"
   color = "$MUTED"
   align = "center"
 }
@@ -194,10 +197,33 @@ in {
       type = lib.types.package;
       default = pkgs.iosevka;
       description = ''
-        Package providing the boot font. Must ship Iosevka-Regular.ttf and
-        Iosevka-Bold.ttf under share/fonts/truetype — the boot font is a
-        deliberate identity choice independent of hydrix.graphical.font.family,
-        not auto-derived from it.
+        Package providing the boot font, under share/fonts/truetype as named by
+        fontFileNames. The boot font is a deliberate identity choice independent
+        of hydrix.graphical.font.family, not auto-derived from it.
+      '';
+    };
+
+    fontName = lib.mkOption {
+      type = lib.types.str;
+      default = "Iosevka";
+      description = ''
+        Font family name as embedded in fontPackage's own font files (check with
+        `fc-scan --format '%{family}\n' <ttf>`), not the source filename. GRUB
+        resolves a converted pf2 by this name in theme.txt.
+      '';
+    };
+
+    fontFileNames = lib.mkOption {
+      type = lib.types.submodule {
+        options = {
+          regular = lib.mkOption { type = lib.types.str; default = "Iosevka-Regular.ttf"; };
+          bold    = lib.mkOption { type = lib.types.str; default = "Iosevka-Bold.ttf"; };
+        };
+      };
+      default = {};
+      description = ''
+        Filenames of the regular and bold weights under
+        fontPackage/share/fonts/truetype.
       '';
     };
 

@@ -27,6 +27,7 @@ in
     BORDER_MARKER="$HOME/.cache/hydrix/focus-override-active"
     BORDER_WAL="$HOME/.cache/wal/colors.json"
     BORDER_ANGLE="${toString focusCfg.gradientAngle}deg"
+    BORDER_ANGLE_DEG=${toString focusCfg.gradientAngle}
 
     _rgba() {
       case "$1" in
@@ -37,6 +38,9 @@ in
         *) hex="''${1#\#}"; [[ "''${#hex}" -eq 6 ]] && echo "''${hex}ff" || echo "$hex" ;;
       esac
     }
+    # A border gradient from two rrggbbaa stops as a Lua table (Hyprland 0.57 takes a
+    # multi-stop gradient only as a table, a string holds one colour).
+    _lua_grad() { echo "{ colors = { \"rgba($1)\", \"rgba($2)\" }, angle = $BORDER_ANGLE_DEG }"; }
     # Wal color key -> rrggbbaa, or the fallback when the key is missing.
     _wal() {
       local c

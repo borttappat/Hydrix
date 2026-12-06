@@ -41,20 +41,16 @@
     meta.license = lib.licenses.mit;
   };
 
-  hyprMonitorLine = let
-    out = cfg.scaling.hyprInternalOutput or "eDP-1";
-    scale = cfg.scaling.hyprInternalScale or null;
-  in
-    lib.optionalString (scale != null)
-    "monitor = ${out}, preferred, 0x0, ${toString scale}";
+  hyprInternalOutput = cfg.scaling.hyprInternalOutput or "eDP-1";
+  hyprInternalScale = cfg.scaling.hyprInternalScale or null;
 
   vmRegistry = config.hydrix.networking.vmRegistry or {};
-  vmWindowRules = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (key: v:
-      lib.optionalString ((v.hasDisplay or true) && v.workspace != null)
-      "windowrule = workspace ${toString v.workspace}, match:title ^\\[${key}\\].*")
-    vmRegistry
-  );
+  vmWindowRules = lib.concatLists (lib.mapAttrsToList (key: v:
+    lib.optional ((v.hasDisplay or true) && v.workspace != null) {
+      match.title = "^\\[${key}\\].*";
+      workspace = toString v.workspace;
+    })
+  vmRegistry);
 
   # Hyprland matches match:title against the whole title (RE2 FullMatch), so every title
   # pattern here ends in .* to act as a prefix match.
@@ -62,135 +58,210 @@
   # Titled windows ("[<key>] ", set by the host's waypipe client) are covered from the moment
   # they open; hypr-clip-guard covers untitled ones by process (suppressed events, hydrix-vm tag).
   vmKeys = lib.attrNames (lib.filterAttrs (_: v: (v.hasDisplay or true) && v.workspace != null) vmRegistry);
-  vmGuardRules = lib.optionalString (vmKeys != []) ''
-    windowrule = suppress_event fullscreen maximize activate activatefocus fullscreenoutput, match:title ^\[(${lib.concatStringsSep "|" vmKeys})\].*
-    windowrule = no_shortcuts_inhibit 1, match:title ^\[(${lib.concatStringsSep "|" vmKeys})\].*
-    windowrule = no_shortcuts_inhibit 1, match:tag hydrix-vm
-  '';
+  vmTitles = "^\\[(${lib.concatStringsSep "|" vmKeys})\\].*";
+  vmGuardRules = lib.optionals (vmKeys != []) [
+    {
+      match.title = vmTitles;
+      suppress_event = "fullscreen maximize activate activatefocus fullscreenoutput";
+    }
+    {
+      match.title = vmTitles;
+      no_shortcuts_inhibit = true;
+    }
+    {
+      match.tag = "hydrix-vm";
+      no_shortcuts_inhibit = true;
+    }
+  ];
 
   workspaceColors = config.hydrix.hyprland.workspaceColors;
-  workspaceColorRules = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (ws: color: "windowrule = border_color rgba(${color}), match:workspace ${ws}")
-    workspaceColors
-  );
+  workspaceColorRules =
+    lib.mapAttrsToList (ws: color: {
+      match.workspace = ws;
+      border_color = "rgba(${color})";
+    })
+    workspaceColors;
 
   # Active border is a gradient: first stop (per-VM or host color) -> baseColor.
   focusCfg = config.hydrix.vmThemeSync.focusDaemon;
   borderAngle = "${toString focusCfg.gradientAngle}deg";
   borderColors = import ./border-colors.nix {inherit config lib pkgs;};
 
+  # Runtime changes in the running Hyprland's language (hydrix.hyprland.configFormat):
+  # `hyprctl keyword` and hyprlang dispatchers, or `hyprctl eval` and Lua dispatchers.
+  lua = config.hydrix.hyprland.configFormat == "lua";
+  frag =
+    if lua
+    then "lua"
+    else "conf";
+
   xwaylandEnabled = config.hydrix.hyprland.xwayland.enable;
 
   # hydrix.glitch.windows (theming/glitch, drawn by hydrix-glitch). A new window
   # opens at full size, where its glitch is drawn, and a closing one fades out at full
-  # size, like the windows filling its space; with the whole-window opening
-  # style it also stays nearly transparent for the burst over it (cubic ease-in over
-  # the burst's length). Set before the user's animations, which leave these
-  # children alone when they set `fade` or `windows`.
+  # size, like the windows filling its space. With the panel opening style it fades
+  # in over the first half of its burst, as the menu; with the whole-window style
+  # it stays nearly transparent for the burst over it. Set before the user's
+  # animations, which leave these children alone when they set `fade` or `windows`.
   glitch = config.hydrix.glitch;
   glitchWindows = glitch.enable && glitch.indicator.enable && (glitch.windows.open || glitch.windows.focus || glitch.windows.fill);
-  glitchBurst = toString (glitch.frames * glitch.frameMs / 100.0);
 
   # ── Generated config file (framework layer) ───────────────────────────────
-  # Always regenerated on rebuild. User should not edit this file — edit hyprland.conf instead.
-  hyprlandGeneratedConf = pkgs.writeText "hypr-hydrix-generated.conf" ''
-    # ── Colors (written at runtime by hypr-apply-colors from wal) ────────────
-    # Fallback values used on first boot before colors.conf exists.
-    $activeBorder   = rgba(7aa2f7ff)
-    $inactiveBorder = rgba(1a1b26ff)
-    source = ~/.config/hypr/colors.conf
+  # Always regenerated on rebuild. User should not edit this file; edit hyprland.conf instead.
+  # One model (render.nix), rendered as hyprlang today; the Lua render waits for Lua mode.
+  render = import ./render.nix {inherit lib;};
 
-    # ── Monitor ──────────────────────────────────────────────────────────────
-    ${hyprMonitorLine}
-    monitor = ,preferred,auto,1
+  generatedModel = {
+    # Border colours, written at runtime by hypr-apply-colors from wal; these fallbacks
+    # hold on first boot before colors.conf exists. Rules for live VM labels that differ
+    # from their key (engagement-named task slots) come from waypipe-connect.
+    preamble = {
+      conf = ''
+        $activeBorder   = rgba(7aa2f7ff)
+        $inactiveBorder = rgba(1a1b26ff)
+        source = ~/.config/hypr/colors.conf
+      '';
+      lua = ''
+        hydrix_colors = { active_border = "rgba(7aa2f7ff)", inactive_border = "rgba(1a1b26ff)" }
+        pcall(require, "colors")
+      '';
+    };
+    raw = {
+      conf = ''
+        source = ~/.config/hypr/vm-labels.conf
+      '';
+      lua = ''
+        pcall(require, "vm-labels")
+      '';
+    };
 
-    # ── Clipboard isolation plugin ───────────────────────────────────────────
-    plugin = ${clipGuardPlugin}/lib/hypr-clip-guard.so
-
-    # ── Framework services (VM integration) ──────────────────────────────────
-    # Export HYPRLAND_INSTANCE_SIGNATURE to systemd so hypr-vm-borders-init
-    # and other WantedBy services can call hyprctl without needing exec-once.
-    exec-once = systemctl --user set-environment HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE
-    exec-once = vm-push-display-mode
-    exec-once = waypipe-connect-all
-
-    # ── VM window routing (generated from vmRegistry) ─────────────────────────
-    ${vmWindowRules}
-
-    # ── VM window restrictions ────────────────────────────────────────────────
-    ${vmGuardRules}
-    # Rules for live VM labels that differ from their key (engagement-named task slots),
-    # written at runtime by waypipe-connect.
-    source = ~/.config/hypr/vm-labels.conf
-    # ── Per-workspace active border color overrides ───────────────────────────
-    ${workspaceColorRules}
-
-    # Per-VM active border colors are set on focus by hypr-focus-daemon, not by
-    # windowrules here: a per-window rule would override the daemon's gradient.
-
-    ${lib.optionalString glitchWindows ''
-      # ── Glitching windows (hydrix.glitch.windows) ──────────────────────────
-      # A whole window's capture has no blur behind it: Hyprland blurs behind that
-      # overlay as behind the window, only where it draws. Focus and border bursts
-      # draw only what they change, over the window itself, so they get none.
-      layerrule = no_anim 1, match:namespace ^(hydrix-glitch-window(-whole)?)$
-      layerrule = blur 1, match:namespace ^(hydrix-glitch-window-whole)$
-      layerrule = ignore_alpha 0.01, match:namespace ^(hydrix-glitch-window-whole)$
-      ${lib.optionalString glitch.windows.open ''
-        animations {
-          animation = windowsIn, 1, ${glitchBurst}, default, popin 100%
-          animation = windowsOut, 1, ${glitchBurst}, default, popin 100%
-          ${lib.optionalString (glitch.windows.openStyle == "window") ''
-          bezier = hydrixGlitchIn, 1, 0, 1, 0
-          animation = fadeIn, 1, ${glitchBurst}, hydrixGlitchIn
-        ''}
+    monitors =
+      lib.optional (hyprInternalScale != null) {
+        output = hyprInternalOutput;
+        position = "0x0";
+        scale = hyprInternalScale;
+      }
+      ++ [
+        {
+          output = "";
+          scale = "1";
         }
-      ''}
-    ''}
-    # ── Misc ───────────────────────────────────────────────────────────────────
-    misc {
-      disable_hyprland_logo    = true
-      disable_splash_rendering = true
-      background_color         = 0xff000000
-      # Config files are rewritten via activation, which already triggers its
-      # own explicit reload; the implicit inotify-based reload is redundant
-      # and can race it.
-      disable_autoreload = true
-      # hyprland-launch supervises Hyprland in place of start-hyprland.
-      disable_watchdog_warning = true
-    }
+      ];
 
-    ${lib.optionalString xwaylandEnabled ''
-      # ── XWayland (hydrix.hyprland.xwayland.enable) ───────────────────────────
-      # Render XWayland apps at physical resolution rather than logical resolution.
-      # Needed for apps (Steam, games) that work better under XWayland — without
-      # this, fractional scaling causes them to render at the lower logical size.
-      xwayland {
-        force_zero_scaling = true
-      }
+    # Clipboard isolation.
+    plugins = ["${clipGuardPlugin}/lib/hypr-clip-guard.so"];
 
-      # Disable blur and restore full opacity for Steam game windows and any
-      # fullscreen surface — avoids compositor overhead on those frames.
-      windowrule = no_blur 1, match:class ^(steam_app_.*)$
-      windowrule = opacity 1.0 override, match:class ^(steam_app_.*)$
-      windowrule = no_blur 1, match:fullscreen 1
-      windowrule = opacity 1.0 override, match:fullscreen 1
-    ''}
-    ${lib.optionalString (!xwaylandEnabled) ''
-      # XWayland off (hydrix.hyprland.xwayland.enable): no X server is started.
-      xwayland {
-        enabled = false
+    # HYPRLAND_INSTANCE_SIGNATURE goes to systemd so hypr-vm-borders-init and other
+    # WantedBy services can call hyprctl without needing exec-once.
+    execOnce = [
+      "systemctl --user set-environment HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"
+      "vm-push-display-mode"
+      "waypipe-connect-all"
+    ];
+
+    # Per-VM active border colours are set on focus by hypr-focus-daemon, not by
+    # window rules here: a per-window rule would override the daemon's gradient.
+    windowRules =
+      vmWindowRules
+      ++ vmGuardRules
+      ++ workspaceColorRules
+      # Steam game windows and fullscreen surfaces: no blur, full opacity, so the
+      # compositor skips that work on those frames.
+      ++ lib.optionals xwaylandEnabled (map (match: {
+          inherit match;
+          no_blur = true;
+          opacity = "1.0 override";
+        }) [
+          {class = "^(steam_app_.*)$";}
+          {fullscreen = true;}
+        ]);
+
+    # hydrix.glitch.windows: a whole window's capture has no blur behind it, so
+    # Hyprland blurs behind that overlay as behind the window, only where it draws.
+    # Focus and border bursts draw only what they change, over the window itself.
+    layerRules = lib.optionals glitchWindows [
+      {
+        match.namespace = "^(hydrix-glitch-window(-whole)?)$";
+        no_anim = true;
       }
-    ''}
-  '';
+      {
+        match.namespace = "^(hydrix-glitch-window-whole)$";
+        blur = true;
+        ignore_alpha = 0.01;
+      }
+    ];
+
+    # Panel: the window fades in over the first half of its burst, as the menu.
+    # Window: it stays nearly transparent under its capture's burst. hydrix-glitch
+    # retimes fadeIn to windows.open_frames.
+    curves = lib.optionalAttrs (glitchWindows && glitch.windows.open) {
+      hydrixGlitchIn = [1 0 1 0];
+      hydrixFadeIn = [0 0 1 1];
+    };
+    animations = lib.optionals (glitchWindows && glitch.windows.open) [
+      {
+        leaf = "windowsIn";
+        speed = glitch.frames * glitch.frameMs / 100.0;
+        style = "popin 100%";
+      }
+      {
+        leaf = "windowsOut";
+        speed = glitch.frames * glitch.frameMs / 100.0;
+        style = "popin 100%";
+      }
+      (
+        if glitch.windows.openStyle == "panel"
+        then {
+          leaf = "fadeIn";
+          speed = glitch.windows.openFrames * glitch.frameMs / 200.0;
+          curve = "hydrixFadeIn";
+        }
+        else {
+          leaf = "fadeIn";
+          speed = glitch.windows.openFrames * glitch.frameMs / 100.0;
+          curve = "hydrixGlitchIn";
+        }
+      )
+    ];
+
+    settings = {
+      misc = {
+        disable_hyprland_logo = true;
+        disable_splash_rendering = true;
+        background_color = render.mkRaw {
+          conf = "0xff000000";
+          lua = "\"rgba(000000ff)\"";
+        };
+        # Config files are rewritten via activation, which already triggers its own
+        # explicit reload; the implicit inotify-based reload is redundant and can race it.
+        disable_autoreload = true;
+        # hyprland-launch supervises Hyprland in place of start-hyprland.
+        disable_watchdog_warning = true;
+      };
+      # XWayland on (hydrix.hyprland.xwayland.enable): apps render at the physical
+      # resolution, not the lower logical one under fractional scaling. Off: no X server.
+      xwayland =
+        if xwaylandEnabled
+        then {force_zero_scaling = true;}
+        else {enabled = false;};
+    };
+  };
+
+  generatedConfText = render.renderConf generatedModel;
+  generatedLuaText = render.renderLua generatedModel;
+  hyprlandGeneratedFile = pkgs.writeText "hypr-hydrix-generated.${frag}" (
+    if lua
+    then generatedLuaText
+    else generatedConfText
+  );
 
   # ── Scripts ──────────────────────────────────────────────────────────────────
 
   hyprlandGapsAdjust = pkgs.writeShellScriptBin "hyprland-gaps-adjust" ''
     TYPE="$1" DIR="$2" AMT="''${3:-5}"
     case "$TYPE" in
-      inner) KEY="general:gaps_in"  ; STATE="$HOME/.config/hypr/gaps-inner" ;;
-      outer) KEY="general:gaps_out" ; STATE="$HOME/.config/hypr/gaps-outer" ;;
+      inner) KEY="gaps_in"  ; STATE="$HOME/.config/hypr/gaps-inner" ;;
+      outer) KEY="gaps_out" ; STATE="$HOME/.config/hypr/gaps-outer" ;;
       *) exit 1 ;;
     esac
     CURRENT=$(cat "$STATE" 2>/dev/null || echo "0")
@@ -200,12 +271,16 @@
       *) exit 1 ;;
     esac
     echo "$NEW" > "$STATE"
-    ${pkgs.hyprland}/bin/hyprctl keyword "$KEY" "$NEW"
+    ${
+      if lua
+      then ''${pkgs.hyprland}/bin/hyprctl eval "hl.config({ general = { $KEY = $NEW } })"''
+      else ''${pkgs.hyprland}/bin/hyprctl keyword "general:$KEY" "$NEW"''
+    }
   '';
 
   hyprApplyColors = pkgs.writeShellScriptBin "hypr-apply-colors" ''
     WAL="$HOME/.cache/wal/colors.sh"
-    HYPR_OUT="$HOME/.config/hypr/colors.conf"
+    HYPR_OUT="$HOME/.config/hypr/colors.${frag}"
     BAR_OUT="$HOME/.config/waybar/colors.css"
 
     if [ -f "$WAL" ]; then
@@ -219,8 +294,17 @@
     _host="''${!_host_key:-$color4}"; _base="''${!_base_key:-$color4}"
 
     mkdir -p "$(dirname "$HYPR_OUT")"
-    printf '$activeBorder = rgba(%sff) rgba(%sff) %s\n$inactiveBorder = rgba(%sff)\n' \
-      "''${_host#\#}" "''${_base#\#}" "${borderAngle}" "''${color0#\#}" > "$HYPR_OUT"
+    ${
+      if lua
+      then ''
+        printf 'hydrix_colors = {\n  active_border = { colors = { "rgba(%sff)", "rgba(%sff)" }, angle = %s },\n  inactive_border = "rgba(%sff)",\n}\n' \
+          "''${_host#\#}" "''${_base#\#}" "${toString focusCfg.gradientAngle}" "''${color0#\#}" > "$HYPR_OUT"
+      ''
+      else ''
+        printf '$activeBorder = rgba(%sff) rgba(%sff) %s\n$inactiveBorder = rgba(%sff)\n' \
+          "''${_host#\#}" "''${_base#\#}" "${borderAngle}" "''${color0#\#}" > "$HYPR_OUT"
+      ''
+    }
 
     mkdir -p "$(dirname "$BAR_OUT")"
     printf '@define-color background %s;\n' "$color0" > "$BAR_OUT"
@@ -347,34 +431,48 @@
     }
     GLSL
         ${pkgs.gnused}/bin/sed -i "s/SAT_VALUE/$SAT/" "$SHADER_FILE"
-        if [ "$NEW" -eq 100 ]; then
-          ${pkgs.hyprland}/bin/hyprctl keyword decoration:screen_shader "" >/dev/null 2>&1
-        else
-          ${pkgs.hyprland}/bin/hyprctl keyword decoration:screen_shader "$SHADER_FILE" >/dev/null 2>&1
-        fi
+        _shader="$SHADER_FILE"
+        [ "$NEW" -eq 100 ] && _shader=""
+        ${
+      if lua
+      then ''${pkgs.hyprland}/bin/hyprctl eval "hl.config({ decoration = { screen_shader = '$_shader' } })" >/dev/null 2>&1''
+      else ''${pkgs.hyprland}/bin/hyprctl keyword decoration:screen_shader "$_shader" >/dev/null 2>&1''
+    }
         ${pkgs.libnotify}/bin/notify-send -a vibrancy "Vibrancy $NEW%" "Window saturation" --urgency=low
   '';
 
   hyprVmBorders = pkgs.writeShellScriptBin "hypr-vm-borders" ''
     REGISTRY=/etc/hydrix/vm-registry.json
-    CONF=$HOME/.config/hypr/vm-borders.conf
+    CONF=$HOME/.config/hypr/vm-borders.${frag}
     STATE=$HOME/.config/hypr/vm-borders-enabled
     source ${borderColors}
     _generate() {
       local base
       base=$(_border_base)
       while IFS=' ' read -r key color; do
-        echo "windowrule = border_color rgba($(_rgba "$color")) rgba($base) ${borderAngle}, match:tag vm-$key"
+        ${
+      if lua
+      then ''echo "hl.window_rule({ match = { tag = \"vm-$key\" }, border_color = $(_lua_grad "$(_rgba "$color")" "$base") })"''
+      else ''echo "windowrule = border_color rgba($(_rgba "$color")) rgba($base) ${borderAngle}, match:tag vm-$key"''
+    }
       done < <(${pkgs.jq}/bin/jq -r 'to_entries[] | select(.value.focusBorder != null) | "\(.key) \(.value.focusBorder)"' "$REGISTRY")
     }
     _apply_keyword() {
       while IFS= read -r rule; do
-        ${pkgs.hyprland}/bin/hyprctl keyword windowrule "''${rule#windowrule = }" 2>/dev/null || true
+        ${
+      if lua
+      then ''${pkgs.hyprland}/bin/hyprctl eval "$rule" >/dev/null 2>&1 || true''
+      else ''${pkgs.hyprland}/bin/hyprctl keyword windowrule "''${rule#windowrule = }" 2>/dev/null || true''
+    }
       done < <(_generate)
     }
     _tag_existing() {
       while IFS=$'\t' read -r addr name; do
-        ${pkgs.hyprland}/bin/hyprctl dispatch tagwindow "+vm-$name" "address:$addr" 2>/dev/null || true
+        ${
+      if lua
+      then ''${pkgs.hyprland}/bin/hyprctl dispatch "hl.dsp.window.tag({ tag = '+vm-$name', window = 'address:$addr' })" >/dev/null 2>&1 || true''
+      else ''${pkgs.hyprland}/bin/hyprctl dispatch tagwindow "+vm-$name" "address:$addr" 2>/dev/null || true''
+    }
       done < <(${pkgs.hyprland}/bin/hyprctl clients -j \
         | ${pkgs.jq}/bin/jq -r '.[] | select(.title | test("^\\[[a-z]")) | [.address, (.title | capture("^\\[(?<n>[^\\]]+)\\]").n)] | @tsv')
     }
@@ -435,7 +533,11 @@
         | ${pkgs.jq}/bin/jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .address' | head -1)
       [ -n "$ADDR" ] && break
     done
-    [ -n "$ADDR" ] && ${pkgs.hyprland}/bin/hyprctl dispatch movewindowpixel "exact $CUR_X $CUR_Y,address:$ADDR" >/dev/null 2>&1 || true
+    [ -n "$ADDR" ] && ${
+      if lua
+      then ''${pkgs.hyprland}/bin/hyprctl dispatch "hl.dsp.window.move({ x = $CUR_X, y = $CUR_Y, window = 'address:$ADDR' })"''
+      else ''${pkgs.hyprland}/bin/hyprctl dispatch movewindowpixel "exact $CUR_X $CUR_Y,address:$ADDR"''
+    } >/dev/null 2>&1 || true
   '';
 
   clipTestHost = pkgs.writeShellScriptBin "clip-test-host" ''
@@ -500,6 +602,14 @@
     HC=${pkgs.hyprland}/bin/hyprctl
     JQ=${pkgs.jq}/bin/jq
     _grad() { echo "rgba($1) rgba($(_border_base)) $BORDER_ANGLE"; }
+    # Appends one setprop (window $1, property $2, colour $3) to the caller's batch, $cmd.
+    _setprop() {
+      ${
+      if lua
+      then ''cmd="$cmd ; dispatch hl.dsp.window.set_prop({ prop = '$2', value = 'skip $3', window = 'address:$1' })"''
+      else ''cmd="$cmd ; dispatch setprop address:$1 $2 skip $3"''
+    }
+    }
     # "<address> <profile>" per client ($1: only that address), profile empty for host
     # windows. A VM window's tag (vm-<key>, set by hypr-clip-guard from its process) wins
     # over the title, which a VM window may leave empty.
@@ -511,9 +621,9 @@
     # Every window carries its own active colour (setprop), set when it opens, so focusing
     # it fades straight to that colour. Hyprland fades from the current colour to the new
     # target on every change, so a colour corrected after focus visibly restarts the fade.
-    # The global col.active_border stays the host gradient from colors.conf.
-    # Hyprland 0.55's setprop skips the first token of a colour value, hence "skip"; a
-    # version without that bug drops it as an invalid colour.
+    # The global col.active_border stays the host gradient from colors.conf (colors.lua).
+    # Hyprland's setprop (0.55 to 0.57 at least) skips the first token of a colour value,
+    # hence "skip"; a version without that bug drops it as an invalid colour.
     declare -A _set=()
     _assign() {
       local cmd="" addr profile g
@@ -522,7 +632,7 @@
         if [ -n "$profile" ]; then g=$(_grad "$(_border_vm "$profile")"); else g=$(_grad "$(_border_host)"); fi
         [ "''${_set[$addr]:-}" = "$g" ] && continue
         _set[$addr]=$g
-        cmd="$cmd ; dispatch setprop address:$addr active_border_color skip $g"
+        _setprop "$addr" active_border_color "$g"
       done
       [ -n "$cmd" ] && $HC --batch "''${cmd# ; }" >/dev/null 2>&1 || true
     }
@@ -532,7 +642,13 @@
     }
     # Only where no reload just set it from colors.conf: a border keyword re-lays out every
     # monitor's windows.
-    _set_global() { $HC keyword general:col.active_border "$(_grad "$(_border_host)")" >/dev/null 2>&1 || true; }
+    _set_global() {
+      ${
+      if lua
+      then ''$HC eval "hl.config({ general = { col = { active_border = $(_lua_grad "$(_border_host)" "$(_border_base)") } } })" >/dev/null 2>&1 || true''
+      else ''$HC keyword general:col.active_border "$(_grad "$(_border_host)")" >/dev/null 2>&1 || true''
+    }
+    }
     # No window is focused on the focused workspace: every window on a visible workspace gets
     # the neutral border, the inactive-border colour (wal color0, as written by
     # hypr-apply-colors), as both its active and inactive colour. Hyprland 0.55 can draw one
@@ -548,8 +664,8 @@
           '.[] | select(.workspace.id as $w | $vis | index($w)) | .address' 2>/dev/null); do
         [ "''${_set[$a]:-}" = "$neutral" ] && continue
         _set[$a]=$neutral
-        cmd="$cmd ; dispatch setprop address:$a active_border_color skip $neutral"
-        cmd="$cmd ; dispatch setprop address:$a inactive_border_color skip $neutral"
+        _setprop "$a" active_border_color "$neutral"
+        _setprop "$a" inactive_border_color "$neutral"
       done
       [ -n "$cmd" ] && $HC --batch "''${cmd# ; }" >/dev/null 2>&1 || true
       _neutral=1
@@ -559,7 +675,7 @@
       local neutral cmd="" a
       neutral="rgba($(_wal color0 1a1b26ff))"
       for a in $($HC clients -j 2>/dev/null | $JQ -r '.[].address' 2>/dev/null); do
-        cmd="$cmd ; dispatch setprop address:$a inactive_border_color skip $neutral"
+        _setprop "$a" inactive_border_color "$neutral"
       done
       [ -n "$cmd" ] && $HC --batch "''${cmd# ; }" >/dev/null 2>&1 || true
     }
@@ -619,6 +735,26 @@
   '';
 in
   lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
+    # The user layer (hydrix.hyprland.config, set in the user's modules) loads the
+    # framework layer first; extraBinds is raw hyprlang, so it reaches only the .conf.
+    hydrix.hyprland.config = {
+      preamble = {
+        conf = lib.mkBefore "source = ~/.config/hypr/hydrix-generated.conf\n";
+        lua = lib.mkBefore "require(\"hydrix-generated\")\n";
+      };
+      raw.conf = lib.mkAfter config.hydrix.hyprland.extraBinds;
+    };
+
+    # Hyprland 0.57 and later read only Lua, so the Lua config comes with their package set.
+    hydrix.hyprland.fromUnstable = lib.mkIf lua (lib.mkDefault true);
+
+    hydrix.hyprland.rendered = {
+      "hydrix-generated.conf" = generatedConfText;
+      "hydrix-generated.lua" = generatedLuaText;
+      "hyprland.conf" = render.renderConf config.hydrix.hyprland.config;
+      "hyprland.lua" = render.renderLua config.hydrix.hyprland.config;
+    };
+
     # Ensure ~/.config/hypr exists with correct ownership before home-manager runs.
     # On fresh machines the directory (or files within) can be created by root during
     # early system activation, causing home.activation.hyprlandGenerated to fail with EPERM.
@@ -654,7 +790,18 @@ in
       # Config file management is handled via home.activation below — not extraConfig.
       wayland.windowManager.hyprland = {
         enable = true;
-        configType = "hyprlang";
+        configType =
+          if lua
+          then "lua"
+          else "hyprlang";
+        # Home Manager overrides the portal's `hyprland` input, which
+        # xdg-desktop-portal-hyprland 1.5 (with Hyprland 0.57) no longer has.
+        portalPackage = let
+          portal = pkgs.xdg-desktop-portal-hyprland;
+        in
+          if (lib.functionArgs portal.override) ? hyprland
+          then portal
+          else portal // {override = _: portal;};
         # Minimal comment suppresses HM's "no configuration" warning.
         # The actual config is written as a plain editable file by home.activation.
         extraConfig = "# config written by home.activation — edit ~/.config/hypr/hyprland.conf";
@@ -663,6 +810,7 @@ in
       # Prevent HM from creating a read-only hyprland.conf symlink.
       # Our activation writes a plain editable file instead.
       xdg.configFile."hypr/hyprland.conf" = lib.mkForce {enable = false;};
+      xdg.configFile."hypr/hyprland.lua" = lib.mkForce {enable = false;};
 
       # Seed gap state files on first install / rebuild.
       home.activation.initHyprGaps = lib.hm.dag.entryAfter ["writeBoundary"] ''
@@ -680,16 +828,27 @@ in
         _dir="$HOME/.config/hypr"
         mkdir -p "$_dir"
         _stamp="$_dir/.hydrix-generated-stamp"
-        # Sourced by hydrix-generated.conf (written by waypipe-connect at runtime); Hyprland
-        # reports a missing sourced file as an error, so it exists before any reload.
-        [ -e "$_dir/vm-labels.conf" ] || : > "$_dir/vm-labels.conf"
-        if [ "$(cat "$_stamp" 2>/dev/null)" != "${hyprlandGeneratedConf}" ]; then
+        # Loaded by hydrix-generated (written by waypipe-connect at runtime); hyprlang reports a
+        # missing sourced file as an error, so it exists before any reload. The Lua config
+        # loads it with pcall, so an empty one only saves the failed lookup.
+        [ -e "$_dir/vm-labels.${frag}" ] || : > "$_dir/vm-labels.${frag}"
+        # One config language at a time: Hyprland up to 0.56 prefers hyprland.lua when it
+        # exists, and 0.57 reads nothing else, so the other language's pair goes (the user
+        # layer's file too; its writer is the user's module). Their stamps go with them, so
+        # switching back writes them again.
+        ${
+          if lua
+          then ''rm -f "$_dir/hyprland.conf" "$_dir/hydrix-generated.conf" "$_dir/.hyprland-conf-stamp"''
+          else ''rm -f "$_dir/hyprland.lua" "$_dir/hydrix-generated.lua" "$_dir/.hyprland-lua-stamp"''
+        }
+        if [ "$(cat "$_stamp" 2>/dev/null)" != "${hyprlandGeneratedFile}" ] || [ ! -e "$_dir/hydrix-generated.${frag}" ]; then
           # Unconditional, not just the symlink case: a stale root-owned or
           # read-only regular file here also makes cp fail with EACCES. rm
           # only needs write permission on $_dir, not on the target itself.
-          rm -f "$_dir/hydrix-generated.conf"
-          cp ${hyprlandGeneratedConf} "$_dir/hydrix-generated.conf"
-          echo "${hyprlandGeneratedConf}" > "$_stamp"
+          rm -f "$_dir/hydrix-generated.${frag}"
+          cp ${hyprlandGeneratedFile} "$_dir/hydrix-generated.${frag}"
+          chmod u+w "$_dir/hydrix-generated.${frag}"
+          echo "${hyprlandGeneratedFile}" > "$_stamp"
           hydrixHyprReload=1
         fi
       '';
@@ -699,12 +858,23 @@ in
       # hydrixHyprReload=1 and orders itself before this entry. Activation runs
       # from a system service without HYPRLAND_INSTANCE_SIGNATURE, so running
       # instances are discovered via XDG_RUNTIME_DIR (imported from the user
-      # session by home-manager).
+      # session by home-manager). Activation runs with pipefail, and hyprctl can fail against a
+      # Hyprland of another version, so the pipeline never fails activation.
       home.activation.reloadHyprland = lib.hm.dag.entryAfter ["hyprlandGenerated"] ''
         if [ -n "''${hydrixHyprReload:-}" ]; then
-          for _sig in $(${pkgs.hyprland}/bin/hyprctl instances -j 2>/dev/null | ${pkgs.jq}/bin/jq -r '.[].instance' 2>/dev/null); do
+          ${pkgs.hyprland}/bin/hyprctl instances -j 2>/dev/null \
+            | ${pkgs.jq}/bin/jq -r '.[] | "\(.instance) \(.pid)"' 2>/dev/null \
+            | while read -r _sig _pid; do
+            # A running Hyprland of another version (the rebuild that moves to Lua and 0.57,
+            # or back) would load a config in a language it does not read: it keeps its
+            # config until the next login. The version is in its binary's store path.
+            _ver=$(readlink "/proc/$_pid/exe" 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
+            if [ "$_ver" != "${lib.versions.majorMinor pkgs.hyprland.version}" ]; then
+              echo "Hyprland ''${_ver:-?} is running, ${pkgs.hyprland.version} was built: log in again for the new config"
+              continue
+            fi
             HYPRLAND_INSTANCE_SIGNATURE="$_sig" ${hyprApplyColors}/bin/hypr-apply-colors 2>/dev/null || true
-          done
+          done || true
         fi
       '';
 

@@ -23,6 +23,8 @@ pub const KEYS: &[&str] = &[
     "launcher.open_frames",
     "launcher.close_frames",
     "windows.strength",
+    "windows.open_frames",
+    "windows.border_reach",
     "windows.focus_strength",
     "windows.focus_frames",
     "windows.fill_strength",
@@ -30,6 +32,8 @@ pub const KEYS: &[&str] = &[
     "windows.unit",
     "windows.density",
     "windows.move_ms",
+    "windows.open_ms",
+    "windows.close_ms",
 ];
 
 #[derive(Default)]

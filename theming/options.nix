@@ -1262,6 +1262,19 @@ in {
       '';
     };
 
+    configFormat = lib.mkOption {
+      type = lib.types.enum ["conf" "lua"];
+      default = "conf";
+      description = ''
+        The config language of the running Hyprland: "conf" (hyprlang, Hyprland up to
+        0.56) or "lua" (0.57 and later read only Lua). Picks the form of every runtime
+        change Hydrix scripts make: `hyprctl keyword` and hyprlang dispatchers, or
+        `hyprctl eval` and Lua dispatchers, and the fragments they write
+        (~/.config/hypr/colors.conf or colors.lua, and so on). Both config files are
+        rendered from hydrix.hyprland.config.
+      '';
+    };
+
     hyprlockBlocks = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
@@ -1377,6 +1390,78 @@ in {
         Hide the window border when a workspace has exactly one tiled window.
         Border returns automatically once a second window opens. Off by default
         to keep the border always visible; enable per-machine to taste.
+      '';
+    };
+
+    config = let
+      inherit (lib) mkOption types;
+      lines = mkOption {
+        type = types.lines;
+        default = "";
+      };
+      list = description:
+        mkOption {
+          type = types.listOf types.attrs;
+          default = [];
+          inherit description;
+        };
+    in {
+      preamble = {
+        conf = lines;
+        lua = lines;
+      };
+      raw = {
+        conf = lines;
+        lua = lines;
+      };
+      settings = mkOption {
+        type = types.attrsOf types.anything;
+        default = {};
+        description = ''
+          Hyprland options as nested attrs (`general.gaps_in = 5;`); a dotted name
+          (`"col.active_border"`) is one hyprlang key. Values: bool, int, float, string, or
+          `mkRaw`/`mkGradient` from theming/wm/hyprland/render.nix.
+        '';
+      };
+      env = list "Environment variables, `{ name; value; }`.";
+      monitors = list "Monitor rules, `{ output; mode ? \"preferred\"; position ? \"auto\"; scale ? \"1\"; }`.";
+      curves = mkOption {
+        type = types.attrsOf (types.listOf types.number);
+        default = {};
+        description = "Bezier curves by name, `[ x1 y1 x2 y2 ]`.";
+      };
+      animations = list "Animations, `{ leaf; speed; curve ? \"default\"; style ? null; enabled ? true; }`.";
+      execOnce = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "Commands run once when Hyprland starts.";
+      };
+      binds = list ''
+        Binds, `{ mods ? []; key; dispatch; locked; repeating; mouse; release; replace; }`;
+        `dispatch` is one dispatcher by its Lua name (theming/wm/hyprland/render.nix lists
+        them), `replace = true` drops every other bind on the same combo.
+      '';
+      submaps = mkOption {
+        type = types.attrsOf (types.listOf types.attrs);
+        default = {};
+        description = "Submaps by name, each a list of binds.";
+      };
+      windowRules = list "Window rules, `{ match = { class = \"^(x)$\"; }; <effect> = value; }`.";
+      layerRules = list "Layer rules, as window rules, matching on `namespace`.";
+      plugins = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "Plugin libraries to load (paths to `.so` files).";
+      };
+    };
+
+    rendered = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = {};
+      internal = true;
+      description = ''
+        The text of each config file Hydrix writes for Hyprland, by file name, so `nix eval`
+        can compare renders without building them.
       '';
     };
   };

@@ -2,12 +2,17 @@
 //! takes focus (--windows-focus) and when it fills the space a closed window
 //! leaves (--windows-fill).
 //!
-//! Opening glitches the window's border by default (--windows-open-style
-//! border): its ring, drawn from the window's own border size, rounding and
-//! gradient (hyprctl getprop), bursts over the real one, and only what the
-//! glitch moves or adds is drawn, so the window, its border and what shows
-//! through it stay as they are, and the window opens with the session's own
-//! animation. No capture is needed.
+//! Opening glitches a stand-in in by default (--windows-open-style panel): the
+//! window's shape filled with its background (sampled at the edges of its first
+//! frame, so a VM's colours or a light page come along) inside its border ring,
+//! none of its content. The window fades in itself over the first half of the
+//! burst, as the launcher does (fadeIn, hydrixFadeIn, timed here at runtime),
+//! and the launcher's burst of the panel shows only outside the window: torn
+//! slivers past its sides, ghosts at its edges, blocks around it, at the
+//! window's background alpha. Its border and content are never covered.
+//!
+//! Filling a closed window's space glitches the border ring of the windows that
+//! take it, kept to the room outside the border (`echo`).
 //!
 //! Focus, and opening with --windows-open-style window, glitch the whole
 //! window. Hyprland's toplevel export captures the window
@@ -33,7 +38,7 @@
 //! with where they were (a layout kept from the last open, focus change or
 //! move); those that grew or moved get the border burst once Hyprland's move
 //! animation is over, so the ring lands on the settled window. That animation
-//! is set to --window-move-ms here (`hyprctl keyword`, again after every config
+//! is set to --window-move-ms here (`hypr::set_animation`, again after every config
 //! reload), so the space is taken back quickly. A focus change a close brings
 //! is left to the fill.
 //!
@@ -50,7 +55,10 @@
 //! with the clean capture.
 //!
 //! A capture Hyprland never answers (the window closed, a permission prompt) is
-//! dropped after CAPTURE_TIMEOUT_MS.
+//! dropped after CAPTURE_TIMEOUT_MS. A frame is only destroyed once Hyprland has
+//! sent it an event: for a handle it cannot resolve (the window closed before
+//! the request arrived) it never creates the frame, and a destroy request on
+//! that id is a protocol error that ends the connection.
 
 use std::{
     collections::HashMap,
@@ -122,6 +130,16 @@ const PANEL_AREA_UNITS: f32 = 90.0;
 const MAX_DENSITY: f32 = 16.0;
 const VSPLIT: f32 = 0.08;
 const VTEAR: f32 = 0.35;
+// The window fade-in an opening times: nearly transparent until the burst
+// ends (bezier defined with the session's animations,
+// theming/wm/hyprland/hyprland.nix).
+const GLITCH_IN_BEZIER: &str = "hydrixGlitchIn";
+const FADE_IN_BEZIER: &str = "hydrixFadeIn";
+// A panel's slivers when the window's capture carries no alpha: the menu's opacity.
+const PANEL_OPACITY: f32 = 0.9;
+// The border echo's vertical movement, as shares of its sideways reach.
+const ECHO_VSPLIT: f32 = 0.08;
+const ECHO_VTEAR: f32 = 0.25;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -133,10 +151,12 @@ pub enum Kind {
 #[derive(Clone, Copy)]
 pub struct Settings {
     pub open: bool,
-    pub open_border: bool, // opening glitches the border, not the whole window
+    pub open_panel: bool, // opening glitches a stand-in panel, not the window's capture
     pub focus: bool,
     pub fill: bool,
     pub strength: f32,
+    pub open_frames: usize, // frames of the border echo
+    pub border_reach: f32,  // how far the echo reaches out of the border, logical px
     pub focus_strength: f32,
     pub focus_frames: usize,
     pub fill_strength: f32,
@@ -151,6 +171,8 @@ impl Settings {
     pub fn with_local(&self, l: &Local) -> Settings {
         Settings {
             strength: l.num_or("windows.strength", self.strength, 0.0, 1.0),
+            open_frames: l.num_or("windows.open_frames", self.open_frames as f32, 1.0, 30.0) as usize,
+            border_reach: l.num_or("windows.border_reach", self.border_reach, 1.0, 40.0),
             focus_strength: l.num_or("windows.focus_strength", self.focus_strength, 0.0, 1.0),
             focus_frames: l.num_or("windows.focus_frames", self.focus_frames as f32, 1.0, 30.0) as usize,
             fill_strength: l.num_or("windows.fill_strength", self.fill_strength, 0.0, 1.0),
@@ -230,12 +252,13 @@ enum Stage {
         frame: HyprlandToplevelExportFrameV1,
         buffer: Option<(Buffer, wl_shm::Format, i32, i32, i32)>, // buffer, format, w, h, stride
         y_invert: bool,
+        answered: bool, // Hyprland created the frame (it sent an event): destroy is safe
     },
     Playing {
         layer: LayerSurface,
         viewport: WpViewport,
         frames: Vec<Vec<u8>>, // each frame as the surface's Argb8888 buffer, at the window's opacity
-        fade_in: bool,        // over the first half, as the whole window opening
+        fade_ticks: u32,      // ticks it fades in over: half a whole window's opening, a border burst's first frame
         shown: Option<(usize, u32)>, // the frame and fade on screen
         tick: u32,
         timer: Option<RegistrationToken>,
@@ -249,6 +272,7 @@ pub struct Win {
     kind: Kind,
     vm: Option<String>,
     place: Place,
+    panel: Option<f32>, // an opening's stand-in: drawn only outside the window, at this alpha
     stage: Stage,
 }
 
@@ -390,8 +414,7 @@ fn ring(p: &Place) -> Image {
     let (w, h) = (p.w as f32 + 2.0 * b, p.h as f32 + 2.0 * b);
     let mut img = Image::new(w as usize, h as usize);
     let power = p.rounding_power;
-    let correction = b * (std::f32::consts::SQRT_2 - 1.0) * (2.0 - power).max(0.0);
-    let outer_r = p.rounding + b - correction;
+    let outer_r = outer_radius(p);
     let (outer, inner) = ((0.0, 0.0, w, h), (b, b, p.w as f32, p.h as f32));
     let stops: Vec<[f32; 4]> = p
         .gradient
@@ -421,6 +444,209 @@ fn ring(p: &Place) -> Image {
         }
     }
     img
+}
+
+/// The stand-in an opening glitches: the window's shape filled with its
+/// background, inside its border ring, `border` px of it around the window.
+/// Nothing of the window's content: only its colour is taken from `first`.
+/// Drawn opaque, so ghosts under it change nothing inside; with the alpha to
+/// draw what shows of it at (a capture without alpha gives the menu's).
+fn panel(p: &Place, first: &Image) -> (Image, f32) {
+    let b = p.border.max(0) as usize;
+    let (w, h) = (p.w as usize + 2 * b, p.h as usize + 2 * b);
+    let mut img = Image::new(w, h);
+    let px = background(first, p.rounding);
+    let a = px >> 24;
+    let alpha = if a < 255 { a as f32 / 255.0 } else { PANEL_OPACITY };
+    let un = |sh: u32| ((px >> sh) & 0xFF) as f32 / a.max(1) as f32;
+    let bg = glitch::premul([un(16), un(8), un(0)], 1.0);
+    let inner = (b as f32, b as f32, p.w as f32, p.h as f32);
+    for y in 0..h {
+        for x in 0..w {
+            let c = coverage(x as f32 + 0.5, y as f32 + 0.5, inner, p.rounding, p.rounding_power);
+            if c > 0.0 {
+                img.px[y * w + x] = glitch::scale(bg, glitch::factor(c));
+            }
+        }
+    }
+    if b > 0 && !p.gradient.is_empty() {
+        img.composite(&ring(p), 0, 0);
+    }
+    (img, alpha)
+}
+
+/// A window's background: the commonest pixel along a rim just inside its
+/// edges, clear of the rounded corners. A first frame with nothing drawn yet
+/// gives a dark translucent one.
+fn background(img: &Image, rounding: f32) -> u32 {
+    const STEP: usize = 6;
+    let inset = rounding.ceil() as usize + 3;
+    let (w, h) = (img.w, img.h);
+    let mut counts: HashMap<u32, usize> = HashMap::new();
+    if w > 2 * inset && h > 2 * inset {
+        let edge = 4.min(w / 4).min(h / 4);
+        for x in (inset..w - inset).step_by(STEP) {
+            for y in [edge, h - 1 - edge] {
+                *counts.entry(img.px[y * w + x]).or_default() += 1;
+            }
+        }
+        for y in (inset..h - inset).step_by(STEP) {
+            for x in [edge, w - 1 - edge] {
+                *counts.entry(img.px[y * w + x]).or_default() += 1;
+            }
+        }
+    }
+    match counts.into_iter().max_by_key(|&(px, n)| (n, px)) {
+        Some((px, _)) if px >> 24 > 0 => px,
+        _ => glitch::premul([0.02, 0.02, 0.02], 0.85),
+    }
+}
+
+/// Clears what lies over the window's own area (`rect`, rounded as the
+/// window), anti-aliased at its edge.
+fn outside_only(img: &mut Image, rect: (f32, f32, f32, f32), rounding: f32, power: f32) {
+    let (x0, y0, w, h) = rect;
+    let ys = (y0.floor().max(0.0) as usize).min(img.h);
+    let ye = ((y0 + h).ceil().max(0.0) as usize).min(img.h);
+    let xs = (x0.floor().max(0.0) as usize).min(img.w);
+    let xe = ((x0 + w).ceil().max(0.0) as usize).min(img.w);
+    for y in ys..ye {
+        for x in xs..xe {
+            let c = coverage(x as f32 + 0.5, y as f32 + 0.5, rect, rounding, power);
+            if c > 0.0 {
+                let p = &mut img.px[y * img.w + x];
+                *p = glitch::scale(*p, glitch::factor(1.0 - c));
+            }
+        }
+    }
+}
+
+/// The border's outer corner radius, as Hyprland draws it.
+fn outer_radius(p: &Place) -> f32 {
+    let b = p.border as f32;
+    let correction = b * (std::f32::consts::SQRT_2 - 1.0) * (2.0 - p.rounding_power).max(0.0);
+    p.rounding + b - correction
+}
+
+/// What the echo draws from: the ring, the launcher's spread scaled so its
+/// tears and ghosts reach at most `reach` px out of the border, the frame's
+/// room around the ring, and how much of each frame pixel lies outside the
+/// border (0..=256), the only place the echo may draw.
+struct Halo {
+    ring: Image,
+    spread: Spread,
+    unit: usize,
+    pad: usize,  // the frame's room left and right of the ring
+    vpad: usize, // and above and below
+    outside: Vec<u16>,
+    reach: usize,
+    border: usize,
+    corner: usize, // straight edges start this far in from the ring's corners
+}
+
+impl Halo {
+    fn new(p: &Place, ring: Image, reach: usize, unit: usize) -> Halo {
+        let u = unit.max(8) as f32;
+        let r = reach.max(1) as f32;
+        // Row bands tear sideways by at most `reach` (the launcher's TEAR of the
+        // ring's width); vertical movement stays small, as on the launcher, whose
+        // column bands and ghosts move a fraction of its sideways tear.
+        let spread = Spread {
+            fade_ghosts: true,
+            scanlines: true,
+            opaque_ghosts: false,
+            reach: r / (ring.w.max(1) as f32 * glitch::TEAR),
+            density: 0.0,
+            ..Spread::new(unit, ECHO_VSPLIT * r / u, ECHO_VTEAR * r / u)
+        };
+        let (pad, vpad) = (spread.pad(ring.w), spread.vpad);
+        let (w, h) = (ring.w + 2 * pad, ring.h + 2 * vpad);
+        let outer_r = outer_radius(p);
+        let outer = (pad as f32, vpad as f32, ring.w as f32, ring.h as f32);
+        let (bx, by) = ((pad + 1) as f32 + outer_r, (vpad + 1) as f32 + outer_r);
+        let mut outside = vec![0u16; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                // Deep inside the ring nothing is outside it.
+                if fx > bx && fx < w as f32 - bx && fy > by && fy < h as f32 - by {
+                    continue;
+                }
+                let out = 1.0 - coverage(fx, fy, outer, outer_r, p.rounding_power);
+                outside[y * w + x] = glitch::factor(out) as u16;
+            }
+        }
+        let border = p.border.max(1) as usize;
+        Halo { ring, spread, unit, pad, vpad, outside, reach, border, corner: outer_r.ceil() as usize + border }
+    }
+}
+
+/// One frame of the border's echo at strength `k`: the launcher's burst of the
+/// ring (colour ghosts, torn bands, scanlines) and small corrupted ticks just
+/// off an edge, all kept to the room outside the border, so the border and the
+/// window are never covered.
+fn echo(halo: &Halo, k: f32, seed: u64, c: &glitch::Colors) -> Image {
+    let mut img = glitch::frame(&halo.ring, k, seed, c, halo.unit, &halo.spread);
+    let (w, h) = (img.w, img.h);
+    let (r, b) = (halo.reach, halo.border);
+    let rng = &mut Rng::new(seed ^ 0x5EED);
+
+    // Ticks: thin short bars just off an edge, in the block colours.
+    for _ in 0..rng.range(0, (4.0 * k).round() as usize) {
+        let horizontal = rng.unit() < 0.5;
+        let near = rng.unit() < 0.5; // top or left
+        let (extent, size) = if horizontal { (halo.ring.w, h) } else { (halo.ring.h, w) };
+        let (start, room) = if horizontal { (halo.pad, halo.vpad) } else { (halo.vpad, halo.pad) };
+        let span = extent.saturating_sub(2 * halo.corner);
+        let len = rng.range(2 * r, 6 * r).min(span);
+        if len < 2 || room < 2 {
+            continue;
+        }
+        let thick = rng.range(1, (b / 2).max(1));
+        let gap = rng.range(1, r.min(room).saturating_sub(thick).max(1));
+        let at = start + halo.corner + rng.range(0, span - len);
+        let across = if near { room.saturating_sub(gap + thick) } else { size - room + gap };
+        let color = glitch::premul(if rng.unit() < 0.5 { c.block } else { c.block2 }, 0.9 * k.min(1.0));
+        for a in at..at + len {
+            for t in across..across + thick {
+                let (x, y) = if horizontal { (a, t) } else { (t, a) };
+                if x < w && y < h {
+                    img.px[y * w + x] = glitch::over(img.px[y * w + x], color);
+                }
+            }
+        }
+    }
+
+    // Never over the border or the window.
+    for (p, &o) in img.px.iter_mut().zip(&halo.outside) {
+        *p = if o >= 256 { *p } else { glitch::scale(*p, o as u32) };
+    }
+    img
+}
+
+/// xorshift64*, as the shared bursts seed theirs.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+    }
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn unit(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1u64 << 24) as f32
+    }
+    /// Inclusive.
+    fn range(&mut self, lo: usize, hi: usize) -> usize {
+        if hi <= lo {
+            return lo;
+        }
+        lo + (self.next() % (hi - lo + 1) as u64) as usize
+    }
 }
 
 /// Clears what lies outside Hyprland's rounded corners: a superellipse of
@@ -460,7 +686,15 @@ impl App {
     pub fn windows_animation(&mut self) {
         let ms = self.windows.set.move_ms;
         if self.cfg.windows.fill && ms > 0 {
-            let _ = hypr::command(&format!("keyword animation windowsMove,1,{},default", ms as f32 / 100.0));
+            hypr::set_animation("windowsMove", ms as f32 / 100.0, "default");
+        }
+        // An opening window fades in over the first half of its burst around
+        // its panel, as the menu; under its whole capture it stays nearly
+        // transparent until the burst ends.
+        if self.cfg.windows.open {
+            let ms = self.windows.set.open_frames as u64 * self.cfg.hold_ticks as u64 * TICK_MS;
+            let (ms, bezier) = if self.cfg.windows.open_panel { (ms / 2, FADE_IN_BEZIER) } else { (ms, GLITCH_IN_BEZIER) };
+            hypr::set_animation("fadeIn", ms as f32 / 100.0, bezier);
         }
     }
 
@@ -580,8 +814,8 @@ impl App {
 
     fn glitch_window(&mut self, addr: u64, kind: Kind) {
         self.drop_window(addr);
-        let border = kind == Kind::Fill || (kind == Kind::Open && self.cfg.windows.open_border);
-        // Bursts off: only the whole-window opening draws anything (its fade).
+        let border = kind == Kind::Fill;
+        // Bursts off: only an opening draws anything (its fade).
         if self.windows.list.len() >= MAX_WINDOWS || (!self.live.bursts && (border || kind == Kind::Focus)) {
             return;
         }
@@ -593,7 +827,7 @@ impl App {
             let snap = ring(&place);
             place.x -= place.border;
             place.y -= place.border;
-            self.windows.list.push(Win { addr, kind, vm, place, stage: Stage::Pending });
+            self.windows.list.push(Win { addr, kind, vm, place, panel: None, stage: Stage::Pending });
             let i = self.windows.list.len() - 1;
             return self.show_window(i, snap, true);
         }
@@ -601,7 +835,7 @@ impl App {
         let Some((place, vm)) = locate(addr) else { return };
         // The handle is the address's low 32 bits (Hyprland's getWindowFromHandle).
         let frame = manager.capture_toplevel(0, addr as u32, &self.qh, addr);
-        self.windows.list.push(Win { addr, kind, vm, place, stage: Stage::Capturing { frame, buffer: None, y_invert: false } });
+        self.windows.list.push(Win { addr, kind, vm, place, panel: None, stage: Stage::Capturing { frame, buffer: None, y_invert: false, answered: false } });
         let timer = Timer::from_duration(Duration::from_millis(CAPTURE_TIMEOUT_MS));
         let _ = self.handle.insert_source(timer, move |_, _, app| {
             if app.windows.list.iter().any(|w| w.addr == addr && matches!(w.stage, Stage::Capturing { .. })) {
@@ -615,7 +849,9 @@ impl App {
         let Some(i) = self.windows.list.iter().position(|w| w.addr == addr) else { return };
         match self.windows.list.swap_remove(i).stage {
             Stage::Pending => {}
-            Stage::Capturing { frame, .. } => frame.destroy(),
+            // An unanswered frame may not exist in Hyprland: leave it alone.
+            Stage::Capturing { frame, answered: true, .. } => frame.destroy(),
+            Stage::Capturing { .. } => {}
             Stage::Playing { viewport, timer, .. } => {
                 if let Some(t) = timer {
                     self.handle.remove(t);
@@ -636,12 +872,28 @@ impl App {
         let (format, w, h, stride, y_invert) = (*format, *w as usize, *h as usize, *stride as usize, *y_invert);
         let Some(bytes) = buffer.canvas(&mut self.pool) else { return self.drop_window(addr) };
         let Some(mut snap) = decode(bytes, format, w, h, stride, y_invert) else { return self.drop_window(addr) };
-        let p = &self.windows.list[i].place;
-        round_corners(&mut snap, p.rounding, p.rounding_power);
+        let panel_style = self.windows.list[i].kind == Kind::Open && self.cfg.windows.open_panel;
+        if panel_style {
+            // Where the window is now that it has drawn (a new tiled window can
+            // still move after it maps); the stand-in, border included, placed
+            // where the border starts.
+            if let Some((place, _)) = locate(addr) {
+                self.windows.list[i].place = place;
+            }
+            let (img, alpha) = panel(&self.windows.list[i].place, &snap);
+            snap = img;
+            let win = &mut self.windows.list[i];
+            win.panel = Some(alpha);
+            win.place.x -= win.place.border;
+            win.place.y -= win.place.border;
+        } else {
+            let p = &self.windows.list[i].place;
+            round_corners(&mut snap, p.rounding, p.rounding_power);
+        }
         if let Stage::Capturing { frame, .. } = &self.windows.list[i].stage {
             frame.destroy();
         }
-        let diff = self.windows.list[i].kind == Kind::Focus;
+        let diff = self.windows.list[i].kind == Kind::Focus || panel_style;
         self.show_window(i, snap, diff);
     }
 
@@ -649,10 +901,13 @@ impl App {
     fn show_window(&mut self, i: usize, snap: Image, diff: bool) {
         let colors = self.colors(self.windows.list[i].vm.as_deref());
         let set = self.windows.set;
-        let (n, strength) = match self.windows.list[i].kind {
-            Kind::Open => (self.cfg.frames, set.strength),
+        let kind = self.windows.list[i].kind;
+        // The border echo: filling.
+        let border = kind == Kind::Fill;
+        let (n, strength) = match kind {
+            Kind::Open => (set.open_frames, set.strength),
             Kind::Focus => (set.focus_frames, set.focus_strength),
-            Kind::Fill => (self.cfg.frames, set.fill_strength),
+            Kind::Fill => (set.open_frames, set.fill_strength),
         };
         let win = &self.windows.list[i];
         let addr = win.addr;
@@ -666,8 +921,11 @@ impl App {
         let reach = r * (PANEL_W_UNITS * u / snap.w.max(1) as f32).min(1.0);
         let density = ((snap.w * snap.h) as f32 / (u * u * PANEL_AREA_UNITS)).clamp(1.0, MAX_DENSITY) * set.density;
         let spread = Spread { scanlines: !diff, opaque_ghosts: diff, reach, density, ..Spread::new(unit, VSPLIT * r, VTEAR * r) };
-        let pad = spread.pad(snap.w) as i64;
-        let vpad = spread.vpad as i64;
+        let halo = border.then(|| Halo::new(p, snap.clone(), ((set.border_reach * p.scale).round() as usize).max(2), unit));
+        let (pad, vpad) = match &halo {
+            Some(h) => (h.pad as i64, h.vpad as i64),
+            None => (spread.pad(snap.w) as i64, spread.vpad as i64),
+        };
 
         // The padded frame on the monitor, clipped to it.
         let (fx, fy) = (p.x - pad, p.y - vpad);
@@ -703,17 +961,24 @@ impl App {
         // Every frame now, in parallel, down to the surface's bytes: glitching and
         // copying a window sized image takes longer than a frame shows, so the
         // ticks only copy them. The launcher's curve, tapered towards the clean image.
-        let base = diff.then(|| glitch::padded_spread(&snap, &spread));
+        let base = (diff && halo.is_none()).then(|| glitch::padded_spread(&snap, &spread));
         let bursts = self.live.bursts;
         let curve = glitch::curve(n);
-        let (origin, opacity) = ((fx - sx, fy - sy), p.opacity);
+        let (origin, opacity) = ((fx - sx, fy - sy), p.opacity * win.panel.unwrap_or(1.0));
+        // A panel shows only outside the window: torn slivers past its sides,
+        // ghosts at its edges, blocks around it. Its border and content stay
+        // the window's own.
+        let inside = win.panel.map(|_| (pad as f32 + p.border as f32, vpad as f32 + p.border as f32, p.w as f32, p.h as f32));
+        let (rounding, power) = (p.rounding, p.rounding_power);
         let frames: Vec<Vec<u8>> = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..n)
                 .map(|j| {
-                    let (snap, base, colors, spread, curve) = (&snap, &base, &colors, &spread, &curve);
+                    let (snap, base, colors, spread, curve, halo, inside) = (&snap, &base, &colors, &spread, &curve, &halo, &inside);
                     scope.spawn(move || {
                         let k = curve[j] * (n - j) as f32 / n as f32;
-                        let mut img = if bursts {
+                        let mut img = if let Some(halo) = halo {
+                            echo(halo, k * strength, addr.rotate_left(17) ^ j as u64, colors)
+                        } else if bursts {
                             glitch::frame(snap, k * strength, addr.rotate_left(17) ^ j as u64, colors, unit, spread)
                         } else {
                             glitch::padded_spread(snap, spread)
@@ -725,6 +990,9 @@ impl App {
                                 }
                             }
                         }
+                        if let Some(rect) = *inside {
+                            outside_only(&mut img, rect, rounding, power);
+                        }
                         let mut canvas = vec![0; size.0 as usize * size.1 as usize * 4];
                         blit(&mut canvas, size.0 as usize, size.1 as usize, &img, origin, opacity);
                         canvas
@@ -733,8 +1001,9 @@ impl App {
                 .collect();
             jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
         });
-        let fade_in = !diff && self.windows.list[i].kind == Kind::Open;
-        self.windows.list[i].stage = Stage::Playing { layer, viewport, frames, fade_in, shown: None, tick: 0, timer: None, configured: false, size };
+        // An opening fades in over the first half, as the launcher.
+        let fade_ticks = if kind == Kind::Open { (n as u32 * self.cfg.hold_ticks / 2).max(1) } else { 0 };
+        self.windows.list[i].stage = Stage::Playing { layer, viewport, frames, fade_ticks, shown: None, tick: 0, timer: None, configured: false, size };
     }
 
     /// The overlay's first configure: start its ticks.
@@ -774,12 +1043,12 @@ impl App {
     }
 
     /// One tick of the launcher's opening: the burst curve tapered towards the
-    /// clean capture. Opening fades in over the first half; both fade out over
+    /// clean capture. Opening fades in (`fade_ticks`); both fade out over
     /// the last frame, onto the window itself. False once it is over.
     fn window_step(&mut self, addr: u64) -> bool {
         let hold = self.cfg.hold_ticks;
         let Some(w) = self.windows.list.iter_mut().find(|w| w.addr == addr) else { return false };
-        let Stage::Playing { layer, frames, fade_in, shown, tick, size, .. } = &mut w.stage else { return false };
+        let Stage::Playing { layer, frames, fade_ticks, shown, tick, size, .. } = &mut w.stage else { return false };
         let total = frames.len() as u32 * hold;
         let t = *tick;
         *tick += 1;
@@ -790,8 +1059,8 @@ impl App {
         let last = total.saturating_sub(hold);
         let alpha = if t >= last {
             1.0 - (t - last + 1) as f32 / (hold + 1) as f32
-        } else if *fade_in {
-            ((t + 1) as f32 / (total / 2).max(1) as f32).min(1.0)
+        } else if *fade_ticks > 0 {
+            ((t + 1) as f32 / *fade_ticks as f32).min(1.0)
         } else {
             1.0
         };
@@ -888,6 +1157,9 @@ impl Dispatch<HyprlandToplevelExportFrameV1, u64> for App {
         let current = app.windows.list.iter().any(|w| matches!(&w.stage, Stage::Capturing { frame: f, .. } if f == frame));
         if !current {
             return;
+        }
+        if let Some(Win { stage: Stage::Capturing { answered, .. }, .. }) = app.win_mut(addr) {
+            *answered = true;
         }
         match event {
             frame_v1::Event::Buffer { format: WEnum::Value(format), width, height, stride } => {
@@ -1006,6 +1278,91 @@ mod tests {
         after.insert(4, slot(2, false, 50));
         assert_eq!(moved(&before, &after, &[1]), [2]);
         assert_eq!(moved(&before, &after, &[1, 2]), [2, 4]);
+    }
+
+    #[test]
+    fn echo_stays_outside_the_border() {
+        let p = Place {
+            monitor: String::new(),
+            scale: 1.0,
+            opacity: 1.0,
+            rounding: 12.0,
+            rounding_power: 4.0,
+            border: 3,
+            gradient: vec![0xFF7A_A2F7, 0xFF1A_1B26],
+            angle: 0.8,
+            w: 400,
+            h: 240,
+            mon_w: 1920,
+            mon_h: 1200,
+            x: 100,
+            y: 100,
+        };
+        let ring = ring(&p);
+        let halo = Halo::new(&p, ring, 8, 40);
+        let c = glitch::Colors { text: [1.0; 3], split: [1.0, 0.0, 0.0], split2: [0.0, 0.0, 1.0], block: [0.0, 1.0, 0.0], block2: [1.0, 1.0, 0.0] };
+        let mut drawn = 0;
+        for seed in 0..20 {
+            let img = echo(&halo, 1.0, seed, &c);
+            for (px, &o) in img.px.iter().zip(&halo.outside) {
+                // Fully inside the border's outer edge (border or window): nothing.
+                if o == 0 {
+                    assert_eq!(*px, 0);
+                }
+                drawn += (*px != 0) as usize;
+            }
+        }
+        assert!(drawn > 0);
+    }
+
+    #[test]
+    fn panel_takes_only_the_background() {
+        let p = Place {
+            monitor: String::new(),
+            scale: 1.0,
+            opacity: 1.0,
+            rounding: 10.0,
+            rounding_power: 2.0,
+            border: 2,
+            gradient: vec![0xFF7A_A2F7],
+            angle: 0.0,
+            w: 200,
+            h: 120,
+            mon_w: 1920,
+            mon_h: 1200,
+            x: 0,
+            y: 0,
+        };
+        // A "terminal": translucent background, a line of bright text.
+        let bg = glitch::premul([0.1, 0.1, 0.12], 0.85);
+        let mut first = Image { w: 200, h: 120, px: vec![bg; 200 * 120] };
+        for x in 20..150 {
+            first.px[30 * 200 + x] = 0xFFFF_FFFF;
+        }
+        let (img, alpha) = panel(&p, &first);
+        assert_eq!((img.w, img.h), (204, 124));
+        // Opaque, the background's alpha kept aside for drawing.
+        let opaque = glitch::premul([0.1, 0.1, 0.12], 1.0);
+        let near = |a: u32, b: u32| (0..4).all(|k| ((a >> (8 * k)) & 0xFF).abs_diff((b >> (8 * k)) & 0xFF) <= 1);
+        assert!(near(img.px[(30 + 2) * 204 + 60], opaque));
+        assert!(near(img.px[62 * 204 + 102], opaque));
+        assert!((alpha - 0.85).abs() < 0.01);
+        assert_eq!(img.px[62 * 204], 0xFF7A_A2F7);
+        // Nothing drawn yet: still a panel.
+        let empty = Image { w: 200, h: 120, px: vec![0; 200 * 120] };
+        assert!(panel(&p, &empty).0.px[62 * 204 + 102] >> 24 > 0);
+        // A capture without alpha: the menu's opacity.
+        let solid = Image { w: 200, h: 120, px: vec![0xFF10_1010; 200 * 120] };
+        assert_eq!(panel(&p, &solid).1, PANEL_OPACITY);
+    }
+
+    #[test]
+    fn panel_draws_only_outside_the_window() {
+        let mut img = Image { w: 20, h: 10, px: vec![0xFFFF_FFFF; 200] };
+        outside_only(&mut img, (5.0, 2.0, 10.0, 6.0), 0.0, 2.0);
+        assert_eq!(img.px[5 * 20 + 10], 0);
+        assert_eq!(img.px[5 * 20 + 2], 0xFFFF_FFFF);
+        assert_eq!(img.px[20 + 10], 0xFFFF_FFFF);
     }
 
     #[test]

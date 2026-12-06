@@ -23,8 +23,11 @@ let
 
   # Boot-time identity font — see theming/boot/grub-theme.nix's fontPackage
   # for why this is deliberately independent of hydrix.graphical.font.family.
-  fontBold = "${cfg.fontPackage}/share/fonts/truetype/Iosevka-Bold.ttf";
-  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/Iosevka-Regular.ttf";
+  # fontName must match the family name embedded in the font itself (check with
+  # `fc-scan --format '%{family}\n' <ttf>`), since Plymouth's script engine
+  # resolves fonts by family name via fontconfig, not by the source filename.
+  fontBold = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.bold}";
+  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.regular}";
 
   # Resolve the active colorscheme at build time (theming/lib.nix), so colors
   # below follow hydrix.colorscheme instead of a fixed hex default.
@@ -64,7 +67,7 @@ font_ratio = ${builtins.toString fontRatio};
 title_ratio = ${builtins.toString titleRatio};
 
 msg_px = Math.Int(screen_h * font_ratio);
-msg_font = "Iosevka " + msg_px + "px";
+msg_font = "${cfg.fontName} " + msg_px + "px";
 msg_line_height = Math.Int(msg_px * 1.8);
 # Width of the console's "[  OK  ] " tag column (Iosevka is monospace).
 tag_w = Image.Text("[  OK  ]_", 1, 1, 1, 1, msg_font).GetWidth();
@@ -157,7 +160,7 @@ fun resize_cb() {
   global.cx = screen_w / 2;
 
   global.msg_px = Math.Int(screen_h * font_ratio);
-  global.msg_font = "Iosevka " + msg_px + "px";
+  global.msg_font = "${cfg.fontName} " + msg_px + "px";
   global.msg_line_height = Math.Int(msg_px * 1.8);
   global.tag_w = Image.Text("[  OK  ]_", 1, 1, 1, 1, msg_font).GetWidth();
 
@@ -915,10 +918,34 @@ in {
       type = lib.types.package;
       default = pkgs.iosevka;
       description = ''
-        Package providing the boot font. Must ship Iosevka-Regular.ttf and
-        Iosevka-Bold.ttf under share/fonts/truetype — the boot font is a
-        deliberate identity choice independent of hydrix.graphical.font.family,
-        not auto-derived from it. Matches hydrix.grub.theme.fontPackage.
+        Package providing the boot font, under share/fonts/truetype as named by
+        fontFileNames. The boot font is a deliberate identity choice independent
+        of hydrix.graphical.font.family, not auto-derived from it. Matches
+        hydrix.grub.theme.fontPackage.
+      '';
+    };
+
+    fontName = lib.mkOption {
+      type = lib.types.str;
+      default = "Iosevka";
+      description = ''
+        Font family name as embedded in fontPackage's own font files (check with
+        `fc-scan --format '%{family}\n' <ttf>`), not the source filename.
+        Plymouth's script engine resolves fonts by this name via fontconfig.
+      '';
+    };
+
+    fontFileNames = lib.mkOption {
+      type = lib.types.submodule {
+        options = {
+          regular = lib.mkOption { type = lib.types.str; default = "Iosevka-Regular.ttf"; };
+          bold    = lib.mkOption { type = lib.types.str; default = "Iosevka-Bold.ttf"; };
+        };
+      };
+      default = {};
+      description = ''
+        Filenames of the regular and bold weights under
+        fontPackage/share/fonts/truetype.
       '';
     };
 

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "events": ["open", "close"],
+  "blur_mask": false,
+  "bounds": [0.05, 0.02, 0.05, 0.02],
+  "parameters": {
+    "strength": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "spread": {"type": "float", "default": 0.5, "min": 0.05, "max": 1.0},
+    "unit": {"type": "float", "default": 60.0, "min": 8.0, "max": 400.0},
+    "density": {"type": "float", "default": 1.0, "min": 0.0, "max": 8.0},
+    "color_a": {"type": "vec3", "default": [0.0, 1.0, 1.0], "min": 0.0, "max": 1.0},
+    "color_b": {"type": "vec3", "default": [1.0, 0.0, 1.0], "min": 0.0, "max": 1.0},
+    "sample_border": {"type": "bool", "default": true},
+    "border_px": {"type": "float", "default": 2.0, "min": 0.0, "max": 20.0}
+  },
+  "fragment": "glitch.frag"
+}

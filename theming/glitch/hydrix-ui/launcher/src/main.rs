@@ -243,9 +243,14 @@ fn main() {
     queue.roundtrip(&mut app).expect("roundtrip");
     queue.roundtrip(&mut app).expect("roundtrip");
     app.open(&qh);
-    WaylandSource::new(conn, queue).insert(event_loop.handle()).expect("wayland source");
+    WaylandSource::new(conn.clone(), queue).insert(event_loop.handle()).expect("wayland source");
     loop {
         event_loop.dispatch(None, &mut app).expect("dispatch");
+        // A protocol error leaves the loop spinning on the dead socket: give up.
+        if let Some(e) = conn.protocol_error() {
+            eprintln!("hydrix-launcher: Wayland connection lost: {e}");
+            std::process::exit(1);
+        }
     }
 }
 

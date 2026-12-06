@@ -344,7 +344,7 @@ fn daemon(args: &[String]) -> i32 {
     queue.roundtrip(&mut app).expect("roundtrip");
     queue.roundtrip(&mut app).expect("roundtrip");
 
-    WaylandSource::new(conn, queue).insert(event_loop.handle()).expect("wayland source");
+    WaylandSource::new(conn.clone(), queue).insert(event_loop.handle()).expect("wayland source");
 
     let (tx, rx) = channel::channel::<Msg>();
     event_loop
@@ -465,6 +465,12 @@ fn daemon(args: &[String]) -> i32 {
 
     loop {
         event_loop.dispatch(None, &mut app).expect("dispatch");
+        // calloop-wayland-source logs a protocol error and carries on, and the dead
+        // socket then wakes the loop forever: exit, so systemd starts a clean instance.
+        if let Some(e) = conn.protocol_error() {
+            eprintln!("hydrix-glitch: Wayland connection lost: {e}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -476,9 +482,9 @@ impl App {
             return;
         }
         self.live = Live::new(&self.cfg, &self.local);
-        let move_ms = self.windows.set.move_ms;
+        let before = (self.windows.set.move_ms, self.windows.set.open_frames);
         self.windows.set = self.cfg.windows.with_local(&self.local);
-        if self.windows.set.move_ms != move_ms {
+        if (self.windows.set.move_ms, self.windows.set.open_frames) != before {
             self.windows_animation();
         }
     }
@@ -871,10 +877,12 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         console: console::Settings { enable: false, lines: 6, scale: 0.3, chars: 72, below: false, max_height: 0.0, max_width: 0.0 },
         windows: window::Settings {
             open: false,
-            open_border: true,
+            open_panel: true,
             focus: false,
             fill: false,
             strength: 0.5,
+            open_frames: 6,
+            border_reach: 6.0,
             focus_strength: 0.25,
             focus_frames: 3,
             fill_strength: 0.4,
@@ -923,13 +931,15 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--windows-focus" => cfg.windows.focus = true,
             "--windows-fill" => cfg.windows.fill = true,
             "--windows-open-style" => {
-                cfg.windows.open_border = match val()?.as_str() {
-                    "border" => true,
+                cfg.windows.open_panel = match val()?.as_str() {
+                    "panel" => true,
                     "window" => false,
-                    v => return Err(format!("--windows-open-style: border or window, not {v}")),
+                    v => return Err(format!("--windows-open-style: panel or window, not {v}")),
                 }
             }
             "--window-strength" => cfg.windows.strength = num(val()?)?.clamp(0.0, 1.0),
+            "--window-open-frames" => cfg.windows.open_frames = num(val()?)?.clamp(1.0, 30.0) as usize,
+            "--window-border-reach" => cfg.windows.border_reach = num(val()?)?.clamp(1.0, 40.0),
             "--window-focus-strength" => cfg.windows.focus_strength = num(val()?)?.clamp(0.0, 1.0),
             "--window-focus-frames" => cfg.windows.focus_frames = num(val()?)?.max(1.0) as usize,
             "--window-fill-strength" => cfg.windows.fill_strength = num(val()?)?.clamp(0.0, 1.0),

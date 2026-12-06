@@ -206,16 +206,19 @@ in {
         type = lib.types.bool;
         default = cfg.indicator.enable;
         defaultText = lib.literalExpression "config.hydrix.glitch.indicator.enable";
-        description = "New windows glitch as they open, drawn by the indicator's service (`openStyle`: their border or the whole window).";
+        description = "New windows glitch as they open, drawn by the indicator's service (`openStyle`: a stand-in panel or the whole window).";
       };
       openStyle = lib.mkOption {
-        type = lib.types.enum ["border" "window"];
-        default = "border";
+        type = lib.types.enum ["panel" "window"];
+        default = "panel";
         description = ''
-          `border`: the window's border ring (its own size, rounding and gradient) glitches as the
-          window opens with the session's animation; only the glitch is drawn, nothing of the
-          window. `window`: the whole window glitches in from a capture of its first frame, the
-          way the launcher does, while the framework's Hyprland config keeps the window nearly
+          `panel`: the window fades in over the first half of its burst, as the launcher, while a
+          stand-in tears around it: the window's shape filled with its background (sampled at the
+          edges of its first frame) inside its border ring, glitched the way the launcher is and
+          drawn only outside the window (slivers past its sides, ghosts, blocks), translucent. The
+          window's border and content are never covered or glitched.
+          `window`: the whole window glitches in from a capture of its first frame, the way the
+          launcher does, while the framework's Hyprland config keeps the window nearly
           transparent under it (fadeIn, windowsIn).
         '';
       };
@@ -235,6 +238,16 @@ in {
         type = lib.types.numbers.between 0.0 1.0;
         default = 0.5;
         description = "Opening burst strength, as a share of the titles'.";
+      };
+      openFrames = lib.mkOption {
+        type = lib.types.ints.between 1 30;
+        default = 6;
+        description = "Frames of the opening burst (and of `fill`'s), each shown `frameMs`. It fades in over the first half, like the launcher, and the window shows once it ends.";
+      };
+      borderReach = lib.mkOption {
+        type = lib.types.numbers.between 1 40;
+        default = 6;
+        description = "With `fill`: how far its burst reaches out of the border at full strength, logical px.";
       };
       focusStrength = lib.mkOption {
         type = lib.types.numbers.between 0.0 1.0;
