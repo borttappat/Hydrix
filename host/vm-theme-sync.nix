@@ -339,6 +339,9 @@ in {
             if command -v swaync-apply-colors >/dev/null 2>&1; then
               swaync-apply-colors 2>/dev/null || true
             fi
+            if command -v hydrix-glitch >/dev/null 2>&1; then
+              hydrix-glitch reload-colors 2>/dev/null || true
+            fi
           }
 
           case "''${1:-toggle}" in

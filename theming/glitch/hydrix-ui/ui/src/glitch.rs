@@ -239,6 +239,7 @@ impl Spread {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub struct Colors {
     pub text: Rgb,
     pub split: Rgb,

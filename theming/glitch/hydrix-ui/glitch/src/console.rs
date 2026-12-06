@@ -44,7 +44,10 @@ use crate::{control_socket, paint, valid_vm, App, Overlay, TICK_MS};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
 const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
-const MAX_RATE: usize = 25; // lines per second, more are dropped
+const MAX_PENDING: usize = 64; // queued lines staged to scroll in; oldest dropped past this
+const STEP_MAX_MS: u64 = 80; // pace between lines for small bursts (~12.5 lines/s)
+const STEP_MIN_MS: u64 = 35; // fastest pace when a large burst backs up (~28 lines/s)
+const STEP_FAST_AT: usize = 12; // pending depth at which pacing hits STEP_MIN_MS
 const MAX_BYTES: usize = 512; // the CLI's cut; the daemon cuts to `chars`
 const LINE_GAP: f32 = 0.3; // between lines, as a share of the text height
 const ABOVE_TITLE: f32 = 0.15; // gap to the title, as a share of its height
@@ -85,18 +88,26 @@ struct Layout {
     lines: usize,
 }
 
+struct Line {
+    text: String,
+    img: Image, // rendered once at full opacity; dimmed during composition
+}
+
 #[derive(Default)]
 pub struct Console {
     vm: Option<String>,
-    lines: VecDeque<String>,
+    lines: VecDeque<Line>,
+    pending: VecDeque<String>, // arriving lines staged to scroll in one by one
+    ending: bool,              // console-end arrived while pending still had lines
     colors: Option<Colors>,
     layout: Option<Layout>,
     content: Option<Image>, // the lines, clean and unpadded: the glitch-out's source
     overlay: Option<Overlay>,
     timer: Option<RegistrationToken>,
+    pace: Option<RegistrationToken>,
     idle: Option<RegistrationToken>,
     end: Option<RegistrationToken>,
-    recent: VecDeque<Instant>,
+    last_step: Option<Instant>,
     count: u64,
 }
 
@@ -238,39 +249,97 @@ impl App {
         if !self.cfg.console.enable {
             return;
         }
-        let now = Instant::now();
-        let recent = &mut self.console.recent;
-        while recent.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1)) {
-            recent.pop_front();
-        }
-        if recent.len() >= MAX_RATE {
-            return;
-        }
-        recent.push_back(now);
-
         if self.console.vm.as_deref() != Some(vm.as_str()) || self.console.overlay.is_none() {
             self.console_open(vm);
         }
-        let Some(lines) = self.console.layout.as_ref().map(|l| l.lines) else { return };
-        let c = &mut self.console;
-        if let Some(t) = c.end.take() {
+        if self.console.layout.is_none() {
+            return;
+        }
+        if let Some(t) = self.console.end.take() {
             self.handle.remove(t);
         }
-        c.lines.push_back(line.to_uppercase());
-        while c.lines.len() > lines {
+        self.console.ending = false;
+        self.console_idle();
+
+        let text = line.to_uppercase();
+        let ready = self.console.pending.is_empty()
+            && self
+                .console
+                .last_step
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(STEP_MAX_MS));
+        if ready {
+            self.console_push(text);
+        } else {
+            if self.console.pending.len() >= MAX_PENDING {
+                self.console.pending.pop_front();
+            }
+            self.console.pending.push_back(text);
+            self.console_schedule_pace();
+        }
+    }
+
+    /// Commits one staged line to the visible block and re-composes it.
+    fn console_push(&mut self, text: String) {
+        let (Some(l), Some(colors)) = (self.console.layout.as_ref(), self.console.colors.as_ref()) else { return };
+        let img = fit(&self.cfg, &text, l.height, l.inner, colors);
+        let max_lines = l.lines;
+        let c = &mut self.console;
+        c.lines.push_back(Line { text, img });
+        while c.lines.len() > max_lines {
             c.lines.pop_front();
         }
         c.count += 1;
-        self.console_render();
-        self.console_idle();
+        c.last_step = Some(Instant::now());
+        self.console_compose(true);
     }
 
-    /// The stream ended: the block stays clean for the indicator's show time,
-    /// then glitches out.
+    /// Drains `pending` one line per step so bursts scroll smoothly instead of
+    /// rendering and jumping in one large chunk.
+    fn console_schedule_pace(&mut self) {
+        if self.console.pace.is_some() || self.console.pending.is_empty() {
+            return;
+        }
+        let step = Duration::from_millis(step_delay_ms(self.console.pending.len()));
+        let wait = self
+            .console
+            .last_step
+            .map(|t| step.saturating_sub(t.elapsed()))
+            .unwrap_or(Duration::ZERO);
+        self.console.pace = self
+            .handle
+            .insert_source(Timer::from_duration(wait), |_, _, app| {
+                if let Some(text) = app.console.pending.pop_front() {
+                    app.console_push(text);
+                    app.console_idle();
+                }
+                if app.console.pending.is_empty() {
+                    app.console.pace = None;
+                    if app.console.ending {
+                        app.console.ending = false;
+                        app.console_arm_end();
+                    }
+                    TimeoutAction::Drop
+                } else {
+                    TimeoutAction::ToDuration(Duration::from_millis(step_delay_ms(app.console.pending.len())))
+                }
+            })
+            .ok();
+    }
+
+    /// The stream ended: once any staged lines finish scrolling in, the block
+    /// stays clean for the indicator's show time, then glitches out.
     pub fn console_end(&mut self, vm: String) {
         if self.console.vm.as_deref() != Some(vm.as_str()) || self.console.overlay.is_none() {
             return;
         }
+        if !self.console.pending.is_empty() {
+            self.console.ending = true;
+            return;
+        }
+        self.console_arm_end();
+    }
+
+    fn console_arm_end(&mut self) {
         if let Some(t) = self.console.idle.take() {
             self.handle.remove(t);
         }
@@ -287,6 +356,37 @@ impl App {
                 TimeoutAction::Drop
             })
             .ok();
+    }
+
+    /// Re-reads wal and border colors for an active console block and repaints
+    /// it in place without replaying the glitch-in burst.
+    pub fn console_recolor(&mut self) {
+        if self.console.overlay.is_none() {
+            return;
+        }
+        let Some(vm) = self.console.vm.as_deref() else { return };
+        let colors = self.colors(Some(vm).filter(|v| *v != "host"));
+        if self.console.colors.as_ref() == Some(&colors) {
+            return;
+        }
+        self.console.colors = Some(colors);
+        if let Some((height, inner)) = self.console.layout.as_ref().map(|l| (l.height, l.inner)) {
+            for line in &mut self.console.lines {
+                line.img = fit(&self.cfg, &line.text, height, inner, &colors);
+            }
+        }
+        if self.console.lines.is_empty() {
+            return;
+        }
+        self.console_compose(false);
+        // Idle on the clean frame (burst timer already dropped): push the new
+        // buffer right away. Mid-burst: the running timer picks it up next tick.
+        if self.console.timer.is_none() {
+            let App { console, cfg, pool, .. } = self;
+            if let Some(o) = console.overlay.as_mut().filter(|o| o.configured) {
+                paint(o, cfg, pool);
+            }
+        }
     }
 
     /// A new block for `vm` on the focused monitor, sized for its lines.
@@ -339,6 +439,9 @@ impl App {
         let c = &mut self.console;
         c.vm = Some(vm);
         c.lines.clear();
+        c.pending.clear();
+        c.ending = false;
+        c.last_step = None;
         c.colors = Some(colors);
         c.layout = Some(layout);
         c.content = None;
@@ -355,65 +458,65 @@ impl App {
             fade_ticks,
             configured: false,
             timer: None,
+            source: None,
         });
     }
 
     /// The lines into the overlay's frames: the newest glitching in at the
-    /// bottom, the rest clean and dimmer the older they are.
-    fn console_render(&mut self) {
+    /// bottom, the rest clean and dimmer the older they are. Each line's glyphs
+    /// are cached in `Line::img`, and the static older rows are converted to
+    /// ARGB once and reused across every burst frame.
+    fn console_compose(&mut self, reset_tick: bool) {
         self.refresh_local();
         let bursts = self.live.bursts;
         let App { console: c, cfg, .. } = self;
         let (Some(l), Some(colors), Some(o)) = (c.layout.as_ref(), c.colors.as_ref(), c.overlay.as_mut()) else { return };
         let n = c.lines.len();
-        let rows: Vec<Image> = c
-            .lines
-            .iter()
-            .enumerate()
-            .map(|(i, text)| {
-                let mut row = fit(cfg, text, l.height, l.inner, colors);
-                let alpha = if n <= 1 { 1.0 } else { DIM_OLDEST + (1.0 - DIM_OLDEST) * i as f32 / (n - 1) as f32 };
-                if alpha < 1.0 {
-                    let f = glitch::factor(alpha);
-                    row.px.iter_mut().for_each(|p| *p = glitch::scale(*p, f));
-                }
-                row
-            })
-            .collect();
+        if n == 0 {
+            return;
+        }
         let y_of = |i: usize| ((l.lines - n + i) * l.line_h) as i64;
 
         let (w, h) = (o.w as usize, o.h as usize);
         let mut content = Image::new(l.inner, h);
         let mut older = Image::new(w, h);
-        for (i, row) in rows.iter().enumerate() {
-            content.composite(row, l.inner.saturating_sub(row.w) as i64, y_of(i));
+        for (i, line) in c.lines.iter().enumerate() {
+            let alpha = if n <= 1 { 1.0 } else { DIM_OLDEST + (1.0 - DIM_OLDEST) * i as f32 / (n - 1) as f32 };
+            let dim = (alpha < 1.0).then(|| glitch::factor(alpha));
+            let scale_px = |p| match dim {
+                Some(f) => glitch::scale(p, f),
+                None => p,
+            };
+            let row = &line.img;
+            content.composite_map(row, l.inner.saturating_sub(row.w) as i64, y_of(i), scale_px);
             if i + 1 < n {
-                older.composite(row, (l.pad + l.inner) as i64 - row.w as i64, y_of(i));
+                older.composite_map(row, (l.pad + l.inner) as i64 - row.w as i64, y_of(i), scale_px);
             }
         }
-        let mut clean = older.clone();
-        let newest = &rows[n - 1];
+        let older_argb = older.to_argb();
+        let newest = &c.lines[n - 1].img;
         let x = (l.pad + l.inner) as i64 - newest.w as i64;
-        clean.composite(newest, x, y_of(n - 1));
+        let y = y_of(n - 1);
+        let clean_argb = blit_argb(&older_argb, w, h, newest, x, y);
         o.burst = if bursts {
             glitch::curve(cfg.frames)
                 .into_iter()
                 .enumerate()
                 .map(|(i, k)| {
                     let f = glitch::frame(newest, k, c.count * 7 + i as u64, colors, newest.h, &Spread::NONE);
-                    let mut frame = older.clone();
-                    frame.composite(&f, x - Spread::NONE.pad(newest.w) as i64, y_of(n - 1));
-                    frame.to_argb()
+                    blit_argb(&older_argb, w, h, &f, x - Spread::NONE.pad(newest.w) as i64, y)
                 })
                 .collect()
         } else {
-            vec![clean.to_argb(); cfg.frames]
+            vec![clean_argb.clone(); cfg.frames]
         };
-        o.clean = clean.to_argb();
-        o.tick = 0;
+        o.clean = clean_argb;
         c.content = Some(content);
-        if o.configured {
-            self.console_animate();
+        if reset_tick {
+            o.tick = 0;
+            if o.configured {
+                self.console_animate();
+            }
         }
     }
 
@@ -459,9 +562,12 @@ impl App {
     /// The block glitches out (the whole of it, burst backwards) and fades.
     fn console_close(&mut self) {
         let c = &mut self.console;
-        for t in [c.timer.take(), c.idle.take(), c.end.take()].into_iter().flatten() {
+        for t in [c.timer.take(), c.pace.take(), c.idle.take(), c.end.take()].into_iter().flatten() {
             self.handle.remove(t);
         }
+        c.pending.clear();
+        c.ending = false;
+        c.last_step = None;
         let Some(mut o) = c.overlay.take() else { return };
         c.vm = None;
         c.lines.clear();
@@ -492,7 +598,7 @@ impl App {
             return false;
         }
         let c = &mut self.console;
-        for t in [c.timer.take(), c.idle.take(), c.end.take()].into_iter().flatten() {
+        for t in [c.timer.take(), c.pace.take(), c.idle.take(), c.end.take()].into_iter().flatten() {
             self.handle.remove(t);
         }
         if let Some(o) = c.overlay.take() {
@@ -500,8 +606,46 @@ impl App {
         }
         c.vm = None;
         c.lines.clear();
+        c.pending.clear();
+        c.ending = false;
+        c.last_step = None;
         true
     }
+}
+
+/// Delay before showing the next staged line: leisurely for a couple of lines,
+/// speeding up toward STEP_MIN_MS as a large burst backs up.
+fn step_delay_ms(pending: usize) -> u64 {
+    if pending <= 1 {
+        return STEP_MAX_MS;
+    }
+    let t = (pending - 1).min(STEP_FAST_AT) as f32 / STEP_FAST_AT as f32;
+    (STEP_MAX_MS as f32 - t * (STEP_MAX_MS - STEP_MIN_MS) as f32).round() as u64
+}
+
+/// Copies `base` (pre-encoded ARGB8888 of the static older rows) and blits
+/// `src` at `(x0, y0)` into the empty newest-line band.
+fn blit_argb(base: &[u8], w: usize, h: usize, src: &Image, x0: i64, y0: i64) -> Vec<u8> {
+    let mut out = base.to_vec();
+    let xs = (-x0).max(0) as usize;
+    let xe = (w as i64 - x0).min(src.w as i64).max(0) as usize;
+    if xs >= xe {
+        return out;
+    }
+    for y in 0..src.h {
+        let ty = y as i64 + y0;
+        if ty < 0 || ty >= h as i64 {
+            continue;
+        }
+        let srow = &src.px[y * src.w + xs..y * src.w + xe];
+        let start = (ty as usize * w + (xs as i64 + x0) as usize) * 4;
+        for (d, &p) in out[start..start + srow.len() * 4].chunks_exact_mut(4).zip(srow) {
+            if p != 0 {
+                d.copy_from_slice(&p.to_le_bytes());
+            }
+        }
+    }
+    out
 }
 
 /// `text` rendered at `height`, cut until it fits `inner` px.
@@ -552,5 +696,36 @@ mod tests {
         let osc = sanitize(b"\x1b]11;rgb:0505/0505/0505\x1b\\\x1b[?6c\x1b[8;58;127t[  OK  ] Started Foo.", 200);
         assert_eq!(readable(&osc).as_deref(), Some("[ OK ] Started Foo."));
         assert_eq!(readable(&sanitize(b"\x1b[58;1R\x1b[58;127R", 200)), None);
+    }
+
+    #[test]
+    fn pacing_speeds_up_with_backlog() {
+        use super::{step_delay_ms, STEP_FAST_AT, STEP_MAX_MS, STEP_MIN_MS};
+        assert_eq!(step_delay_ms(0), STEP_MAX_MS);
+        assert_eq!(step_delay_ms(1), STEP_MAX_MS);
+        assert!(step_delay_ms(4) < STEP_MAX_MS && step_delay_ms(4) > STEP_MIN_MS);
+        assert_eq!(step_delay_ms(STEP_FAST_AT + 1), STEP_MIN_MS);
+        assert_eq!(step_delay_ms(100), STEP_MIN_MS);
+    }
+
+    #[test]
+    fn blit_argb_matches_composite() {
+        use super::{blit_argb, Image};
+        let mut base = Image::new(6, 4);
+        base.px[0] = 0xFF11_2233;
+        base.px[5] = 0x8044_5566;
+        let mut row = Image::new(4, 2);
+        row.px = vec![0, 0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF, 0x8010_2030, 0, 0xFFAA_BBCC, 0];
+
+        let mut expected = base.clone();
+        expected.composite(&row, 3, 2);
+        let got = blit_argb(&base.to_argb(), base.w, base.h, &row, 3, 2);
+        assert_eq!(got, expected.to_argb());
+
+        // Negative x clipping
+        let mut expected_neg = base.clone();
+        expected_neg.composite(&row, -1, 2);
+        let got_neg = blit_argb(&base.to_argb(), base.w, base.h, &row, -1, 2);
+        assert_eq!(got_neg, expected_neg.to_argb());
     }
 }

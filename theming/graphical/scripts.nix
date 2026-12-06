@@ -133,10 +133,13 @@
         generate-gtk-colors
     fi
 
-    # === Notifications (swaync reloads its CSS itself) ===
+    # === Notifications (swaync reloads its CSS itself; hydrix-glitch repaints active surfaces) ===
     if command -v swaync-apply-colors >/dev/null 2>&1; then
         echo "  Updating notification colors..."
         swaync-apply-colors
+    fi
+    if command -v hydrix-glitch >/dev/null 2>&1; then
+        hydrix-glitch reload-colors 2>/dev/null || true
     fi
 
     # === GTK (for virt-manager, nautilus, etc) ===

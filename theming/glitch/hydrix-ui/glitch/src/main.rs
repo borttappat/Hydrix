@@ -4,6 +4,7 @@
 //!   hydrix-glitch say [--top] TEXT   show TEXT like a workspace name
 //!   hydrix-glitch console VM         stdin lines as a VM's boot console (console.rs)
 //!   hydrix-glitch notify ...         notification history, mute, size (notify.rs)
+//!   hydrix-glitch reload-colors      re-read wal/border colors on active surfaces
 //!   hydrix-glitch on | off | toggle  glitch bursts on every surface, until the next activation
 //!   hydrix-glitch status             bursts and the runtime settings file
 //!   hydrix-glitch get KEY | set KEY VALUE   a runtime setting (glitch.conf)
@@ -106,7 +107,8 @@ enum Msg {
     WindowFocus(u64),
     WindowClose(u64),
     Layout,   // a window moved or floats now: where windows sit changed
-    Reloaded, // Hyprland's config: animations back to configured
+    Reloaded, // Hyprland's config: animations back to configured, colors rechecked
+    Recolor,  // wal or border colors changed: repaint active surfaces in place
     Say(Slot, String),
     Notify(notify::Notification),
     Console(String, String), // VM, line
@@ -168,6 +170,15 @@ impl Live {
     }
 }
 
+/// Source inputs kept on a title/notification overlay so a wal change can
+/// re-render its frames in place without recreating the surface.
+pub struct OverlaySource {
+    text: String,
+    vm: Option<String>,
+    height: f32,
+    colors: Colors,
+}
+
 struct Overlay {
     output: wl_output::WlOutput,
     layer: LayerSurface,
@@ -181,6 +192,7 @@ struct Overlay {
     fade_ticks: u32,
     configured: bool,
     timer: Option<RegistrationToken>,
+    source: Option<OverlaySource>,
 }
 
 /// One queued display: its text, whether it is a notification (its own size
@@ -228,6 +240,7 @@ fn main() {
         Some("frames-raw") => frames::cli_raw(rest),
         Some("notify") => notify::cli(rest),
         Some("console") => console::cli(rest),
+        Some("reload-colors") => reload_colors(),
         Some(cmd @ ("on" | "off" | "toggle")) => bursts_cli(cmd),
         Some("status") => status(),
         Some("get") if rest.len() == 1 => match Local::load().get(&rest[0]) {
@@ -256,6 +269,7 @@ fn usage() -> i32 {
          \x20      hydrix-glitch say [--top] TEXT\n\
          \x20      hydrix-glitch console VM < LINES\n\
          \x20      hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
+         \x20      hydrix-glitch reload-colors\n\
          \x20      hydrix-glitch frames | frames-raw ... | daemon FLAGS\n\
          Settings live in {}, rewritten from hydrix.glitch at every rebuild and boot.",
         local::path().map(|p| p.display().to_string()).unwrap_or_else(|| "~/.config/hydrix/glitch.conf".into())
@@ -358,7 +372,11 @@ fn daemon(args: &[String]) -> i32 {
             channel::Event::Msg(Msg::WindowFocus(addr)) => app.window_focused(addr),
             channel::Event::Msg(Msg::WindowClose(addr)) => app.window_gone(addr),
             channel::Event::Msg(Msg::Layout) => app.windows_layout(),
-            channel::Event::Msg(Msg::Reloaded) => app.windows_animation(),
+            channel::Event::Msg(Msg::Reloaded) => {
+                app.windows_animation();
+                app.recolor();
+            }
+            channel::Event::Msg(Msg::Recolor) => app.recolor(),
             channel::Event::Msg(Msg::Say(slot, text)) => app.say(slot, Item { text, notification: false, vm: None }),
             channel::Event::Msg(Msg::Notify(n)) => app.notification(n),
             channel::Event::Msg(Msg::Console(vm, line)) => app.console_line(vm, line),
@@ -399,6 +417,12 @@ fn daemon(args: &[String]) -> i32 {
             let mut buf = String::new();
             let _ = conn.take(4096).read_to_string(&mut buf);
             for line in buf.lines() {
+                if line.trim() == "reload-colors" {
+                    if say_tx.send(Msg::Recolor).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 // A VM's console (console.rs): `console VM LINE`, `console-end VM`.
                 let console = if let Some((vm, text)) = line.strip_prefix("console ").and_then(|r| r.split_once(' ')) {
                     let text = console::sanitize(text.as_bytes(), console_chars);
@@ -439,7 +463,7 @@ fn daemon(args: &[String]) -> i32 {
                 window::parse_addr(rest).map(Msg::WindowClose)
             } else if win_fill && (line.starts_with("movewindowv2>>") || line.starts_with("changefloatingmode>>")) {
                 Some(Msg::Layout)
-            } else if win_fill && line.starts_with("configreloaded>>") {
+            } else if line.starts_with("configreloaded>>") {
                 Some(Msg::Reloaded)
             } else {
                 None
@@ -626,14 +650,7 @@ impl App {
             title = glitch::render_text(&self.cfg.font, &text, height, self.cfg.kerning_em, c.text);
         }
         let pad = glitch::pad_for(title.w);
-        let clean = glitch::padded(&title);
-        // Bursts off: the same frames, timing and fade, every one clean.
-        let burst: Vec<_> = if live.bursts {
-            glitch::burst(&title, self.cfg.frames, &c).iter().map(|f| f.to_argb()).collect()
-        } else {
-            vec![clean.to_argb(); self.cfg.frames]
-        };
-        let (w, h) = (clean.w as u32, clean.h as u32);
+        let (w, h, burst, clean) = self.overlay_frames(&title, &c, live.bursts);
 
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some(NAMESPACE), Some(&output));
@@ -664,7 +681,83 @@ impl App {
         viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
         layer.commit();
 
-        self.overlays[slot as usize] = Some(Overlay { output: shown_on, layer, viewport, w, h, burst, clean: clean.to_argb(), tick: 0, show_ticks, fade_ticks, configured: false, timer: None });
+        let source = Some(OverlaySource { text, vm: item.vm, height, colors: c });
+        self.overlays[slot as usize] = Some(Overlay {
+            output: shown_on,
+            layer,
+            viewport,
+            w,
+            h,
+            burst,
+            clean,
+            tick: 0,
+            show_ticks,
+            fade_ticks,
+            configured: false,
+            timer: None,
+            source,
+        });
+    }
+
+    fn overlay_frames(&self, title: &glitch::Image, c: &Colors, bursts: bool) -> (u32, u32, Vec<Vec<u8>>, Vec<u8>) {
+        let clean = glitch::padded(title);
+        let clean_argb = clean.to_argb();
+        // Bursts off: the same frames, timing and fade, every one clean.
+        let burst = if bursts {
+            glitch::burst(title, self.cfg.frames, c).iter().map(|f| f.to_argb()).collect()
+        } else {
+            vec![clean_argb.clone(); self.cfg.frames]
+        };
+        (clean.w as u32, clean.h as u32, burst, clean_argb)
+    }
+
+    /// Re-reads wal and border colors and repaints every active overlay and the
+    /// boot console in place, keeping their geometry and timers intact.
+    fn recolor(&mut self) {
+        self.refresh_local();
+        self.console_recolor();
+        let bursts = self.live.bursts;
+        for slot in SLOTS {
+            let next = self.overlays[slot as usize]
+                .as_ref()
+                .and_then(|o| o.source.as_ref())
+                .and_then(|src| {
+                    let c = self.colors(src.vm.as_deref());
+                    (c != src.colors).then(|| {
+                        let title = glitch::render_text(&self.cfg.font, &src.text, src.height, self.cfg.kerning_em, c.text);
+                        let (_, _, burst, clean) = self.overlay_frames(&title, &c, bursts);
+                        (c, burst, clean)
+                    })
+                });
+            if let (Some((c, burst, clean)), Some(o)) = (next, self.overlays[slot as usize].as_mut()) {
+                o.burst = burst;
+                o.clean = clean;
+                if let Some(src) = o.source.as_mut() {
+                    src.colors = c;
+                }
+            }
+        }
+        for i in 0..self.leaving.len() {
+            let next = self.leaving[i]
+                .source
+                .as_ref()
+                .and_then(|src| {
+                    let c = self.colors(src.vm.as_deref());
+                    (c != src.colors).then(|| {
+                        let title = glitch::render_text(&self.cfg.font, &src.text, src.height, self.cfg.kerning_em, c.text);
+                        let (_, _, burst, clean) = self.overlay_frames(&title, &c, bursts);
+                        (c, burst, clean)
+                    })
+                });
+            if let Some((c, burst, clean)) = next {
+                let o = &mut self.leaving[i];
+                o.burst = burst;
+                o.clean = clean;
+                if let Some(src) = o.source.as_mut() {
+                    src.colors = c;
+                }
+            }
+        }
     }
 
     /// wal's colors while a wal scheme is active, the declared ones otherwise.
@@ -805,6 +898,17 @@ fn say(slot: &str, text: &str) -> i32 {
             1
         }
     }
+}
+
+/// `reload-colors`: tells the running service to re-read wal and border colors
+/// and repaint active surfaces in place. Quiet no-op if the service is not up.
+fn reload_colors() -> i32 {
+    if let Some(path) = control_socket() {
+        if let Ok(mut s) = UnixStream::connect(&path) {
+            let _ = s.write_all(b"reload-colors\n");
+        }
+    }
+    0
 }
 
 /// A registry key or label as the socket and the border command take it.
