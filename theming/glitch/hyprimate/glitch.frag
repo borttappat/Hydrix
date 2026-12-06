@@ -7,9 +7,9 @@
 // Lengths are logical px; source and output are premultiplied.
 layout(location = 0) out vec4 color;
 
-const float SLICE_PX = 18.0;   // stylized horizontal slice offset on outer edge/outlines
-const float CHROMA_PX = 5.0;   // subtle old-school RGB channel split at strength=1.0
-const float SCANLINES = 0.30;  // classic 2-of-4 CRT scanline darkening at full strength
+const float SLICE_PX = 16.0;   // stylized horizontal slice offset on outer edge/outlines
+const float CHROMA_PX = 4.5;   // subtle old-school RGB channel split at strength=1.0
+const float SCANLINES = 0.28;  // classic 2-of-4 CRT scanline darkening at full strength
 const float TICK_HZ = 20.0;    // deliberate 50 ms old-school glitch pulse cadence
 
 uint mixu(uint x) {
@@ -122,36 +122,40 @@ void main() {
         body.b = min(mix(body.b, sb_c.b, 0.55), body.a);
     }
 
-    // Muted translucent outlined echo layers around the outer edges (sliced cleanly on
-    // active glitch bands so the outline itself carries the stylized tearing look).
-    float ox = min((10.0 * sp + 4.0) * k, size.x * 0.028);
-    float oy = min((5.0 * sp + 2.0) * k, size.y * 0.014);
-    float ghost = clamp(k * 1.35, 0.0, 1.0);
+    // Muted translucent outlined echo layers around the outer edges: finish quicker than
+    // the rest of the burst so the outline locks straight into the border by t ~ 0.55.
+    float out_t = opening ? (1.0 - smoothstep(0.0, 0.55, t)) : smoothstep(0.40, 1.0, t);
+    float out_k = out_t * k_base;
+    float ox = min((10.0 * sp + 4.0) * out_k, size.x * 0.026);
+    float oy = min((5.0 * sp + 2.0) * out_k, size.y * 0.013);
+    float ghost = clamp(out_k * 1.5, 0.0, 1.0);
     float line_w = max(border_px, 1.5);
     float edge_only = 1.0 - smoothstep(0.05, 0.2, body.a);
 
-    float da = rect_sdf(p_frame, size, vec2(-ox * 0.85, oy * 0.75), vec2(ox * 0.55, oy * 0.55));
-    float db = rect_sdf(p_frame, size, vec2(ox * 0.85, -oy * 0.75), vec2(ox * 0.35, oy * 0.35));
-    float stroke_a = 1.0 - smoothstep(line_w * 0.4, line_w * 1.2, abs(da));
-    float stroke_b = 1.0 - smoothstep(line_w * 0.4, line_w * 1.2, abs(db));
-    float fill_a = (1.0 - smoothstep(-1.0, 1.0, da)) * edge_only * 0.10;
-    float fill_b = (1.0 - smoothstep(-1.0, 1.0, db)) * edge_only * 0.08;
+    vec4 out_c = body;
+    if (ghost > 0.005) {
+        float da = rect_sdf(p_frame, size, vec2(-ox * 0.85, oy * 0.75), vec2(ox * 0.55, oy * 0.55));
+        float db = rect_sdf(p_frame, size, vec2(ox * 0.85, -oy * 0.75), vec2(ox * 0.35, oy * 0.35));
+        float stroke_a = 1.0 - smoothstep(line_w * 0.4, line_w * 1.2, abs(da));
+        float stroke_b = 1.0 - smoothstep(line_w * 0.4, line_w * 1.2, abs(db));
+        float fill_a = (1.0 - smoothstep(-1.0, 1.0, da)) * edge_only * 0.10;
+        float fill_b = (1.0 - smoothstep(-1.0, 1.0, db)) * edge_only * 0.08;
 
-    vec4 halo = vec4(0.0);
-    halo = over(halo, vec4(ca, 1.0) * clamp(stroke_a * 0.38 + fill_a, 0.0, 0.44) * ghost);
-    halo = over(halo, vec4(cb, 1.0) * clamp(stroke_b * 0.32 + fill_b, 0.0, 0.38) * ghost);
-    vec4 out_c = over(halo, body);
+        vec4 halo = vec4(0.0);
+        halo = over(halo, vec4(ca, 1.0) * clamp(stroke_a * 0.38 + fill_a, 0.0, 0.44) * ghost);
+        halo = over(halo, vec4(cb, 1.0) * clamp(stroke_b * 0.32 + fill_b, 0.0, 0.38) * ghost);
+        out_c = over(halo, body);
 
-    // Matching muted inset translucent outline echo (sliced by p_frame too) so windows
-    // flush against monitor edges show the stylized glitch outline on all four sides.
-    if (rim > 0.02) {
-        float inset = max(ox * 0.6, 2.0);
-        float dc = rect_sdf(p_frame, size, vec2(0.0), vec2(-inset));
-        float stroke_c = 1.0 - smoothstep(line_w * 0.35, line_w * 1.0, abs(dc));
-        float band_c = (1.0 - smoothstep(0.0, inset + 1.0, edge_d)) * step(0.0, edge_d) * 0.07;
-        float ca_mix = clamp(stroke_c * 0.28 + band_c, 0.0, 0.34);
-        vec3 ec = mix(ca, cb, clamp(q.x / max(size.x, 1.0), 0.0, 1.0));
-        out_c = over(out_c, vec4(ec, 1.0) * ca_mix * ghost * body.a);
+        // Matching muted inset translucent outline echo for edge-flush tiled windows.
+        if (rim > 0.02) {
+            float inset = max(ox * 0.6, 2.0);
+            float dc = rect_sdf(p_frame, size, vec2(0.0), vec2(-inset));
+            float stroke_c = 1.0 - smoothstep(line_w * 0.35, line_w * 1.0, abs(dc));
+            float band_c = (1.0 - smoothstep(0.0, inset + 1.0, edge_d)) * step(0.0, edge_d) * 0.07;
+            float ca_mix = clamp(stroke_c * 0.26 + band_c, 0.0, 0.32);
+            vec3 ec = mix(ca, cb, clamp(q.x / max(size.x, 1.0), 0.0, 1.0));
+            out_c = over(out_c, vec4(ec, 1.0) * ca_mix * ghost * body.a);
+        }
     }
 
     // Crisp stylized horizontal glitch bars hugging the edges (muted border colours).
@@ -161,7 +165,7 @@ void main() {
         vec2 local = fract(q / cell);
         int bid = int(ci.x) * 977 + int(ci.y) + tick * 7919;
         float inside = step(0.0, q.x) * step(q.x, size.x) * step(0.0, q.y) * step(q.y, size.y);
-        float b_prob = clamp(0.22 * k * density * rim, 0.0, 0.50);
+        float b_prob = clamp(0.24 * k_base * density * rim, 0.0, 0.55);
         if (inside > 0.0 && rnd(bid, 8u) < b_prob) {
             float bw = mix(0.28, 0.72, rnd(bid, 9u));
             float bh = mix(0.10, 0.22, rnd(bid, 10u));
@@ -169,7 +173,7 @@ void main() {
             float by = rnd(bid, 12u) * (1.0 - bh);
             if (local.x >= bx && local.x <= bx + bw && local.y >= by && local.y <= by + bh) {
                 vec3 bc = rnd(bid, 13u) < 0.5 ? ca : cb;
-                out_c = over(out_c, vec4(bc, 1.0) * clamp(k * 0.85, 0.0, 0.42));
+                out_c = over(out_c, vec4(bc, 1.0) * clamp(k * 0.90, 0.0, 0.45));
             }
         }
     }

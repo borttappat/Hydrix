@@ -33,11 +33,12 @@
       inherit (w) spread density;
       unit = 1.0 * w.unit;
       border_px = borderPx;
+      sample_border = false;
     };
   };
   syncScript = pkgs.writeShellApplication {
     name = "hydrix-hyprimate-sync";
-    runtimeInputs = with pkgs; [gawk jq hyprland];
+    runtimeInputs = with pkgs; [coreutils gawk jq hyprland];
     text = ''
       conf="''${XDG_CONFIG_HOME:-$HOME/.config}/hydrix/glitch.conf"
       wal="$HOME/.cache/wal/colors.json"
@@ -117,7 +118,16 @@
         --argjson color_a "$color_a" \
         --argjson color_b "$color_b" \
         --argjson border_px "${toString borderPx}" \
-        '{strength: $strength, spread: $spread, unit: $unit, density: $density, color_a: $color_a, color_b: $color_b, border_px: $border_px}')
+        '{strength: $strength, spread: $spread, unit: $unit, density: $density, color_a: $color_a, color_b: $color_b, border_px: $border_px, sample_border: false}')
+
+      lua="hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $close_ms, effect_parameters = [==[$params]==] } } } } })"
+
+      # Persist for hyprctl reload / hypr-apply-colors so wal colors and runtime tweaks
+      # are never wiped back to static defaults when Hyprland re-reads hyprland.lua.
+      rt_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+      mkdir -p "$rt_dir"
+      printf '%s\n' "$lua" > "$rt_dir/hyprimate-runtime.lua.new"
+      mv -f "$rt_dir/hyprimate-runtime.lua.new" "$rt_dir/hyprimate-runtime.lua"
 
       if [ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' 2>/dev/null || true)
@@ -125,7 +135,7 @@
         export HYPRLAND_INSTANCE_SIGNATURE="$sig"
       fi
 
-      hyprctl eval "hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $close_ms, effect_parameters = [==[$params]==] } } } } })" >/dev/null 2>&1 || true
+      hyprctl eval "$lua" >/dev/null 2>&1 || true
     '';
   };
 in {
@@ -155,12 +165,12 @@ in {
     };
     openMs = lib.mkOption {
       type = lib.types.ints.between 100 5000;
-      default = 650;
+      default = 500;
       description = "How long an opening glitch lasts, ms.";
     };
     closeMs = lib.mkOption {
       type = lib.types.ints.between 100 5000;
-      default = 550;
+      default = 350;
       description = "How long a closing glitch lasts, ms.";
     };
   };
@@ -209,6 +219,11 @@ in {
       open = event w.hyprimate.openMs;
       close = event w.hyprimate.closeMs;
     };
+    # Re-apply synced wal colors and live glitch.conf values after every hyprctl reload.
+    hydrix.hyprland.config.raw.lua = ''
+      package.loaded["hyprimate-runtime"] = nil
+      pcall(require, "hyprimate-runtime")
+    '';
     home-manager.users.${config.hydrix.username} = {
       systemd.user.services.hydrix-hyprimate-sync = {
         Unit = {
@@ -231,6 +246,7 @@ in {
           "%h/.config/hydrix/glitch.conf"
           "%h/.cache/wal/colors.json"
           "%h/.cache/hydrix/boot-theme.trigger"
+          "%h/.config/hypr/colors.lua"
         ];
         Install.WantedBy = ["hyprland-session.target"];
       };
