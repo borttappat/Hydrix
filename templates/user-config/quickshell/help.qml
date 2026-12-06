@@ -32,7 +32,7 @@ ShellRoot {
             { cat: "Popups", key: "Mod+Shift+B", name: "Bluetooth Manager", desc: "Floating BlueZ adapter, scan, pair, connect, battery", cmd: "hydrix-qs-bluetooth" },
             { cat: "Popups", key: "Mod+Shift+A", name: "Audio Mixer", desc: "Floating PipeWire outputs, inputs, app streams, quick switch", cmd: "hydrix-qs-audio" },
             { cat: "Popups", key: "Mod+Ctrl+W", name: "Wallpaper & Theme Picker", desc: "Image previews, live try/revert, walrgb apply", cmd: "hydrix-qs-wallpaper" },
-            { cat: "Popups", key: "Mod+M", name: "VM Control Panel", desc: "Floating VM start/stop, workspace jump, console, VPN toggle", cmd: "hydrix-qs-vms" },
+            { cat: "Popups", key: "Mod+M", name: "VM Control Deck", desc: "VM start/stop/restart/rebuild/logs/status/VPN/backup with notification output", cmd: "hydrix-qs-vms" },
             { cat: "Popups", key: "Mod+Shift+O", name: "File Searcher", desc: "VM file finder (fzf/ranger/joshuto) with Tab toggle to Host ~", cmd: "hydrix-qs-files" },
             { cat: "Popups", key: "Mod+Shift+Q", name: "Power & Session Menu", desc: "Lock, suspend, logout, reboot, shutdown", cmd: "hydrix-qs-power" },
             { cat: "Launcher", key: "Mod+D", name: "App Launcher", desc: "Context-aware VM/host launcher (hydrix-qs-launcher)", cmd: "wofi-launcher" },
