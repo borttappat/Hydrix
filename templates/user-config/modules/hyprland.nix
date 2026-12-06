@@ -51,7 +51,7 @@
     notifications = ["swaync-notification-window" "swaync-control-center"];
   });
   gaps = ui.gaps or 10;
-  barType = config.hydrix.graphical.waybar.barType or "monobar";
+  barType = config.hydrix.quickshell.bar.barType or config.hydrix.graphical.waybar.barType or "monobar";
   # Bottom gap: dualbar's bottom bar provides it via exclusive zone, monobar needs gaps_out.
   gapsOutBottom =
     if barType == "monobar"
@@ -501,23 +501,24 @@
     bind = $mod SHIFT, Return, exec, alacritty
     bind = $mod,       S,      exec, hypr-float-terminal
 
-    # Launcher / Focus
+    # Launcher / Focus / Helper / Notifications
     bind = $mod, Q, killactive,
     bind = $mod,       D, exec, wofi-launcher
     bind = $mod SHIFT, D, exec, wofi-launcher --host
     bind = $mod, F4, exec, focus-wofi
-    bind = $mod SHIFT, N, exec, swaync-client --skip-wait --toggle-panel
+    bind = $mod,       I, exec, hydrix-qs-help
+    bind = $mod SHIFT, N, exec, hydrix-qs-notify-panel
 
     # Browser (via VM)
     bind = $mod, B, exec, hypr-ws-app firefox
 
     # Applications
-    bind = $mod,       M, exec, alacritty -e hydrix-tui
+    bind = $mod,       M, exec, hydrix-qs-vms
     bind = $mod SHIFT, M, exec, vm-select
     bind = $mod,       Z, exec, zathura
 
     # Vault credential picker
-    bind = $mod,       P, exec, vault-pick
+    bind = $mod,       P, exec, hydrix-qs-vault
 
     # Cross-VM clipboard bridge (one-shot)
     bind = $mod SHIFT, P, exec, vm-clip-bridge
@@ -545,14 +546,15 @@
     # System monitors
     bind = $mod SHIFT, U, exec, hypr-ws-app alacritty -e htop
 
-    # Bluetooth TUI / router console (floating)
-    bind = $mod SHIFT, B, exec, alacritty --class hypr-float -e bluetui
-    bind = $mod SHIFT, T, exec, alacritty --class hypr-float --title todo -e todo
+    # Bluetooth / audio / todo / router console (floating)
+    bind = $mod SHIFT, B, exec, hydrix-qs-bluetooth
+    bind = $mod SHIFT, A, exec, hydrix-qs-audio
+    bind = $mod SHIFT, T, exec, hydrix-qs-todo
     bind = $mod SHIFT, R, exec, alacritty --class hypr-float -e shard -c router
 
-    # File manager / file finder (via VM)
+    # File manager / file searcher (VM + Host tab)
     bind = $mod SHIFT, F, exec, hypr-ws-app alacritty -e joshuto
-    bind = $mod SHIFT, O, exec, file-finder
+    bind = $mod SHIFT, O, exec, hydrix-qs-files
 
     # Git status in hydrix-config
     bind = $mod SHIFT, G, exec, alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'
@@ -560,10 +562,12 @@
     # Wallpaper
     bind = $mod,       W, exec, randomwalrgb
     bind = $mod SHIFT, W, exec, wallpaper-black
+    bind = $mod CTRL,  W, exec, hydrix-qs-wallpaper
 
-    # Lock / Suspend / Exit
+    # Lock / Suspend / Session menu / Exit
     bind = $mod SHIFT,      E, exec, ${lockScreen}
     bind = $mod SHIFT,      S, exec, systemctl suspend
+    bind = $mod SHIFT,      Q, exec, hydrix-qs-power
     bind = $mod CTRL SHIFT, E, exec, exit-wayland
 
     # Focus (hjkl + arrows)
@@ -661,6 +665,12 @@
     windowrule = no_anim 1,             match:class ^(wofi)$
     layerrule = no_anim 1, match:namespace ^(wofi)$
     layerrule = no_anim 1, match:namespace ^(eww-dashboard)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-dashboard)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-bar)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-notifications)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-launcher)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-todo)$
+    layerrule = no_anim 1, match:namespace ^(quickshell-popup)$
     layerrule = no_anim 1, match:namespace ^(hydrix-glitch-indicator)$
     layerrule = no_anim 1, match:namespace ^(hydrix-launcher)$
     ${layerBlur}
@@ -799,9 +809,8 @@ in {
         };
       };
 
-      # Systemd user service - starts automatically with hyprland-session.target,
-      # restartable immediately after rebuild without a Hyprland restart.
-      systemd.user.services.waybar-monitor-watch = {
+      # Systemd user service - only when waybar is enabled instead of QuickShell bar.
+      systemd.user.services.waybar-monitor-watch = lib.mkIf (config.hydrix.graphical.waybar.enable or false) {
         Unit = {
           Description = "Restart waybar on Hyprland monitor/config events";
           After = ["hyprland-session.target"];

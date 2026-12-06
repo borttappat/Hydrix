@@ -1,0 +1,354 @@
+# Hydrix QuickShell UI Suite options (hydrix.quickshell.*).
+#
+# Imported by lib/default.nix in optionsModules so host, VM, router and builder
+# configurations can all evaluate machine files that set hydrix.quickshell.*.
+{
+  config,
+  lib,
+  ...
+}: let
+  gl = config.hydrix.glitch;
+  fontSize = let
+    base = config.hydrix.graphical.font.size or 10;
+    relation =
+      config.hydrix.graphical.font.relations.quickshell
+      or config.hydrix.graphical.font.relations.eww
+      or 1.0;
+  in
+    builtins.floor (base * relation);
+in {
+  options.hydrix.quickshell = {
+    overrideDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        Optional directory of user-modified QML files overlaid on top of Hydrix's
+        built-in QuickShell QML suite (e.g. `../quickshell` from the user-config
+        template). Any file present here replaces the corresponding default QML file.
+      '';
+    };
+
+    dashboard = {
+      enable = lib.mkEnableOption "the standalone QuickShell desktop dashboard";
+
+      preview =
+        lib.mkEnableOption ''
+          the hydrix-qs-dashboard-preview command for windowed or live-QML testing'';
+
+      monitors = lib.mkOption {
+        type = lib.types.enum ["all" "internal"];
+        default = "internal";
+        description = ''
+          Which monitors get a dashboard: every connected output, or only
+          internal panels (outputs named eDP-*, LVDS-* or DSI-*). Ignored
+          while workspace is set.
+        '';
+      };
+
+      workspace = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        example = 1;
+        description = ''
+          Show the dashboard only on this workspace, on whichever monitor
+          currently has it, and keep tiled windows on that workspace out of
+          the dashboard's half.
+        '';
+      };
+
+      phone.height = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 240;
+        description = "Height in px of the phone block's notification list.";
+      };
+
+      git.extraRepos = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = {};
+        example = {Hydrix = "/home/user/Hydrix";};
+        description = ''
+          Extra repositories (label -> absolute path) for the dashboard's git
+          block, on top of hydrix.paths.configDir and hydrix.repos.entries.
+        '';
+      };
+
+      weather.locations = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              description = "Label shown in the weather block.";
+            };
+            latitude = lib.mkOption {
+              type = lib.types.float;
+              description = "Latitude in decimal degrees.";
+            };
+            longitude = lib.mkOption {
+              type = lib.types.float;
+              description = "Longitude in decimal degrees.";
+            };
+          };
+        });
+        default = [];
+        description = "Locations for the dashboard's weather block (Open-Meteo via router VM).";
+      };
+
+      lockscreen = {
+        enable = lib.mkEnableOption ''
+          the VMS and NETWORK blocks on the hyprlock lockscreen, left and right
+          of the clock on every monitor'';
+        fontSize = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = fontSize * 3 / 2;
+          defaultText = lib.literalExpression "dashboard font size * 1.5";
+          description = "Font size of the lockscreen blocks, in hyprlock's logical px.";
+        };
+        opacity = lib.mkOption {
+          type = lib.types.numbers.between 0 1;
+          default = 0.6;
+          description = "Opacity of the lockscreen blocks' color0 background.";
+        };
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.enable or false;
+          defaultText = lib.literalExpression "config.hydrix.glitch.enable";
+          description = ''
+            Glitch updated or added rows on VMS, EXIT NODES, GIT, TODO, PHONE and
+            WEATHER (NETWORK, TRAFFIC and CPU never glitch). Also respects
+            hydrix.glitch.bursts and runtime ~/.config/hydrix/glitch.conf.
+          '';
+        };
+        bursts = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.bursts or true;
+          defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
+          description = "Declared default for runtime bursts (overridable via hydrix-glitch off|on|toggle).";
+        };
+        frames = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = gl.frames or 6;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frames";
+          description = "Number of frames in each row-update glitch burst (0 disables bursts).";
+        };
+        frameMs = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = gl.frameMs or 40;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
+          description = "Milliseconds per glitch frame.";
+        };
+        strength = lib.mkOption {
+          type = lib.types.float;
+          default = 1.0;
+          description = "Burst scale for updated or added rows (1.0 matches waybar pill glitches).";
+        };
+      };
+    };
+
+    bar = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Enable the QuickShell status bar (default Hyprland bar, replaces waybar).";
+      };
+
+      preview = lib.mkEnableOption ''
+        the hydrix-qs-bar-preview command to test the QuickShell bar without
+        disabling waybar'';
+
+      barType = lib.mkOption {
+        type = lib.types.enum ["monobar" "dualbar"];
+        default = config.hydrix.graphical.waybar.barType or "monobar";
+        defaultText = lib.literalExpression ''"monobar"'';
+        description = "monobar (single top bar) or dualbar (top + bottom bars).";
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.enable or false;
+          defaultText = lib.literalExpression "config.hydrix.glitch.enable";
+          description = "Enable waybar-style pill glitches (also respects hydrix-glitch off|on|toggle).";
+        };
+        bursts = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.bursts or true;
+          defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
+          description = "Declared default for runtime bursts.";
+        };
+        frames = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = gl.frames or 6;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frames";
+          description = "Frames per pill glitch burst.";
+        };
+        frameMs = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = gl.frameMs or 40;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
+          description = "Milliseconds per glitch frame.";
+        };
+        strength = lib.mkOption {
+          type = lib.types.float;
+          default = 1.0;
+          description = "Burst scale for pill glitches.";
+        };
+      };
+    };
+
+    notifications = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Enable the QuickShell floating notification center.";
+      };
+
+      daemon = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Run QuickShell as the org.freedesktop.Notifications D-Bus daemon with
+          card popups (disables hydrix-glitch notifications and swaync). Leave
+          false to keep hydrix-glitch's custom background notification titles
+          while using QuickShell for the Mod+Shift+N notification center.
+        '';
+      };
+
+      preview = lib.mkEnableOption ''
+        the hydrix-qs-notify-preview command to test QuickShell notifications
+        without disabling swaync or hydrix-glitch notifications'';
+
+      popups = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Show floating top-right QuickShell card popups (only used when daemon = true).";
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.enable or false;
+          defaultText = lib.literalExpression "config.hydrix.glitch.enable";
+          description = "Glitch arriving notification cards (respects hydrix-glitch off|on|toggle).";
+        };
+        bursts = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.bursts or true;
+          defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
+          description = "Declared default for runtime bursts.";
+        };
+        frames = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = gl.frames or 6;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frames";
+          description = "Frames per notification glitch burst.";
+        };
+        frameMs = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = gl.frameMs or 40;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
+          description = "Milliseconds per glitch frame.";
+        };
+        strength = lib.mkOption {
+          type = lib.types.float;
+          default = 1.0;
+          description = "Burst scale for arriving notification cards.";
+        };
+      };
+    };
+
+    launcher = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Enable the QuickShell launcher as hydrix.graphical.ui.launcher.menu
+          (replaces hydrix-launcher / wofi behind hydrix-menu).
+        '';
+      };
+
+      preview = lib.mkEnableOption ''
+        the hydrix-qs-launcher-preview command to test the QuickShell launcher
+        without replacing hydrix-launcher or wofi'';
+
+      showTerminalApps = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Include Terminal=true desktop entries in drun mode (false shows graphical apps only).";
+      };
+
+      excludeIds = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = ["gvim.desktop" "kitty.desktop" "kitty-open.desktop"];
+        description = "Desktop entry IDs hidden from drun mode.";
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.enable or false;
+          defaultText = lib.literalExpression "config.hydrix.glitch.enable";
+          description = "Enable opening glitch on the launcher panel (respects hydrix-glitch off|on|toggle).";
+        };
+        bursts = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.bursts or true;
+          defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
+          description = "Declared default for runtime bursts.";
+        };
+        openFrames = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = gl.launcher.openFrames or gl.frames or 6;
+          defaultText = lib.literalExpression "config.hydrix.glitch.launcher.openFrames";
+          description = "Frames per opening glitch burst.";
+        };
+        closeFrames = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = gl.launcher.closeFrames or 5;
+          defaultText = lib.literalExpression "config.hydrix.glitch.launcher.closeFrames";
+          description = "Frames per closing glitch burst (0 closes immediately).";
+        };
+        frameMs = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = gl.frameMs or 40;
+          defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
+          description = "Milliseconds per glitch frame.";
+        };
+        strength = lib.mkOption {
+          type = lib.types.float;
+          default = gl.launcher.strength or 0.5;
+          defaultText = lib.literalExpression "config.hydrix.glitch.launcher.strength";
+          description = "Burst scale for the launcher panel.";
+        };
+      };
+    };
+
+    popups = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Enable the unified floating QuickShell popup suite (help, bluetooth,
+          audio, wallpaper, vault, vms, files, power).
+        '';
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.enable or false;
+          defaultText = lib.literalExpression "config.hydrix.glitch.enable";
+          description = "Enable launcher-matched open/close glitch bursts on popups.";
+        };
+        bursts = lib.mkOption {
+          type = lib.types.bool;
+          default = gl.bursts or true;
+          defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
+          description = "Declared default for runtime bursts.";
+        };
+      };
+    };
+  };
+}

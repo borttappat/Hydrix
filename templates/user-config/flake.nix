@@ -176,8 +176,8 @@
               ./modules/vms.nix # Per-VM settings shared by every machine (hydrix.microvmHost.byName)
               ./modules/fonts.nix # Font packages and profiles
               ./modules/hyprland.nix # Hyprland keybindings + config (user-customizable)
-              ./modules/waybar.nix # Waybar layout and modules (user-customizable)
-              ./modules/audio.nix # `audio` CLI (waybar audio pills, volume keys)
+              ./modules/quickshell.nix # QuickShell bar, launcher, notifications, popups, dashboard (user-customizable)
+              ./modules/audio.nix # `audio` CLI (bar audio pills, volume keys, audio mixer)
               ./modules/grub-theme.nix # Hydrix-themed GRUB bootloader
               ./modules/plymouth.nix # Hydrix boot animation
               ./modules/sddm.nix # SDDM login manager (hyprlock-matched theme)

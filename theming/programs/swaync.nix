@@ -46,7 +46,7 @@
   offsetY = n.offset + n.offsetCompensation.y;
   # Panel bottom: offsetY past the bottom window edge, which sits gaps_out
   # above the screen on monobar and on the bottom bar's exclusive zone on dualbar.
-  barType = config.hydrix.graphical.waybar.barType or "monobar";
+  barType = config.hydrix.quickshell.bar.barType or config.hydrix.graphical.waybar.barType or "monobar";
   panelBottom =
     offsetY
     + (

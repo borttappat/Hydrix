@@ -185,12 +185,13 @@ in {
       grim               # Screenshot
       slurp              # Region select (for grim)
       libnotify          # notify-send (daemon: swaync, theming/programs/swaync.nix)
-      waybar             # Status bar
 
       # Waypipe + socat for VM app forwarding
       waypipe
       socat
     ]
+    # waybar, unless QuickShell bar replaces it
+    ++ lib.optional (!(config.hydrix.quickshell.bar.enable or false)) waybar
     # wofi, unless hydrix.graphical.ui.launcher.menu replaces it
     ++ lib.optional (cfg.ui.launcher.menu == null) wofi;
 

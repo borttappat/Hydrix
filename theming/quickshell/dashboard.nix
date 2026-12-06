@@ -1,0 +1,939 @@
+# custom/quickshell-dashboard.nix: standalone QuickShell desktop dashboard
+# (left-half dashboard, todo CLI, lockscreen VMS/NETWORK blocks, waybar-matched
+# per-row update glitches). Requires no eww package or modules/eww.nix import.
+#
+# Testing side-by-side (even if modules/eww.nix is also imported):
+#   hydrix.quickshell.dashboard.preview = true;
+#   hydrix-qs-dashboard-preview            # floating window (g: test glitch, Esc: quit)
+#   hydrix-qs-dashboard-preview --swap     # live on WS1 (stops eww if running, restores on exit)
+#   hydrix-qs-dashboard-preview --no-glitch
+#   hydrix-qs-dashboard-preview --live ~/hydrix-config/custom/quickshell
+#
+# Production:
+#   hydrix.quickshell.dashboard.enable = true;
+{
+  config,
+  lib,
+  pkgs,
+  options,
+  hyprland ? null,
+  ...
+}: let
+  cfg = config.hydrix.quickshell.dashboard;
+  popupsOn = config.hydrix.quickshell.popups.enable or false;
+  installed = cfg.enable || cfg.preview;
+  todoInstalled = installed || popupsOn;
+  overrideDir = config.hydrix.quickshell.overrideDir;
+  username = config.hydrix.username;
+
+  hyprlandPkg =
+    if (config.hydrix.hyprland.pinnedInput or false) && hyprland != null
+    then hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
+    else pkgs.hyprland;
+  hyprLua = config.hydrix.hyprland.configFormat == "lua";
+
+  ui = config.hydrix.graphical.ui;
+  gl = config.hydrix.glitch;
+
+  gaps = let
+    v = ui.gaps or null;
+  in
+    if v != null
+    then v
+    else 10;
+  gapsIn = (gaps + 1) / 2;
+  gapsMid = gaps - gapsIn;
+
+  blockShadow = ui.shadowFor {
+    blur = 3;
+    alpha = 0.8;
+  };
+  shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
+  shadowAlpha = lib.min 1.0 (0.8 * ui.shadow.strength);
+
+  fontFamily = config.hydrix.graphical.font.family or "Iosevka";
+  fontSize = let
+    base = config.hydrix.graphical.font.size or 10;
+    relation =
+      config.hydrix.graphical.font.relations.quickshell
+      or config.hydrix.graphical.font.relations.eww
+      or 1.0;
+  in
+    builtins.floor (base * relation);
+
+  blockPad = ui.padding or 8;
+  panelOpacity =
+    ui.opacity.overlayOverrides.quickshell
+    or ui.opacity.overlayOverrides.eww
+    or ui.opacity.overlay;
+
+  # Shared router snapshot cache (modules/waybar.nix reads this path too).
+  routerAllCache = "/tmp/hydrix-eww-router-all.json";
+  vmStatusCache = "/tmp/hydrix-dash-vm-status.json";
+  todoFile = "${config.hydrix.paths.configDir}/todo.txt";
+
+  graphHeight = 90;
+  graphStep = 2;
+  graphRange = 120;
+
+  dedupePaths = lib.foldl' (acc: r:
+    if lib.any (a: a.path == r.path) acc
+    then acc
+    else acc ++ [r]) [];
+  gitReposFile = pkgs.writeText "hydrix-dash-git-repos" (lib.concatMapStrings (r: "${r.name}|${r.path}\n") (dedupePaths (
+    [
+      {
+        name = baseNameOf config.hydrix.paths.configDir;
+        path = config.hydrix.paths.configDir;
+      }
+    ]
+    ++ lib.mapAttrsToList (name: path: {inherit name path;}) cfg.git.extraRepos
+    ++ lib.optionals (config.hydrix.repos.enable or false) (lib.mapAttrsToList (_: e: {
+        name = baseNameOf e.path;
+        inherit (e) path;
+      })
+      config.hydrix.repos.entries)
+  )));
+
+  weatherLocationsFile = pkgs.writeText "hydrix-dash-weather-locations" (lib.concatMapStrings (
+      l: "${l.name}|${toString l.latitude}|${toString l.longitude}\n"
+    )
+    cfg.weather.locations);
+
+  # ── Standalone data fetchers (zero eww dependency) ─────────────────────────
+
+  dashRouterStats = pkgs.writeShellApplication {
+    name = "hydrix-dash-router-stats";
+    runtimeInputs = [pkgs.socat pkgs.jq];
+    text = ''
+      all=$(printf 'ALL\n' | socat -T3 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      if [ -z "$all" ]; then
+        echo '{"current":"","connections":[],"pending":0}'
+        exit 0
+      fi
+      printf '%s' "$all" > "${routerAllCache}.tmp" && mv "${routerAllCache}.tmp" "${routerAllCache}"
+      pending=$(wifi-sync count "$all" 2>/dev/null || echo 0)
+      echo "$all" | jq --argjson p "$pending" '.wifi + {"pending": $p}'
+    '';
+  };
+
+  dashWgStatus = pkgs.writeShellApplication {
+    name = "hydrix-dash-wg-status";
+    runtimeInputs = [pkgs.socat pkgs.jq pkgs.coreutils];
+    text = ''
+      all=""
+      if [ -f "${routerAllCache}" ] && [ $(( $(date +%s) - $(stat -c %Y "${routerAllCache}") )) -lt 15 ]; then
+        all=$(cat "${routerAllCache}")
+      fi
+      [ -n "$all" ] || all=$(printf 'ALL\n' | socat -T3 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      [ -n "$all" ] || { echo "[]"; exit 0; }
+
+      running=$(jq -c '[.running[].name]' "${vmStatusCache}" 2>/dev/null || echo '[]')
+
+      jq -c --argjson running "$running" '
+        def bytes: if . >= 1073741824 then "\(. / 1073741824 | floor)GB"
+                   elif . >= 1048576 then "\(. / 1048576 | floor)MB"
+                   elif . >= 1024 then "\(. / 1024 | floor)KB" else "\(.)B" end;
+        def age: if . < 0 then "no hs" elif . < 60 then "\(.)s"
+                 elif . < 3600 then "\(. / 60 | floor)m" else "\(. / 3600 | floor)h" end;
+        (.vpn // {}) as $vpn
+        | [.wg[]? | (.iface | ltrimstr("wg-")) as $vm | select($running | index($vm))
+           | ($vpn[$vm] // "") as $a
+           | {vm: $vm, endpoint, location: (if (.location // "") == "" then .endpoint else .location end),
+              age: (.handshake | age), rx: (.rx | bytes), tx: (.tx | bytes),
+              class: (if .handshake < 0 then "dead" elif .handshake < 180 then "active" else "stale" end),
+              vpn: (if $a == "" or $a == .iface then "on" elif $a == "blocked" then "blocked" else "off" end)}]
+      ' <<< "$all" 2>/dev/null || echo "[]"
+    '';
+  };
+
+  dashVpnToggle = pkgs.writeShellApplication {
+    name = "hydrix-dash-vpn-toggle";
+    runtimeInputs = [pkgs.socat pkgs.jq pkgs.libnotify dashRouterStats];
+    bashOptions = ["nounset" "pipefail"];
+    text = ''
+      vm="$1" action="$2"
+      resp=$(printf 'VPNSET\n%s %s\n' "$action" "$vm" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      if ! jq -e '.ok' <<< "$resp" >/dev/null 2>&1; then
+        err=$(jq -r '.error // "no response from router"' <<< "''${resp:-null}" 2>/dev/null)
+        notify-send -a vpn -u critical "VPN $action failed: $vm" "$err"
+      fi
+      hydrix-dash-router-stats >/dev/null || true
+    '';
+  };
+
+  dashMvmStatus = pkgs.writeShellApplication {
+    name = "hydrix-dash-mvm-status";
+    runtimeInputs = [pkgs.jq pkgs.inotify-tools];
+    text = ''
+      registry="/etc/hydrix/vm-registry.json"
+      vms_dir=/var/lib/microvms
+      if [ ! -f "$registry" ]; then
+        echo '{"running":[],"stopped":[]}'
+        exit 0
+      fi
+
+      mapfile -t vms < <(jq -r 'to_entries | sort_by(.value.vmName)[] | .value.vmName' "$registry")
+
+      emit() {
+        local states="" vm
+        for vm in "''${vms[@]}"; do
+          if [ -L "$vms_dir/$vm/booted" ]; then states+="active"$'\n'; else states+="inactive"$'\n'; fi
+        done
+
+        result=$(jq -c --arg states "$states" '
+          ($states | split("\n")) as $s
+          | [to_entries | sort_by(.value.vmName) | to_entries[]
+             | {name: .value.key, cid: .value.value.cid, active: ($s[.key] == "active")}]
+          | {running: [.[] | select(.active) | {name, ip: "192.168.\(.cid).2"}],
+             stopped: [.[] | select(.active | not) | {name}]}
+        ' "$registry")
+        printf '%s' "$result" > "${vmStatusCache}.tmp" && mv "${vmStatusCache}.tmp" "${vmStatusCache}"
+        echo "$result"
+      }
+
+      emit
+      [ "''${1:-}" = --watch ] || exit 0
+      while true; do
+        mapfile -t dirs < <(for vm in "''${vms[@]}"; do [ -d "$vms_dir/$vm" ] && echo "$vms_dir/$vm"; done)
+        coproc WATCH { inotifywait -mq -e create,delete,moved_to,moved_from --format '%w%f' "$vms_dir" "''${dirs[@]}"; }
+        while read -r path <&"''${WATCH[0]}"; do
+          case "$path" in
+            */booted)
+              while read -rt 0.2 _ <&"''${WATCH[0]}"; do :; done
+              emit
+              ;;
+            *)
+              if [ "$(dirname "$path")" = "$vms_dir" ]; then
+                kill "$WATCH_PID" 2>/dev/null || true
+                break
+              fi
+              ;;
+          esac
+        done
+        wait "$WATCH_PID" 2>/dev/null || true
+        emit
+      done
+    '';
+  };
+
+  dashGcStatus = pkgs.writeShellApplication {
+    name = "hydrix-dash-gc-status";
+    runtimeInputs = [pkgs.coreutils];
+    text = ''
+      cache="/tmp/hydrix-gc-status"
+      if [ -f "$cache" ]; then
+        cat "$cache"
+      else
+        echo '{"count":0,"names":[]}'
+      fi
+    '';
+  };
+
+  dashNetStats = pkgs.writeShellApplication {
+    name = "hydrix-dash-net-stats";
+    runtimeInputs = [pkgs.socat pkgs.jq pkgs.coreutils];
+    text = ''
+      empty='{"wan":{"iface":"","down":"","up":""},"vms":[],"total":0,"total_fmt":"0B/s"}'
+
+      raw=""
+      if [ -f "${routerAllCache}" ]; then
+        age=$(( $(date +%s) - $(stat -c %Y "${routerAllCache}" 2>/dev/null || echo 0) ))
+        [ "$age" -lt 15 ] && raw=$(jq -c '.net' "${routerAllCache}" 2>/dev/null || true)
+      fi
+      [ -n "$raw" ] || raw=$(printf 'NET\n' | socat -T4 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      [ -n "$raw" ] || { echo "$empty"; exit 0; }
+
+      jq -c '
+        def fmt:
+          if . >= 1048576 then "\(. / 1048576 | floor)MB/s"
+          elif . >= 1024 then "\(. / 1024 | floor)KB/s"
+          else "\(.)B/s"
+          end;
+        ([.vms[] | .rx + .tx] | add // 0) as $total
+        | {wan: {iface: .wan.iface, down: (.wan.rx | fmt), up: (.wan.tx | fmt)},
+           vms: [.vms[] | {vm: .vm, down: (.tx | fmt), up: (.rx | fmt)}],
+           total: $total, total_fmt: ($total | fmt)}
+      ' <<< "$raw" 2>/dev/null || echo "$empty"
+    '';
+  };
+
+  hyprlockDashboard = pkgs.writeShellApplication {
+    name = "hyprlock-dashboard";
+    runtimeInputs = [pkgs.jq dashMvmStatus dashRouterStats dashNetStats];
+    text = ''
+      case "''${1:-}" in
+        vms)
+          data=$(hydrix-dash-mvm-status 2>/dev/null) || data='{"running":[],"stopped":[]}' ;;
+        net)
+          router=$(hydrix-dash-router-stats 2>/dev/null) || router='{"current":"","pending":0}'
+          net=$(hydrix-dash-net-stats 2>/dev/null) || net='{"wan":{"iface":"","down":"","up":""},"vms":[]}'
+          data=$(jq -nc --argjson r "$router" --argjson n "$net" '{router: $r, net: $n}') ;;
+        *)
+          echo "usage: hyprlock-dashboard vms|net" >&2
+          exit 1 ;;
+      esac
+      colors=$(jq -c '{fg: .special.foreground, title: .colors.color4,
+                       on: .colors.color2, dim: .colors.color8, warn: .colors.color1}' "$HOME/.cache/wal/colors.json" 2>/dev/null) \
+        || colors='{"fg":"#dfdfdf","title":"#7aa2f7","on":"#9ece6a","dim":"#808080","warn":"#f7768e"}'
+
+      jq -rn --arg s "$1" --argjson d "$data" --argjson c "$colors" --argjson w 32 '
+        def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+        def pad($n): if length < $n then . + (" " * ($n - length)) else . end;
+        def lpad($n): if length < $n then (" " * ($n - length)) + . else . end;
+        def color($col): "<span color=\"\($col)\">\(.)</span>";
+        def title($t; $aside):
+          "<b>" + ($t | color($c.title))
+          + (" " * ([$w - ($t | length) - ($aside | length), 1] | max)) + ($aside | esc | color($c.fg))
+          + "</b>";
+        def rates: (.down | lpad(9)) + " " + (.up | lpad(9));
+        def netrow($name): ($name | pad($w - 19) | esc | color($c.fg)) + (rates | color($c.dim));
+
+        (if $s == "vms" then
+          if ($d.running + $d.stopped | length) > 0 then
+            [ title("VMS"; "") ]
+            + [ $d.running[] | .ip as $ip | ("• " | color($c.on)) + "<b>" + (.name | pad($w - 2 - ($ip | length)) | esc | color($c.fg)) + "</b>" + ($ip | color($c.dim)) ]
+            + [ $d.stopped[] | "◦ " + (.name | pad($w - 2)) | esc | color($c.dim) ]
+          else [] end
+        else
+          if ($d.router.current // "") != "" then
+            [ title("NETWORK"; $d.router.current) ]
+            + (if ($d.router.pending // 0) > 0 then [ "+\($d.router.pending) unsaved" | pad($w) | color($c.warn) ] else [] end)
+            + [ {down: "down", up: "up"} | netrow("") ]
+            + [ "<b>" + ($d.net.wan | netrow(.iface)) + "</b>" ]
+            + [ $d.net.vms[] | netrow(.vm) ]
+          else [] end
+        end) | join("\n")'
+    '';
+  };
+
+  dashGitStatus = pkgs.writeShellApplication {
+    name = "hydrix-dash-git-status";
+    runtimeInputs = [pkgs.git pkgs.jq pkgs.gawk];
+    bashOptions = ["nounset" "pipefail"];
+    text = ''
+      git_() { git --no-optional-locks -C "$path" "$@" 2>/dev/null; }
+
+      while IFS='|' read -r name path; do
+        case "$name" in ""|"#"*) continue ;; esac
+        path="''${path/#\~/$HOME}"
+        if ! git_ rev-parse --git-dir >/dev/null; then
+          jq -nc --arg n "$name" '{name: $n, missing: true, branch: "", state: "missing", summary: "not cloned"}'
+          continue
+        fi
+
+        git_ status --porcelain=v2 --branch | awk -v name="$name" '
+          /^# branch.head /     { head = $3 }
+          /^# branch.upstream / { upstream = $3 }
+          /^# branch.ab /       { ahead = substr($3, 2) + 0; behind = substr($4, 2) + 0 }
+          /^[12] / { x = substr($2, 1, 1); y = substr($2, 2, 1)
+                     if (x != ".") staged++
+                     if (y != ".") modified++ }
+          /^u /    { conflicts++ }
+          /^\? /   { untracked++ }
+          END {
+            printf "%s\037%s\037%s\037%d\037%d\037%d\037%d\037%d\037%d\n", name, head, upstream,
+              staged, modified, untracked, conflicts, ahead, behind
+          }' | {
+          IFS=$'\037' read -r n head upstream staged modified untracked conflicts ahead behind
+
+          def=$(git_ symbolic-ref --short refs/remotes/origin/HEAD)
+          def="''${def#origin/}"
+          if [ -z "$def" ]; then
+            for b in main master; do
+              git_ show-ref --verify --quiet "refs/heads/$b" && { def=$b; break; }
+            done
+          fi
+          ahead_main=0
+          if [ -n "$def" ] && [ "$head" != "$def" ] && [ "$head" != "(detached)" ]; then
+            ahead_main=$(git_ rev-list --count "$def..HEAD" || echo 0)
+          fi
+          stashes=$(git_ rev-list --walk-reflogs --count refs/stash || echo 0)
+
+          jq -nc --arg name "$n" --arg branch "$head" --arg def "$def" \
+            --argjson upstream "$([ -n "$upstream" ] && echo true || echo false)" \
+            --argjson staged "$staged" --argjson modified "$modified" \
+            --argjson untracked "$untracked" --argjson conflicts "$conflicts" \
+            --argjson ahead "$ahead" --argjson behind "$behind" \
+            --argjson ahead_main "''${ahead_main:-0}" --argjson stashes "''${stashes:-0}" '
+            {name: $name, missing: false, branch: $branch, default: $def, upstream: $upstream,
+             staged: $staged, modified: $modified, untracked: $untracked, conflicts: $conflicts,
+             ahead: $ahead, behind: $behind, ahead_main: $ahead_main, stashes: $stashes}
+            | .dirty = (.staged + .modified + .untracked + .conflicts > 0)
+            | .state = (if .conflicts > 0 then "conflict" elif .dirty then "dirty"
+                        elif .ahead > 0 or .behind > 0 then "diverged" else "clean" end)
+            | .summary = ([
+                (if .conflicts > 0 then "\(.conflicts) conflicted" else empty end),
+                (if .staged > 0 then "\(.staged) staged" else empty end),
+                (if .modified > 0 then "\(.modified) modified" else empty end),
+                (if .untracked > 0 then "\(.untracked) untracked" else empty end),
+                (if .ahead > 0 then "\(.ahead) ahead" else empty end),
+                (if .behind > 0 then "\(.behind) behind" else empty end),
+                (if .ahead_main > 0 then "\(.ahead_main) ahead of \(.default)" else empty end),
+                (if .stashes > 0 then "\(.stashes) stashed" else empty end)
+              ] | if length == 0 then "clean" else join(" · ") end)'
+        }
+      done < ${gitReposFile} | jq -sc '.'
+    '';
+  };
+
+  dashWeather = pkgs.writeShellApplication {
+    name = "hydrix-dash-weather";
+    runtimeInputs = [pkgs.socat pkgs.jq pkgs.curl pkgs.coreutils];
+    bashOptions = ["nounset" "pipefail"];
+    text = ''
+      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/hydrix/eww-weather-raw.json"
+      mkdir -p "$(dirname "$cache")"
+      ttl=900
+
+      names=() lats=() lons=()
+      while IFS='|' read -r name lat lon; do
+        names+=("$name"); lats+=("$lat"); lons+=("$lon")
+      done < ${weatherLocationsFile}
+      [ ''${#names[@]} -gt 0 ] || { echo '{"stale":false,"locations":[]}'; exit 0; }
+
+      join() { local IFS=,; echo "$*"; }
+      query="$(join "''${lats[@]}") $(join "''${lons[@]}")"
+      now=$(date +%s)
+
+      cached() { jq -ce --arg q "$query" 'select(.query == $q and .data != null)' "$cache" 2>/dev/null; }
+      fetched_at() { local t; t=$(jq -r '.fetched // 0' <<< "$1" 2>/dev/null); echo "''${t:-0}"; }
+      save() { printf '%s' "$1" > "$cache.tmp" && mv "$cache.tmp" "$cache"; }
+
+      env=$(cached || true)
+      if [ -z "$env" ] || [ $(( now - $(fetched_at "$env") )) -ge $ttl ]; then
+        resp=$(printf 'WEATHER\n%s\n' "$query" | socat -T3 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+        if jq -e --arg q "$query" '.query == $q and .data != null' <<< "$resp" >/dev/null 2>&1 \
+           && [ "$(fetched_at "$resp")" -gt "$(fetched_at "$env")" ]; then
+          save "$resp"
+        else
+          data=$(curl -sf -m 5 "https://api.open-meteo.com/v1/forecast?latitude=''${query% *}&longitude=''${query#* }&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto" || true)
+          [ -n "$data" ] && save "$(jq -c --arg q "$query" --argjson t "$now" '{query: $q, fetched: $t, data: .}' <<< "$data")"
+        fi
+        env=$(cached || true)
+      fi
+
+      [ -n "$env" ] || { echo '{"stale":true,"locations":[]}'; exit 0; }
+
+      jq -c --argjson names "$(printf '%s\n' "''${names[@]}" | jq -Rn '[inputs]')" --argjson now "$now" --argjson ttl "$ttl" '
+        def wmo(day):
+          if   . == 0 then [(if day then "☀" else "☾" end), "clear", (if day then "sun" else "night" end)]
+          elif . == 1 then [(if day then "☀" else "☾" end), "mostly clear", (if day then "sun" else "night" end)]
+          elif . == 2 then ["☁", "partly cloudy", "cloud"]
+          elif . == 3 then ["☁", "overcast", "cloud"]
+          elif . <= 48 then ["≋", "fog", "fog"]
+          elif . <= 57 then ["☂", "drizzle", "rain"]
+          elif . <= 67 then ["☂", "rain", "rain"]
+          elif . <= 77 then ["❄", "snow", "snow"]
+          elif . <= 82 then ["☂", "showers", "rain"]
+          elif . <= 86 then ["❄", "snow showers", "snow"]
+          else ["⚡", "thunder", "storm"] end;
+        def deg: round | (if . == 0 then 0 else . end) | tostring + "°";
+        .fetched as $t
+        | (.data | if type == "array" then . else [.] end) as $all
+        | {stale: (($now - $t) > 3 * $ttl),
+           locations: [range(0; $all | length) as $i | $all[$i] as $l
+            | ($l.current.weather_code | wmo($l.current.is_day == 1)) as $c
+            | {name: $names[$i], temp: ($l.current.temperature_2m | deg),
+               icon: $c[0], desc: $c[1], class: $c[2],
+               days: [range(0; 3) as $d
+                 | ($l.daily.weather_code[$d] | wmo(true)) as $w
+                 | {day: (if $d == 0 then "today"
+                          else $l.daily.time[$d] | strptime("%Y-%m-%d") | strftime("%a") | ascii_downcase end),
+                    align: (["start", "center", "end"][$d]),
+                    icon: $w[0], class: $w[2],
+                    hi: ($l.daily.temperature_2m_max[$d] | deg),
+                    lo: ($l.daily.temperature_2m_min[$d] | deg)}]}]}
+      ' <<< "$env"
+    '';
+  };
+
+  dashPhone = pkgs.writeShellApplication {
+    name = "hydrix-dash-phone";
+    runtimeInputs = [pkgs.socat pkgs.jq];
+    text = ''
+      down='{"up":false,"connected":false,"paired":false,"total":0,"items":[]}'
+      cid=$(jq -r '.phone.cid // empty' /etc/hydrix/vm-registry.json 2>/dev/null || true)
+      [ -n "$cid" ] || { echo "$down"; exit 0; }
+      out=$(printf 'LIST\n' | socat -T2 - "VSOCK-CONNECT:$cid:14519" 2>/dev/null || true)
+      [ -n "$out" ] || { echo "$down"; exit 0; }
+      jq -c '
+        (now | strflocaltime("%F")) as $today
+        | {up: true, connected, paired, total: (.items | length),
+           items: [.items[:30][] | (.time / 1000) as $t | {
+             app, title, text: (.text | if length > 140 then .[:140] + "..." else . end),
+             when: ($t | strflocaltime(if ($t | strflocaltime("%F")) == $today then "%H:%M" else "%d %b" end))}]}
+      ' <<< "$out" 2>/dev/null || echo "$down"
+    '';
+  };
+
+  todo = pkgs.writeShellApplication {
+    name = "todo";
+    runtimeInputs = [pkgs.fzf pkgs.jq pkgs.gawk pkgs.coreutils pkgs.gnugrep pkgs.bash];
+    excludeShellChecks = ["SC2016"];
+    text = ''
+      file="${todoFile}"
+      mkdir -p "$(dirname "$file")"
+      [ -f "$file" ] || : > "$file"
+      self=$(readlink -f "$0")
+      item='^\[[ x]\] '
+      at='{ if ($0 ~ /^\[[ x]\] /) k++ }'
+
+      count() { grep -c "$item" "$file" || true; }
+
+      valid() {
+        [[ "''${1:-}" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le "$(count)" ] \
+          || { echo "todo: no item: ''${1:-}" >&2; exit 1; }
+      }
+
+      apply() {
+        local tmp="$file.tmp.$$"
+        awk "$@" "$file" > "$tmp" && mv "$tmp" "$file"
+      }
+
+      usage() {
+        cat <<USAGE
+      usage: todo                 interactive editor
+             todo ls              list items
+             todo show N          item N with its notes
+             todo add TEXT...     append an item
+             todo toggle N        tick/untick item N
+             todo edit N TEXT...  replace the text of item N (notes stay)
+             todo rm N            delete item N and its notes
+             todo mv N M          move item N to position M
+             todo clear           delete all ticked items
+             todo json            items as JSON (dashboard widget)
+      USAGE
+      }
+
+      wal_fzf_colors() {
+        [ -n "''${FZF_DEFAULT_OPTS:-}" ] && return 0
+        local c="$HOME/.cache/wal/colors.json"
+        [ -r "$c" ] || return 0
+        FZF_DEFAULT_OPTS=$(jq -r '.colors | "--color=fg:\(.color7),bg:-1,hl:\(.color4),fg+:\(.color7),bg+:\(.color8),hl+:\(.color4),info:\(.color6),prompt:\(.color4),pointer:\(.color5),marker:\(.color3),spinner:\(.color6),header:\(.color8),border:\(.color8),label:\(.color4)"' "$c" 2>/dev/null) || FZF_DEFAULT_OPTS=""
+        export FZF_DEFAULT_OPTS
+      }
+
+      tui() {
+        wal_fzf_colors
+        SHELL=$(command -v bash)
+        export SHELL
+        local help='type+enter add · enter tick · ctrl-r rename · ctrl-d delete
+      shift-up/down move · ctrl-x clear done · ctrl-e $EDITOR · esc quit'
+        "$self" _fzf | fzf \
+          --disabled --no-sort --ansi --cycle --layout=reverse --border=rounded \
+          --border-label=' todo ' --prompt='new> ' --info=hidden --pointer='>' \
+          --header="$help" --header-first \
+          --preview "$self show \$(({n}+1))" --preview-window='down,40%,wrap,border-top' \
+          --bind "enter:execute-silent($self _enter {q} {n})+clear-query+reload($self _fzf)" \
+          --bind "ctrl-r:execute-silent([ -n {q} ] && $self edit \$(({n}+1)) {q})+clear-query+reload($self _fzf)" \
+          --bind "ctrl-d:execute-silent($self rm \$(({n}+1)))+reload($self _fzf)" \
+          --bind "shift-up:execute-silent($self mv \$(({n}+1)) {n})+reload($self _fzf)+up" \
+          --bind "shift-down:execute-silent($self mv \$(({n}+1)) \$(({n}+2)))+reload($self _fzf)+down" \
+          --bind "ctrl-x:execute-silent($self clear)+reload($self _fzf)" \
+          --bind "ctrl-e:execute(\''${EDITOR:-vi} $file)+reload($self _fzf)" \
+          --bind 'esc:abort,ctrl-c:abort' \
+          >/dev/null || true
+      }
+
+      cmd="''${1:-}"; [ $# -gt 0 ] && shift
+      case "$cmd" in
+        "") tui ;;
+        ls)
+          grep "$item" "$file" | awk '{ printf "%3d %s\n", NR, $0 }' ;;
+        show)
+          valid "''${1:-}"
+          awk -v n="$1" "$at"' k == n' "$file" ;;
+        add)
+          [ $# -gt 0 ] || { usage >&2; exit 1; }
+          if [ -s "$file" ] && grep -q '^$' "$file" && [ -n "$(tail -n1 "$file")" ]; then
+            echo >> "$file"
+          fi
+          printf '[ ] %s\n' "$*" >> "$file" ;;
+        toggle)
+          valid "''${1:-}"
+          apply -v n="$1" "$at"' k == n && /^\[[ x]\] / { if (sub(/^\[x\]/, "[ ]") == 0) sub(/^\[ \]/, "[x]") } 1' ;;
+        edit)
+          valid "''${1:-}"; n=$1; shift
+          [ $# -gt 0 ] || { usage >&2; exit 1; }
+          TODO_TEXT="$*" apply -v n="$n" "$at"' k == n && /^\[[ x]\] / { $0 = substr($0, 1, 4) ENVIRON["TODO_TEXT"] } 1' ;;
+        rm)
+          valid "''${1:-}"
+          apply -v n="$1" "$at"' k != n' ;;
+        mv)
+          valid "''${1:-}"; from=$1; to=''${2:-}
+          [[ "$to" =~ ^[0-9]+$ ]] || exit 0
+          total=$(count); [ "$to" -lt 1 ] && to=1; [ "$to" -gt "$total" ] && to=$total
+          apply -v f="$from" -v t="$to" "$at"'
+            k == 0 { pre = pre $0 "\n"; next }
+            { b[k] = b[k] $0 "\n" }
+            END {
+              for (i = 1; i <= k; i++) { if (b[i] ~ /\n\n+$/) sep = "\n"; sub(/\n+$/, "\n", b[i]) }
+              j = 0
+              for (i = 1; i <= k; i++) { if (i == f) continue; o[++j] = b[i] }
+              printf "%s", pre
+              m = 0
+              for (i = 1; i <= k; i++) {
+                if (i == t) s = b[f]; else s = o[++m]
+                printf "%s%s", s, (i < k ? sep : "")
+              }
+            }' ;;
+        clear)
+          apply '{ if ($0 ~ /^\[[ x]\] /) d = ($0 ~ /^\[x\]/) } !d' ;;
+        json)
+          grep "$item" "$file" | jq -Rnc '[inputs] | to_entries
+            | map({i: (.key + 1), done: (.value | startswith("[x]")), text: .value[4:]})' ;;
+        _enter)
+          if [ -n "''${1:-}" ]; then "$self" add "$1"
+          elif [ -n "''${2:-}" ]; then "$self" toggle "$(( $2 + 1 ))"
+          fi ;;
+        _fzf)
+          grep "$item" "$file" | awk '{
+            done = ($0 ~ /^\[x\]/); t = substr($0, 5)
+            if (done) printf "\033[2m[x] %s\033[0m\n", t
+            else      printf "[ ] %s\n", t
+          }' ;;
+        -h|--help|help) usage ;;
+        *) usage >&2; exit 1 ;;
+      esac
+    '';
+  };
+
+  dashTodoListen = pkgs.writeShellApplication {
+    name = "hydrix-dash-todo-listen";
+    runtimeInputs = [pkgs.inotify-tools pkgs.coreutils todo];
+    text = ''
+      file="${todoFile}"
+      dir=$(dirname "$file")
+      mkdir -p "$dir"
+      todo json
+      inotifywait -m -q -e close_write,moved_to,create,delete --format '%f' "$dir" \
+        | while IFS= read -r f; do
+            [ "$f" = "$(basename "$file")" ] && { todo json 2>/dev/null || echo '[]'; }
+          done
+    '';
+  };
+
+  dashGraphHistory = pkgs.writeShellApplication {
+    name = "hydrix-dash-graph-history";
+    runtimeInputs = [pkgs.jq pkgs.coreutils dashNetStats];
+    text = ''
+      n=${toString (graphRange / graphStep)}
+      cpu=()
+      net=()
+      prev_total=0
+      prev_idle=0
+      tick=0
+      traffic=0
+      while :; do
+        read -r _ user nice sys idle iowait irq softirq steal _ < /proc/stat
+        total=$(( user + nice + sys + idle + iowait + irq + softirq + steal ))
+        idle_all=$(( idle + iowait ))
+        if [ "$prev_total" -gt 0 ] && [ "$total" -gt "$prev_total" ]; then
+          cpu+=("$(( 100 * (total - prev_total - idle_all + prev_idle) / (total - prev_total) ))")
+          if [ $(( tick % 5 )) -eq 0 ]; then
+            traffic=$(hydrix-dash-net-stats 2>/dev/null | jq -r '.total // 0' 2>/dev/null) || traffic=0
+          fi
+          tick=$(( tick + 1 ))
+          net+=("''${traffic:-0}")
+          if [ "''${#cpu[@]}" -gt "$n" ]; then
+            cpu=("''${cpu[@]:1}")
+            net=("''${net[@]:1}")
+          fi
+          jq -nc --argjson n "$n" --argjson h ${toString graphHeight} \
+            --argjson cpu "[$(IFS=,; echo "''${cpu[*]}")]" \
+            --argjson net "[$(IFS=,; echo "''${net[*]}")]" '
+            def pad: [range($n - length) | 0] + .;
+            def fmt:
+              if . >= 1048576 then "\(. / 1048576 | floor)MB/s"
+              elif . >= 1024 then "\(. / 1024 | floor)KB/s"
+              else "\(.)B/s"
+              end;
+            ($net | max // 0) as $m
+            | {cpu: ($cpu | map([[. , 0] | max, 100] | min | . * $h / 100 | round) | pad),
+               net: ($net | map(if $m > 0 then . * $h / $m | round else 0 end) | pad),
+               net_peak: ($m | fmt)}'
+        fi
+        prev_total=$total
+        prev_idle=$idle_all
+        sleep ${toString graphStep}
+      done
+    '';
+  };
+
+  # ── QuickShell config + QML bundle ─────────────────────────────────────────
+
+  configJson = pkgs.writeText "quickshell-dashboard-config.json" (builtins.toJSON {
+    inherit fontFamily fontSize gaps gapsIn gapsMid panelOpacity graphHeight;
+    panelRadius = ui.panelRadius;
+    blockPadV = blockPad + 6;
+    blockPadH = blockPad + 10;
+    shadowRoom = blockShadow.room;
+    shadowRoomBottom = blockShadow.roomBottom;
+    shadowEnabled = shadowOn;
+    shadowBlur = 0.35;
+    inherit shadowAlpha;
+    shadowOffsetY = 1;
+    phoneHeight = cfg.phone.height;
+    workspace = cfg.workspace;
+    monitors = cfg.monitors;
+    launcher = {
+      terminal = config.hydrix.terminal;
+      openFrames = config.hydrix.glitch.launcher.openFrames or config.hydrix.glitch.frames or 6;
+      closeFrames = config.hydrix.glitch.launcher.closeFrames or 5;
+      strength = config.hydrix.glitch.launcher.strength or 0.5;
+    };
+    glitch = {
+      enable = cfg.glitch.enable;
+      bursts = cfg.glitch.bursts;
+      frames = cfg.glitch.frames;
+      frameMs = cfg.glitch.frameMs;
+      strength = cfg.glitch.strength;
+    };
+  });
+
+  qmlDir = pkgs.runCommand "hydrix-quickshell-dashboard" {} ''
+    mkdir -p "$out"
+    cp ${./qml}/shell.qml "$out/"
+    cp ${./qml}/Theme.qml "$out/"
+    cp ${./qml}/DataStore.qml "$out/"
+    cp ${./qml}/RowGlitch.qml "$out/"
+    cp ${./qml}/PanelGlitch.qml "$out/"
+    cp ${./qml}/DashBlock.qml "$out/"
+    cp ${./qml}/HistoryGraph.qml "$out/"
+    cp ${./qml}/DashboardView.qml "$out/"
+    cp ${./qml}/todo.qml "$out/"
+    ${lib.optionalString (overrideDir != null) ''
+      for f in shell.qml Theme.qml DataStore.qml RowGlitch.qml PanelGlitch.qml DashBlock.qml HistoryGraph.qml DashboardView.qml todo.qml; do
+        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
+      done
+    ''}
+    cp ${configJson} "$out/config.json"
+  '';
+
+  # Writes ~/.config/hypr/eww-dashboard.{lua,conf} (loaded by modules/hyprland.nix)
+  # and applies the WS1 left gaps_out rule so tiled windows keep to the right half.
+  syncGaps = pkgs.writeShellApplication {
+    name = "quickshell-dashboard-sync-gaps";
+    runtimeInputs = [hyprlandPkg pkgs.jq pkgs.coreutils];
+    text = ''
+      _ws="${lib.optionalString (cfg.workspace != null) (toString cfg.workspace)}"
+      _hyprconf="$HOME/.config/hypr/eww-dashboard.${
+        if hyprLua
+        then "lua"
+        else "conf"
+      }"
+      mkdir -p "$(dirname "$_hyprconf")"
+      : > "$_hyprconf.tmp"
+      if [ -n "$_ws" ]; then
+        mons=$(hyprctl monitors -j)
+        rows=$(jq -r '.[] | "\(.name) \(.width / .scale | floor)"' <<< "$mons")
+        read -r gt gr gb _ <<< "$(hyprctl getoption general:gaps_out -j | jq -r '.css // .custom')"
+        while read -r mon w; do
+          [ -n "$mon" ] || continue
+          ${
+        if hyprLua
+        then ''
+          rule="hl.workspace_rule({ workspace = \"r[$_ws-$_ws]m[$mon]\", gaps_out = { top = $gt, right = $gr, bottom = $gb, left = $(( w / 2 + ${toString gapsIn} )) } })"
+          echo "$rule" >> "$_hyprconf.tmp"
+          hyprctl eval "$rule" > /dev/null
+        ''
+        else ''
+          rule="r[$_ws-$_ws]m[$mon],gapsout:$gt $gr $gb $(( w / 2 + ${toString gapsIn} ))"
+          echo "workspace = $rule" >> "$_hyprconf.tmp"
+          hyprctl keyword workspace "$rule" > /dev/null
+        ''
+      }
+        done <<< "$rows"
+      fi
+      mv "$_hyprconf.tmp" "$_hyprconf"
+    '';
+  };
+
+  # Unset QT_SCALE_FACTOR (set to 1.5 globally in modules/common.nix): Qt on
+  # Wayland already receives Hyprland's fractional output scale, so leaving it
+  # at 1.5 would double-scale the dashboard.
+  runDaemon = pkgs.writeShellApplication {
+    name = "quickshell-dashboard";
+    runtimeInputs = [pkgs.quickshell syncGaps];
+    text = ''
+      export QT_QPA_PLATFORM=wayland
+      export QT_SCALE_FACTOR=1
+      export HYDRIX_QS_MODE=layer
+      export HYDRIX_QS_MANAGE_GAPS=1
+      export HYDRIX_QS_CONFIG="${qmlDir}/config.json"
+      exec quickshell -p "${qmlDir}"
+    '';
+  };
+
+  previewCmd = pkgs.writeShellApplication {
+    name = "hydrix-qs-dashboard-preview";
+    runtimeInputs = [pkgs.quickshell pkgs.jq pkgs.coreutils pkgs.systemd];
+    text = ''
+      mode="window"
+      swap=0
+      no_glitch=0
+      qml_path="${qmlDir}"
+      cfg_file="${qmlDir}/config.json"
+
+      usage() {
+        cat <<'EOF'
+      usage: hydrix-qs-dashboard-preview [--swap] [--no-glitch] [--live DIR]
+        (default)    floating preview window (g: test row glitch, Esc/q: quit)
+        --swap       temporarily stop eww/quickshell service, show QuickShell
+                     live on WS1, and restore the stopped service on exit (Ctrl+C)
+        --no-glitch  run with row glitch effects disabled
+        --live DIR   load QML from DIR (e.g. ~/hydrix-config/custom/quickshell)
+      EOF
+      }
+
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --swap) swap=1; mode="layer"; shift ;;
+          --no-glitch) no_glitch=1; shift ;;
+          --live) qml_path="$2"; shift 2 ;;
+          -h|--help) usage; exit 0 ;;
+          *) echo "unknown arg: $1" >&2; usage >&2; exit 1 ;;
+        esac
+      done
+
+      tmp_cfg=""
+      stopped_svc=""
+      cleanup() {
+        [ -n "$tmp_cfg" ] && rm -f "$tmp_cfg"
+        if [ -n "$stopped_svc" ]; then
+          systemctl --user start "$stopped_svc" 2>/dev/null || true
+        fi
+      }
+      trap cleanup EXIT INT TERM
+
+      if [ "$no_glitch" = 1 ]; then
+        tmp_cfg=$(mktemp /tmp/hydrix-qs-cfg.XXXXXX.json)
+        jq '.glitch.enable = false | .glitch.bursts = false' "$cfg_file" > "$tmp_cfg"
+        cfg_file="$tmp_cfg"
+      fi
+
+      if [ "$swap" = 1 ]; then
+        for svc in quickshell-dashboard.service eww.service; do
+          if systemctl --user is-active --quiet "$svc" 2>/dev/null; then
+            stopped_svc="$svc"
+            systemctl --user stop "$svc"
+            break
+          fi
+        done
+      fi
+
+      export QT_QPA_PLATFORM=wayland
+      export QT_SCALE_FACTOR=1
+      export HYDRIX_QS_MODE="$mode"
+      export HYDRIX_QS_MANAGE_GAPS=0
+      export HYDRIX_QS_CONFIG="$cfg_file"
+      quickshell -p "$qml_path"
+    '';
+  };
+
+  todoPopupCmd = pkgs.writeShellApplication {
+    name = "hydrix-qs-todo";
+    runtimeInputs = [pkgs.quickshell pkgs.jq pkgs.coreutils todo];
+    text = ''
+      no_glitch=0
+      qml_path="${qmlDir}/todo.qml"
+      cfg_file="${qmlDir}/config.json"
+
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --no-glitch) no_glitch=1; shift ;;
+          --live) qml_path="$2"; shift 2 ;;
+          -h|--help)
+            cat <<'EOF'
+      usage: hydrix-qs-todo [--no-glitch] [--live PATH]
+        --no-glitch  run with open/close glitch bursts disabled (clean fade)
+        --live PATH  load QML from DIR or todo.qml (e.g. ~/hydrix-config/custom/quickshell)
+      EOF
+            exit 0 ;;
+          *) echo "unknown arg: $1" >&2; exit 1 ;;
+        esac
+      done
+      [ -d "$qml_path" ] && qml_path="$qml_path/todo.qml"
+
+      tmp_cfg=""
+      # shellcheck disable=SC2329
+      cleanup() { [ -n "$tmp_cfg" ] && rm -f "$tmp_cfg"; }
+      trap cleanup EXIT INT TERM
+
+      if [ "$no_glitch" = 1 ]; then
+        tmp_cfg=$(mktemp /tmp/hydrix-qs-todo-cfg.XXXXXX.json)
+        jq '.glitch.enable = false | .glitch.bursts = false' "$cfg_file" > "$tmp_cfg"
+        cfg_file="$tmp_cfg"
+      fi
+
+      export QT_QPA_PLATFORM=wayland
+      export QT_SCALE_FACTOR=1
+      export HYDRIX_QS_CONFIG="$cfg_file"
+      export HYDRIX_QS_TODO_FILE="${todoFile}"
+      export HYDRIX_QS_TODO_CMD="${todo}/bin/todo"
+      quickshell -p "$qml_path"
+    '';
+  };
+
+  hasEwwModule = options ? hydrix && options.hydrix ? eww;
+in {
+  config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) (
+    {
+      hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
+          command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
+          inherit x;
+          group = "dashboard";
+          inherit (cfg.lockscreen) fontSize opacity;
+        }) {
+          vms = "-25%";
+          net = "25%";
+        });
+
+      home-manager.users.${username} = {
+        home.packages =
+          [
+            pkgs.quickshell
+            todoPopupCmd
+          ]
+          ++ lib.optional (!hasEwwModule) todo
+          ++ lib.optionals installed [
+            dashRouterStats
+            dashWgStatus
+            dashVpnToggle
+            dashMvmStatus
+            dashGcStatus
+            dashNetStats
+            dashGitStatus
+            dashWeather
+            dashPhone
+            dashTodoListen
+            dashGraphHistory
+            previewCmd
+          ]
+          ++ lib.optionals cfg.enable [
+            syncGaps
+            runDaemon
+          ];
+
+        systemd.user.services.quickshell-dashboard = lib.mkIf cfg.enable {
+          Unit = {
+            Description = "QuickShell desktop dashboard";
+            After = ["hyprland-session.target"];
+            PartOf = ["hyprland-session.target"];
+          };
+          Service = {
+            Type = "simple";
+            ExecStart = "${runDaemon}/bin/quickshell-dashboard";
+            Restart = "on-failure";
+            RestartSec = 2;
+          };
+          Install.WantedBy = ["hyprland-session.target"];
+        };
+      };
+    }
+    // lib.optionalAttrs hasEwwModule {
+      hydrix.eww.dashboard.enable = lib.mkIf cfg.enable (lib.mkDefault false);
+    }
+  );
+}

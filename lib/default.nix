@@ -41,6 +41,7 @@
     ../vm/options.nix
     ../theming/options.nix
     ../theming/glitch/options.nix
+    ../theming/quickshell/options.nix
   ];
 
   # The modules every Hydrix system starts from. core adds shared/core (shell,

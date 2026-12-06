@@ -28,7 +28,6 @@
     ./@SERIAL@-hardware.nix
     ../specialisations/lockdown.nix
     ./@SERIAL@-grub-entries.nix
-    ../modules/eww.nix            # eww desktop dashboard (VMs, network, cpu, git, todo, weather)
     "${hydrix}/host/pentest-lan.nix" # pentest-lan: grant VMs the router uplink's LAN, port forwards
   ];
 
@@ -349,30 +348,18 @@
     fontSize = 27;
   };
 
-  # eww desktop dashboard (modules/eww.nix): VMs, exit nodes, network, CPU,
-  # git, todo and weather in the left half of each screen.
-  # hydrix.eww.dashboard = {
+  # QuickShell desktop dashboard (Hydrix theming/quickshell/dashboard.nix):
+  # VMs, exit nodes, network, CPU, git, todo, phone, and weather in the left half
+  # of each screen, plus optional hyprlock VMS/NETWORK widgets.
+  # hydrix.quickshell.dashboard = {
+  #   enable = true;
   #   monitors = "all";                            # DEFAULT: "internal" (eDP/LVDS/DSI panels) - or every output
   #   workspace = 1;                               # DEFAULT: null - shown on every workspace, nothing reserved
-  #   git.extraRepos.Hydrix = config.hydrix.paths.hydrixDir;  # on top of hydrix-config + hydrix.repos.entries
+  #   lockscreen.enable = true;                    # DEFAULT: false - VMS and NETWORK on hyprlock
+  #   git.extraRepos.Hydrix = config.hydrix.paths.hydrixDir;
   #   weather.locations = [                        # DEFAULT: [] - weather block hidden
   #     { name = "Stockholm"; latitude = 59.33; longitude = 18.07; }
   #   ];
-  # };
-
-  # Foreground cutout drawn over the wallpaper, below normal windows
-  # (modules/eww.nix). `image` is a transparent-background PNG read at runtime.
-  # hydrix.eww.wallpaperLayer = {
-  #   enable = true;
-  #   image = "/home/<username>/images/cutout.png";
-  #   halign = "end";                              # DEFAULT: "end" - corner the cutout sits in
-  #   valign = "end";                              # DEFAULT: "end"
-  #   screenWidth = 1920;                          # DEFAULT: 1920 - Hyprland logical resolution
-  #   screenHeight = 1200;                         # DEFAULT: 1200
-  #   imageWidth = 1920;                           # DEFAULT: 1697 - keep the PNG's aspect ratio
-  #   imageHeight = 1200;                          # DEFAULT: 1200
-  #   title = { text = "H y d r i x"; x = 1155; y = 362; };  # DEFAULT: "" (hidden); `slurp -p` picks x/y
-  #   caption = { text = ""; x = 0; y = 0; };      # DEFAULT: "" (hidden)
   # };
 
   services.openssh.enable = true;

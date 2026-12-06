@@ -11,6 +11,7 @@
     ./boot/plymouth.nix
     ./boot/runtime-colors.nix
     ./glitch
+    ./quickshell
     ./dm/greetd.nix
     ./dm/sddm.nix
   ];
