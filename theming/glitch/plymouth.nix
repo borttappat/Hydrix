@@ -1,14 +1,17 @@
 # Glitch bursts on the Plymouth title (hydrix.glitch.splash; none with bursts =
-# false: the plain splash), in the splash's own
-# colors (wal's while a wal scheme is active). It leaves theming/boot/plymouth.nix
-# as it is and patches what that renders, with plymouth-glitch.py:
-#   - build time: the declared theme plus glitch frames and a patched
-#     hydrix.script replace the theme files in the initrd
+# false: the plain splash), rendered by the same Rust `hydrix-glitch frames`
+# binary used by SDDM, hyprlock and the desktop overlay (no Python or Pillow).
+#
+#   - build time: `hydrix-glitch frames` renders `title.png` and
+#     `title-glitch-1..N.png` into the declared theme directory for the initrd
 #   - runtime (followWal): after the boot-theme sync services
-#     (theming/boot/runtime-colors.nix) render the theme, the same patch runs on
-#     what they wrote, and the initrd overlay GRUB loads is repacked from it
-# Fallback boots without Plymouth and without that overlay, so a broken splash
-# never blocks it.
+#     (theming/boot/runtime-colors.nix) render the theme, `hydrix-glitch frames`
+#     re-renders the title and glitch frames from ~/.cache/wal/colors.json and
+#     repacks the initrd overlay GRUB loads
+#
+# `theming/boot/plymouth.nix` embeds the `glitch_cb()` playback block directly
+# in `hydrix.script` when splash glitching is enabled. Fallback boots without
+# Plymouth and without the overlay, so a broken splash never blocks it.
 {
   config,
   lib,
@@ -18,27 +21,42 @@
   cfg = config.hydrix.glitch;
   ply = config.hydrix.plymouth;
 
-  # The splash refreshes 50 times a second: frameMs in 20 ms ticks.
-  hold = lib.max 1 (cfg.frameMs / 20);
-  ticks = ms: toString (ms / 20);
+  pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
+  fontBold = "${ply.fontPackage}/share/fonts/truetype/${ply.fontFileNames.bold}";
+  titleSize = builtins.floor (ply.fontSize * 1.6 * ply.titleScale);
+  kerningEm = toString (6.0 / titleSize);
 
-  # Ghosts in highlight and warn, corrupted blocks in accentBright and
-  # highlight: the slots the splash uses for its messages.
-  declaredColors = with ply.colors; [highlight warn accentBright highlight];
-  walSlots = ["color4" "color3" "color2" "color4"];
+  # Declared splash colors (text, split, split2, block, block2).
+  # While wal is active, `hydrix-glitch frames --wal-dir` substitutes
+  # color1, color4, color3, color2, color4 directly.
+  declaredColors = with ply.colors;
+    lib.concatStringsSep "," [accent highlight warn accentBright highlight];
 
-  python = pkgs.python3.withPackages (ps: [ps.pillow]);
-  glitchCmd = dir: colors: ''
-    ${python}/bin/python3 -I ${./plymouth-glitch.py} ${dir} \
-      ${toString cfg.frames} ${toString hold} ${ticks cfg.gap.minMs} ${ticks (lib.max 0 (cfg.gap.maxMs - cfg.gap.minMs))} ${colors}
+  glitchCmd = dir: walDir: ''
+    ${pkg}/bin/hydrix-glitch frames ${lib.escapeShellArgs [
+      "--font"
+      fontBold
+      "--height"
+      (toString titleSize)
+      "--kerning-em"
+      kerningEm
+      "--frames"
+      (toString cfg.frames)
+      "--bursts"
+      "on"
+      "--colors"
+      declaredColors
+      "--wal-dir"
+      walDir
+    ]} "${dir}/title" ${lib.escapeShellArg ply.title}
   '';
 
   patched = pkgs.runCommand "hydrix-plymouth-glitch" {} ''
     cp -r ${ply.declaredFiles} $out
     chmod -R u+w $out
-    ${glitchCmd "$out" (lib.escapeShellArgs declaredColors)}
+    ${glitchCmd "$out" "/nonexistent"}
   '';
-  themeFiles = ["hydrix.script"] ++ map (i: "glitch-${toString i}.png") (lib.range 1 cfg.frames);
+  themeFiles = ["title.png"] ++ map (i: "title-glitch-${toString i}.png") (lib.range 1 cfg.frames);
 
   # runtime-colors.nix's own paths and condition.
   followWal = ply.followWal && config.boot.loader.grub.enable;
@@ -48,20 +66,10 @@
 
   sync = pkgs.writeShellScript "hydrix-plymouth-glitch-sync" ''
     set -euo pipefail
-    PATH=${lib.makeBinPath [pkgs.coreutils pkgs.findutils pkgs.jq pkgs.cpio]}
+    PATH=${lib.makeBinPath [pkgs.coreutils pkgs.findutils pkgs.cpio]}
     [ -f ${stage}/hydrix.script ] || exit 0
 
-    colors=(${lib.escapeShellArgs declaredColors})
-    if [ -f ${wal}/.active ] && [ -f ${wal}/colors.json ]; then
-      colors=()
-      for slot in ${toString walSlots}; do
-        # colors.json is user-writable and this runs as root: plain hex only.
-        v=$(jq -r ".colors.$slot // empty" ${wal}/colors.json)
-        [[ $v =~ ^#[0-9a-fA-F]{6}$ ]] || { echo "invalid wal color for $slot: '$v'" >&2; exit 1; }
-        colors+=("$v")
-      done
-    fi
-    ${glitchCmd stage ''"''${colors[@]}"''}
+    ${glitchCmd stage wal}
 
     if [ -f ${overlay} ]; then
       work=$(mktemp -d)
