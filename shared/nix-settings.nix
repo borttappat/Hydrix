@@ -5,6 +5,9 @@
     experimental-features = ["nix-command" "flakes"];
     max-jobs = lib.mkDefault "auto";
     cores = lib.mkDefault 0;
+    # Nix fsyncs its database but not the files of a new store path, so a crash right
+    # after a build can leave a path registered valid with empty files on disk.
+    fsync-store-paths = lib.mkDefault true;
     substituters = [
       "https://cache.nixos.org"
       "https://nix-community.cachix.org"
