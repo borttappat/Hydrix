@@ -96,6 +96,13 @@
     builtins.hashString "sha256" (builtins.unsafeDiscardStringContext
       (builtins.toJSON (config.programs.firefox.policies.ExtensionSettings or {})));
 
+  # Changes whenever Firefox's declared font settings change; Firefox only reads
+  # user.js and userChrome.css at startup, so running instances need a restart.
+  fontPrefHash = builtins.hashString "sha256" (builtins.toJSON {
+    inherit fontName fontSize headerFontSize;
+    allowlist = ffCfg.iconFontAllowlist;
+  });
+
   # Firefox launcher: waits on home-manager, clears legacy fixed-scale prefs,
   # resets add-on state when the declared extensions change,
   # then runs pywalfox. Parameterized so it can wrap any Firefox derivation
@@ -417,6 +424,7 @@ in {
     home-manager.users.${username} = {
       pkgs,
       config,
+      lib,
       ...
     }: {
       # Pywalfox native-messaging manifest — declarative so it always points at
@@ -432,6 +440,26 @@ in {
           allowed_extensions = ["pywalfox@frewacom.org"];
         };
       };
+
+      # Notify (never kill tabs) when font preferences change under a running Firefox.
+      # Firefox reads user.js and userChrome.css only at startup (unlike pywalfox colors).
+      home.activation.firefoxFontNotice = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        _ff_prof="$HOME/.mozilla/firefox/default"
+        _ff_marker="$_ff_prof/.hydrix-font-hash"
+        if [ -d "$_ff_prof" ]; then
+          _prev=$(cat "$_ff_marker" 2>/dev/null || true)
+          if [ -n "$_prev" ] && [ "$_prev" != "${fontPrefHash}" ] && [ -L "$_ff_prof/lock" ]; then
+            echo "Note: Firefox font settings changed (${fontName} ${toString fontSize}px); restart Firefox to apply."
+            _uid=$(${pkgs.coreutils}/bin/id -u)
+            if [ -S "/run/user/$_uid/bus" ] && [ -x "${pkgs.libnotify}/bin/notify-send" ]; then
+              DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$_uid/bus" \
+                ${pkgs.libnotify}/bin/notify-send -a firefox -t 6000 \
+                "Firefox font updated" "Restart Firefox to apply ${fontName} (${toString fontSize}px)" 2>/dev/null || true
+            fi
+          fi
+          printf '%s\n' "${fontPrefHash}" > "$_ff_marker"
+        fi
+      '';
 
       programs.firefox = {
         enable = lib.mkDefault true;

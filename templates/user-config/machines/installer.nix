@@ -54,8 +54,8 @@
 
   # Prevent hibernation exposing decrypted LUKS contents in a hibernation image.
   systemd.sleep.settings.Sleep = {
-    Hibernate = false;
-    SuspendThenHibernate = false;
+    AllowHibernation = "no";
+    AllowSuspendThenHibernate = "no";
   };
 
   # Hydrix zeroes freed memory (init_on_free=1) and wipes free RAM at shutdown on hosts.

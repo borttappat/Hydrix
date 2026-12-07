@@ -86,8 +86,8 @@ in {
     # Note: swapDevices = [ ] already in machines/mb-ux5406sa-hardware.nix
     systemd.sleep.extraConfig = ''
       # Disable hibernation - no swap devices configured
-      Hibernate=false
-      SuspendThenHibernate=false
+      AllowHibernation=no
+      AllowSuspendThenHibernate=no
     '';
 
     # Firefox hardening for anonymity.

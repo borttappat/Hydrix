@@ -113,8 +113,12 @@
       render "$1"
       exit 0
     fi
+    sleep_pid=
+    trap 'kill "$sleep_pid" 2>/dev/null; exit 0' TERM INT
     while :; do
-      sleep $((60 - 10#$(date +%S)))
+      sleep $((60 - 10#$(date +%S))) &
+      sleep_pid=$!
+      wait "$sleep_pid"
       render "$1"
     done
   '';
