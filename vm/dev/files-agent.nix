@@ -95,13 +95,21 @@ in {
     systemd.services.vm-files-agent = {
       description = "VM files agent (vsock 14506)";
       wantedBy = ["multi-user.target"];
-      after = ["local-fs.target"];
+      after = ["local-fs.target" "systemd-tmpfiles-setup.service"];
       serviceConfig = {
         Type = "simple";
         Restart = "always";
         RestartSec = "1s";
         User = cfg.user;
         RuntimeDirectory = "hydrix-files-agent";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [cfg.root];
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_VSOCK" "AF_UNIX"];
         ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14506,reuseaddr,fork EXEC:${handlerScript}";
       };
     };

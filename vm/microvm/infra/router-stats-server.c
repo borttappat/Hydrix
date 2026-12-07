@@ -22,7 +22,7 @@
  *                      whether timesyncd has synchronized it (the kernel's
  *                      STA_UNSYNC flag is clear). The router starts with the host's
  *                      clock, so only a synced reply is worth anything to the host.
- *   POLL | STATUS   -> contents of /tmp/wifi-sync-status.json
+ *   POLL | STATUS   -> contents of /run/hydrix-router/wifi-sync-status.json
  *   NET             -> {"wan":{"iface","rx","tx"},"vms":[{"vm","rx","tx"}]}, bytes/s
  *                      since the previous NET/ALL (zeros on the first request)
  *   WG              -> [{"iface","endpoint","handshake","rx","tx","server","location"}]
@@ -34,8 +34,8 @@
  *                      {"ok":bool,"vpn":<vpn>}
  *   ADD\n<ssid>\n<psk>    -> nmcli device wifi connect / connection add
  *   REMOVE\n<ssid>        -> nmcli con delete
- *   WEATHER\n<lats> <lons> -> contents of /tmp/weather.json; records the
- *                            coordinate list in /tmp/weather-request for
+ *   WEATHER\n<lats> <lons> -> contents of /run/router-weather/weather.json; records the
+ *                            coordinate list in /run/hydrix-router/weather-request for
  *                            router-weather to fetch (the host has no
  *                            internet of its own in lockdown mode)
  */
@@ -70,9 +70,9 @@ struct sockaddr_vm {
     unsigned char  svm_zero[4];
 };
 
-#define WIFI_CACHE "/tmp/wifi-sync-status.json"
-#define WX_CACHE   "/tmp/weather.json"
-#define WX_REQUEST "/tmp/weather-request"
+#define WIFI_CACHE "/run/hydrix-router/wifi-sync-status.json"
+#define WX_CACHE   "/run/router-weather/weather.json"
+#define WX_REQUEST "/run/hydrix-router/weather-request"
 #define VPN_STATE  "/var/lib/hydrix-vpn"
 
 #define WIFI_DEFAULT "{\"current\":\"\",\"connections\":[]}"
@@ -264,7 +264,7 @@ static void net_stats(char *out, size_t outsz) {
 /* Sorted, de-duplicated endpoint IPs, rewritten only when the set changes;
  * router-geo-refresh's path unit watches it to resolve new locations. */
 #ifndef WG_ENDPOINTS
-#define WG_ENDPOINTS "/tmp/wg-endpoints"
+#define WG_ENDPOINTS "/run/hydrix-router/wg-endpoints"
 #endif
 #define WG_MAX_PEERS 32
 
@@ -375,10 +375,10 @@ static void read_server_comment(const char *ifname, const char *fallback, char *
     fclose(f);
 }
 
-/* /tmp/wg-loc-<ip>, written by router-geo-refresh; "" until resolved. */
+/* /run/router-geo/wg-loc-<ip>, written by router-geo-refresh; "" until resolved. */
 static void read_location(const char *ip, char *out, size_t outlen) {
     char path[300];
-    snprintf(path, sizeof(path), "/tmp/wg-loc-%s", ip);
+    snprintf(path, sizeof(path), "/run/router-geo/wg-loc-%s", ip);
     read_cache(path, "", out, outlen);
     out[strcspn(out, "\r\n")] = 0;
 }

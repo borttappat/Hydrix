@@ -271,9 +271,12 @@ in {
         sandbox-fallback = false;
         # Cache negative narinfo results permanently (reduces redundant DB lookups)
         narinfo-cache-negative-ttl = lib.mkDefault 0;
-        # Parallel substituter downloads
-        http-connections = lib.mkDefault 128;
-        max-substitution-jobs = lib.mkDefault 32;
+        # Moderate concurrency so the 1-vCPU router VM is not saturated during large fetches
+        http-connections = lib.mkDefault 25;
+        max-substitution-jobs = lib.mkDefault 16;
+        stalled-download-timeout = lib.mkDefault 300;
+        connect-timeout = lib.mkDefault 15;
+        download-attempts = lib.mkDefault 5;
         # The host cache, unsigned and trusted: only host root writes it, and it reaches
         # this VM through a read-only share enforced on the host. A signature would add
         # nothing here (its key would sit next to the cache) and cost a key per machine.

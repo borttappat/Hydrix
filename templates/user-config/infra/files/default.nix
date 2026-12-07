@@ -197,7 +197,18 @@ in {
         Type = "simple";
         Restart = "always";
         RestartSec = "1s";
+        User = "files";
+        Group = "users";
         RuntimeDirectory = "microvm-files-agent";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_VSOCK" "AF_UNIX"];
+        SystemCallFilter = ["@system-service" "~@privileged"];
         ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14505,reuseaddr,fork EXEC:${filesAgentScript}";
       };
     };
@@ -208,11 +219,11 @@ in {
       htop
     ];
 
-    # Dedicated user for console autologin - matches builder/gitsync pattern.
-    # Root autologin on ttyS0 is blocked by login(1)'s securetty check.
+    # Dedicated unprivileged user for the relay service and console autologin.
+    # No wheel/sudo: this VM only relays ciphertext across bridges.
     users.users.files = {
       isNormalUser = true;
-      extraGroups = ["wheel"];
+      extraGroups = [];
       password = "files";
       home = "/home/files";
     };

@@ -1,7 +1,7 @@
 /*
- * router-netlink-poller.c: keeps /tmp/wifi-sync-status.json (associated SSID
- * plus NetworkManager's saved connections) current, for router-stats-server
- * to serve.
+ * router-netlink-poller.c: keeps /run/hydrix-router/wifi-sync-status.json
+ * (associated SSID plus NetworkManager's saved connections) current, for
+ * router-stats-server to serve.
  *
  * Event-driven, no timer: it blocks until the kernel reports a WiFi change
  * (nl80211 "mlme"/"config" multicast: connect, disconnect, roam, interface
@@ -30,7 +30,7 @@
 #include <linux/nl80211.h>
 #include "router-netlink.h"
 
-#define WIFI_CACHE "/tmp/wifi-sync-status.json"
+#define WIFI_CACHE "/run/hydrix-router/wifi-sync-status.json"
 #define NM_DIR_RUN "/run/NetworkManager/system-connections"
 #define NM_DIR_VAR "/var/lib/NetworkManager/system-connections"
 /* NetworkManager's per-profile "last successfully activated" times, keyed by
@@ -180,7 +180,7 @@ static void write_wifi_json(struct mnl_socket *nl, int nl80211_id) {
     count = nm_scan_dir(NM_DIR_VAR, conns, 64, count);
     nm_mark_connected(conns, count);
 
-    char tmp[] = "/tmp/wifi-sync-status.json.tmp";
+    char tmp[] = "/run/hydrix-router/wifi-sync-status.json.tmp";
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fputs("{\"current\":\"", f);

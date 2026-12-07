@@ -157,6 +157,8 @@ in {
   imports = [
     ../../options.nix
     (modulesPath + "/profiles/qemu-guest.nix")
+    # Live NixOS switch and generation health check via vsock:14504 (shard -w / protected generations)
+    ./vm-switch.nix
     # Serial console follows the attached terminal's size
     ../../common/serial-console.nix
     # The store share; router-stable stays on the host store (storeSource default)

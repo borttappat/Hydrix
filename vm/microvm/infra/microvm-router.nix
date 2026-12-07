@@ -52,7 +52,7 @@
       gcc -O2 -I. -o $out/bin/router-stats-server ${./router-stats-server.c} -lmnl
     '';
 
-  # Keeps /tmp/wifi-sync-status.json current from nl80211 events and inotify
+  # Keeps /run/hydrix-router/wifi-sync-status.json current from nl80211 events and inotify
   # on NetworkManager's connection files, with no timer and no exec of `iw`.
   # See router-netlink-poller.c.
   routerNetlinkPollerBin =
@@ -282,6 +282,10 @@
         # VM networks reach the router uplink's own LAN only when granted
         # (router-lan-control); tunnels and the internet are unaffected
         iifname != @lan_access oifname != ${lanTapSetNft} ${lib.concatMapStringsSep " " (t: "oifname != \"${t}\"") tunnelIfaces} ip daddr ${privateNets} drop
+
+        # Clamp forwarded TCP MSS to egress route MTU (prevents PMTU blackholes
+        # over WiFi, PPPoE, WireGuard, and Tailscale for builder and all VMs)
+        oifname != ${lanTapSetNft} tcp flags syn tcp option maxseg size set rt mtu
 
         # Allow forwarding out to WAN/VPN (any non-LAN egress)
         oifname != ${lanTapSetNft} accept
@@ -679,6 +683,7 @@ in {
         Type = "oneshot";
         RemainAfterExit = true;
         UMask = "0077";
+        PrivateTmp = true;
       };
       script = let
         filter = pkgs.writeShellScript "mullvad-process-conf" vpnCfg.mullvad.processScript;
@@ -906,6 +911,9 @@ in {
       resolveLocalQueries = lib.mkDefault true;
       settings = {
         conf-dir = "/etc/dnsmasq.d/,*.conf";
+        # Higher forward limit so parallel builder fetches do not drop UDP queries
+        dns-forward-max = lib.mkDefault 500;
+        cache-size = lib.mkDefault 1000;
       };
     };
 
@@ -1021,30 +1029,53 @@ in {
     systemd.services.router-netlink-poller = {
       description = "Router WiFi state watcher (nl80211 events, NM connections)";
       wantedBy = ["multi-user.target"];
-      after = ["NetworkManager.service" "hydrix-wifi-from-sops.service" "network.target"];
+      after = ["NetworkManager.service" "hydrix-wifi-from-sops.service" "network.target" "systemd-tmpfiles-setup.service"];
       serviceConfig = {
         Type = "simple";
         ExecStart = "${routerNetlinkPollerBin}/bin/router-netlink-poller";
         Restart = "always";
         RestartSec = 5;
+        # wifi-sync-status.json holds WiFi PSKs: keep it 0600 root-only so unprivileged
+        # fetcher services (router-weather, router-geo-refresh) cannot read it.
+        UMask = "0077";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
       };
     };
 
     # Resolves WireGuard endpoint IPs to "City, CC" via Mullvad's relay list,
-    # falling back to ipinfo.io, cached per IP at /tmp/wg-loc-<ip> for
+    # falling back to ipinfo.io, cached per IP at /run/router-geo/wg-loc-<ip> for
     # router-stats-server to read. Triggered by router-stats-server rewriting
-    # /tmp/wg-endpoints, which it only does when the endpoint set changes.
+    # /run/hydrix-router/wg-endpoints, which it only does when the endpoint set changes.
     systemd.paths.router-geo-refresh = lib.mkIf cfg.router.polling.enableWgStatus {
       wantedBy = ["multi-user.target"];
-      pathConfig.PathChanged = "/tmp/wg-endpoints";
+      pathConfig.PathChanged = "/run/hydrix-router/wg-endpoints";
     };
 
     systemd.services.router-geo-refresh = lib.mkIf cfg.router.polling.enableWgStatus {
       description = "WireGuard endpoint geo-location lookup";
-      unitConfig.ConditionPathExists = "/tmp/wg-endpoints";
-      serviceConfig.Type = "oneshot";
+      unitConfig.ConditionPathExists = "/run/hydrix-router/wg-endpoints";
+      serviceConfig = {
+        Type = "oneshot";
+        DynamicUser = true;
+        RuntimeDirectory = "router-geo";
+        RuntimeDirectoryPreserve = "yes";
+        RuntimeDirectoryMode = "0755";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+        InaccessiblePaths = ["-/mnt/vm-secrets" "-/etc/wireguard"];
+      };
       script = ''
-        relay_cache=/tmp/wg-mullvad-relays.json
+        geo_dir=/run/router-geo
+        relay_cache="$geo_dir/wg-mullvad-relays.json"
         if [ ! -s "$relay_cache" ] || [ -n "$(find "$relay_cache" -mmin +60)" ]; then
           ${pkgs.curl}/bin/curl -sf --max-time 15 "https://api.mullvad.net/www/relays/all/" \
             > "$relay_cache.tmp" && mv "$relay_cache.tmp" "$relay_cache" || true
@@ -1052,7 +1083,7 @@ in {
 
         while IFS= read -r ip; do
           case "$ip" in ""|*[!0-9a-fA-F.:]*) continue ;; esac
-          cache="/tmp/wg-loc-$ip"
+          cache="$geo_dir/wg-loc-$ip"
           [ -f "$cache" ] && continue
           loc=""
           if [ -s "$relay_cache" ]; then
@@ -1065,7 +1096,7 @@ in {
               | ${pkgs.jq}/bin/jq -r 'select(.city and .country) | "\(.city), \(.country)"' 2>/dev/null || true)
           fi
           echo "''${loc:-$ip}" > "$cache"
-        done < /tmp/wg-endpoints
+        done < /run/hydrix-router/wg-endpoints
       '';
     };
 
@@ -1077,7 +1108,7 @@ in {
     systemd.services.router-stats-server = {
       description = "Router stats vsock server (port 14506)";
       wantedBy = ["multi-user.target"];
-      after = ["router-netlink-poller.service"];
+      after = ["router-netlink-poller.service" "systemd-tmpfiles-setup.service"];
       # VPNSET execs vpn-assign, which needs the same tools as vpn-boot-assign.
       path = lib.optionals hasMullvad [vpnAssign];
       serviceConfig = {
@@ -1087,17 +1118,21 @@ in {
           ++ lib.optional (!cfg.router.polling.enableWgStatus) "--no-wg");
         Restart = "always";
         RestartSec = 5;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
       };
     };
 
     # Weather relay for the host's eww widget, which has no internet of its
     # own in lockdown mode. router-stats-server's WEATHER command records the
-    # host's coordinate list in /tmp/weather-request (already validated to
-    # digits and ".,- "); this fetches the Open-Meteo forecast for it when it
-    # changes and every 15 minutes after, into /tmp/weather.json.
+    # host's coordinate list in /run/hydrix-router/weather-request (already validated
+    # to digits and ".,- "); this fetches the Open-Meteo forecast for it when it
+    # changes and every 15 minutes after, into /run/router-weather/weather.json.
     systemd.paths.router-weather = {
       wantedBy = ["multi-user.target"];
-      pathConfig.PathChanged = "/tmp/weather-request";
+      pathConfig.PathChanged = "/run/hydrix-router/weather-request";
     };
 
     systemd.timers.router-weather = {
@@ -1107,17 +1142,31 @@ in {
 
     systemd.services.router-weather = {
       description = "Fetch weather forecast for the host";
-      unitConfig.ConditionPathExists = "/tmp/weather-request";
-      serviceConfig.Type = "oneshot";
+      unitConfig.ConditionPathExists = "/run/hydrix-router/weather-request";
+      serviceConfig = {
+        Type = "oneshot";
+        DynamicUser = true;
+        RuntimeDirectory = "router-weather";
+        RuntimeDirectoryPreserve = "yes";
+        RuntimeDirectoryMode = "0755";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+        InaccessiblePaths = ["-/mnt/vm-secrets" "-/etc/wireguard"];
+      };
       script = ''
-        read -r lats lons < /tmp/weather-request
+        read -r lats lons < /run/hydrix-router/weather-request
         case "$lats$lons" in *[!0-9.,-]*|"") exit 0 ;; esac
         data=$(${pkgs.curl}/bin/curl -sf --max-time 15 \
           "https://api.open-meteo.com/v1/forecast?latitude=$lats&longitude=$lons&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto") \
           || exit 0
         printf '{"query":"%s %s","fetched":%s,"data":%s}\n' "$lats" "$lons" "$(date +%s)" "$data" \
-          > /tmp/weather.json.tmp
-        mv /tmp/weather.json.tmp /tmp/weather.json
+          > /run/router-weather/weather.json.tmp
+        mv /run/router-weather/weather.json.tmp /run/router-weather/weather.json
       '';
     };
 
@@ -1134,6 +1183,7 @@ in {
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        PrivateTmp = true;
       };
       script = let
         jq = "${pkgs.jq}/bin/jq";
@@ -1218,6 +1268,7 @@ in {
       "d /etc/openvpn/client 0700 root root -"
       "d /var/lib/hydrix-vpn 0755 root root -"
       "d /var/lib/hydrix-router 0755 root root -"
+      "d /run/hydrix-router 0755 root root -"
       "d /etc/dnsmasq.d 0755 root root -"
     ];
 

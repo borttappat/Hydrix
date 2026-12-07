@@ -100,9 +100,10 @@ in {
 
   users.users.hostsync = {
     # Same uid as the host owner of its writable share (uid translation).
+    # No wheel/sudo: this user extracts tar/zstd/age transfer streams from VMs.
     uid = config.hydrix.microvm.hostOwner.uid;
     isNormalUser = true;
-    extraGroups = ["wheel"];
+    extraGroups = [];
     password = "hostsync";
     home = "/home/hostsync";
   };

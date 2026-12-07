@@ -206,9 +206,10 @@ in {
 
     users.users.gitsync = {
       # Same uid as the host owner of its writable shares (uid translation).
+      # No wheel/sudo: this user runs git against remote repositories.
       uid = config.hydrix.microvm.hostOwner.uid;
       isNormalUser = true;
-      extraGroups = ["wheel"];
+      extraGroups = [];
       password = "gitsync";
       home = "/home/gitsync";
     };
@@ -269,9 +270,20 @@ in {
         Type = "simple";
         Restart = "always";
         RestartSec = 5;
+        User = "gitsync";
+        Group = "users";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = ["-/mnt/repos" "/home/gitsync" "/var/lib/gitsync"];
+        InaccessiblePaths = ["-/mnt/vm-secrets"];
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX" "AF_VSOCK"];
         # -t: seconds socat keeps a command running after the host's request EOF; a clone of
         # a large repo takes minutes. The connection still closes as soon as git finishes.
-        ExecStart = "${pkgs.socat}/bin/socat -t900 VSOCK-LISTEN:14512,reuseaddr,fork EXEC:${gitHandler},su=gitsync";
+        ExecStart = "${pkgs.socat}/bin/socat -t900 VSOCK-LISTEN:14512,reuseaddr,fork EXEC:${gitHandler}";
       };
     };
 
@@ -286,6 +298,17 @@ in {
         Type = "simple";
         Restart = "always";
         RestartSec = 5;
+        User = "gitsync";
+        Group = "users";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        InaccessiblePaths = ["-/mnt/vm-secrets"];
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_VSOCK"];
         ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14513,reuseaddr,fork EXEC:${statusHandler}";
       };
     };
