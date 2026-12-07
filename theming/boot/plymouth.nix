@@ -35,6 +35,14 @@ let
 
   titleSize = builtins.floor (cfg.fontSize * 1.6 * cfg.titleScale);
 
+  # Title glitch bursts (theming/glitch/plymouth.nix renders title-glitch-1..N.png
+  # with hydrix-glitch frames; no Pillow or script patching needed).
+  glitchCfg = config.hydrix.glitch;
+  glitchOn = glitchCfg.enable && glitchCfg.bursts && glitchCfg.splash.enable;
+  glitchHold = lib.max 1 (glitchCfg.frameMs / 20);
+  glitchMinTicks = glitchCfg.gap.minMs / 20;
+  glitchSpanTicks = (lib.max 0 (glitchCfg.gap.maxMs - glitchCfg.gap.minMs)) / 20;
+
   # Plymouth's DRM renderer reports a HiDPI-scaled *logical* resolution
   # (observed: 1440x900 on a panel whose EDID-native/preferred mode is
   # unambiguously 2880x1800 — confirmed via edid-decode, and unaffected by
@@ -84,6 +92,19 @@ title_orig_h = title_image.GetHeight();
 title_sprite = Sprite();
 bar_image = Image("progress.png");
 bar_sprite = Sprite();
+${lib.optionalString glitchOn ''
+
+# Glitch frames are the title padded left and right by the same amount.
+# Loaded inside a function so `i` stays local (a top-level loop variable in
+# Plymouth script is global and collides with nested loops).
+glitch_frames = ${toString glitchCfg.frames};
+fun glitch_load() {
+  for (i = 0; i < glitch_frames; i++)
+    global.glitch_img[i] = Image("title-glitch-" + (i + 1) + ".png");
+}
+glitch_load();
+glitch_pad = (glitch_img[0].GetWidth() - title_orig_w) / 2;
+''}
 
 fun layout_chrome() {
   global.margin_px = Math.Int(screen_h * msg_margin);
@@ -99,8 +120,20 @@ fun layout_chrome() {
   global.bar_max_height = screen_h - ${if cfg.barToBottom then "" else "2 * "}margin_px;
 
   global.title_x = bar_x - gap_px - title_w;
+${if glitchOn then ''
+  global.title_y = screen_h - margin_px - title_h;
+  global.title_scaled = title_image.Scale(title_w, title_h);
+  title_sprite.SetImage(title_scaled);
+  title_sprite.SetPosition(title_x, title_y, 10);
+  # Scaled once per layout, so a burst only swaps images.
+  global.glitch_x = title_x - Math.Int(glitch_pad * title_h / title_orig_h);
+  for (i = 0; i < glitch_frames; i++)
+    global.glitch_scaled[i] = glitch_img[i].Scale(Math.Int(glitch_img[i].GetWidth() * title_h / title_orig_h), title_h);
+  global.glitch_step = -1;
+'' else ''
   title_sprite.SetImage(title_image.Scale(title_w, title_h));
   title_sprite.SetPosition(title_x, screen_h - margin_px - title_h, 10);
+''}
   bar_sprite.SetPosition(bar_x, bar_top, 10);
 
   global.msg_area_top = margin_px;
@@ -143,13 +176,54 @@ fun boot_progress_cb(time, progress) {
 }
 Plymouth.SetBootProgressFunction(boot_progress_cb);
 
-# ── Adaptive resize ──────────────────────────────────────────────────
+${lib.optionalString glitchOn ''
+# ── Title glitch bursts (Hydrix theming/glitch/plymouth.nix) ─────────
+# The clean title most of the time; every so often the glitch frames play
+# once, ${toString glitchHold} refresh ticks (50 per second) each. No bursts start while a
+# password prompt is up.
+fun glitch_reset_wait() {
+  global.glitch_wait = ${toString glitchMinTicks} + Math.Int(Math.Random() * ${toString glitchSpanTicks});
+}
+glitch_reset_wait();
+global.glitch_tick = 0;
+
+fun glitch_show(step) {
+  title_sprite.SetImage(glitch_scaled[step]);
+  title_sprite.SetPosition(glitch_x, title_y, 10);
+}
+
+fun glitch_cb() {
+  if (global.glitch_step < 0) {
+    if (global.awaiting_password) return;
+    global.glitch_wait = global.glitch_wait - 1;
+    if (global.glitch_wait > 0) return;
+    global.glitch_step = 0;
+    global.glitch_tick = 0;
+    glitch_show(0);
+    return;
+  }
+  global.glitch_tick = global.glitch_tick + 1;
+  if (global.glitch_tick < ${toString glitchHold}) return;
+  global.glitch_tick = 0;
+  global.glitch_step = global.glitch_step + 1;
+  if (global.glitch_step < glitch_frames) {
+    glitch_show(global.glitch_step);
+    return;
+  }
+  global.glitch_step = -1;
+  glitch_reset_wait();
+  title_sprite.SetImage(title_scaled);
+  title_sprite.SetPosition(title_x, title_y, 10);
+}
+
+''}# ── Adaptive resize ──────────────────────────────────────────────────
 # Also drives the running-job ticker animation (ticker_cb, below).
 # Re-anchor on every refresh tick in case Plymouth's reported resolution
 # ever changes mid-session (e.g. a different renderer handoff on other
 # hardware). Cheap no-op when it doesn't.
 fun resize_cb() {
   ticker_cb();
+${lib.optionalString glitchOn "  glitch_cb();\n"}
 
   new_w = Window.GetWidth();
   new_h = Window.GetHeight();

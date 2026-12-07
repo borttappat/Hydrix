@@ -210,7 +210,7 @@
   # OTF, so a bitmap family or a font collection falls back to the splash's font.
   gfont = config.hydrix.graphical.font;
   family = gfont.familyOverrides.glitch or gfont.family;
-  bootFont = "${ply.fontPackage}/share/fonts/truetype/Iosevka-Bold.ttf";
+  bootFont = "${ply.fontPackage}/share/fonts/truetype/${ply.fontFileNames.bold}";
   font = toString (pkgs.runCommand "hydrix-glitch-font" {
       FONTCONFIG_FILE = pkgs.makeFontsConf {
         fontDirectories =

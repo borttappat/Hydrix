@@ -71,10 +71,12 @@
 
     windows = {
       # open = false;                      # new windows glitch as they open
-      # openStyle = "window";              # DEFAULT: "border" - the border ring glitches; "window": all of it, like the menu
+      # openStyle = "window";              # DEFAULT: "panel" - the window fades in while a stand-in tears around it; "window": all of it glitches, like the menu
       # focus = false;                     # a window glitches as it takes focus
       # fill = false;                      # windows taking a closed one's space glitch their border
       # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5 - opening
+      # openFrames = lib.mkDefault 6;      # DEFAULT: 6 - opening burst, frames of frameMs; the window shows after
+      # borderReach = lib.mkDefault 6;     # DEFAULT: 6 - with fill: logical px its burst reaches out of the border
       # focusStrength = lib.mkDefault 0.25; # DEFAULT: 0.25
       # focusFrames = lib.mkDefault 3;     # DEFAULT: 3 - frames of frameMs
       # fillStrength = lib.mkDefault 0.4;  # DEFAULT: 0.4

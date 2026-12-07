@@ -40,7 +40,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{control_socket, paint, valid_vm, App, Overlay, TICK_MS};
+use crate::{commit_frame, control_socket, paint_step, valid_vm, App, Overlay, TICK_MS};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
 const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
@@ -382,9 +382,9 @@ impl App {
         // Idle on the clean frame (burst timer already dropped): push the new
         // buffer right away. Mid-burst: the running timer picks it up next tick.
         if self.console.timer.is_none() {
-            let App { console, cfg, pool, .. } = self;
-            if let Some(o) = console.overlay.as_mut().filter(|o| o.configured) {
-                paint(o, cfg, pool);
+            let App { console, pool, .. } = self;
+            if let Some(o) = console.overlay.as_ref().filter(|o| o.configured) {
+                commit_frame(o, pool, &o.clean, 1.0);
             }
         }
     }
@@ -533,8 +533,13 @@ impl App {
                 let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
                 match console.overlay.as_mut() {
                     Some(o) if o.tick <= burst_ticks => {
-                        paint(o, cfg, pool);
-                        TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                        let delay = paint_step(o, cfg, pool).unwrap_or(Duration::from_millis(TICK_MS));
+                        if o.tick > burst_ticks {
+                            console.timer = None;
+                            TimeoutAction::Drop
+                        } else {
+                            TimeoutAction::ToDuration(delay)
+                        }
                     }
                     _ => {
                         console.timer = None;

@@ -49,7 +49,8 @@ mod notify;
 mod window;
 
 use std::{
-    collections::VecDeque,
+    cell::{Cell, RefCell},
+    collections::{HashMap, VecDeque},
     env, fs,
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
@@ -97,6 +98,8 @@ use wayland_client::{
 use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 
 const TICK_MS: u64 = 20; // 50 per second, the splash's refresh rate
+const CONFIGURE_TIMEOUT_MS: u64 = 1500; // drop unconfigured surfaces during startup output churn
+const STARTUP_DELAY_MS: u64 = 350; // let initial outputs settle before mapping startup text
 const NAMESPACE: &str = "hydrix-glitch-indicator";
 const MAX_CHARS: usize = 64; // longer messages are cut
 const MAX_QUEUED: usize = 16; // further messages are dropped until it drains
@@ -225,6 +228,8 @@ struct App {
     console: console::Console,
     local: Local,
     live: Live,
+    border_cache: RefCell<HashMap<Option<String>, Option<(Rgb, Rgb)>>>,
+    border_override: Cell<bool>,
 }
 
 fn main() {
@@ -346,6 +351,8 @@ fn daemon(args: &[String]) -> i32 {
         console: console::Console::default(),
         local,
         live,
+        border_cache: RefCell::new(HashMap::new()),
+        border_override: Cell::new(focus_override_active()),
     };
     // Without Hyprland's toplevel export, windows open and take focus plainly.
     let (win_open, win_focus, win_fill) = (app.cfg.windows.open, app.cfg.windows.focus, app.cfg.windows.fill);
@@ -477,13 +484,18 @@ fn daemon(args: &[String]) -> i32 {
     });
 
     // Once per login: XDG_RUNTIME_DIR lives exactly as long as the session.
+    // Wait briefly inside the event loop so initial monitor-layout / xdg-output
+    // updates settle before mapping the first surface.
     if let Some(dir) = env::var_os("XDG_RUNTIME_DIR") {
         let marker = PathBuf::from(dir).join("hydrix-glitch.started");
         if !marker.exists() && fs::write(&marker, b"").is_ok() {
             let text = app.cfg.startup_text.clone();
-            let monitor = active_workspace().map(|(_, m)| m);
-            let item = Item { text, notification: false, vm: None };
-            app.show(Slot::Bottom, item, monitor.as_deref());
+            let timer = Timer::from_duration(Duration::from_millis(STARTUP_DELAY_MS));
+            let _ = event_loop.handle().insert_source(timer, move |_, _, app| {
+                let item = Item { text: text.clone(), notification: false, vm: None };
+                app.say(Slot::Bottom, item);
+                TimeoutAction::Drop
+            });
         }
     }
 
@@ -681,6 +693,17 @@ impl App {
         viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
         layer.commit();
 
+        let watchdog = self
+            .handle
+            .insert_source(Timer::from_duration(Duration::from_millis(CONFIGURE_TIMEOUT_MS)), move |_, _, app| {
+                if let Some(o) = app.overlays[slot as usize].as_mut().filter(|o| !o.configured) {
+                    o.timer = None;
+                    app.hide(slot);
+                    app.next(slot);
+                }
+                TimeoutAction::Drop
+            })
+            .ok();
         let source = Some(OverlaySource { text, vm: item.vm, height, colors: c });
         self.overlays[slot as usize] = Some(Overlay {
             output: shown_on,
@@ -694,7 +717,7 @@ impl App {
             show_ticks,
             fade_ticks,
             configured: false,
-            timer: None,
+            timer: watchdog,
             source,
         });
     }
@@ -715,8 +738,11 @@ impl App {
     /// boot console in place, keeping their geometry and timers intact.
     fn recolor(&mut self) {
         self.refresh_local();
+        self.border_cache.borrow_mut().clear();
+        self.border_override.set(focus_override_active());
         self.console_recolor();
         let bursts = self.live.bursts;
+        let burst_ticks = self.cfg.frames as u32 * self.cfg.hold_ticks;
         for slot in SLOTS {
             let next = self.overlays[slot as usize]
                 .as_ref()
@@ -734,6 +760,10 @@ impl App {
                 o.clean = clean;
                 if let Some(src) = o.source.as_mut() {
                     src.colors = c;
+                }
+                // Static hold sleeps without redrawing every tick; repaint once now.
+                if o.configured && o.show_ticks > 0 && o.tick == burst_ticks + o.show_ticks {
+                    commit_frame(o, &mut self.pool, &o.clean, 1.0);
                 }
             }
         }
@@ -784,6 +814,15 @@ impl App {
 
     fn border_colors(&self, vm: Option<&str>) -> Option<(Rgb, Rgb)> {
         let cmd = self.cfg.border_cmd.as_ref()?;
+        let ov = focus_override_active();
+        if ov != self.border_override.get() {
+            self.border_override.set(ov);
+            self.border_cache.borrow_mut().clear();
+        }
+        let key = vm.map(str::to_string);
+        if let Some(&cached) = self.border_cache.borrow().get(&key) {
+            return cached;
+        }
         let mut command = std::process::Command::new(cmd);
         if let Some(vm) = vm {
             // A registry key or label, from the host relay's category or the registry.
@@ -792,16 +831,23 @@ impl App {
             }
             command.arg(vm);
         }
-        let out = command.stderr(std::process::Stdio::null()).output().ok()?;
-        let text = String::from_utf8(out.stdout).ok()?;
-        let mut it = text.split_whitespace().map(|s| s.get(..6).and_then(|h| parse_hex(&format!("#{h}"))));
-        Some((it.next()??, it.next()??))
+        let res = command
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .and_then(|text| {
+                let mut it = text.split_whitespace().map(|s| s.get(..6).and_then(|h| parse_hex(&format!("#{h}"))));
+                Some((it.next()??, it.next()??))
+            });
+        self.border_cache.borrow_mut().insert(key, res);
+        res
     }
 
-    fn step(&mut self, slot: Slot) -> bool {
+    fn step(&mut self, slot: Slot) -> Option<Duration> {
         let App { overlays, cfg, pool, .. } = self;
-        let Some(o) = overlays[slot as usize].as_mut() else { return false };
-        paint(o, cfg, pool)
+        let o = overlays[slot as usize].as_mut()?;
+        paint_step(o, cfg, pool)
     }
 
     fn start_animation(&mut self, slot: Slot) {
@@ -809,8 +855,8 @@ impl App {
         let token = self
             .handle
             .insert_source(timer, move |_, _, app| {
-                if app.step(slot) {
-                    TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                if let Some(delay) = app.step(slot) {
+                    TimeoutAction::ToDuration(delay)
                 } else {
                     if let Some(o) = app.overlays[slot as usize].as_mut() {
                         o.timer = None;
@@ -831,39 +877,13 @@ impl App {
     }
 }
 
-/// One tick of an overlay: burst, hold, fade; false once its sequence is over.
-/// With --glitch-out the fade plays the burst backwards (faintest frame first,
-/// the strongest as it vanishes), lasting at least the burst.
-fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
-    let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
-    let mut fade_ticks = o.fade_ticks;
-    if cfg.glitch_out {
-        fade_ticks = fade_ticks.max(burst_ticks);
-    }
-    let show_ticks = o.show_ticks;
-    let t = o.tick;
-    o.tick += 1;
+fn focus_override_active() -> bool {
+    env::var_os("HOME").is_some_and(|h| PathBuf::from(h).join(".cache/hydrix/focus-override-active").exists())
+}
 
-    let (src, alpha) = if t < burst_ticks {
-        (&o.burst[(t / cfg.hold_ticks) as usize], 1.0)
-    } else if t < burst_ticks + show_ticks {
-        (&o.clean, 1.0)
-    } else if t < burst_ticks + show_ticks + fade_ticks {
-        let f = t - burst_ticks - show_ticks;
-        let alpha = 1.0 - (f + 1) as f32 / fade_ticks as f32;
-        let n = o.burst.len();
-        if cfg.glitch_out && n > 0 {
-            let i = ((f * n as u32) / fade_ticks) as usize;
-            (&o.burst[n - 1 - i.min(n - 1)], alpha)
-        } else {
-            (&o.clean, alpha)
-        }
-    } else {
-        return false;
-    };
-
+fn commit_frame(o: &Overlay, pool: &mut SlotPool, src: &[u8], alpha: f32) {
     let (w, h) = (o.w as i32, o.h as i32);
-    let Ok((buffer, canvas)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return true };
+    let Ok((buffer, canvas)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
     // The pool rounds slots up, so the canvas can be longer than the frame.
     let canvas = &mut canvas[..src.len()];
     if alpha >= 1.0 {
@@ -876,11 +896,57 @@ fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
     }
     let surface = o.layer.wl_surface();
     if buffer.attach_to(surface).is_err() {
-        return true;
+        return;
     }
     surface.damage_buffer(0, 0, w, h);
     surface.commit();
-    true
+}
+
+/// One step of an overlay: burst (sleeping `hold_ticks` per distinct frame),
+/// clean hold (committed once, sleeping `show_ticks`), then fade (20 ms steps).
+/// Returns the delay until the next step, or None once its sequence is over.
+/// With --glitch-out the fade plays the burst backwards (faintest frame first,
+/// the strongest as it vanishes), lasting at least the burst.
+fn paint_step(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> Option<Duration> {
+    let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
+    let mut fade_ticks = o.fade_ticks;
+    if cfg.glitch_out {
+        fade_ticks = fade_ticks.max(burst_ticks);
+    }
+    let show_ticks = o.show_ticks;
+    let t = o.tick;
+
+    let (src, alpha, delay_ticks) = if t < burst_ticks && !o.burst.is_empty() {
+        let idx = ((t / cfg.hold_ticks) as usize).min(o.burst.len() - 1);
+        let next_tick = (idx as u32 + 1) * cfg.hold_ticks;
+        let wait = next_tick.saturating_sub(t).max(1);
+        o.tick = next_tick;
+        (&o.burst[idx], 1.0, wait)
+    } else if t < burst_ticks + show_ticks {
+        let wait = (burst_ticks + show_ticks - t).max(1);
+        o.tick = burst_ticks + show_ticks;
+        (&o.clean, 1.0, wait)
+    } else if t < burst_ticks + show_ticks + fade_ticks {
+        let f = t - burst_ticks - show_ticks;
+        let alpha = 1.0 - (f + 1) as f32 / fade_ticks as f32;
+        let n = o.burst.len();
+        o.tick = t + 1;
+        if cfg.glitch_out && n > 0 {
+            let i = ((f * n as u32) / fade_ticks) as usize;
+            (&o.burst[n - 1 - i.min(n - 1)], alpha, 1)
+        } else {
+            (&o.clean, alpha, 1)
+        }
+    } else {
+        return None;
+    };
+
+    commit_frame(o, pool, src, alpha);
+    Some(Duration::from_millis(TICK_MS * delay_ticks as u64))
+}
+
+fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
+    paint_step(o, cfg, pool).is_some()
 }
 
 /// `say`: hands the text to the running service, every line for `slot`
@@ -1075,7 +1141,13 @@ impl OutputHandler for App {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        for slot in SLOTS {
+            if self.overlays[slot as usize].is_none() {
+                self.next(slot);
+            }
+        }
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         SLOTS.into_iter().for_each(|s| self.hide(s));
@@ -1101,11 +1173,17 @@ impl LayerShellHandler for App {
             return;
         }
         let Some(slot) = self.slot_of(layer) else { return };
-        let Some(o) = self.overlays[slot as usize].as_mut() else { return };
-        if o.configured {
-            return;
+        let old_timer = {
+            let Some(o) = self.overlays[slot as usize].as_mut() else { return };
+            if o.configured {
+                return;
+            }
+            o.configured = true;
+            o.timer.take()
+        };
+        if let Some(t) = old_timer {
+            self.handle.remove(t);
         }
-        o.configured = true;
         self.start_animation(slot);
     }
 }
