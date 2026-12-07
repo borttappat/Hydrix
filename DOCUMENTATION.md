@@ -2677,7 +2677,7 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 
 | Surface | Option | What it does |
 |---|---|---|
-| Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, `plymouth-glitch.py`), wal colors after each colorscheme change |
+| Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, rendered by `hydrix-glitch frames`), wal colors after each colorscheme change |
 | Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors; the clock, date, password field and Tab options burst live like the lockscreen (`hydrix.sddm.glitch`, wal colors through `theme.conf.user`) |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
 | Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
@@ -2685,7 +2685,7 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | Login summary | `console.loginSummary` | Once per login, in the console block and the host's colors: the running VMs, then `CONNECTED TO WIFI - <SSID>` (the router's, over router-stats-server `POLL`; the host's NetworkManager without a router) or `NO WIFI CONNECTION ACTIVE` (user service `hydrix-glitch-login-summary`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
-| Windows | `windows.*` | Windows glitch as they open (`open`: their border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
+| Windows | `windows.*` | Windows glitch as they open (`open`: a stand-in panel of their background and border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
 
 One burst for all of them: `frames` (6), `frameMs` (40), and `gap.minMs`/`gap.maxMs` (500/2000)
 between a title's repeating bursts. Placement and size follow the splash
@@ -2711,12 +2711,17 @@ A user's own layouts read `hydrix.glitch.tools`, set while enabled: `cli`, `fram
 (renders a text's frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (glitches drawn
 pixels), `hyprlockPatch`, `titleSize`, `refHeight`, `rightRatio`, `bottomRatio`, `lockTitle`.
 
-**Windows.** Opening, by default (`openStyle = "border"`), glitches the window's border:
-`hydrix-glitch` draws the ring as Hyprland does (`getprop` `border_size`, `rounding`,
-`rounding_power`, `active_border_color`; the outer corners round by rounding + border), bursts
-it, and draws only what the glitch moves or adds, over the real border. The window opens with the
-session's own animation, nothing of it is captured or redrawn, and a window without a border is
-skipped. With `openStyle = "window"` and for focus, on `openwindow` and `activewindowv2` (socket2)
+**Windows.** Opening, by default (`openStyle = "panel"`), fades the window in over the first
+half of its burst, as the menu, while a stand-in tears around it: the window's shape filled with
+its background inside its border ring, which
+`hydrix-glitch` draws as Hyprland does (`getprop` `border_size`, `rounding`, `rounding_power`,
+`active_border_color`; the outer corners round by rounding + border). The background is the
+commonest pixel along a rim just inside the edges of the window's first frame (a VM's colours or a
+light page come along). The menu's burst of that panel is drawn only outside the window (torn
+slivers past its sides, ghosts at its edges, blocks around it), at the background's alpha (the
+menu's 0.9 when the capture has none); the window's own border and content are never covered.
+The panel is placed where the window is once its first frame is in. With
+`openStyle = "panel"` or `"window"`, and for focus, on `openwindow` and `activewindowv2` (socket2)
 it captures the window through Hyprland's `hyprland-toplevel-export-v1` and plays the menu's opening burst of
 that capture on an overlay layer surface over it, with an empty input
 region, so clicks reach the window at once. The capture has no border, rounding, opacity or blur
@@ -2727,9 +2732,10 @@ the framework layer has Hyprland blur behind the overlay where it draws (`layerr
 `ignore_alpha 0.01`). Focus and border bursts (`hydrix-glitch-window`) draw only what the glitch
 changes over the window itself and get no blur.
 Ghosts and blocks take the window's border colors, the host's or its VM's (from the `[key] `
-title prefix). A whole window opening: the overlay fades in over the first half of the burst, and the window
-itself stays nearly transparent under it: the framework layer (`hydrix-generated.conf`) sets
-`fadeIn` to a cubic ease-in over the burst and `windowsIn` to `popin 100%`, both before the
+title prefix). An opening: the overlay fades in over the first half of the burst. With the panel the window
+fades in linearly over that half too; under a whole window's capture it stays nearly transparent:
+the framework layer (`hydrix-generated.conf`) sets `fadeIn` to a linear half burst or a cubic
+ease-in over the whole one (`openFrames`, retimed at runtime with `windows.open_frames`) and `windowsIn` to `popin 100%`, both before the
 user's `animations`, which leave these two alone when they set `fade` or `windows`. If the
 service is down, windows still fade in. Focus plays a shorter, weaker burst (`focusFrames`,
 `focusStrength`) over the visible window and draws only the pixels the glitch changes, without
@@ -2827,9 +2833,11 @@ VMs use their own `alacritty.toml` directly - no wrapper overrides:
 
 | Action | Host | VMs |
 |--------|------|-----|
-| Change `font.family` | `rebuild` | `rebuild` + `shard switch <vm>` |
-| Change `font.size` | `rebuild` | `rebuild` + `shard switch <vm>` |
+| Change `font.family` | `rebuild` (restart open Firefox) | `rebuild` + `shard switch <vm>` (restart open Firefox) |
+| Change `font.size` | `rebuild` (restart open Firefox) | `rebuild` + `shard switch <vm>` (restart open Firefox) |
 | DPI change (new monitor) | Automatic via Hyprland's per-monitor scale | N/A (waypipe forwards the rendered window) |
+
+Firefox reads `user.js` and `userChrome.css` only at process startup (unlike `pywalfox` colors, which update live). When font preferences change while Firefox is running, home-manager activation prints a note and sends a desktop notification prompting you to restart Firefox without closing your tabs.
 
 Font packages must be included in the VM's closure. Add them to `vmPackages` in your font config:
 
@@ -2916,8 +2924,19 @@ no rebuild. A VM built before generations existed becomes generation 1 at its ne
 shard -g list [vm]                        # default: what every start boots; running: what runs now
 shard -g switch lurking prev              # or a number, or latest
 shard -g purge lurking 3 4                # chosen generations
-shard -g gc [vm ...] [-f]                 # keep only default and running, then collect
+shard -g gc [vm ...] [-f]                 # keep only default, running and protected, then collect
+shard -g unprotect router                 # release an infra VM's protected generation
 ```
+
+**Protected generation (infra VMs).** When a headless VM or a builder starts and answers its
+switch service (`STATUS`), the generation it runs becomes its protected one and the previous
+protected one is released. The protected generation's record gets `chattr +i`, and so do two
+small directories holding its GC roots, in the host store (`gcroots/microvm/protected-<vm>`) and,
+for a tier VM, in its tier store (`gcroots/hydrix/protected-<vm>`); `chattr` does not apply to the
+symlinks themselves. Pruning, `shard -g purge`, `shard -g gc` and `shard gc` keep it, and a
+manual `rm -rf /var/lib/microvms/<vm>` stops at it, so the last build that booted always stays
+startable (`shard -g switch <vm> <N>`). `shard -g unprotect <vm>` releases it. router-stable runs
+no switch service, so it gets none.
 
 `current` is always the newest build, the default: every start that does not ask for a
 generation (autostart, `shard -s`, `shard -R`) boots it, and `shard -r` builds and switches to
@@ -5477,17 +5496,15 @@ pipes Hyprland's output to the journal (`journalctl --user -t hyprland`) and sup
 
 `misc:disable_watchdog_warning` is set, since the session is not started by `start-hyprland`.
 
-### Hyprland Version
+### Hyprland Version and Lua Config (0.57+)
 
-Hyprland follows the system nixpkgs (0.55.x on 26.05). `hydrix.hyprland.fromUnstable = true`
-takes Hyprland, its plugin set (`hyprlandPlugins`, which hypr-clip-guard builds against) and
-`xdg-desktop-portal-hyprland` from nixpkgs-unstable as one overlay, so plugin headers always
-match the running compositor and every `pkgs.hyprland` (`hyprctl` in scripts) follows. All
-from the binary cache. Use it for a newer Hyprland (e.g. crash fixes) without moving the whole
-system to unstable.
+Hydrix targets Hyprland 0.57+ and renders Lua configuration and IPC exclusively:
 
-Window rules on 0.55 match the whole title (RE2 FullMatch): a prefix match needs a trailing
-`.*` (`match:title ^\[browsing\].*`), or it only matches a window titled exactly `[browsing]`.
+- **`hydrix.hyprland.fromUnstable`**: defaults `true` until the system nixpkgs channel ships Hyprland 0.57+. Takes `hyprland`, `hyprlandPlugins` (`hy3`, `mkHyprlandPlugin` for `hypr-clip-guard`), and `xdg-desktop-portal-hyprland` from `nixpkgs-unstable` as one overlay, so plugin headers always match the running compositor and every `pkgs.hyprland` (`hyprctl` in scripts) follows. All from the binary cache.
+- **`hydrix.hyprland.config`**: structured config model (`preamble`, `raw`, `settings`, `env`, `monitors`, `curves`, `animations`, `execOnce`, `binds`, `submaps`, `windowRules`, `layerRules`, `plugins`) rendered by `theming/wm/hyprland/render.nix` into `~/.config/hypr/hydrix-generated.lua` and `~/.config/hypr/hyprland.lua`. Runtime fragments (`colors.lua`, `vm-labels.lua`, `monitor-layout.lua`, `eww-dashboard.lua`, `vm-borders.lua`) and IPC (`hyprctl eval` + Lua dispatchers `hl.dsp.*`) speak Lua directly. Activation cleans up any legacy `.conf` files and asserts Hyprland >= 0.57.
+- **`hydrix.glitch.windows.hyprimate.enable`**: GPU window open/close glitch plugin (`theming/wm/hyprland/hyprimate.nix` + `theming/glitch/hyprimate.nix`), replacing the overlay `windows.open` path on Hyprland 0.57+.
+
+Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match needs a trailing `.*` (`match.title = "^\\[browsing\\].*"`), or it only matches a window titled exactly `[browsing]`.
 
 ### Module Overview
 
@@ -5929,7 +5946,8 @@ cleanly-logged plain shell.
 
 Several per-engagement settings are writable at runtime rather than baked into the build, so
 they can be retargeted mid-engagement. All are seeded with sane defaults and inherited by task
-slots.
+slots. Run `pentest` (`pentest help` / `pentest status` / `pentest reset`, from
+`pentest-helper.nix`) for an in-terminal cheat sheet, live status overview, or one-shot reset.
 
 **Kerberos** (`krb5.nix`): `KRB5_CONFIG` points at a writable `~/.config/krb5/krb5.conf`
 (seeded with `rdns = false`, `forwardable = true`, no DNS realm/KDC discovery), so `kinit`,
@@ -5940,26 +5958,65 @@ impacket and netexec can be aimed at a domain controller without a rebuild.
 | `krb5-set <REALM> <KDC_IP> [DOMAIN]` | Aim the config at a target (realm uppercased, domain defaults to lowercased realm) |
 | `krb5-edit` / `krb5-show` / `krb5-reset` | Edit, print, or restore the default |
 
-**Targets** (`targets-cli.nix`): `targets.nix` holds the stable targets baked into dnsmasq at
-build time; this adds a writable dnsmasq conf-dir (`/var/lib/hydrix-targets`, wired via
-`conf-dir` in `default.nix`) for ad-hoc entries. The dir is on tmpfs, so runtime targets are
-session scoped; put anything permanent in `targets.nix`. Each change restarts dnsmasq (sudo).
+**Targets & Split DNS** (`targets-cli.nix`): `targets.nix` holds the stable targets baked into
+dnsmasq at build time; this adds a writable dnsmasq conf-dir (`/var/lib/hydrix-targets`, wired
+via `conf-dir` in `default.nix`) for ad-hoc wildcard targets and per-domain/upstream DNS
+forwarders (for AD SRV records or internal DNS servers). The dir is on tmpfs, so runtime entries
+are session scoped; put permanent targets in `targets.nix`. Each change restarts dnsmasq (sudo).
 
 | Command | Purpose |
 |---------|---------|
 | `target-add <ip> <domain>` | Resolve `<domain>` and `*.<domain>` to `<ip>` |
 | `target-rm <domain>` | Drop a runtime target |
-| `target-list` / `target-clear` | List or clear runtime targets |
+| `target-dns <domain\|.> <dns_ip>` | Forward `<domain>` (all record types, incl. AD SRV) to `<dns_ip>`, or `.` for a global upstream |
+| `target-dns-rm <domain\|ip\|.>` | Drop a runtime DNS forwarder or upstream |
+| `target-list` / `target-clear` | List or clear runtime targets and DNS forwarders |
 
 **Proxychains** (`proxychains.nix`): `PROXYCHAINS_CONF_FILE` points at a writable
 `~/.config/proxychains.conf` (seeded with a socks5 default), editable with `proxychains-edit`.
 `proxychains-ng` is installed.
 
 **Lab SSH** (`ssh-labs.nix`): relaxes host-key checking (`StrictHostKeyChecking no`,
-`UserKnownHostsFile /dev/null`) for RFC1918 ranges only (10/8, 172.16/12, 192.168/16), so
-throwaway lab targets do not clutter `known_hosts` or block on changed keys. Public hosts keep
-strict checking. Delivered via `programs.ssh.extraConfig`, prepended before the `Host *`
-defaults so the match wins.
+`UserKnownHostsFile /dev/null`) for RFC1918 ranges (10/8, 172.16/12, 192.168/16) and common lab
+TLDs (`.htb`, `.local`, `.lan`, `.internal`), so throwaway lab targets do not clutter `known_hosts`
+or block on changed keys. Public hosts keep strict checking. Delivered via
+`programs.ssh.extraConfig`, prepended before the `Host *` defaults so the match wins.
+
+**Firewall & MSS clamping** (`firewall-cli.nix`): creates a dedicated `pentest-fw` iptables chain
+(jumped to from `nixos-fw` before `nixos-fw-log-refuse`) for session-scoped listener ports, and
+enables egress TCP MSS clamping (`--clamp-mss-to-pmtu`) so TLS/SSH/SMB do not stall over VPNs or
+nested tunnels.
+
+| Command | Purpose |
+|---------|---------|
+| `fw-open <port\|start:end> [tcp\|udp\|both]` | Open temporary inbound port(s) (defaults to `tcp`) |
+| `fw-close <port\|start:end> [tcp\|udp\|both]` | Close temporary inbound port(s) |
+| `fw-list` / `fw-clear` | List or flush runtime pentest firewall rules |
+
+**OpenSSL legacy** (`openssl-legacy.nix`): `OPENSSL_CONF` points at a writable
+`~/.config/openssl/openssl.cnf` seeded with safe modern defaults. Toggle legacy mode (OpenSSL 3
+`legacy` provider for MD4/RC4 + `TLSv1` + `SECLEVEL=0` + `UnsafeLegacyRenegotiation`) across all
+shells with `openssl-legacy on|off|status|edit`, or scope it to one command with
+`tls-legacy <cmd...>`.
+
+**Samba client** (`smb.nix`): symlinks `/etc/samba/smb.conf` to a writable
+`~/.config/samba/smb.conf` seeded with SMB2/SMB3 defaults. Toggle SMBv1 (`NT1`) and legacy NTLM
+auth for older boxes with `smb-legacy on|off|status|edit`.
+
+**Writable CA bundle** (`ca-bundle.nix`): `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+and `NODE_EXTRA_CA_CERTS` point at `~/.config/certs/ca-bundle.pem` (rebuilt on boot from
+`/etc/ssl/certs/ca-bundle.crt` + `~/.config/certs/extra/*.pem`, respecting `ca-distrust.nix`;
+`NIX_SSL_CERT_FILE` stays on the stock system bundle).
+
+| Command | Purpose |
+|---------|---------|
+| `ca-add <cert.pem\|cert.der> [name]` | Trust a custom/proxy CA (auto-converts Burp DER to PEM) |
+| `ca-rm <name>` | Remove a custom CA and rebuild the bundle |
+| `ca-list` / `ca-reset` / `ca-rebuild` | List, clear, or refresh the combined CA bundle |
+
+**Kerberos clock skew** (`packages.nix`): `kerberos-time -t <target>` tries NTP first and falls
+back to HTTP/HTTPS/WinRM `Date:` headers (`-H <url>` for an explicit URL); `libfaketime`
+(`faketime`) is also installed for per-command clock skew when network time sources are filtered.
 
 Terminal scrollback is set to Alacritty's maximum (100000 lines) framework-wide, so long tool
 output stays in the buffer; see `theming/programs/alacritty.nix`.
