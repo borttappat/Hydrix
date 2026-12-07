@@ -103,7 +103,7 @@ ShellRoot {
         const script = [
             'OLDIFS="$IFS"; IFS=:',
             'for d in $1; do',
-            '  [ -n "$d" ] && [ -d "$d" ] && find -L "$d" -maxdepth 2 -type f -iregex ".*\\.\\(jpe\\?g\\|png\\|webp\\|bmp\\|gif\\)" 2>/dev/null || true',
+            '  [ -n "$d" ] && [ -d "$d" ] && find -L "$d" -maxdepth 2 -type f -iregex ".*\\.\\(jpe?g\\|png\\|webp\\|bmp\\|gif\\)" 2>/dev/null || true',
             'done | sort -u'
         ].join("\n");
         scanProc.command = ["sh", "-c", script, "--", wpDirs];
@@ -165,8 +165,8 @@ ShellRoot {
         title: "WALLPAPER"
         subtitle: shellRoot.statusMsg !== "" ? shellRoot.statusMsg : (shellRoot.filteredFiles.length + " images")
         ipcTarget: "wallpaper"
-        panelW: 860
-        panelH: 560
+        panelW: 1000
+        panelH: 540
         hintText: shellRoot.searching
             ? "type to filter  down/up nav  enter apply  esc back"
             : "j/k nav  f filter  enter apply  t try  r random  b black  esc close"
@@ -262,7 +262,10 @@ ShellRoot {
 
             // Left column: filter + file list
             ColumnLayout {
-                Layout.preferredWidth: 270
+                Layout.fillWidth: false
+                Layout.minimumWidth: 220
+                Layout.preferredWidth: 240
+                Layout.maximumWidth: 240
                 Layout.fillHeight: true
                 spacing: 6
 
@@ -401,6 +404,7 @@ ShellRoot {
             // Right column: hi-res image preview + live wal palette strip
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 320
                 Layout.fillHeight: true
                 spacing: 8
 
@@ -419,9 +423,11 @@ ShellRoot {
                         source: shellRoot.selectedFile ? ("file://" + shellRoot.selectedFile.path) : ""
                         asynchronous: true
                         cache: false
+                        smooth: true
+                        mipmap: true
                         fillMode: Image.PreserveAspectFit
-                        sourceSize.width: 640
-                        sourceSize.height: 440
+                        sourceSize.width: 1280
+                        sourceSize.height: 720
                     }
 
                     Text {
