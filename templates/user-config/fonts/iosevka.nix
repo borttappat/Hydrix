@@ -13,7 +13,6 @@ in {
       size = lib.mkDefault 11;
 
       relations = lib.mkDefault {
-        alacritty = 1.1;
         waybar    = 1.28;  # floor(11 * 1.28) = 14px
         notifications = 1.0;
         wofi      = 1.3;

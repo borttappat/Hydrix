@@ -284,7 +284,7 @@
       { read -r path; read -r field; } < "$sel"
       rm -f "$sel"
       if [ -n "$prev" ]; then
-        hyprctl dispatch focuswindow "address:$prev" >/dev/null 2>&1 || true
+        hyprctl dispatch "hl.dsp.focus({ window = 'address:$prev' })" >/dev/null 2>&1 || true
         for _ in $(seq 20); do
           [ "$(hyprctl activewindow -j 2>/dev/null | jq -r '.address // empty')" = "$prev" ] && break
           sleep 0.05

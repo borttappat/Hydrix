@@ -87,13 +87,6 @@ in {
   };
 
   config = lib.mkIf (config.hydrix.hyprland.enable && cfg.enable) {
-    assertions = [
-      {
-        assertion = config.hydrix.hyprland.configFormat == "lua";
-        message = "hydrix.hyprland.hyprimate needs Hyprland 0.57+ (hydrix.hyprland.configFormat = \"lua\").";
-      }
-    ];
-
     hydrix.hyprland.config = {
       plugins = ["${package}/lib/hyprimate.so"];
       # Hyprland's built-in wobble clashes with hyprimate (upstream refuses to run with it on).

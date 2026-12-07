@@ -14,18 +14,13 @@
   config,
   lib,
   pkgs,
-  hyprland ? null,
   ...
 }: let
   cfg = config.hydrix.quickshell.popups;
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
-  hyprlandPkg =
-    if (config.hydrix.hyprland.pinnedInput or false) && hyprland != null
-    then hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
-    else pkgs.hyprland;
-  hyprLua = config.hydrix.hyprland.configFormat == "lua";
+  hyprlandPkg = pkgs.hyprland;
 
   gfx = config.hydrix.graphical;
   ui = gfx.ui;
@@ -359,11 +354,6 @@
     ipc = "vms";
     extraInputs = [hyprlandPkg pkgs.gawk pkgs.systemd vmActionCmd];
     extraEnv = ''
-      export HYDRIX_QS_HYPR_LUA="${
-        if hyprLua
-        then "1"
-        else "0"
-      }"
       export HYDRIX_QS_VM_ACTION="${vmActionCmd}/bin/hydrix-qs-vm-action"
     '';
   };
@@ -435,11 +425,7 @@
       field="''${field:-password}"
 
       if [ -n "$prev" ]; then
-        ${
-        if hyprLua
-        then ''hyprctl dispatch "hl.dsp.focus({ window = 'address:$prev' })" >/dev/null 2>&1 || true''
-        else ''hyprctl dispatch focuswindow "address:$prev" >/dev/null 2>&1 || true''
-      }
+        hyprctl dispatch "hl.dsp.focus({ window = 'address:$prev' })" >/dev/null 2>&1 || true
         sleep 0.05
       fi
       exec vault copy "$path" "$field"

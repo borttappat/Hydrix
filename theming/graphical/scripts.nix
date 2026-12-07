@@ -105,7 +105,7 @@
 
     # === Window manager reload ===
     if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-      # Hyprland: write colors.conf, reload compositor, re-apply VM borders
+      # Hyprland: write colors.lua, reload compositor, re-apply VM borders
       echo "  Applying hyprland colors..."
       if command -v hypr-apply-colors >/dev/null 2>&1; then
         hypr-apply-colors

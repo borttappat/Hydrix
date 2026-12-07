@@ -16,6 +16,9 @@ in {
       (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiWidth"] ["hydrix" "graphical" "ui" "launcher" "width"])
       (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiHeight"] ["hydrix" "graphical" "ui" "launcher" "height"])
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" "computed"] "Read hydrix.graphical.ui.* directly; panelRadius and shadowFor moved there.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "font" "standaloneRelations"] "Unused option removed; use hydrix.graphical.font.relations or overrides.")
+      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "configFormat"] "Hyprland is Lua-only (0.57+).")
+      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "extraBinds"] "Hyprland is Lua-only; use hydrix.hyprland.config.binds or hydrix.hyprland.config.raw.")
     ]
     ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" o] "X11 DPI scaling is gone; Hyprland uses scaling.hyprInternalScale.")
     ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"];
@@ -565,26 +568,13 @@ in {
       relations = lib.mkOption {
         type = lib.types.attrsOf lib.types.float;
         default = {
-          alacritty = 1.0;
           notifications = 1.0;
           firefox = 1.2;
           gtk = 1.0;
         };
         description = ''
-          Per-app font size multipliers. Final size = base × scale_factor × relation.
-          Used when external monitor is connected.
-        '';
-      };
-
-      # Standalone-specific relations (override when no external monitor)
-      standaloneRelations = lib.mkOption {
-        type = lib.types.attrsOf lib.types.float;
-        default = {};
-        example = {alacritty = 1.05;};
-        description = ''
-          Per-app font size multipliers for standalone mode (no external monitor).
-          Apps not listed here fall back to the regular 'relations' values.
-          Set in machines/<serial>.nix for machine-specific tuning.
+          Per-app font size multipliers relative to hydrix.graphical.font.size.
+          Alacritty reads hydrix.graphical.font.overrides.alacritty or the base size directly.
         '';
       };
 
@@ -1251,27 +1241,14 @@ in {
 
     fromUnstable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Take Hyprland, its plugin set (hyprlandPlugins: hy3, mkHyprlandPlugin for
         hypr-clip-guard) and xdg-desktop-portal-hyprland from nixpkgs-unstable instead of
         the system nixpkgs, as one set so plugins always build against the running
         compositor. Applied as an overlay, so every `pkgs.hyprland` (hyprctl in scripts)
-        follows. All from the binary cache. For a newer Hyprland than the system channel
-        ships (e.g. crash fixes) without moving the whole system to unstable.
-      '';
-    };
-
-    configFormat = lib.mkOption {
-      type = lib.types.enum ["conf" "lua"];
-      default = "conf";
-      description = ''
-        The config language of the running Hyprland: "conf" (hyprlang, Hyprland up to
-        0.56) or "lua" (0.57 and later read only Lua). Picks the form of every runtime
-        change Hydrix scripts make: `hyprctl keyword` and hyprlang dispatchers, or
-        `hyprctl eval` and Lua dispatchers, and the fragments they write
-        (~/.config/hypr/colors.conf or colors.lua, and so on). Both config files are
-        rendered from hydrix.hyprland.config.
+        follows. All from the binary cache. Defaults to true until the system nixpkgs
+        channel ships Hyprland 0.57+ (Lua config).
       '';
     };
 
@@ -1357,7 +1334,7 @@ in {
         default = false;
         description = ''
           Enable optimizations for graphical apps that work better under XWayland
-          (e.g. Steam, native Linux games, older toolkits). Adds to hydrix-generated.conf:
+          (e.g. Steam, native Linux games, older toolkits). Adds to hydrix-generated.lua:
           - xwayland.force_zero_scaling = true: XWayland apps render at the physical display
             resolution instead of the lower logical resolution under fractional scaling.
             On a 1.5× scaled 1920×1200 display, this keeps XWayland apps at 1920×1200
@@ -1367,20 +1344,10 @@ in {
             overhead for those surfaces.
           Enable only in specialisations where such apps are available
           (e.g. administrative). When off, XWayland is disabled at runtime
-          (`xwayland { enabled = false }`, no X server started); the compositor
+          (`xwayland = { enabled = false }`, no X server started); the compositor
           package is the same XWayland-capable binary-cache build either way.
         '';
       };
-    };
-
-    extraBinds = lib.mkOption {
-      type = lib.types.lines;
-      default = "";
-      description = ''
-        Machine-specific Hyprland bind lines appended after the shared config.
-        Set in your machine config for hardware-specific binds (e.g. volume keys,
-        brightness, special function keys).
-      '';
     };
 
     hideBorderOnSingleWindow = lib.mkOption {
@@ -1395,10 +1362,6 @@ in {
 
     config = let
       inherit (lib) mkOption types;
-      lines = mkOption {
-        type = types.lines;
-        default = "";
-      };
       list = description:
         mkOption {
           type = types.listOf types.attrs;
@@ -1406,21 +1369,23 @@ in {
           inherit description;
         };
     in {
-      preamble = {
-        conf = lines;
-        lua = lines;
+      preamble = mkOption {
+        type = types.lines;
+        default = "";
+        description = "Raw Lua lines emitted at the top of hyprland.lua (requires, variables).";
       };
-      raw = {
-        conf = lines;
-        lua = lines;
+      raw = mkOption {
+        type = types.lines;
+        default = "";
+        description = "Raw Lua lines emitted at the end of hyprland.lua.";
       };
       settings = mkOption {
         type = types.attrsOf types.anything;
         default = {};
         description = ''
-          Hyprland options as nested attrs (`general.gaps_in = 5;`); a dotted name
-          (`"col.active_border"`) is one hyprlang key. Values: bool, int, float, string, or
-          `mkRaw`/`mkGradient` from theming/wm/hyprland/render.nix.
+          Hyprland options as nested attrs (`general.gaps_in = 5;`); dotted names
+          (`"col.active_border"`) expand to nested Lua tables. Values: bool, int, float,
+          string, list, attrset, or `mkRaw`/`mkGradient` from theming/wm/hyprland/render.nix.
         '';
       };
       env = list "Environment variables, `{ name; value; }`.";

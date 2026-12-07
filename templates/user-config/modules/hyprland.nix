@@ -1,10 +1,10 @@
 # Hyprland user configuration - compositor settings, keybindings, window rules, lockscreen.
 #
 # Config files are written as plain writable files via home.activation.
-# You can edit ~/.config/hypr/hyprland.conf and ~/.config/hypr/hyprlock.conf freely
+# You can edit ~/.config/hypr/hyprland.lua and ~/.config/hypr/hyprlock.conf freely
 # between rebuilds. Rebuild will overwrite them with the current values here.
 #
-# ~/.config/hypr/hydrix-generated.conf is managed by the framework (VM rules,
+# ~/.config/hypr/hydrix-generated.lua is managed by the framework (VM rules,
 # keyboard, monitor) and always regenerated - do not edit it.
 #
 # Keyboard layout is set via hydrix.graphical.keyboard in machines/<serial>.nix:
@@ -12,17 +12,19 @@
 #   hydrix.graphical.keyboard.xkbOptions = "caps:ctrl_modifier"; # optional extras
 #   hydrix.graphical.keyboard.xkbFile = pkgs.writeText "keymap" ''...xkb_keymap {...}...'';
 #
-# Set all compositor preferences, keybindings, and appearance here.
-# Machine-specific overrides go in machines/<serial>.nix via lib.mkAfter on extraConfig.
+# Set all compositor preferences, keybindings, and appearance here via
+# hydrix.hyprland.config (rendered to Lua for Hyprland 0.57+).
 #
 {
   config,
   lib,
   pkgs,
+  hydrix,
   ...
 }: let
-  # Used for programs.hyprland.package and every hyprctl invocation in this
-  # file, so helper scripts always talk to the compositor's own IPC version.
+  # mkRaw for raw Lua expressions (e.g. referencing hydrix_colors.*).
+  render = import "${hydrix}/theming/wm/hyprland/render.nix" {inherit lib;};
+  # Matches the running compositor (follows hydrix.hyprland.fromUnstable overlay).
   hyprlandPkg = pkgs.hyprland;
 
   username = config.hydrix.username;
@@ -31,23 +33,25 @@
   # Hyprland starts at full alpha at the window edge where a GTK box-shadow
   # starts at half, so this approximates the waybar pill and eww block falloff.
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
-  shadowRange = toString (builtins.floor (4 * ui.shadow.strength + 0.5));
+  shadowRange = builtins.floor (4 * ui.shadow.strength + 0.5);
   shadowAlpha = lib.fixedWidthString 2 "0" (lib.toHexString (lib.min 255 (builtins.floor (64 * ui.shadow.strength + 0.5))));
-  # Layer-shell surfaces (eww, waybar, wofi, swaync) are only blurred when a
-  # layerrule asks for it. ignore_alpha just below each app's overlay opacity
+  # Layer-shell surfaces (eww, waybar, wofi/hydrix-launcher, swaync) are only blurred
+  # when a layerrule asks for it. ignore_alpha just below each app's overlay opacity
   # confines the blur to the panel fill, leaving transparent padding and
   # box-shadow halos unblurred.
-  layerBlur = lib.concatStrings (lib.mapAttrsToList (app: namespaces: let
+  layerBlur = lib.concatLists (lib.mapAttrsToList (app: namespaces: let
     o = ui.opacity.overlayOverrides.${app} or ui.opacity.overlay;
   in
-    lib.optionalString (o < 1.0) (lib.concatMapStrings (ns: ''
-        layerrule = blur 1, match:namespace ^(${ns})$
-        layerrule = ignore_alpha ${toString (o - 0.05)}, match:namespace ^(${ns})$
-      '')
+    lib.optionals (o < 1.0) (map (ns: {
+        match.namespace = "^(${ns})$";
+        blur = true;
+        ignore_alpha = o - 0.05;
+      })
       namespaces)) {
     eww = ["eww-dashboard"];
     waybar = ["waybar"];
     wofi = ["wofi"];
+    launcher = ["hydrix-launcher"];
     notifications = ["swaync-notification-window" "swaync-control-center"];
   });
   gaps = ui.gaps or 10;
@@ -60,13 +64,10 @@
   # Round rather than floor: plain `gaps / 2` truncates (5 -> 2), visibly
   # undersizing the inner gap relative to gaps_out for odd values.
   gapsIn = (gaps + 1) / 2;
-  borderSize = toString ui.border;
-  rounding = toString ui.cornerRadius;
-  lkRounding = toString (
+  lkRounding =
     if (ui.cornerRadius or 0) > 0
     then ui.cornerRadius * 2
-    else 2
-  );
+    else 2;
 
   lk = config.hydrix.graphical.lockscreen;
   idleTimeout = toString (lk.idleTimeout or 300);
@@ -76,8 +77,8 @@
   # Remembers monitor position/scale per monitor identity (EDID-based `description`,
   # stable across ports/docks/cables - unlike `name` which is just DP-1/HDMI-A-1 and
   # can shift), and re-applies it on connect. Also the single place that restarts
-  # waybar after a manual `hyprctl keyword monitor` reposition, since that command
-  # alone fires neither monitoradded nor monitorremoved (see waybarMonitorWatch below).
+  # waybar after a manual monitor reposition, since that command alone fires neither
+  # monitoradded nor monitorremoved (see waybarMonitorWatch below).
   #
   # Some Hyprland builds embed the port name in `description` (e.g. "... (DP-1)");
   # stripped defensively so identity stays port-independent either way.
@@ -85,7 +86,7 @@
     set -eu
     _dir="$HOME/.local/state/hyprland"
     _state="$_dir/monitor-layout.json"
-    _hyprconf="$HOME/.config/hypr/monitor-layout.conf"
+    _hyprconf="$HOME/.config/hypr/monitor-layout.lua"
     mkdir -p "$_dir" "$(dirname "$_hyprconf")"
     [ -f "$_state" ] || echo '{}' > "$_state"
 
@@ -97,17 +98,16 @@
       systemctl --user start waybar
     }
 
-    # Regenerates the sourced Hyprland config snippet from the JSON state, so
+    # Regenerates the Lua Hyprland config snippet from the JSON state, so
     # saved positions are part of the config Hyprland re-reads on every
     # `hyprctl reload` (colour changes, VM-registry regen, etc.) and on every
     # new monitor connect - not just something applied once at runtime and
-    # silently overwritten by the framework's wildcard `monitor = ,preferred,auto,1`
-    # fallback rule the next time anything reloads.
+    # silently overwritten by the framework's wildcard monitor fallback rule.
     _write_conf() {
       {
-        echo "# Generated by monitor-layout - do not edit, regenerated on set/capture/forget."
+        echo "-- Generated by monitor-layout - do not edit, regenerated on set/capture/forget."
         ${pkgs.jq}/bin/jq -r \
-          'to_entries[] | "monitor = desc:\(.key),preferred,\(.value.x)x\(.value.y),\(.value.scale)"' \
+          'to_entries[] | "hl.monitor({ output = \("desc:\(.key)" | tojson), mode = \"preferred\", position = \"\(.value.x)x\(.value.y)\", scale = \"\(.value.scale)\" })"' \
           "$_state"
       } > "$_hyprconf.new"
       mv "$_hyprconf.new" "$_hyprconf"
@@ -153,7 +153,7 @@
       # Keep the monitor's current scale: a hardcoded 1 here would be saved into
       # the desc: rule and override hyprInternalScale for the internal panel.
       _cur_scale=$(_monitors_json | ${pkgs.jq}/bin/jq -r --arg n "$_name" '.[] | select(.name==$n) | .scale')
-      _result=$(${hyprlandPkg}/bin/hyprctl keyword monitor "$_name,preferred,$_pos,$_cur_scale")
+      _result=$(${hyprlandPkg}/bin/hyprctl eval "hl.monitor({ output = '$_name', mode = 'preferred', position = '$_pos', scale = '$_cur_scale' })")
       if [ "$_result" != "ok" ]; then
         echo "monitor-layout: hyprctl rejected '$_pos' for $_name: $_result" >&2
         exit 1
@@ -202,29 +202,19 @@
 
   # Restarts waybar (via systemd) on monitor plug/unplug. Positioning itself needs
   # no action here: monitor-layout's saved positions live as desc:-matched rules in
-  # ~/.config/hypr/monitor-layout.conf (sourced into hyprland.conf), so Hyprland
-  # applies them to a reconnecting monitor on its own, same as any other config rule.
-  # Waybar picks up the transient reconfiguration state and doesn't recover once
-  # Hyprland settles - a systemctl restart after the monitors stabilise fixes it.
-  #
-  # configreloaded is intentionally NOT handled: hypr-apply-colors calls
-  # hyprctl reload on every colour change, which would restart waybar constantly.
-  # Monitor displacement fires monitoradded/monitorremoved anyway, so those suffice.
+  # ~/.config/hypr/monitor-layout.lua, so Hyprland applies them to a
+  # reconnecting monitor on its own, same as any other config rule.
   waybarMonitorWatch = pkgs.writeShellScript "waybar-monitor-watch" ''
     _sock="''${XDG_RUNTIME_DIR}/hypr/''${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock"
     [ -S "$_sock" ] || exit 1
-    # Grace period: ignore startup monitoradded events fired for already-connected monitors.
     _boot=$(${pkgs.coreutils}/bin/date +%s)
     _grace=10
-    # Debounce: burst of events (monitorremoved + monitoradded) each increment a counter.
-    # Only the subshell whose counter still matches at wake-up proceeds.
     _seq="''${XDG_RUNTIME_DIR}/waybar-monitor-watch-seq"
     echo 0 > "$_seq"
     ${pkgs.socat}/bin/socat -u "UNIX-CONNECT:$_sock" - | while IFS= read -r line; do
       case "$line" in
         monitoradded*|monitorremoved*)
           [ "$(( $(${pkgs.coreutils}/bin/date +%s) - _boot ))" -lt "$_grace" ] && continue
-          # Stop immediately so waybar doesn't auto-spawn bars for the new output.
           systemctl --user stop waybar 2>/dev/null || true
           _n=$(( $(cat "$_seq") + 1 ))
           echo "$_n" > "$_seq"
@@ -239,25 +229,13 @@
   '';
 
   dockRight = pkgs.writeShellScript "dock-right" ''
-    ${hyprlandPkg}/bin/hyprctl dispatch togglefloating active
+    ${hyprlandPkg}/bin/hyprctl dispatch 'hl.dsp.window.float()'
     floating=$(${hyprlandPkg}/bin/hyprctl activewindow -j | ${pkgs.jq}/bin/jq '.floating')
     if [ "$floating" = "true" ]; then
-      # monitors -j: width/height are physical pixels (divide by scale for logical
-      # coords, matching resizeactive/moveactive); x/y and reserved[] are already
-      # logical. reserved is [left, top, right, bottom] - the layer-shell exclusive
-      # zone waybar reserves.
-      #
-      # gaps_out/gaps_in/border_size are read live rather than from the nix-baked
-      # defaults: hyprland-gaps-adjust persists interactive gap changes straight via
-      # `hyprctl keyword`, bypassing the generated config, so the build-time values
-      # can be stale. A tiled window's actual on-screen box also sits border_size
-      # further in than gaps_out/reserved alone would suggest (the border is drawn
-      # outside the box), and the gap between two adjacent tiles is 2*gaps_in from
-      # each window's own margin plus 2*border_size from their facing borders.
       read -r mx my w h rl rt rr rb <<< "$(${hyprlandPkg}/bin/hyprctl monitors -j | ${pkgs.jq}/bin/jq -r \
         '[.[] | select(.focused)][0] | "\(.x) \(.y) \((.width/.scale)|floor) \((.height/.scale)|floor) \(.reserved[0]) \(.reserved[1]) \(.reserved[2]) \(.reserved[3])"')"
-      read -r gt gr gb gl <<< "$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_out -j | ${pkgs.jq}/bin/jq -r '.custom')"
-      gin=$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_in -j | ${pkgs.jq}/bin/jq -r '.custom' | ${pkgs.gawk}/bin/awk '{print $1}')
+      read -r gt gr gb gl <<< "$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_out -j | ${pkgs.jq}/bin/jq -r '.css // .custom')"
+      gin=$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_in -j | ${pkgs.jq}/bin/jq -r '.css // .custom' | ${pkgs.gawk}/bin/awk '{print $1}')
       border=$(${hyprlandPkg}/bin/hyprctl getoption general:border_size -j | ${pkgs.jq}/bin/jq -r '.int')
       left=$((rl + gl + border))
       top=$((rt + border))
@@ -267,18 +245,21 @@
       usable_h=$((h - top - bottom))
       mid=$(( gin * 2 + border * 2 ))
       half=$(( (usable_w - mid) / 2 ))
-      ${hyprlandPkg}/bin/hyprctl dispatch resizeactive exact "$half" "$usable_h"
-      ${hyprlandPkg}/bin/hyprctl dispatch moveactive exact "$((mx + w - right - half))" "$((my + top))"
+      ${hyprlandPkg}/bin/hyprctl dispatch "hl.dsp.window.resize({ x = $half, y = $usable_h })"
+      ${hyprlandPkg}/bin/hyprctl dispatch "hl.dsp.window.move({ x = $((mx + w - right - half)), y = $((my + top)) })"
     fi
   '';
 
   toggleMouseFocus = pkgs.writeShellScript "toggle-mouse-focus" ''
     cur=$(${hyprlandPkg}/bin/hyprctl getoption input:follow_mouse -j | ${pkgs.jq}/bin/jq -r '.int')
+    _set() {
+      ${hyprlandPkg}/bin/hyprctl eval "hl.config({ input = { follow_mouse = $1 } })"
+    }
     if [ "$cur" = "0" ]; then
-      ${hyprlandPkg}/bin/hyprctl keyword input:follow_mouse 1
+      _set 1
       ${pkgs.libnotify}/bin/notify-send -a mouse -t 1500 "Mouse focus on"
     else
-      ${hyprlandPkg}/bin/hyprctl keyword input:follow_mouse 0
+      _set 0
       ${pkgs.libnotify}/bin/notify-send -a mouse -t 1500 "Mouse focus off"
     fi
   '';
@@ -316,7 +297,7 @@
     ${config.hydrix.hyprland.hyprlock.run} "$@"
   '';
   lockScreen = pkgs.writeShellScript "hypr-lock" ''
-    exec ${pkgs.util-linux}/bin/flock -n "$XDG_RUNTIME_DIR/hyprlock.lock" ${lockSession}
+    exec ${pkgs.util-linux}/bin/flock -n -o "$XDG_RUNTIME_DIR/hyprlock.lock" ${lockSession}
   '';
 
   # Idle dimming of the internal panel while locked (brightnessctl via
@@ -357,10 +338,10 @@
       on-timeout = ${pkgs.systemd}/bin/loginctl lock-session
     }
     EOF
-        exec ${pkgs.hypridle}/bin/hypridle
+        exec ${pkgs.systemd}/bin/systemd-cat -t hypridle ${pkgs.hypridle}/bin/hypridle
   '';
 
-  # lock-timeout [seconds] -- read or adjust the idle lock timeout at runtime.
+  # lock-timeout [seconds] - read or adjust the idle lock timeout at runtime.
   # Persists across Hyprland restarts via ~/.local/state/lock-timeout.
   # Compile-time default: ${idleTimeout}s. Run without args to show current value.
   lockTimeout = pkgs.writeShellScriptBin "lock-timeout" ''
@@ -379,309 +360,187 @@
     ${pkgs.libnotify}/bin/notify-send -a lock -t 2000 "Lock timeout ''${1}s"
   '';
 
-  hyprlandConf = pkgs.writeText "hyprland.conf" ''
-    # ── Framework layer ────────────────────────────────────────────────────────
-    # Colors, monitor, keyboard, VM routing - always regenerated on rebuild.
-    source = ~/.config/hypr/hydrix-generated.conf
-    # monitor-layout's saved positions (desc:-matched rules) - regenerated by
-    # monitor-layout itself on set/capture/forget, not by rebuild. Loaded after
-    # the framework layer's wildcard `monitor = ,preferred,auto,1` so a monitor
-    # with a saved position is no longer an unmatched case for that fallback.
-    source = ~/.config/hypr/monitor-layout.conf
-    # eww-dashboard-watch's workspace gaps rule (modules/eww.nix), kept here so
-    # `hyprctl reload` does not drop it.
-    source = ~/.config/hypr/eww-dashboard.conf
+  hyprlandConf = pkgs.writeText "hyprland.lua" config.hydrix.hyprland.rendered."hyprland.lua";
 
-    # ── Startup ────────────────────────────────────────────────────────────────
-    exec-once = systemctl --user set-environment WAYLAND_DISPLAY=$WAYLAND_DISPLAY
-    exec-once = systemctl --user start hyprland-session.target
-    exec-once = sh -c 'wal -Rnq; hypr-apply-colors'
-    exec-once = sh -c 'sleep 2 && hypr-apply-colors'
-    exec-once = ${startHypridle}
+  # ── Keybindings ────────────────────────────────────────────────────────────
+  mod = "SUPER";
+  bind = mods: key: dispatch: {inherit mods key dispatch;};
+  exec = mods: key: cmd: bind mods key {exec = cmd;};
+  M = [mod];
+  MS = [mod "SHIFT"];
+  MC = [mod "CTRL"];
+  dirs = {
+    H = "left";
+    J = "down";
+    K = "up";
+    L = "right";
+  };
+  resize = key: x: y: {
+    inherit key;
+    dispatch."window.resize" = {
+      inherit x y;
+      relative = true;
+    };
+    repeating = true;
+  };
 
-    # ── General ────────────────────────────────────────────────────────────────
-    general {
-      gaps_in  = ${toString gapsIn}
-      # top=0,right=gaps,bottom=?,left=gaps - comma-separated (Hyprland CSS-like format).
-      # Top gap comes from the bar's exclusive zone + pill margin, not gaps_out.
-      # Bottom gap: dualbar bottom bar provides it via exclusive zone; monobar needs gaps_out.
-      gaps_out = 0, ${toString gaps}, ${toString gapsOutBottom}, ${toString gaps}
-      border_size  = ${borderSize}
-      col.active_border   = $activeBorder
-      col.inactive_border = $inactiveBorder
-      layout = dwindle
-    }
-
-    # ── Decoration ─────────────────────────────────────────────────────────────
-    decoration {
-      rounding         = ${rounding}
-      rounding_power   = 4
-      active_opacity   = ${toString ui.opacity.active}
-      inactive_opacity = ${toString ui.opacity.inactive}
-
-      blur {
-        enabled  = true
-        passes   = 1
-        size     = 3
-        vibrancy = 0.1696
-      }
-
-      shadow {
-        enabled      = ${lib.boolToString shadowOn}
-        range        = ${shadowRange}
-        render_power = 2
-        color        = rgba(000000${shadowAlpha})
-      }
-    }
-
-    # ── Animations ─────────────────────────────────────────────────────────────
-    animations {
-      enabled = true
-      bezier = easeOut, 0.25, 0.1, 0.25, 1.0
-      animation = windows,    1, 3, easeOut
-      animation = border,     1, 10, default
-      animation = fade,       1, 2, easeOut
-      animation = workspaces, 1, 4, easeOut
-    }
-
-    # ── Input ──────────────────────────────────────────────────────────────────
-    # Keyboard: xkbFile (custom keymap written by home.activation.hyprlandKeymap)
-    # takes precedence when set in machines/<serial>.nix; otherwise layout/variant
-    # from hydrix.graphical.keyboard (populated from @XKB_LAYOUT@ by the installer).
-    input {
-      ${
-      if kb.xkbFile != null
-      then "kb_file     = ~/.config/hypr/keymap.xkb"
-      else ''
-        kb_layout   = ${kb.layout}
-        ${lib.optionalString (kb.variant != "") "kb_variant  = ${kb.variant}"}
-        ${lib.optionalString (kb.xkbOptions != "") "kb_options  = ${kb.xkbOptions}"}
-      ''
-    }
-      follow_mouse   = 1
-      sensitivity    = -0.2
-      natural_scroll = false
-
-      touchpad {
-        natural_scroll = false
-      }
-    }
-
-    # ── Cursor ─────────────────────────────────────────────────────────────────
-    cursor {
-      inactive_timeout = 3
-    }
-
-    # ── Layout ─────────────────────────────────────────────────────────────────
-    dwindle {
-      preserve_split = true
-      force_split    = 2
-    }
-
-    # ── Misc ───────────────────────────────────────────────────────────────────
-    misc {
-      disable_hyprland_logo    = true
-      disable_splash_rendering = true
-      focus_on_activate        = true
-      # A crashed hyprlock leaves the session locked; this lets a new lock
-      # client take over (from a TTY: loginctl lock-sessions).
-      allow_session_lock_restore = true
-    }
-
-    ecosystem {
-      no_update_news = true
-    }
-
-    # ── Variables ──────────────────────────────────────────────────────────────
-    $mod = SUPER
-
-    # ── Keybindings ────────────────────────────────────────────────────────────
+  binds =
     # Terminal
-    bind = $mod,       Return, exec, hypr-ws-app alacritty
-    bind = $mod SHIFT, Return, exec, alacritty
-    bind = $mod,       S,      exec, hypr-float-terminal
-
+    [
+      (exec M "Return" "hypr-ws-app alacritty")
+      (exec MS "Return" "alacritty")
+      (exec M "S" "hypr-float-terminal")
+    ]
     # Launcher / Focus / Helper / Notifications
-    bind = $mod, Q, killactive,
-    bind = $mod,       D, exec, wofi-launcher
-    bind = $mod SHIFT, D, exec, wofi-launcher --host
-    bind = $mod, F4, exec, focus-wofi
-    bind = $mod,       I, exec, hydrix-qs-help
-    bind = $mod SHIFT, N, exec, hydrix-qs-notify-panel
-
+    ++ [
+      (bind M "Q" {"window.close" = {};})
+      (exec M "D" "wofi-launcher")
+      (exec MS "D" "wofi-launcher --host")
+      (exec M "F4" "focus-wofi")
+      (exec M "I" "hydrix-qs-help")
+      (exec MS "N" "hydrix-qs-notify-panel")
+    ]
     # Browser (via VM)
-    bind = $mod, B, exec, hypr-ws-app firefox
-
+    ++ [
+      (exec M "B" "hypr-ws-app firefox")
+    ]
     # Applications
-    bind = $mod,       M, exec, hydrix-qs-vms
-    bind = $mod SHIFT, M, exec, vm-select
-    bind = $mod,       Z, exec, zathura
-
-    # Vault credential picker
-    bind = $mod,       P, exec, hydrix-qs-vault
-
-    # Cross-VM clipboard bridge (one-shot)
-    bind = $mod SHIFT, P, exec, vm-clip-bridge
-
+    ++ [
+      (exec M "M" "hydrix-qs-vms")
+      (exec MS "M" "vm-select")
+      (exec M "Z" "zathura")
+    ]
+    # Vault credential picker; cross-VM clipboard bridge (one-shot)
+    ++ [
+      (exec M "P" "hydrix-qs-vault")
+      (exec MS "P" "vm-clip-bridge")
+    ]
     # Brightness / Vibrancy
-    bind = $mod,       F7, exec, hydrix-brightness-hypr -
-    bind = $mod,       F8, exec, hydrix-brightness-hypr +
-    bind = $mod SHIFT, F7, exec, hydrix-vibrancy-hypr -
-    bind = $mod SHIFT, F8, exec, hydrix-vibrancy-hypr +
-
+    ++ [
+      (exec M "F7" "hydrix-brightness-hypr -")
+      (exec M "F8" "hydrix-brightness-hypr +")
+      (exec MS "F7" "hydrix-vibrancy-hypr -")
+      (exec MS "F8" "hydrix-vibrancy-hypr +")
+    ]
     # Monitor arrangement (drag-and-drop GUI; position is captured and remembered on exit)
-    bind = $mod, F9, exec, monitor-layout gui
-
+    ++ [(exec M "F9" "monitor-layout gui")]
     # Audio (the `audio` command, modules/audio.nix)
-    bind = $mod, F1, exec, audio mute
-    bind = $mod, F2, exec, audio volume -
-    bind = $mod, F3, exec, audio volume +
-
+    ++ [
+      (exec M "F1" "audio mute")
+      (exec M "F2" "audio volume -")
+      (exec M "F3" "audio volume +")
+    ]
     # Toggle mouse focus follow
-    bind = $mod CTRL, M, exec, ${toggleMouseFocus}
-
+    ++ [(exec MC "M" "${toggleMouseFocus}")]
     # Screenshot
-    bind = $mod, F12, exec, grim -g "$(slurp)" ~/screenshots/$(date +%Y%m%d_%H%M%S).png
-
+    ++ [(exec M "F12" ''grim -g "$(slurp)" ~/screenshots/$(date +%Y%m%d_%H%M%S).png'')]
     # System monitors
-    bind = $mod SHIFT, U, exec, hypr-ws-app alacritty -e htop
-
+    ++ [(exec MS "U" "hypr-ws-app alacritty -e htop")]
     # Bluetooth / audio / todo / router console (floating)
-    bind = $mod SHIFT, B, exec, hydrix-qs-bluetooth
-    bind = $mod SHIFT, A, exec, hydrix-qs-audio
-    bind = $mod SHIFT, T, exec, hydrix-qs-todo
-    bind = $mod SHIFT, R, exec, alacritty --class hypr-float -e shard -c router
-
+    ++ [
+      (exec MS "B" "hydrix-qs-bluetooth")
+      (exec MS "A" "hydrix-qs-audio")
+      (exec MS "T" "hydrix-qs-todo")
+      (exec MS "R" "alacritty --class hypr-float -e shard -c router")
+    ]
     # File manager / file searcher (VM + Host tab)
-    bind = $mod SHIFT, F, exec, hypr-ws-app alacritty -e joshuto
-    bind = $mod SHIFT, O, exec, hydrix-qs-files
-
+    ++ [
+      (exec MS "F" "hypr-ws-app alacritty -e joshuto")
+      (exec MS "O" "hydrix-qs-files")
+    ]
     # Git status in hydrix-config
-    bind = $mod SHIFT, G, exec, alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'
-
+    ++ [(exec MS "G" "alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'")]
     # Wallpaper
-    bind = $mod,       W, exec, randomwalrgb
-    bind = $mod SHIFT, W, exec, wallpaper-black
-    bind = $mod CTRL,  W, exec, hydrix-qs-wallpaper
-
+    ++ [
+      (exec M "W" "randomwalrgb")
+      (exec MS "W" "wallpaper-black")
+      (exec MC "W" "hydrix-qs-wallpaper")
+    ]
     # Lock / Suspend / Session menu / Exit
-    bind = $mod SHIFT,      E, exec, ${lockScreen}
-    bind = $mod SHIFT,      S, exec, systemctl suspend
-    bind = $mod SHIFT,      Q, exec, hydrix-qs-power
-    bind = $mod CTRL SHIFT, E, exec, exit-wayland
-
+    ++ [
+      (exec MS "E" "${lockScreen}")
+      (exec MS "S" "systemctl suspend")
+      (exec MS "Q" "hydrix-qs-power")
+      (exec [mod "CTRL" "SHIFT"] "E" "exit-wayland")
+    ]
     # Focus (hjkl + arrows)
-    bind = $mod, H,     movefocus, l
-    bind = $mod, J,     movefocus, d
-    bind = $mod, K,     movefocus, u
-    bind = $mod, L,     movefocus, r
-    bind = $mod, left,  movefocus, l
-    bind = $mod, down,  movefocus, d
-    bind = $mod, up,    movefocus, u
-    bind = $mod, right, movefocus, r
-
+    ++ lib.mapAttrsToList (k: d: bind M k {focus.direction = d;}) dirs
+    ++ map (d: bind M d {focus.direction = d;}) ["left" "down" "up" "right"]
     # Move windows (hjkl)
-    bind = $mod SHIFT, H, movewindow, l
-    bind = $mod SHIFT, J, movewindow, d
-    bind = $mod SHIFT, K, movewindow, u
-    bind = $mod SHIFT, L, movewindow, r
-
+    ++ lib.mapAttrsToList (k: d: bind MS k {"window.move".direction = d;}) dirs
     # Layout
-    bind = $mod,       C,     layoutmsg, preselect d
-    bind = $mod,       V,     layoutmsg, preselect r
-    bind = $mod,       F,     fullscreen, 0
-    bind = $mod SHIFT, SPACE, exec, ${dockRight}
-    bind = $mod,       SPACE, cyclenext,
-    bind = $mod,       R,     submap, resize
-
+    ++ [
+      (bind M "C" {layout = "preselect d";})
+      (bind M "V" {layout = "preselect r";})
+      (bind M "F" {"window.fullscreen".mode = "fullscreen";})
+      (exec MS "SPACE" "${dockRight}")
+      (bind M "SPACE" {"window.cycle_next" = {};})
+      (bind M "R" {submap = "resize";})
+    ]
     # Gaps
-    bind = $mod SHIFT, up,    exec, hyprland-gaps-adjust inner plus 5
-    bind = $mod SHIFT, down,  exec, hyprland-gaps-adjust inner minus 5
-    bind = $mod SHIFT, right, exec, hyprland-gaps-adjust outer plus 5
-    bind = $mod SHIFT, left,  exec, hyprland-gaps-adjust outer minus 5
-
+    ++ [
+      (exec MS "up" "hyprland-gaps-adjust inner plus 5")
+      (exec MS "down" "hyprland-gaps-adjust inner minus 5")
+      (exec MS "right" "hyprland-gaps-adjust outer plus 5")
+      (exec MS "left" "hyprland-gaps-adjust outer minus 5")
+    ]
     # Scratchpad
-    bind = $mod SHIFT, minus, movetoworkspace, special
-    bind = $mod,       minus, togglespecialworkspace,
+    ++ [
+      (bind MS "minus" {"window.move".workspace = "special";})
+      (bind M "minus" {"workspace.toggle_special" = "";})
+    ]
+    # Workspaces, and moving the window there (0 is 10)
+    ++ map (n: bind M (toString (lib.mod n 10)) {focus.workspace = n;}) (lib.range 1 10)
+    ++ map (n: bind MS (toString (lib.mod n 10)) {"window.move".workspace = n;}) (lib.range 1 10)
+    # Mouse: move/resize windows, scroll through workspaces
+    ++ [
+      ((bind M "mouse:272" {"window.drag" = {};}) // {mouse = true;})
+      ((bind M "mouse:273" {"window.resize" = {};}) // {mouse = true;})
+      (bind M "mouse_down" {focus.workspace = "e+1";})
+      (bind M "mouse_up" {focus.workspace = "e-1";})
+    ];
 
-    # Workspaces
-    bind = $mod, 1, workspace, 1
-    bind = $mod, 2, workspace, 2
-    bind = $mod, 3, workspace, 3
-    bind = $mod, 4, workspace, 4
-    bind = $mod, 5, workspace, 5
-    bind = $mod, 6, workspace, 6
-    bind = $mod, 7, workspace, 7
-    bind = $mod, 8, workspace, 8
-    bind = $mod, 9, workspace, 9
-    bind = $mod, 0, workspace, 10
+  windowRules =
+    map (class: {
+      match.class = "^(${class})$";
+      float = true;
+    }) ["pavucontrol" "lxappearance" "nm-connection-editor"]
+    ++ [
+      {
+        match.class = "^(hypr-float)$";
+        float = true;
+        size = "800 550";
+      }
+    ]
+    ++ map (class: {
+      match.class = "^(${class})$";
+      opacity = "1.0 override";
+    }) ["Alacritty" "alacritty" "hypr-float"]
+    ++ [
+      {
+        match.class = "^(wofi)$";
+        rounding = lkRounding;
+      }
+      {
+        match.class = "^(wofi)$";
+        no_anim = true;
+      }
+    ]
+    # Hide the border when a workspace has exactly one tiled window.
+    ++ lib.optional config.hydrix.hyprland.hideBorderOnSingleWindow {
+      match = {
+        float = false;
+        workspace = "w[tv1]";
+      };
+      border_size = 0;
+    };
 
-    # Move to workspace
-    bind = $mod SHIFT, 1, movetoworkspace, 1
-    bind = $mod SHIFT, 2, movetoworkspace, 2
-    bind = $mod SHIFT, 3, movetoworkspace, 3
-    bind = $mod SHIFT, 4, movetoworkspace, 4
-    bind = $mod SHIFT, 5, movetoworkspace, 5
-    bind = $mod SHIFT, 6, movetoworkspace, 6
-    bind = $mod SHIFT, 7, movetoworkspace, 7
-    bind = $mod SHIFT, 8, movetoworkspace, 8
-    bind = $mod SHIFT, 9, movetoworkspace, 9
-    bind = $mod SHIFT, 0, movetoworkspace, 10
-
-    # Mouse - move/resize windows
-    bindm = $mod, mouse:272, movewindow
-    bindm = $mod, mouse:273, resizewindow
-
-    # Mouse - scroll through workspaces
-    bind = $mod, mouse_down, workspace, e+1
-    bind = $mod, mouse_up,   workspace, e-1
-
-    # ── Resize submap ────────────────────────────────────────────────────────
-    submap = resize
-    binde = , H,      resizeactive, -10 0
-    binde = , L,      resizeactive,  10 0
-    binde = , K,      resizeactive,  0 -10
-    binde = , J,      resizeactive,  0  10
-    binde = , left,   resizeactive, -10 0
-    binde = , right,  resizeactive,  10 0
-    binde = , up,     resizeactive,  0 -10
-    binde = , down,   resizeactive,  0  10
-    bind  = , escape, submap, reset
-    bind  = , Return, submap, reset
-    submap = reset
-
-    # ── Window rules ─────────────────────────────────────────────────────────
-    windowrule = float 1, match:class ^(pavucontrol)$
-    windowrule = float 1, match:class ^(lxappearance)$
-    windowrule = float 1, match:class ^(nm-connection-editor)$
-    # hypr-float-terminal ($mod+S) - float + fixed size; position set by script
-    windowrule = float 1, match:class ^(hypr-float)$
-    windowrule = size 800 550, match:class ^(hypr-float)$
-    # Alacritty manages its own opacity
-    windowrule = opacity 1.0 override, match:class ^(Alacritty)$
-    windowrule = opacity 1.0 override, match:class ^(alacritty)$
-    windowrule = opacity 1.0 override, match:class ^(hypr-float)$
-    windowrule = rounding ${lkRounding}, match:class ^(wofi)$
-    windowrule = no_anim 1,             match:class ^(wofi)$
-    layerrule = no_anim 1, match:namespace ^(wofi)$
-    layerrule = no_anim 1, match:namespace ^(eww-dashboard)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-dashboard)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-bar)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-notifications)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-launcher)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-todo)$
-    layerrule = no_anim 1, match:namespace ^(quickshell-popup)$
-    layerrule = no_anim 1, match:namespace ^(hydrix-glitch-indicator)$
-    layerrule = no_anim 1, match:namespace ^(hydrix-launcher)$
-    ${layerBlur}
-
-    ${lib.optionalString config.hydrix.hyprland.hideBorderOnSingleWindow ''
-      # Hide the border when a workspace has exactly one tiled window.
-      windowrule = border_size 0, match:float 0, match:workspace w[tv1]
-    ''}
-
-    ${config.hydrix.hyprland.extraBinds}
-  '';
+  layerRules =
+    map (ns: {
+      match.namespace = "^(${ns})$";
+      no_anim = true;
+    }) ["wofi" "eww-dashboard" "quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator|hydrix-glitch-console" "hydrix-launcher"]
+    ++ layerBlur;
 
   hyprlock_conf = pkgs.writeText "hyprlock.conf" ''
     source = /home/${username}/.config/hypr/colors-lock.conf
@@ -708,6 +567,152 @@
 in {
   config = lib.mkIf config.hydrix.hyprland.enable {
     programs.hyprland.package = hyprlandPkg;
+
+    # The user layer of ~/.config/hypr/hyprland.lua, after the framework
+    # layer (colours, monitor, keyboard, VM routing) Hydrix puts first.
+    hydrix.hyprland.config = {
+      preamble = ''
+        pcall(require, "monitor-layout")
+        pcall(require, "eww-dashboard")
+      '';
+
+      execOnce = [
+        "systemctl --user set-environment WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
+        "systemctl --user start hyprland-session.target"
+        "sh -c 'wal -Rnq; hypr-apply-colors'"
+        "sh -c 'sleep 2 && hypr-apply-colors'"
+        "${startHypridle}"
+      ];
+
+      settings = {
+        general = {
+          gaps_in = gapsIn;
+          # Top gap comes from the bar's exclusive zone + pill margin, not gaps_out.
+          # Bottom gap: dualbar bottom bar provides it via exclusive zone; monobar needs gaps_out.
+          gaps_out = {
+            top = 0;
+            right = gaps;
+            bottom = gapsOutBottom;
+            left = gaps;
+          };
+          border_size = ui.border;
+          # Written at runtime by hypr-apply-colors from wal (the framework layer's colours).
+          "col.active_border" = render.mkRaw "hydrix_colors.active_border";
+          "col.inactive_border" = render.mkRaw "hydrix_colors.inactive_border";
+          layout = lib.mkDefault "dwindle";
+        };
+
+        decoration = {
+          rounding = ui.cornerRadius;
+          rounding_power = 4;
+          active_opacity = ui.opacity.active;
+          inactive_opacity = ui.opacity.inactive;
+          blur = {
+            enabled = true;
+            passes = 1;
+            size = 3;
+            vibrancy = 0.1696;
+          };
+          shadow = {
+            enabled = shadowOn;
+            range = shadowRange;
+            render_power = 2;
+            color = "rgba(000000${shadowAlpha})";
+          };
+        };
+
+        animations.enabled = true;
+
+        # Keyboard: xkbFile (custom keymap written by home.activation.hyprlandKeymap)
+        # takes precedence when set in machines/<serial>.nix; otherwise layout/variant.
+        input =
+          {
+            follow_mouse = 1;
+            sensitivity = -0.2;
+            natural_scroll = false;
+            touchpad.natural_scroll = false;
+          }
+          // (
+            if kb.xkbFile != null
+            then {kb_file = "~/.config/hypr/keymap.xkb";}
+            else
+              {kb_layout = kb.layout;}
+              // lib.optionalAttrs (kb.variant != "") {kb_variant = kb.variant;}
+              // lib.optionalAttrs (kb.xkbOptions != "") {kb_options = kb.xkbOptions;}
+          );
+
+        cursor.inactive_timeout = 3;
+
+        dwindle = {
+          preserve_split = true;
+          force_split = 2;
+        };
+
+        misc = {
+          disable_hyprland_logo = true;
+          disable_splash_rendering = true;
+          focus_on_activate = true;
+          # A crashed hyprlock leaves the session locked; this lets a new lock
+          # client take over (from a TTY: loginctl lock-sessions).
+          allow_session_lock_restore = true;
+        };
+
+        ecosystem.no_update_news = true;
+      };
+
+      curves.easeOut = [0.25 0.1 0.25 1.0];
+      animations = [
+        {
+          leaf = "windows";
+          speed = 3;
+          curve = "easeOut";
+        }
+        {
+          leaf = "border";
+          speed = 10;
+        }
+        {
+          leaf = "fade";
+          speed = 2;
+          curve = "easeOut";
+        }
+        {
+          leaf = "workspaces";
+          speed = 4;
+          curve = "easeOut";
+        }
+      ];
+
+      inherit binds windowRules layerRules;
+
+      submaps.resize =
+        lib.concatLists (lib.mapAttrsToList (k: d: let
+            step =
+              {
+                left = [(-10) 0];
+                right = [10 0];
+                up = [0 (-10)];
+                down = [0 10];
+              }
+            .${
+                d
+              };
+          in [
+            (resize k (builtins.elemAt step 0) (builtins.elemAt step 1))
+            (resize d (builtins.elemAt step 0) (builtins.elemAt step 1))
+          ])
+          dirs)
+        ++ [
+          {
+            key = "escape";
+            dispatch.submap = "reset";
+          }
+          {
+            key = "Return";
+            dispatch.submap = "reset";
+          }
+        ];
+    };
 
     environment.systemPackages = [lockTimeout monitorLayout pkgs.nwg-displays];
     security.pam.services.hyprlock = {};
@@ -757,20 +762,19 @@ in {
             hydrixHyprReload=1
           fi
         ''}
-        # monitor-layout owns this file after first run; only seed it so the
-        # `source` line in hyprland.conf doesn't fail before that first run.
-        [ -f "$_dir/monitor-layout.conf" ] || echo "# monitor-layout: no saved positions yet" > "$_dir/monitor-layout.conf"
-        [ -f "$_dir/eww-dashboard.conf" ] || : > "$_dir/eww-dashboard.conf"
+        # monitor-layout owns this file after first run; seed it once to avoid failed lookups.
+        [ -f "$_dir/monitor-layout.lua" ] || echo "-- monitor-layout: no saved positions yet" > "$_dir/monitor-layout.lua"
+        [ -f "$_dir/eww-dashboard.lua" ] || : > "$_dir/eww-dashboard.lua"
       '';
 
       home.activation.hyprlandConfig = lib.hm.dag.entryBetween ["reloadHyprland"] ["hyprlandKeymap"] ''
         _dir="$HOME/.config/hypr"
         # Remove stale symlink if HM previously managed this file
-        [ -L "$_dir/hyprland.conf" ] && rm -f "$_dir/hyprland.conf"
+        [ -L "$_dir/hyprland.lua" ] && rm -f "$_dir/hyprland.lua"
         # Skip write when content unchanged: the nix store path is a content hash.
-        _stamp="$_dir/.hyprland-conf-stamp"
-        if [ "$(cat "$_stamp" 2>/dev/null)" != "${hyprlandConf}" ]; then
-          cat ${hyprlandConf} > "$_dir/hyprland.conf"
+        _stamp="$_dir/.hyprland-lua-stamp"
+        if [ "$(cat "$_stamp" 2>/dev/null)" != "${hyprlandConf}" ] || [ ! -e "$_dir/hyprland.lua" ]; then
+          cat ${hyprlandConf} > "$_dir/hyprland.lua"
           echo "${hyprlandConf}" > "$_stamp"
           hydrixHyprReload=1
         fi
@@ -783,10 +787,18 @@ in {
       home.activation.hypridleRestart = lib.hm.dag.entryAfter ["writeBoundary"] ''
         _stamp="$HOME/.config/hypr/.hypridle-stamp"
         if [ "$(cat "$_stamp" 2>/dev/null)" != "${startHypridle}" ]; then
-          for _sig in $(${hyprlandPkg}/bin/hyprctl instances -j 2>/dev/null | ${pkgs.jq}/bin/jq -r '.[].instance' 2>/dev/null); do
+          ${hyprlandPkg}/bin/hyprctl instances -j 2>/dev/null \
+            | ${pkgs.jq}/bin/jq -r '.[] | "\(.instance) \(.pid)"' 2>/dev/null \
+            | while read -r _sig _pid; do
+            _ver=$(readlink "/proc/$_pid/exe" 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
+            [ "$_ver" = "${lib.versions.majorMinor hyprlandPkg.version}" ] || continue
             ${pkgs.procps}/bin/pkill -x hypridle 2>/dev/null || true
-            HYPRLAND_INSTANCE_SIGNATURE="$_sig" ${hyprlandPkg}/bin/hyprctl dispatch exec ${startHypridle} >/dev/null 2>&1 || true
-          done
+            for _ in 1 2 3 4 5; do
+              ${pkgs.procps}/bin/pgrep -x hypridle >/dev/null || break
+              sleep 0.1
+            done
+            HYPRLAND_INSTANCE_SIGNATURE="$_sig" ${hyprlandPkg}/bin/hyprctl dispatch "hl.dsp.exec_cmd('${startHypridle}')" >/dev/null 2>&1 || true
+          done || true
           mkdir -p "$HOME/.config/hypr"
           echo "${startHypridle}" > "$_stamp"
         fi

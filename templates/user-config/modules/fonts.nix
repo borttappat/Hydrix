@@ -29,25 +29,22 @@
     # ─── Font family and size ──────────────────────────────────────────
     # Set here for a shared default across all machines, or override per
     # machine in machines/<serial>.nix with plain assignment.
+    # Note: Firefox reads user.js/userChrome.css only at startup, so restart
+    # open Firefox windows after rebuilding a font change (pywalfox colors still
+    # update live).
     #
     # family = lib.mkDefault "Iosevka";   # Must be a key in packageMap above
     # size   = lib.mkDefault 10;          # Base size at 96 DPI (supports decimals)
 
     # ─── Per-app size multipliers ──────────────────────────────────────
-    # Final size = base × scale_factor × relation
+    # Final size = base × relation (alacritty uses base size or overrides.alacritty).
     # Override individual apps without changing the base size.
     #
     # relations = lib.mkDefault {
-    #   alacritty = 1.0;
     #   wofi      = 1.0;
     #   notifications = 1.0;
     #   firefox   = 1.2;
     #   gtk       = 1.0;
-    # };
-
-    # Per-app multipliers when no external monitor is connected
-    # standaloneRelations = lib.mkDefault {
-    #   alacritty = 1.05;
     # };
 
     # ─── Per-app font family overrides ────────────────────────────────

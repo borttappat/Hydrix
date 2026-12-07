@@ -14,7 +14,6 @@ in {
       size = lib.mkDefault 13;
 
       relations = lib.mkDefault {
-        alacritty = 1.0;
         notifications = 0.75;
         wofi = 1.2;
         firefox = 1.3;

@@ -17,7 +17,6 @@
   options,
   lib,
   pkgs,
-  hyprland ? null,
   ...
 }: let
   cfg = config.hydrix.quickshell.bar;
@@ -28,10 +27,7 @@
   hasWaybarModule = options.hydrix.graphical ? waybar;
   hostPollInterval = toString (config.hydrix.vmMetrics.hostPollInterval or 5);
 
-  hyprlandPkg =
-    if (config.hydrix.hyprland.pinnedInput or false) && hyprland != null
-    then hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
-    else pkgs.hyprland;
+  hyprlandPkg = pkgs.hyprland;
 
   ui = config.hydrix.graphical.ui;
   gl = config.hydrix.glitch;

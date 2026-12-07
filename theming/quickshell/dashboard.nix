@@ -16,7 +16,6 @@
   lib,
   pkgs,
   options,
-  hyprland ? null,
   ...
 }: let
   cfg = config.hydrix.quickshell.dashboard;
@@ -26,11 +25,7 @@
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
-  hyprlandPkg =
-    if (config.hydrix.hyprland.pinnedInput or false) && hyprland != null
-    then hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
-    else pkgs.hyprland;
-  hyprLua = config.hydrix.hyprland.configFormat == "lua";
+  hyprlandPkg = pkgs.hyprland;
 
   ui = config.hydrix.graphical.ui;
   gl = config.hydrix.glitch;
@@ -711,18 +706,14 @@
     cp ${configJson} "$out/config.json"
   '';
 
-  # Writes ~/.config/hypr/eww-dashboard.{lua,conf} (loaded by modules/hyprland.nix)
+  # Writes ~/.config/hypr/eww-dashboard.lua (loaded by modules/hyprland.nix)
   # and applies the WS1 left gaps_out rule so tiled windows keep to the right half.
   syncGaps = pkgs.writeShellApplication {
     name = "quickshell-dashboard-sync-gaps";
     runtimeInputs = [hyprlandPkg pkgs.jq pkgs.coreutils];
     text = ''
       _ws="${lib.optionalString (cfg.workspace != null) (toString cfg.workspace)}"
-      _hyprconf="$HOME/.config/hypr/eww-dashboard.${
-        if hyprLua
-        then "lua"
-        else "conf"
-      }"
+      _hyprconf="$HOME/.config/hypr/eww-dashboard.lua"
       mkdir -p "$(dirname "$_hyprconf")"
       : > "$_hyprconf.tmp"
       if [ -n "$_ws" ]; then
@@ -731,19 +722,9 @@
         read -r gt gr gb _ <<< "$(hyprctl getoption general:gaps_out -j | jq -r '.css // .custom')"
         while read -r mon w; do
           [ -n "$mon" ] || continue
-          ${
-        if hyprLua
-        then ''
           rule="hl.workspace_rule({ workspace = \"r[$_ws-$_ws]m[$mon]\", gaps_out = { top = $gt, right = $gr, bottom = $gb, left = $(( w / 2 + ${toString gapsIn} )) } })"
           echo "$rule" >> "$_hyprconf.tmp"
           hyprctl eval "$rule" > /dev/null
-        ''
-        else ''
-          rule="r[$_ws-$_ws]m[$mon],gapsout:$gt $gr $gb $(( w / 2 + ${toString gapsIn} ))"
-          echo "workspace = $rule" >> "$_hyprconf.tmp"
-          hyprctl keyword workspace "$rule" > /dev/null
-        ''
-      }
         done <<< "$rows"
       fi
       mv "$_hyprconf.tmp" "$_hyprconf"

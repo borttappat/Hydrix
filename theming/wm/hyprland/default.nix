@@ -27,9 +27,7 @@ let
   # Minimal session used when the real config is missing or keeps crashing Hyprland: a
   # terminal, a launcher and window management, nothing that could be the crash cause (no
   # plugins, no VM integration). waypipe-connect refuses VMs here, as hypr-clip-guard is absent.
-  # One model (render.nix), rendered in the language the running Hyprland reads.
   render = import ./render.nix { inherit lib; };
-  lua = config.hydrix.hyprland.configFormat == "lua";
   bind = mods: key: dispatch: { inherit mods key dispatch; };
   fallbackModel = {
     monitors =
@@ -48,7 +46,7 @@ let
       misc = {
         disable_hyprland_logo = true;
         disable_splash_rendering = true;
-        background_color = render.mkRaw { conf = "0xff000000"; lua = "\"rgba(000000ff)\""; };
+        background_color = "rgba(000000ff)";
         disable_watchdog_warning = true;
       };
     };
@@ -84,10 +82,7 @@ let
         ((bind [ "SUPER" ] "mouse:273" { "window.resize" = { }; }) // { mouse = true; })
       ];
   };
-  fallbackConf =
-    if lua
-    then pkgs.writeText "hyprland-fallback.lua" (render.renderLua fallbackModel)
-    else pkgs.writeText "hyprland-fallback.conf" (render.renderConf fallbackModel);
+  fallbackConf = pkgs.writeText "hyprland-fallback.lua" (render.renderLua fallbackModel);
 
   # Supervises Hyprland in place of start-hyprland, whose watchdog restarts a crashed
   # Hyprland in safe mode: upstream's example config (kitty on SUPER+Q) until "Load config"
@@ -98,7 +93,7 @@ let
   hyprlandSupervise = pkgs.writeShellScript "hyprland-supervise" ''
     cfgdir="''${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
     mode=regular
-    [ -e "$cfgdir/hyprland.${if lua then "lua" else "conf"}" ] || mode=fallback
+    [ -e "$cfgdir/hyprland.lua" ] || mode=fallback
     stopping=0
     trap 'stopping=1' TERM HUP INT
     quick=0
@@ -148,17 +143,15 @@ in {
       # Always the XWayland-capable build: it is the one in the binary cache,
       # and turning this off makes NixOS rebuild Hyprland from source. With
       # hydrix.hyprland.xwayland.enable off, XWayland is disabled at runtime
-      # instead (`xwayland { enabled = false }` in hydrix-generated.conf).
+      # instead (`xwayland = { enabled = false }` in hydrix-generated.lua).
       xwayland.enable = lib.mkDefault true;
     };
 
-    # Runtime scripts speak one config language; Hyprland 0.57 and later read only Lua.
+    # Hydrix renders Lua config and IPC, which requires Hyprland 0.57+.
     assertions = [
       {
-        assertion =
-          (config.hydrix.hyprland.configFormat == "lua")
-          == lib.versionAtLeast config.programs.hyprland.package.version "0.57";
-        message = "hydrix.hyprland.configFormat is \"${config.hydrix.hyprland.configFormat}\", but Hyprland is ${config.programs.hyprland.package.version}: \"lua\" needs 0.57 or later, \"conf\" 0.56 or earlier.";
+        assertion = lib.versionAtLeast config.programs.hyprland.package.version "0.57";
+        message = "Hydrix requires Hyprland 0.57 or later (Lua config), got ${config.programs.hyprland.package.version}; enable hydrix.hyprland.fromUnstable if your nixpkgs channel ships an older version.";
       }
     ];
 

@@ -316,8 +316,6 @@ in {
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "hydrix-focus" ''
           MARKER="$HOME/.cache/hydrix/focus-override-active"
-          HB_STATE="$HOME/.config/hypr/vm-borders-enabled"
-          HB_CONF="$HOME/.config/hypr/vm-borders.conf"
           mkdir -p "$(dirname "$MARKER")"
 
           status() {

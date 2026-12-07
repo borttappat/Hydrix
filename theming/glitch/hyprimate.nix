@@ -149,7 +149,7 @@ in {
         hydrix-glitch's overlay (`windows.open`, turned off by this). Opening assembles the
         window from slices that slide in and settle; closing throws them out and switches
         it off like a CRT. Uses `strength`, `spread`, `unit` and `density`; ghosts and blocks
-        take the window's border colours. Needs hydrix.hyprland.configFormat = "lua".
+        take the window's border colours.
       '';
     };
     livePath = lib.mkOption {
@@ -220,7 +220,7 @@ in {
       close = event w.hyprimate.closeMs;
     };
     # Re-apply synced wal colors and live glitch.conf values after every hyprctl reload.
-    hydrix.hyprland.config.raw.lua = ''
+    hydrix.hyprland.config.raw = ''
       package.loaded["hyprimate-runtime"] = nil
       pcall(require, "hyprimate-runtime")
     '';

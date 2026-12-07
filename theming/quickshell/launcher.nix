@@ -20,7 +20,6 @@
   config,
   lib,
   pkgs,
-  hyprland ? null,
   ...
 }: let
   cfg = config.hydrix.quickshell.launcher;
@@ -28,11 +27,7 @@
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
-  hyprlandPkg =
-    if (config.hydrix.hyprland.pinnedInput or false) && hyprland != null
-    then hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
-    else pkgs.hyprland;
-  hyprLua = config.hydrix.hyprland.configFormat == "lua";
+  hyprlandPkg = pkgs.hyprland;
 
   gfx = config.hydrix.graphical;
   ui = gfx.ui;
@@ -274,11 +269,7 @@
       fi
       choice=$(hydrix-qs-launcher "$mode" "''${args[@]}") || exit 1
       if [ "$do_exec" = 1 ] && [ "$mode" != dmenu ]; then
-        ${
-        if hyprLua
-        then ''hyprctl dispatch "hl.dsp.exec_cmd([==[$choice]==])" >/dev/null''
-        else ''hyprctl dispatch exec "$choice" >/dev/null''
-      }
+        hyprctl dispatch "hl.dsp.exec_cmd([==[$choice]==])" >/dev/null
       else
         printf '%s\n' "$choice"
       fi

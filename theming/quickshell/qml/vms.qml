@@ -14,7 +14,6 @@ ShellRoot {
         id: themeObj
     }
 
-    readonly property bool hyprLua: (Quickshell.env("HYDRIX_QS_HYPR_LUA") || "1") === "1"
     readonly property string vmActionBin: Quickshell.env("HYDRIX_QS_VM_ACTION") || "hydrix-qs-vm-action"
 
     property var vms: []
@@ -183,9 +182,7 @@ ShellRoot {
         if (!v) return;
         if (actionId === "focus") {
             if (v.running && v.ws !== null) {
-                pendingLaunch = hyprLua
-                    ? ("hyprctl dispatch \"hl.dsp.focus({ workspace = " + v.ws + " })\"")
-                    : ("hyprctl dispatch workspace " + v.ws);
+                pendingLaunch = "hyprctl dispatch \"hl.dsp.focus({ workspace = " + v.ws + " })\"";
                 popup.requestClose();
             } else {
                 runNotifyAction("start", "", "starting");
