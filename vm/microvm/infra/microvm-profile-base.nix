@@ -318,15 +318,21 @@ in {
       # Don't override - let it match the initrd modules
     };
 
-    # ===== Disable auto-optimise-store for microVMs =====
-    # Incompatible with writableStoreOverlay (required for Home Manager activation)
-    nix.settings.auto-optimise-store = lib.mkForce false;
-
-    # ===== Disable automatic GC for microVMs =====
-    # /nix/store here is the host's store mounted read-only via virtiofs, with a thin
-    # writable overlay on top. GC in the VM can't free anything in the read-only lower
-    # layer; it just walks the whole store over virtiofs and churns the overlay every
-    # week. Host manages GC for its own store.
+    # ===== Nix store settings for microVMs =====
+    # - auto-optimise-store is incompatible with writableStoreOverlay.
+    # - nix.gc.automatic stays off so a weekly timer doesn't walk the read-only
+    #   virtiofs lower layer; instead min-free/max-free trigger GC on demand when
+    #   nix-overlay.qcow2 fills up, and a 256 MiB gc-reserved-space file ensures
+    #   SQLite (/nix/var/nix/db) always has room to commit `nix-store --gc` even
+    #   if a large build fills the overlay to 100%.
+    nix.settings = let
+      overlayBytes = config.hydrix.microvm.persistence.storeOverlaySize * 1024 * 1024;
+    in {
+      auto-optimise-store = lib.mkForce false;
+      min-free = lib.mkDefault (lib.min (2 * 1024 * 1024 * 1024) (overlayBytes / 5));
+      max-free = lib.mkDefault (lib.min (6 * 1024 * 1024 * 1024) (overlayBytes / 2));
+      gc-reserved-space = lib.mkDefault (256 * 1024 * 1024);
+    };
     nix.gc.automatic = lib.mkForce false;
 
     # ===== System switching =====
