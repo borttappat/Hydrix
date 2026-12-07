@@ -6,6 +6,7 @@
     name = "shard";
     runtimeInputs = with pkgs; [
       age
+      gawk
       jq
       nix-output-monitor
       socat
@@ -203,15 +204,26 @@
       # shellcheck disable=SC2034
       readonly GITSYNC_STATUS_PORT
 
-      # Colors
-      readonly RED=$'\e[31m'
-      readonly GREEN=$'\e[32m'
-      readonly YELLOW=$'\e[33m'
-      readonly CYAN=$'\e[36m'
-      readonly MAGENTA=$'\e[35m'
-      readonly BOLD=$'\e[1m'
-      readonly DIM=$'\e[2m'
-      readonly NC=$'\e[0m'
+      # Colors (disabled when piped or NO_COLOR is set, matching rebuild/nh)
+      if [[ -t 1 && -z "''${NO_COLOR:-}" ]]; then
+          readonly COLOR=1
+          readonly RED=$'\e[31m'
+          readonly GREEN=$'\e[32m'
+          readonly YELLOW=$'\e[33m'
+          readonly CYAN=$'\e[36m'
+          readonly MAGENTA=$'\e[35m'
+          readonly BOLD=$'\e[1m'
+          readonly DIM=$'\e[2m'
+          readonly NC=$'\e[0m'
+      else
+          readonly COLOR=0
+          readonly RED="" GREEN="" YELLOW="" CYAN="" MAGENTA="" BOLD="" DIM="" NC=""
+      fi
+
+      # nh/rebuild-style activation formatter (shared with scripts/rebuild)
+      filter_activation() {
+          awk -v color="$COLOR" -f ${./lib/activation-filter.awk}
+      }
 
       # Timing helpers (LC_ALL=C for consistent decimal handling)
       timer_start() { date +%s; }
@@ -225,7 +237,7 @@
       log() { echo -e "''${CYAN}::''${NC} $*"; }
       log_success() { echo -e "''${GREEN}::''${NC} $*"; }
       log_warn() { echo -e "''${YELLOW}::''${NC} $*"; }
-      log_error() { echo -e "''${RED}::''${NC} $*" >&2; }
+      log_error() { echo -e "''${RED}!!''${NC} $*" >&2; }
       log_time() { echo -e "''${MAGENTA}::''${NC} ''${DIM}$*''${NC}"; }
 
       # Detect current specialisation (lockdown, administrative, fallback)
@@ -1126,6 +1138,10 @@
       # its tier store). The space comes back at the next collection.
       gen_drop() {
           local vm_name="$1" n="$2" tier
+          if [[ "$(gen_protected "$vm_name")" == "$n" ]]; then
+              log_warn "Generation ''${n} of ''${vm_name} is protected, kept (shard -g unprotect)"
+              return 0
+          fi
           tier=$(vm_store_tier "$vm_name")
           sudo rm -f "/nix/var/nix/gcroots/microvm/gen-''${vm_name}-''${n}"
           if [[ -n "$tier" ]]; then
@@ -1140,7 +1156,7 @@
           local vm_name="$1" d current others drop=() a
           [[ "$KEEP_GENERATIONS" -gt 0 ]] || return 0
           d=$(gen_dir "$vm_name")
-          current=" $(gen_current "$vm_name" | tr '\n' ' ') $(gen_running "$vm_name") "
+          current=" $(gen_current "$vm_name" | tr '\n' ' ') $(gen_running "$vm_name") $(gen_protected "$vm_name") "
           others=$(for a in $(gen_numbers "$vm_name"); do [[ "$current" == *" $a "* ]] || echo "$a"; done)
           # current takes one of the kept places
           local keep_others=$(( KEEP_GENERATIONS - 1 ))
@@ -1183,6 +1199,77 @@
               [[ "$(gen_runner "$vm_name" "$n")" == "$cur" \
                  && "$(cat "$(gen_dir "$vm_name")/$n/system" 2>/dev/null || true)" == "$sys" ]] && echo "$n"
           done
+          return 0
+      }
+
+      # Infra VMs (headless, builders) keep their last good generation, the newest one that
+      # booted and answered (vm-switch STATUS), immutable: chattr +i on its record and on a
+      # directory holding its GC root in the host store and, for a tier VM, in its tier
+      # store (chattr does not apply to symlinks). Neither shard nor rm -rf removes it until
+      # shard -g unprotect <vm>. The number is kept in generations/protected.
+      gen_protected() { cat "$(gen_dir "$1")/protected" 2>/dev/null || true; }
+
+      gen_protect_dirs() {
+          local vm_name="$1" tier
+          echo "/nix/var/nix/gcroots/microvm/protected-''${vm_name}"
+          tier=$(vm_store_tier "$vm_name")
+          [[ -z "$tier" ]] || echo "''${TIER_STORES}/''${tier}/nix/var/nix/gcroots/hydrix/protected-''${vm_name}"
+      }
+
+      gen_unprotect() {
+          local vm_name="$1" n pd
+          n=$(gen_protected "$vm_name")
+          [[ -n "$n" ]] || return 0
+          sudo chattr -i "$(gen_dir "$vm_name")/$n" 2>/dev/null || true
+          # Every tier store, not only the registry's: a VM gone from the flake has no tier
+          for pd in "/nix/var/nix/gcroots/microvm/protected-''${vm_name}" \
+                    "''${TIER_STORES}"/*/nix/var/nix/gcroots/hydrix/"protected-''${vm_name}"; do
+              [[ -d "$pd" ]] || continue
+              sudo chattr -i "$pd" 2>/dev/null || true
+              sudo rm -rf -- "$pd"
+          done
+          sudo rm -f "$(gen_dir "$vm_name")/protected"
+      }
+
+      gen_protect() {
+          local vm_name="$1" n="$2" d host system pd tier
+          d=$(gen_dir "$vm_name")
+          [[ -d "$d/$n" ]] || return 0
+          [[ "$(gen_protected "$vm_name")" == "$n" ]] && return 0
+          gen_unprotect "$vm_name"
+          host=$(readlink -f "$d/$n/host" 2>/dev/null || true)
+          system=$(cat "$d/$n/system" 2>/dev/null || true)
+          tier=$(vm_store_tier "$vm_name")
+          while IFS= read -r pd; do
+              sudo install -d -m 755 "$pd"
+              if [[ "$pd" == /nix/var/* ]]; then
+                  [[ -n "$host" ]] && sudo ln -sfn "$host" "$pd/host"
+              else
+                  [[ -n "$system" ]] && sudo ln -sfn "$system" "$pd/system"
+              fi
+          done < <(gen_protect_dirs "$vm_name")
+          printf '%s\n' "$n" | sudo install -m 644 /dev/stdin "$d/protected"
+          local dirs=()
+          mapfile -t dirs < <(gen_protect_dirs "$vm_name")
+          if sudo chattr +i "$d/$n" "''${dirs[@]}" 2>/dev/null; then
+              log "Generation ''${BOLD}''${n}''${NC} booted fine: protected (shard -g unprotect $(vm_short_name "$vm_name"))"
+          else
+              log_warn "Could not set the immutable flag on generation ''${n} (filesystem without chattr?); shard still keeps it"
+          fi
+      }
+
+      # After an infra VM started: protect the generation it runs once it answers.
+      gen_mark_good() {
+          local vm_name="$1" n _
+          is_headless "$vm_name" || is_builder "$vm_name" || return 0
+          gen_adopt "$vm_name"
+          for _ in $(seq 1 30); do
+              [[ -n "$(vm_live_system "$vm_name")" ]] && break
+              sleep 1
+          done
+          [[ -n "$(vm_live_system "$vm_name")" ]] || return 0
+          n=$(gen_running "$vm_name")
+          [[ -n "$n" ]] && gen_protect "$vm_name" "$n"
           return 0
       }
 
@@ -1255,7 +1342,7 @@
       }
 
       gen_list_one() {
-          local vm_name="$1" d nums n run sys running marks tier current
+          local vm_name="$1" d nums n run sys running protected marks tier current
           gen_adopt "$vm_name"
           d=$(gen_dir "$vm_name")
           nums=$(gen_numbers "$vm_name")
@@ -1267,12 +1354,14 @@
           tier=$(vm_store_tier "$vm_name")
           current=" $(gen_current "$vm_name" | tr '\n' ' ')"
           running=$(gen_running "$vm_name")
+          protected=$(gen_protected "$vm_name")
           for n in $nums; do
               run=$(gen_runner "$vm_name" "$n")
               sys=$(cat "$d/$n/system" 2>/dev/null || true)
               marks=""
               [[ "$current" == *" $n "* ]] && marks+=" ''${GREEN}default''${NC}"
               [[ "$n" == "$running" ]] && marks+=" ''${CYAN}running''${NC}"
+              [[ "$n" == "$protected" ]] && marks+=" ''${YELLOW}protected''${NC}"
               [[ -e "$run" ]] || marks+=" ''${RED}runner collected''${NC}"
               if [[ -n "$sys" && -n "$tier" && ! -d "''${TIER_STORES}/''${tier}''${sys}" ]]; then
                   marks+=" ''${RED}system collected''${NC}"
@@ -1480,8 +1569,8 @@
           gen_adopt "$vm_name"
           local nums current d
           nums=$(gen_numbers "$vm_name")
-          # The default (newest) and the one running stay
-          current=" $(gen_current "$vm_name" | tr '\n' ' ') $(gen_running "$vm_name") "
+          # The default (newest), the one running and the protected one stay
+          current=" $(gen_current "$vm_name" | tr '\n' ' ') $(gen_running "$vm_name") $(gen_protected "$vm_name") "
           d=$(gen_dir "$vm_name")
           if [[ $all -eq 0 && -z "$keep" && ''${#want[@]} -eq 0 ]]; then
               log_error "Usage: shard -g purge <vm> <N...|old> [--keep K] [--no-gc] [-f]"
@@ -1499,7 +1588,7 @@
           for a in "''${want[@]}"; do
               [[ -d "$d/$a" ]] || { log_error "No generation $a for ''${vm_name}"; return 1; }
               if [[ "$current" == *" $a "* ]]; then
-                  log_error "Generation $a is the default or running one"
+                  log_error "Generation $a is the default, running or protected one"
                   return 1
               fi
               candidates+=("$a")
@@ -1547,8 +1636,8 @@
                   [[ -n "$(gen_numbers "$v")" ]] && log_warn "$(vm_short_name "$v"): current is no recorded generation, its generations stay"
                   continue
               fi
-              # The one running stays too
-              cur="$cur$(gen_running "$v") "
+              # The one running and the protected one stay too
+              cur="$cur$(gen_running "$v") $(gen_protected "$v") "
               old=$(for a in $(gen_numbers "$v"); do [[ "$cur" == *" $a "* ]] || echo "$a"; done | tr '\n' ' ')
               old="''${old% }"
               if [[ -n "$old" ]]; then
@@ -1560,7 +1649,7 @@
           done
 
           if [[ $total -gt 0 ]]; then
-              echo -e "''${BOLD}Generations to drop''${NC} (all but the default and the running one):"
+              echo -e "''${BOLD}Generations to drop''${NC} (all but the default, running and protected one):"
               for a in "''${plan[@]}"; do
                   echo "  $(vm_short_name "''${a%%|*}"): ''${a#*|}"
               done
@@ -1634,6 +1723,15 @@
                   [[ -n "''${2:-}" ]] || { log_error "Usage: shard -g purge <vm> <N...|old> [--keep K] [--no-gc] [-f]"; return 1; }
                   gen_purge "$(resolve_vm_name "$2")" "''${@:3}"
                   ;;
+              unprotect)
+                  [[ -n "''${2:-}" ]] || { log_error "Usage: shard -g unprotect <vm>"; return 1; }
+                  local uvm un
+                  uvm=$(resolve_vm_name "$2")
+                  un=$(gen_protected "$uvm")
+                  [[ -n "$un" ]] || { log "''${uvm} has no protected generation"; return 0; }
+                  gen_unprotect "$uvm"
+                  log_success "Generation ''${un} of ''${uvm} is no longer protected (its next good boot protects one again)"
+                  ;;
               *)
                   echo -e "''${BOLD}shard -g''${NC} | ''${BOLD}shard generations''${NC} - A VM's builds"
                   echo ""
@@ -1649,6 +1747,7 @@
                   echo "  gc [vm ...] [-f]                Drop every generation but the current one (named"
                   echo "                                  VMs, or all), leftover roots in both stores, stale"
                   echo "                                  views; then collect the host and tier stores"
+                  echo "  unprotect <vm>                  Release an infra VM's protected generation"
                   echo ""
                   echo "default: what every start boots (the newest build). running: what runs now."
                   echo "Every shard -b that moves current records a generation in"
@@ -1656,6 +1755,8 @@
                   echo "store and, for a tier VM, in its tier store, so a switch back needs no rebuild."
                   echo "Each VM keeps the newest ''${KEEP_GENERATIONS} (hydrix.microvmHost.keepGenerations,"
                   echo "0: all); a build drops older ones, and their space frees at the next gc."
+                  echo "protected: an infra VM's newest generation that booted and answered, immutable"
+                  echo "(chattr +i, its roots too); every command above keeps it, and rm -rf fails on it."
                   ;;
           esac
       }
@@ -1772,6 +1873,7 @@
                   echo -e "  ''${DIM}Build:''${NC} shard builder build <flake>"
                   echo -e "  ''${DIM}Status:''${NC} shard builder status"
                   echo -e "  ''${DIM}Shell:''${NC} shard console ''${vm_name}"
+                  gen_mark_good "$vm_name"
               else
                   # Router - just report started
                   local total_time
@@ -1779,6 +1881,7 @@
                   log_success "Started in ''${BOLD}''${total_time}s''${NC}"
                   echo ""
                   echo -e "  ''${DIM}Console:''${NC} shard console ''${vm_name}"
+                  gen_mark_good "$vm_name"
               fi
               return 0
           fi
@@ -1908,7 +2011,7 @@
           [[ -n "$addrs" ]] || return 0
           log "Closing ''${key} windows..."
           while IFS= read -r addr; do
-              hyprctl dispatch closewindow "address:$addr" >/dev/null 2>&1 || true
+              hyprctl dispatch "hl.dsp.window.close({ window = 'address:$addr' })" >/dev/null 2>&1 || true
           done <<< "$addrs"
           for i in $(seq 1 20); do
               [[ -z "$(vm_windows "$key")" ]] && return 0
@@ -2066,6 +2169,7 @@
               log_success "Restarted in ''${BOLD}''${total_time}s''${NC}"
               echo ""
               echo -e "  ''${DIM}Console:''${NC} shard console ''${vm_name}"
+              gen_mark_good "$vm_name"
               return 0
           fi
 
@@ -2774,6 +2878,10 @@
                   log "Stopping ''${name} first..."
                   cmd_stop "$name"
               fi
+              if [[ -n "$(gen_protected "$name")" ]]; then
+                  log_warn "''${name} has a protected generation, kept: shard -g unprotect ''${name}, then shard gc again"
+                  continue
+              fi
               sudo rm -rf -- "/var/lib/microvms/''${name}"
               log_success "Removed ''${name}"
           done
@@ -3045,19 +3153,27 @@
               local suffix=""
               [[ "$explicit_path" == 0 ]] && suffix=" (no restart required)"
 
-              # Check if it's a partial success (some units failed)
+              # Format switch-to-configuration unit changes like nh / rebuild
               if [[ "$first_line" == *"some units failed"* ]]; then
                   log_warn "$first_line"
                   if [[ -n "$details" && "$details" != "$first_line" ]]; then
-                      echo -e "''${DIM}''${details}''${NC}"
+                      printf '%s\n' "$details" | filter_activation
                   fi
                   log_time "Switched in ''${BOLD}''${switch_time}s''${NC} (with warnings)"
               else
+                  if [[ -n "$details" && "$details" != "$first_line" ]]; then
+                      printf '%s\n' "$details" | filter_activation
+                  fi
                   log_success "$first_line"
                   log_time "Switched in ''${BOLD}''${switch_time}s''${NC}''${suffix}"
               fi
           else
-              log_error "$result"
+              local first_line="''${result%%$'\n'*}"
+              local details="''${result#*$'\n'}"
+              log_error "$first_line"
+              if [[ -n "$details" && "$details" != "$first_line" ]]; then
+                  printf '%s\n' "$details" | filter_activation >&2
+              fi
               return 1
           fi
       }
@@ -3663,7 +3779,9 @@
           fi
 
           log "Running: ''${DIM}''${switch_cmd}''${NC}"
-          if eval "$switch_cmd"; then
+          local switch_rc=0
+          eval "$switch_cmd" 2>&1 | filter_activation || switch_rc=$?
+          if [[ $switch_rc -eq 0 ]]; then
               # Re-attach TAPs to bridges (activation may have recreated bridges)
               restore_network
               local total_time
@@ -5314,8 +5432,8 @@
     complete -c shard -n __shard_use_subcommand -a encrypt-setup -d 'Set up LUKS-encrypted home volume'
     complete -c shard -n __shard_use_subcommand -a help -d 'Show usage'
     complete -c shard -n __shard_use_subcommand -a generations -d "A VM's builds: list, switch, purge"
-    complete -c shard -n "__shard_gen_at 2" -f -a "list switch purge gc help"
-    complete -c shard -n "__shard_gen_at 3 list switch purge" -f -a "(__shard_vm_names)"
+    complete -c shard -n "__shard_gen_at 2" -f -a "list switch purge gc unprotect help"
+    complete -c shard -n "__shard_gen_at 3 list switch purge unprotect" -f -a "(__shard_vm_names)"
     complete -c shard -n "__shard_gen_at 4 switch purge" -f -a "(__shard_gen_numbers)"
 
     # VM-name completion: dynamic, read live from the registry every time (no

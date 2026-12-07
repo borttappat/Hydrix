@@ -63,6 +63,7 @@
               case "$exit_code" in
                 0)
                   echo "OK: switched to $path"
+                  [[ -n "$output" ]] && echo "$output"
                   ;;
                 4)
                   echo "OK: switched to $path (some units failed, exit 4)"
