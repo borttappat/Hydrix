@@ -108,7 +108,7 @@
       fi
       printf '%s' "$all" > "${routerAllCache}.tmp" && mv "${routerAllCache}.tmp" "${routerAllCache}"
       pending=$(wifi-sync count "$all" 2>/dev/null || echo 0)
-      echo "$all" | jq --argjson p "$pending" '.wifi + {"pending": $p}'
+      echo "$all" | jq --argjson p "$pending" '.wifi + {"pending": $p, "corp": (.corp // null)}'
     '';
   };
 

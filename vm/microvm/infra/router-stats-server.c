@@ -27,11 +27,15 @@
  *                      since the previous NET/ALL (zeros on the first request)
  *   WG              -> [{"iface","endpoint","handshake","rx","tx","server","location"}]
  *                      (handshake = seconds since, -1 never), queried on request
- *   ALL             -> {"wifi":<wifi>,"net":<net>,"wg":<wg>,"vpn":<vpn>}
+ *   ALL             -> {"wifi":<wifi>,"net":<net>,"wg":<wg>,"vpn":<vpn>,"corp":<corp>}
  *   VPN             -> {"<network>":"<wg-iface|direct|blocked>",...} from
  *                      vpn-assign's state dir
  *   VPNSET\n<on|off> <network> -> vpn-assign on|off <network>, then
  *                      {"ok":bool,"vpn":<vpn>}
+ *   CORP            -> {"up":bool,"mode":"split|exit-node","iface":"...","networks":[...]}
+ *                      or null when not on a corp router
+ *   CORPSET\n<on|off> <network> -> corp-assign <network> on|off, then
+ *                      {"ok":bool,"corp":<corp>}
  *   ADD\n<ssid>\n<psk>    -> nmcli device wifi connect / connection add
  *   REMOVE\n<ssid>        -> nmcli con delete
  *   WEATHER\n<lats> <lons> -> contents of /run/router-weather/weather.json; records the
@@ -74,6 +78,7 @@ struct sockaddr_vm {
 #define WX_CACHE   "/run/router-weather/weather.json"
 #define WX_REQUEST "/run/hydrix-router/weather-request"
 #define VPN_STATE  "/var/lib/hydrix-vpn"
+#define CORP_STATE "/var/lib/hydrix-corp-vpn"
 
 #define WIFI_DEFAULT "{\"current\":\"\",\"connections\":[]}"
 #define NET_DEFAULT  "{\"wan\":{\"iface\":\"\",\"rx\":0,\"tx\":0},\"vms\":[]}"
@@ -637,6 +642,88 @@ static void handle_vpnset(const char *arg, char *out, size_t outsz) {
     snprintf(out, outsz, "{\"ok\":%s,\"vpn\":%s}", rc == 0 ? "true" : "false", vpn);
 }
 
+/* Reads split/exit-node corp VPN state from /var/lib/hydrix-corp-vpn.
+ * Returns "null" when not running on a corp router (directory absent). */
+static void read_corp(char *buf, size_t bufsz) {
+    DIR *root = opendir(CORP_STATE);
+    if (!root) {
+        snprintf(buf, bufsz, "null");
+        return;
+    }
+    closedir(root);
+
+    char iface[32], mode[32];
+    read_cache(CORP_STATE "/iface", "tailscale0", iface, sizeof(iface));
+    iface[strcspn(iface, " \t\r\n")] = 0;
+    for (char *c = iface; *c; c++)
+        if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') { *c = 0; break; }
+    if (!iface[0]) snprintf(iface, sizeof(iface), "tailscale0");
+
+    read_cache(CORP_STATE "/mode", "split", mode, sizeof(mode));
+    mode[strcspn(mode, " \t\r\n")] = 0;
+    if (strcmp(mode, "split") != 0 && strcmp(mode, "exit-node") != 0)
+        snprintf(mode, sizeof(mode), "split");
+
+    char oper_path[128], oper[32];
+    snprintf(oper_path, sizeof(oper_path), "/sys/class/net/%s/operstate", iface);
+    read_cache(oper_path, "", oper, sizeof(oper));
+    int up = (!strcmp(oper, "up") || !strcmp(oper, "unknown")) ? 1 : 0;
+
+    size_t off = (size_t)snprintf(buf, bufsz,
+        "{\"up\":%s,\"mode\":\"%s\",\"iface\":\"%s\",\"networks\":[",
+        up ? "true" : "false", mode, iface);
+
+    char nets[64][33];
+    int nnets = 0;
+    DIR *d = opendir(CORP_STATE "/nets");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && nnets < 64) {
+            if (!valid_network(e->d_name)) continue;
+            snprintf(nets[nnets++], sizeof(nets[0]), "%.32s", e->d_name);
+        }
+        closedir(d);
+    }
+    if (nnets > 1) {
+        for (int i = 0; i < nnets - 1; i++) {
+            for (int j = i + 1; j < nnets; j++) {
+                if (strcmp(nets[i], nets[j]) > 0) {
+                    char tmp[33];
+                    memcpy(tmp, nets[i], sizeof(tmp));
+                    memcpy(nets[i], nets[j], sizeof(tmp));
+                    memcpy(nets[j], tmp, sizeof(tmp));
+                }
+            }
+        }
+    }
+    for (int i = 0; i < nnets; i++) {
+        int w = snprintf(buf + off, bufsz - off, "%s\"%s\"", i ? "," : "", nets[i]);
+        if (w < 0 || (size_t)w >= bufsz - off) break;
+        off += (size_t)w;
+    }
+    if (off + 3 <= bufsz) {
+        memcpy(buf + off, "]}", 3);
+    } else {
+        snprintf(buf, bufsz, "null");
+    }
+}
+
+/* "<on|off> <network>": toggles split-routed corp VPN for a network via corp-assign. */
+static void handle_corpset(const char *arg, char *out, size_t outsz) {
+    char action[8] = "", net[64] = "";
+    if (sscanf(arg, "%7s %63s", action, net) != 2
+        || (strcmp(action, "on") && strcmp(action, "off"))
+        || !valid_network(net)) {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: CORPSET\\non|off <network>\"}");
+        return;
+    }
+    char *argv[] = {"corp-assign", net, action, NULL};
+    int rc = run_cmd(argv);
+    char corp[4096];
+    read_corp(corp, sizeof(corp));
+    snprintf(out, outsz, "{\"ok\":%s,\"corp\":%s}", rc == 0 ? "true" : "false", corp);
+}
+
 static void handle_remove(const char *ssid, char *out, size_t outsz) {
     if (strlen(ssid) == 0) {
         snprintf(out, outsz, "{\"ok\":false,\"error\":\"missing ssid\"}");
@@ -679,7 +766,7 @@ static int read_request(int cfd, char lines[3][256]) {
                         up[k] = (char)toupper((unsigned char)lines[0][k]);
                     up[k] = 0;
                     if (!strcmp(up, "ADD") || !strcmp(up, "REMOVE")) need = 3;
-                    else if (!strcmp(up, "WEATHER") || !strcmp(up, "VPNSET")) need = 2;
+                    else if (!strcmp(up, "WEATHER") || !strcmp(up, "VPNSET") || !strcmp(up, "CORPSET")) need = 2;
                 }
                 if (nlines >= need) goto done;
             } else if (buflen < 255) {
@@ -727,13 +814,14 @@ static void handle_conn(int cfd) {
         wg_status(out, sizeof(out));
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "ALL")) {
-        char wifi[BUF_MAX / 4], net[BUF_MAX / 4], wg[BUF_MAX / 4], vpn[4096];
+        char wifi[BUF_MAX / 4], net[BUF_MAX / 4], wg[BUF_MAX / 4], vpn[4096], corp[4096];
         read_cache(WIFI_CACHE, WIFI_DEFAULT, wifi, sizeof(wifi));
         net_stats(net, sizeof(net));
         wg_status(wg, sizeof(wg));
         read_assignments(vpn, sizeof(vpn));
-        int n = snprintf(out, sizeof(out), "{\"wifi\":%s,\"net\":%s,\"wg\":%s,\"vpn\":%s}",
-                         wifi, net, wg, vpn);
+        read_corp(corp, sizeof(corp));
+        int n = snprintf(out, sizeof(out), "{\"wifi\":%s,\"net\":%s,\"wg\":%s,\"vpn\":%s,\"corp\":%s}",
+                         wifi, net, wg, vpn, corp);
         if (n > 0) send_all(cfd, out, (size_t)n);
     } else if (!strcmp(lines[0], "ADD")) {
         handle_add(lines[1], lines[2], out, sizeof(out));
@@ -746,6 +834,12 @@ static void handle_conn(int cfd) {
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "VPNSET")) {
         handle_vpnset(lines[1], out, sizeof(out));
+        send_all(cfd, out, strlen(out));
+    } else if (!strcmp(lines[0], "CORP")) {
+        read_corp(out, sizeof(out));
+        send_all(cfd, out, strlen(out));
+    } else if (!strcmp(lines[0], "CORPSET")) {
+        handle_corpset(lines[1], out, sizeof(out));
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "WEATHER")) {
         handle_weather(lines[1], out, sizeof(out));

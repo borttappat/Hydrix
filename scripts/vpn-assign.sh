@@ -168,6 +168,10 @@ update_routing() {
 
     set_dns "$network" "$target"
     echo "$target" > "$STATE_DIR/${network}.assignment"
+    # Keep split-routed corp VPN DNS (direct vs Mullvad upstream) in sync if present.
+    if command -v corp-assign >/dev/null 2>&1; then
+        corp-assign sync-dns "$network" >/dev/null 2>&1 || true
+    fi
 }
 
 connect_vpn() {

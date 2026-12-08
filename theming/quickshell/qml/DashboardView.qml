@@ -278,11 +278,56 @@ Item {
                 visible: (store.routerStats.current !== "") || (store.vmStatus.running && store.vmStatus.running.length > 0) || (store.gcStatus.count > 0)
 
                 Text {
-                    visible: store.wgNodes.length === 0
+                    visible: store.wgNodes.length === 0 && !store.routerStats.corp
                     text: "none active"
                     font.family: theme.fontFamily
                     font.pointSize: theme.fontSize
                     color: theme.color8
+                }
+
+                Item {
+                    visible: !!store.routerStats.corp
+                    width: parent.width
+                    implicitHeight: visible ? (corpRow.implicitHeight + 4) : 0
+
+                    RowLayout {
+                        id: corpRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 4
+                        spacing: 6
+
+                        Text {
+                            text: (store.routerStats.corp && store.routerStats.corp.up) ? "●" : "○"
+                            font.family: theme.fontFamily
+                            font.pointSize: theme.fontSize
+                            color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.color2 : theme.color1
+                            Layout.minimumWidth: 14
+                        }
+                        Text {
+                            text: "corp"
+                            font.family: theme.fontFamily
+                            font.pointSize: theme.fontSize
+                            font.bold: true
+                            color: theme.foreground
+                        }
+                        Text {
+                            text: {
+                                const c = store.routerStats.corp;
+                                if (!c) return "";
+                                if (!c.up) return (c.iface || "tailscale0") + " down";
+                                if (c.mode === "exit-node") return "exit node";
+                                return (c.networks && c.networks.length > 0) ? c.networks.join(", ") : "no nets";
+                            }
+                            font.family: theme.fontFamily
+                            font.pointSize: theme.fontSize
+                            color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.color6 : theme.color1
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
 
                 Repeater {

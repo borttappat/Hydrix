@@ -179,6 +179,11 @@ in {
             default = [];
             description = "Extra nftables rules appended to the forward chain.";
           };
+          extraInputRules = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [];
+            description = "Extra nftables rules inserted in the input chain after VM DNS/ICMP rules.";
+          };
 
           allowedAccessTo = lib.mkOption {
             type = lib.types.listOf (lib.types.submodule {

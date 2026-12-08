@@ -227,6 +227,7 @@
         ip saddr ${vmNetworks} udp dport 53 accept
         ip saddr ${vmNetworks} tcp dport 53 accept
         ip saddr ${vmNetworks} ip protocol icmp limit rate 10/second accept
+        ${lib.concatStringsSep "\n        " cfg.router.microvm.firewall.extraInputRules}
         ip saddr ${vmNetworks} counter log prefix "ROUTER-BLOCKED: " drop
 
         # WAN side: only DHCP replies for the router's own lease; replies to
