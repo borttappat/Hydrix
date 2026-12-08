@@ -69,12 +69,12 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 - **Builder VM** - builds host and VM closures from inside a locked-down nix environment with internet via router VM; also updates flake inputs from lockdown (`shard builder update`, `rebuild -u`), so administrative mode is never needed for updates
 - **Store tiers** - profile VMs and task slots run from the profile store (built by `builder-profile`), the infra VMs (router, files, gitsync, hostsync, usb-sandbox, vault) from the infra store (built by `builder-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier builders only their own, and the host keeps only what it runs itself. The host builder and the fallback router `router-stable` stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
-- **VM generations** - every build is a generation; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest
-- **Per-VM store cache** - what a persistent VM fetches with `nix shell`/`run`/`develop` stays cached until `shard -p`; ephemeral VMs start from an empty store layer
+- **VM generations** - every build is a generation; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest. Infra VM generations (including `router-stable`) that boot and pass `vm-switch` are automatically protected (`chattr +i`)
+- **Per-VM store cache** - what a persistent VM fetches with `nix shell`/`run`/`develop` stays cached until `shard -p`; ephemeral VMs start from an empty store layer; profile VMs reserve GC space and auto-free thresholds on their store overlay so `nix-store --gc` stays self-service inside the VM
 - **Gitsync VM and declarative repos** - every repo is declared once (`hydrix.repos`); the host holds every clone and makes every commit with no GitHub credential, and the gitsync VM, the only holder of the GitHub key, clones, pushes and pulls them (`shard git push <repo>`), also from lockdown
 - **Repo views for VMs** - `hydrix.microvmHost.byName.<vm>.repos = { <repo> = "rw" | "ro"; }` shares a host working tree into a VM, with `.git`, `.claude` and `secrets` (or the whole repo) read-only, enforced on the host side so nothing in the VM can commit, plant hooks or touch keys. This is how a dedicated VM can edit the config repos while the host reviews, builds and commits
 - **Hostsync VM** - secure file inbox from VMs to host
-- **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), a floating fzf TUI on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
+- **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), QuickShell vault popup (`hydrix-qs-vault`) or floating fzf TUI (`vault-pick`) on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
 - **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones. `usb host on` allows a trusted stick on the host until reboot
 - **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
 - **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
@@ -87,12 +87,13 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 Some more visual/graphical features:
 
-
-- **Hyprland** - the only supported compositor. VM apps forwarded as native windows via waypipe over vsock. Set `hydrix.hyprland.enable = true` in your machine config. `hyprland-launch` restarts it after a crash and drops to a minimal fallback config if it keeps crashing.
+- **Hyprland 0.57+ (Lua-only)** - the only supported compositor, configured via the structured `hydrix.hyprland.config` model rendered to Lua (`hydrix.hyprland.fromUnstable` defaults to `true` until stable nixpkgs ships 0.57+). VM apps are forwarded as native windows via waypipe over vsock, and `hyprland-launch` supervises restarts with a minimal fallback config after repeated crashes.
+- **QuickShell UI suite** (`hydrix.quickshell.*`, on by default) - unified QML desktop shell for Hyprland: status bar (`monobar`/`dualbar`), launcher/dmenu (`hydrix-qs-launcher` behind `hydrix-menu`), floating notification center (`Mod+Shift+N`), floating popup suite (help, bluetooth, audio, wallpaper picker, vault, VM control deck, files, power), and optional desktop dashboard (`hydrix.quickshell.dashboard.enable`), all live-themed in wal colors and customizable via `hydrix.quickshell.overrideDir`. See [DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite)
+- **SDDM & hyprlock** - themed SDDM login manager and `hyprlock` lockscreen (with optional `hydrix.quickshell.dashboard.lockscreen` VMS/NETWORK blocks and glitch bursts).
 - **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `modules/vm-packages.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
-- **VM metrics polling** - status bar pulls live CPU, RAM, disk, uptime from each running VM via vsock
+- **VM metrics polling** - QuickShell status bar and dashboard pull live CPU, RAM, disk, uptime, and router/VPN status via vsock
 - **Notification forwarding** - VM desktop notifications shown as tagged host popups over vsock, opt-in per VM via `hydrix.microvm.notifyForward.enable`; payloads are treated as untrusted (escaped, rate-limited, urgency capped)
-- **Glitch look** (`hydrix.glitch`, on by default) - one look across boot splash, SDDM, lockscreen, launcher, notifications, waybar pills, a workspace indicator and window open/focus bursts, all in wal colors. `hydrix.glitch.enable = false` leaves every part out (plain Plymouth, wofi, swaync); `hydrix-glitch off` drops only the bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
+- **Glitch look** (`hydrix.glitch`, on by default) - one look across Plymouth boot splash (rendered by Rust `hydrix-glitch frames`), SDDM, `hyprlock`, QuickShell bar/dashboard/launcher/popups, notifications, workspace/VM console indicator, and optional GPU window open/close animations via `hyprimate` (`hydrix.glitch.windows.hyprimate.enable`), all in wal colors. `hydrix.glitch.enable = false` disables glitching; `hydrix-glitch off` drops bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
 - **Pywal colorscheme system** - three independent color layers per VM: declarative base scheme, live host wal-cache sync via virtiofs, and per-VM focus border color on the host
 
 ---
@@ -168,7 +169,7 @@ hydrix.hardware.vfio.pciIds = [ "8086:a840" ];   # from: lspci -nn | grep -i net
 hydrix.hardware.vfio.wifiPciAddress = "00:14.3"; # from: lspci -D | grep -i wireless
 hydrix.router.type = "microvm";                   # default, shown for clarity
 hydrix.router.persistence.enable = true;           # keep nmcli-added WiFi across restarts
-hydrix.graphical.enable = false;                   # no Hyprland/waybar/wofi/swaync/Alacritty
+hydrix.graphical.enable = false;                   # no Hyprland/QuickShell/SDDM/Alacritty
 ```
 
 Bridges (`br-mgmt` and friends) and the router's management-LAN IP both have real
@@ -363,29 +364,35 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 On a VM workspace, pressing `Super+Return` launches the terminal in that VM as a native
 Hyprland window via waypipe.
 
-### Hyprland
+### Visual Stack (Hyprland + QuickShell + hyprlock + SDDM)
 
-| Component | Program |
-|-----------|---------|
-| Compositor | Hyprland |
-| Status bar | waybar |
-| Launcher | hydrix-launcher via `hydrix-menu` (wofi without `hydrix.glitch`) |
-| Notifications | hydrix-glitch daemon (swaync without `hydrix.glitch`), history via `hydrix-glitch notify list` |
-| Lockscreen | hyprlock |
-| VM forwarding | waypipe (vsock) |
+| Component | Default Program | Notes / Fallback |
+|-----------|-----------------|------------------|
+| Compositor | Hyprland 0.57+ (Lua) | `hydrix.hyprland.config` rendered to `hyprland.lua`; optional `hyprimate` GPU window glitch |
+| Login manager | SDDM | Wal-themed with live glitch title/widgets (`hydrix.sddm.*`) |
+| Lockscreen | `hyprlock` | Wal-themed with optional glitch title & VMS/NETWORK blocks (`hydrix.hyprland.hyprlockBlocks`) |
+| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; legacy `waybar` when `bar.enable = false` |
+| Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard (VMs, exit nodes, network, traffic, CPU, git, todo, phone, weather) |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Drop-in backend behind `hydrix-menu`; `hydrix-launcher` / `wofi` when disabled |
+| Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VM control deck, files, power |
+| Notifications | `hydrix-glitch` daemon + QuickShell center (`Mod+Shift+N`) | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
+| Boot splash | Plymouth | Frames rendered by Rust `hydrix-glitch frames` |
+| VM forwarding | waypipe (vsock) | Per-VM security context (`hydrix-secctx`) + `hypr-clip-guard` clipboard isolation |
 
 ```bash
-hyprland-launch              # start Hyprland session from TTY (greetd/SDDM run it too)
+hyprland-launch              # start Hyprland session from TTY (SDDM runs it too)
 hypr-ws-app alacritty        # launch app in VM on current workspace
 hypr-ws-app firefox
 exit-wayland                 # end the session cleanly from any terminal
 ```
 
 `hyprland-launch` logs to the journal (`journalctl --user -t hyprland`), restarts Hyprland after
-a crash, and switches to a minimal fallback config (terminal, launcher, no plugins, no VMs)
-after two quick crashes. Hyprland follows the system nixpkgs;
-`hydrix.hyprland.fromUnstable = true` takes it and its plugins from nixpkgs-unstable as one set.
-See [DOCUMENTATION.md § Wayland Stack](DOCUMENTATION.md#wayland-stack-hyprland).
+a crash, and switches to a minimal Lua fallback config (terminal, launcher, no plugins, no VMs)
+after two quick crashes. `hydrix.hyprland.fromUnstable` defaults to `true` so Hyprland 0.57+, its
+plugins (`hy3`, `hypr-clip-guard`, `hyprimate`), and `xdg-desktop-portal-hyprland` come from
+`nixpkgs-unstable` as one set until the system channel ships 0.57+.
+See [DOCUMENTATION.md § Wayland Stack](DOCUMENTATION.md#wayland-stack-hyprland) and
+[DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite).
 
 Keybindings live in `modules/hyprland.nix`.
 

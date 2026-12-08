@@ -27,6 +27,8 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 - [VM Theme Sync](#vm-theme-sync)
 - [Stylix (Opt-in Theming)](#stylix-opt-in-theming)
 - [Notifications](#notifications)
+- [QuickShell UI Suite](#quickshell-ui-suite)
+- [Glitch](#glitch)
 - [Font System](#font-system)
 - [MicroVM Management](#microvm-management)
   - [Generations](#generations-shard--g)
@@ -49,6 +51,7 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 - [Quality of Life](#quality-of-life)
   - [Monitor Layout](#monitor-layout)
 - [Troubleshooting](#troubleshooting)
+- [Wayland Stack (Hyprland)](#wayland-stack-hyprland)
 - [Pentesting VM](#pentesting-vm)
 
 ---
@@ -2514,14 +2517,14 @@ daemon, `hypr-vm-borders` and swaync's notification borders. Change border logic
 **Window detection:** a VM window is recognised by its title prefix `[<label>]` (the registry
 key, or `<profile>-<engagement>` for a bound task slot), which the host's waypipe client sets.
 
-**Static per-VM borders** (`hypr-vm-borders on|off|toggle`): window rules
-(`border_color ..., match:tag vm-<key>`, in `~/.config/hypr/vm-borders.conf`) that keep each
-VM window's `focusBorder` even when unfocused.
+**Static per-VM borders** (`hypr-vm-borders on|off|toggle`): Lua window rules
+(`hl.window_rule({ match = { tag = "vm-<key>" }, border_color = ... })` in
+`~/.config/hypr/vm-borders.lua`) that keep each VM window's `focusBorder` even when unfocused.
 
-**Hyprland 0.55 notes:** `setprop` colour values need a dummy first token
-(`dispatch setprop address:X active_border_color skip <gradient>`), as 0.55 skips the first
-one; the `hyprctl setprop` CLI form does not work. There is no way to unset a per-window
-border colour, which is why the neutral path overrides instead.
+**Hyprland `set_prop` notes:** `hl.dsp.window.set_prop` colour values need a dummy first token
+(`value = 'skip <gradient>'`), as Hyprland skips the first one; the `hyprctl setprop` CLI form
+does not work. There is no way to unset a per-window border colour, which is why the neutral
+path overrides instead.
 
 ---
 
@@ -2665,6 +2668,32 @@ toggles, so it must never carry hand edits.
 
 ---
 
+## QuickShell UI Suite
+
+`hydrix.quickshell.*` (`theming/quickshell/`, options in `theming/quickshell/options.nix`) is
+Hydrix's primary desktop UI stack on Hyprland, paired with **Hyprland 0.57+ (Lua)**,
+**hyprlock**, and **SDDM** (with Plymouth rendered by Rust `hydrix-glitch frames`). Every
+QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
+`hydrix.graphical.{font,ui}`, and honors `hydrix.glitch` / `hydrix-glitch off|on|toggle`.
+
+| Component | Option (default) | What it provides |
+|---|---|---|
+| Status bar | `bar.enable` (`true`) | Island-pill status bar (`bar.barType = "monobar" \| "dualbar"`) with workspaces, VM metrics, WiFi/VPN status, audio, battery, and pill glitches. Disabling falls back to `waybar`. |
+| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling falls back to `hydrix-launcher` / `wofi`. |
+| Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
+| Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+Ctrl+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
+| Desktop dashboard | `dashboard.enable` (`false`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, PHONE, WEATHER) with optional `workspace` pinning (writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` for `hyprlock` VMS/NETWORK blocks. |
+
+### Customizing QML without Forking Hydrix
+
+Point `hydrix.quickshell.overrideDir` at a directory in your `hydrix-config` (e.g.
+`../quickshell`, seeded by the user-config template): any `.qml` file present there replaces
+the built-in Hydrix copy at build time. Preview commands (`bar.preview`, `dashboard.preview`,
+`launcher.preview`, `notifications.preview`) also support `--live <dir>` for editing QML
+without rebuilding.
+
+---
+
 ## Glitch
 
 `hydrix.glitch` (`theming/glitch/`, options in `theming/glitch/options.nix`) is one look across
@@ -2684,8 +2713,8 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`) |
 | Login summary | `console.loginSummary` | Once per login, in the console block and the host's colors: the running VMs, then `CONNECTED TO WIFI - <SSID>` (the router's, over router-stats-server `POLL`; the host's NetworkManager without a router) or `NO WIFI CONNECTION ACTIVE` (user service `hydrix-glitch-login-summary`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
-| Menu | `launcher.*` | hydrix-launcher instead of wofi behind `hydrix-menu`, glitching in and out |
-| Windows | `windows.*` | Windows glitch as they open (`open`: a stand-in panel of their background and border, or with `openStyle = "window"` all of it, like the menu), over themselves as they take focus (`focus`) and at their border as they fill a closed window's space (`fill`, moving there in `moveMs`); drawn by the indicator's service |
+| Menu | `launcher.*` | `hydrix-launcher` behind `hydrix-menu` when QuickShell launcher is off (otherwise QuickShell's own launcher uses the same glitch settings) |
+| Windows | `windows.*`, `windows.hyprimate.*` | GPU window open/close shader via `hyprimate` (`windows.hyprimate.enable`, recommended on Hyprland 0.57+), or legacy `hydrix-glitch` overlay (`open`, `focus`, `fill`) |
 
 One burst for all of them: `frames` (6), `frameMs` (40), and `gap.minMs`/`gap.maxMs` (500/2000)
 between a title's repeating bursts. Placement and size follow the splash
@@ -2734,7 +2763,7 @@ changes over the window itself and get no blur.
 Ghosts and blocks take the window's border colors, the host's or its VM's (from the `[key] `
 title prefix). An opening: the overlay fades in over the first half of the burst. With the panel the window
 fades in linearly over that half too; under a whole window's capture it stays nearly transparent:
-the framework layer (`hydrix-generated.conf`) sets `fadeIn` to a linear half burst or a cubic
+the framework layer (`hydrix-generated.lua`) sets `fadeIn` to a linear half burst or a cubic
 ease-in over the whole one (`openFrames`, retimed at runtime with `windows.open_frames`) and `windowsIn` to `popin 100%`, both before the
 user's `animations`, which leave these two alone when they set `fade` or `windows`. If the
 service is down, windows still fade in. Focus plays a shorter, weaker burst (`focusFrames`,
@@ -2752,7 +2781,7 @@ window ruled `no_screen_share` captures as Hyprland's "denied" picture, and with
 where they sat (a layout it reads on every open, focus change, `movewindowv2` and
 `changefloatingmode`); the ones that moved or grew get the border burst (`fillStrength`) once
 they have arrived, `moveMs` later. It sets Hyprland's `windowsMove` animation to `moveMs`
-(`hyprctl keyword`, again after each `configreloaded`), so the space is taken back quickly;
+(again after each `configreloaded`), so the space is taken back quickly;
 `moveMs = 0` leaves the config's own. The focus change a close brings is left to the fill, and
 focus moving to a window on another workspace (another monitor) plays nothing. A closing window
 fades out at full size (`windowsOut`, `popin 100%`, with `open`). Window bursts adapt to the
@@ -3393,9 +3422,9 @@ vsock, build-time rules), so binding never needs a rebuild:
   Border, focus and notification code map a label back to its key there, so colours still come
   from the slot's registry entry.
 - Window rules for labels that differ from their key (workspace, the VM guard rules, the VM
-  border) go to `~/.config/hypr/vm-labels.conf`, sourced by the generated config, and are applied
-  at once with `hyprctl keyword`. The file is rewritten on every connect and disconnect, so the
-  rules survive `hyprctl reload` and vanish with the connection.
+  border) go to `~/.config/hypr/vm-labels.lua`, required by `hydrix-generated.lua`, and are
+  applied at once with `hyprctl eval`. The file is rewritten on every connect and disconnect,
+  so the rules survive `hyprctl reload` and vanish with the connection.
 - A rebind takes effect at the next connection (`shard -R`, or a waypipe reconnect).
 
 **Task slot table** (defaults):
@@ -4135,6 +4164,15 @@ Assignments are runtime state and last until the router restarts. Each boot star
 2. Add `"myvm"` to `networks` in `vpn/mullvad.nix`
 3. Rebuild the router: `shard build router && shard restart router`
 
+### Secondary / Corp VPN Coexistence Hooks
+
+User-config router variants (such as a company-enrolled `corp-router` running Tailscale alongside Mullvad and direct standalone VMs) plug into the framework router cleanly without patching `microvm-router.nix`:
+
+- **Policy-routing priority layout:** `microvm-router.nix` reserves priorities `10` (LAN-to-LAN -> `main`), `20` (DNAT reply -> `main`), `100` (`allowedAccessTo` -> `main`), and `102..199` (per-network `vpn-assign` tables `102..199`). Secondary VPNs can safely place per-network split/full routing rules at priority `85` (tables `900`/`901`), Mullvad-DNS bypass rules at priority `82`, and a LAN `lookup main` guard at priority `5000` so direct VMs (`throw default`, e.g. a standalone libvirt VM running its own VPN) land on physical WAN rather than falling through into Tailscale's table `52` (priority `5270`) when an exit node is active.
+- **Dedicated nftables table & input hook:** Secondary VPNs can own a separate table (e.g. `table inet hydrix_corp` with `forward` at `filter - 1` and split-DNS `prerouting` at `dstnat - 1`) that survives `router-firewall` reloads of `table inet router`. To allow `redirect`ed local split-DNS ports (e.g. `5353-5599`) through `table inet router`'s `input` chain without exposing them directly, set `hydrix.router.microvm.firewall.extraInputRules` (gated on `ct status dnat`).
+- **`vpn-assign` DNS sync hook:** Whenever `vpn-assign` changes a network's Mullvad/direct/blocked assignment, it invokes `corp-assign sync-dns <network>` if `corp-assign` is on `PATH`, keeping split-DNS upstreams aligned with Mullvad state.
+- **Stats server & dashboard (`router-stats-server`):** Reads optional corp VPN state from `/var/lib/hydrix-corp-vpn/{iface,mode,nets/}` (returning `null` when absent, so regular routers are unaffected). Exposes `CORP`, `CORPSET` (`on|off <network>` -> `corp-assign`), and `"corp"` in `ALL`, which the QuickShell dashboard renders as a `corp` row in `EXIT NODES` whenever non-null.
+
 ---
 
 ## Vsock Communication
@@ -4151,7 +4189,7 @@ All host-VM communication uses virtio-vsock. No SSH or network access to VMs. Ea
 | 14504 | vm-switch | Host -> VM | Live NixOS config switch (SWITCH/TEST/STATUS/PING) |
 | 14505 | files-agent | Host -> Files VM | Transfer relay (RELAY/ABORT) |
 | 14506 | vm-files-agent | Host -> any VM | Per-VM file ops (SEND/RECV/COMMIT/ABORT) |
-| 14506 | router-stats-server | Host -> Router | WiFi/net/WireGuard status + WiFi credential sync (see [Polling Architecture](#polling-architecture) below). Commands: `PING`, `POLL`/`STATUS`, `NET`, `WG`, `ALL`, `ADD`/`REMOVE` |
+| 14506 | router-stats-server | Host -> Router | WiFi/net/WireGuard/corp-VPN status + WiFi credential sync (see [Polling Architecture](#polling-architecture) below). Commands: `PING`, `TIME`, `POLL`/`STATUS`, `NET`, `WG`, `VPN`, `CORP`, `ALL`, `ADD`/`REMOVE`, `VPNSET`, `CORPSET`, `WEATHER` |
 | 14505 | pulse-vsock | VM -> Host | PulseAudio/PipeWire audio bridge, only for VMs with `audio = true` in meta.nix |
 | 14508 | waypipe-launch | Host -> VM | App launch commands (Wayland mode) |
 | 14509 | display-mode | Host -> VM | Display mode selector / readiness gate: `PING`/`waypipe-reconnect`/`STATUS`/`DIAG`/`stop` |
@@ -5036,14 +5074,13 @@ disabling it: [VM Terminal Speed](#vm-terminal-speed-opt-in-settings).
 
 ### waypipe - Window Routing
 
-VM windows are routed to the correct workspace by the compositor via title-prefix matching. The title prefix is set by the host's waypipe client (`--title-prefix "[<label>] "`, `waypipe-connect`): the registry key, so task slots carry their own key (`[pentest-task1] `), or `<profile>-<engagement>` for a slot bound to an engagement (`[pentest-google] `, rules for those come from `~/.config/hypr/vm-labels.conf`, see [Task Slots](#task-slots-per-engagement-vms)). Compositor config:
+VM windows are routed to the correct workspace by the compositor via title-prefix matching. The title prefix is set by the host's waypipe client (`--title-prefix "[<label>] "`, `waypipe-connect`): the registry key, so task slots carry their own key (`[pentest-task1] `), or `<profile>-<engagement>` for a slot bound to an engagement (`[pentest-google] `, rules for those come from `~/.config/hypr/vm-labels.lua`, see [Task Slots](#task-slots-per-engagement-vms)). Compositor config:
 
-```
-# generated by Hydrix theming/wm/hyprland/hyprland.nix from the VM registry
-windowrule = workspace 3, match:title ^\[browsing\].*
-windowrule = workspace 2, match:title ^\[pentest\].*
-windowrule = workspace 2, match:title ^\[pentest-task1\].*
-# etc
+```lua
+-- generated by Hydrix theming/wm/hyprland/hyprland.nix from the VM registry
+hl.window_rule({ match = { title = "^\\[browsing\\].*" }, workspace = "3" })
+hl.window_rule({ match = { title = "^\\[pentest\\].*" }, workspace = "2" })
+hl.window_rule({ match = { title = "^\\[pentest-task1\\].*" }, workspace = "2" })
 ```
 
 The trailing `.*` is required: Hyprland matches the whole title.
@@ -5096,28 +5133,25 @@ shard build myprofile && shard start myprofile
 
 ## Lockscreen
 
-The lockscreen uses i3lock-color with pywal integration:
+The lockscreen uses **`hyprlock`** (`theming/wm/hyprland/lockscreen.nix`) paired with
+**`hypridle`** and live pywal integration (`~/.config/hypr/colors-lock.conf`):
 
-- **Activation**: `Mod+Shift+e` or `hydrix-lock`
-- **Auto-lock**: Configurable idle timeout (default 600 seconds)
+- **Activation**: `Mod+Shift+E` (or `loginctl lock-session` / sleep inhibitor via `hypridle`)
+- **Auto-lock & lock-dim**: configurable idle timeout (`hydrix.graphical.lockscreen.idleTimeout`) and optional screen dimming while locked (`dim.timeout`)
 - **Features**:
-  - Screenshot with pixelation blur
-  - Clock display with pywal colors
-  - Custom text overlays
+  - Wal-colored password field, clock, and date (`hydrix.hyprland.hyprlock.widgets`)
+  - Optional `hydrix.glitch.lock.enable` ("LOCKED" glitch title + glitching clock/date/blocks)
+  - Extensible `hydrix.hyprland.hyprlockBlocks` (e.g. battery block, plus `hydrix.quickshell.dashboard.lockscreen.enable` for live VMS and NETWORK panels on every monitor)
 
 ### Configuration
 
 ```nix
 hydrix.graphical.lockscreen = {
-  idleTimeout = 600;               # null to disable auto-lock
-  font = "CozetteVector";
-  fontSize = 143;
-  clockSize = 104;
-  text = "Papers, please";
-  wrongText = "Ah ah ah! You didn't say the magic word!!";
-  verifyText = "Verifying...";
-  blur = true;
+  idleTimeout = 300;               # seconds before auto-lock
+  battery.enable = true;           # show battery block on lockscreen
+  dim.timeout = 60;                # dim display after 60s while locked
 };
+hydrix.quickshell.dashboard.lockscreen.enable = true; # VMS & NETWORK blocks
 ```
 
 ---
@@ -5274,15 +5308,16 @@ See [Mullvad VPN](#mullvad-vpn) for full setup instructions.
 ### Monitor Layout
 
 A newly connected monitor is normally placed by Hyprland's own `auto` heuristic (the
-framework's wildcard `monitor = ,preferred,auto,1` rule), and a manual `hyprctl keyword
-monitor` reposition is pure runtime state - it doesn't survive the next `hyprctl reload`
-(colour changes, VM-registry regen, etc. all trigger one), so it silently resets.
+framework's wildcard `hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "1" })`
+rule), and a manual `hyprctl eval` monitor reposition is pure runtime state - it doesn't survive
+the next `hyprctl reload` (colour changes, VM-registry regen, etc. all trigger one), so it
+silently resets.
 
 `monitor-layout` remembers a position per physical monitor, matched by its EDID
 `description` rather than its port name (`DP-1`/`HDMI-A-1`), so the same monitor keeps its
 saved position regardless of which port or dock it's plugged into. Saved positions are
-written as explicit `desc:`-matched rules into `~/.config/hypr/monitor-layout.conf`, sourced
-into `hyprland.conf` after the framework's wildcard fallback - so a position is part of the
+written as explicit `desc:`-matched `hl.monitor(...)` rules into `~/.config/hypr/monitor-layout.lua`,
+required by `hyprland.lua` after the framework's wildcard fallback - so a position is part of the
 actual config Hyprland re-reads, not a one-off runtime change that the next reload wipes out.
 
 | Command | Purpose |
@@ -5475,15 +5510,19 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 
 ### Programs
 
-| Component | Program |
-|-----------|---------|
-| Compositor | Hyprland |
-| Status bar | waybar |
-| Launcher | wofi, or `hydrix.graphical.ui.launcher.menu` |
-| Lockscreen | hyprlock |
-| VM forwarding | waypipe |
+| Component | Default Program | Notes / Fallback |
+|-----------|-----------------|------------------|
+| Compositor | Hyprland 0.57+ (Lua) | `hydrix.hyprland.config` rendered to `hyprland.lua`; optional `hyprimate` GPU window glitch |
+| Login manager | SDDM | Wal-themed (`hydrix.sddm.*`) |
+| Lockscreen | `hyprlock` | Paired with `hypridle`; optional glitch title & VMS/NETWORK blocks |
+| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; legacy `waybar` when disabled |
+| Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu`; `hydrix-launcher` / `wofi` when disabled |
+| Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VMs, files, power |
+| Notifications | `hydrix-glitch` daemon + QuickShell center | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
+| VM forwarding | waypipe | Per-VM `hydrix-secctx` + `hypr-clip-guard` |
 
-Start the session with `hyprland-launch` (what greetd and SDDM run, also from a TTY). It
+Start the session with `hyprland-launch` (what SDDM runs, also from a TTY). It
 pipes Hyprland's output to the journal (`journalctl --user -t hyprland`) and supervises it:
 
 - A crash restarts Hyprland with the regular config, instead of `start-hyprland`'s safe mode
@@ -5539,7 +5578,7 @@ waypipe-connect-all             # connect waypipe for all running profile VMs
 
 waypipe forwards the Wayland clipboard protocol between VMs and the host compositor. Without isolation, copying text in one VM makes it available to every other VM - a compromised VM could silently harvest passwords or sensitive data from unrelated sessions.
 
-The `hypr-clip-guard` Hyprland C++ plugin hooks all clipboard delivery methods inside the compositor to enforce per-VM isolation. It is loaded automatically via `hydrix-generated.conf` - no user configuration needed.
+The `hypr-clip-guard` Hyprland C++ plugin hooks all clipboard delivery methods inside the compositor to enforce per-VM isolation. It is loaded automatically via `hydrix-generated.lua` - no user configuration needed.
 
 #### Policy
 
@@ -5641,7 +5680,7 @@ clip-monitor-host           # host: live-tails the event log by polling hyprctl 
 |------|---------|
 | `theming/wm/hyprland/plugins/hypr-clip-guard/src/main.cpp` | Plugin source (C++) |
 | `theming/wm/hyprland/plugins/hypr-clip-guard/CMakeLists.txt` | CMake build config |
-| `theming/wm/hyprland/hyprland.nix` | Builds plugin via `mkHyprlandPlugin`, loads in `hydrix-generated.conf` |
+| `theming/wm/hyprland/hyprland.nix` | Builds plugin via `mkHyprlandPlugin`, loads in `hydrix-generated.lua` |
 
 ### Keybindings
 
