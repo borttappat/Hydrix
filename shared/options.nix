@@ -578,6 +578,18 @@ in {
           conf files.
         '';
       };
+
+      userPasswordFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = ''
+          Path to the sops-encrypted passwords.yaml file in your hydrix-config repo holding
+          per-machine (<serial>) and default host user password hashes (never in plaintext in git
+          or the Nix store). Used by hydrix-install on reinstalls to restore /etc/shadow
+          automatically once the master key is unlocked. Update anytime with:
+          hydrix-sops-setup --sync-password.
+        '';
+      };
     };
 
     # =========================================================================

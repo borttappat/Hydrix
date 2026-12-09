@@ -22,6 +22,9 @@
 #                                      # (new random key, or FILE read as-is); --add-to
 #                                      # also adds it to an existing database (absolute
 #                                      # paths; your files are shredded only on 'y')
+#   hydrix-sops-setup --sync-password  # save current host user's /etc/shadow hash into
+#                                      # secrets/passwords.yaml (sops-encrypted) for
+#                                      # zero-prompt reinstalls with hydrix-install
 #
 # Encrypting elsewhere (e.g. on a machine that must never hold the private
 # key) only needs the public key from --print-key:
@@ -365,6 +368,95 @@ vault_key() {
   fi
 }
 
+# --sync-password [--machine SERIAL]: save the invoking user's current /etc/shadow
+# password hash into secrets/passwords.yaml (sops-encrypted to the master key),
+# keyed by machine serial and "default". Used by hydrix-install on reinstalls so
+# /etc/shadow is restored automatically once the master key is unlocked.
+sync_password() {
+  local serial="" target_user="${SUDO_USER:-$USER}"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --machine) serial="${2:-}"; shift 2 ;;
+      *) die "unknown argument '$1' (usage: --sync-password [--machine SERIAL])" ;;
+    esac
+  done
+
+  is_unlocked || die "master key not unlocked. Run 'hydrix-sops-setup --unlock' first."
+  [[ -f "$SOPS_YAML" ]] || die "$SOPS_YAML missing. Run 'hydrix-sops-setup' first."
+
+  if [[ -z "$serial" ]]; then
+    local board=""
+    board=$(tr '[:upper:]' '[:lower:]' < /sys/class/dmi/id/board_name 2>/dev/null \
+      | tr ' _' '-' | sed 's/[^a-z0-9-]//g; s/-\+/-/g; s/^-//; s/-$//' || true)
+    if [[ -n "$board" && "$board" != "default-string" && "$board" != "not-applicable" ]]; then
+      serial="mb-${board:0:50}"
+    else
+      serial="$(hostname)"
+    fi
+  fi
+
+  local hash=""
+  hash=$(sudo getent shadow "$target_user" | cut -d: -f2)
+  if [[ -z "$hash" || "$hash" == "!"* || "$hash" == "*"* || "$hash" != \$* ]]; then
+    die "no usable password hash in /etc/shadow for user '$target_user'."
+  fi
+
+  local pub pw_file tmp_plain tmp_enc
+  pub=$(master_pubkey)
+  pw_file="$SECRETS_DIR/passwords.yaml"
+  tmp_plain=$(mktemp --suffix=.yaml)
+  tmp_enc=$(mktemp --suffix=.yaml)
+  # shellcheck disable=SC2064
+  trap "shred -u '$tmp_plain' '$tmp_enc' 2>/dev/null || rm -f '$tmp_plain' '$tmp_enc'" EXIT
+
+  if [[ -f "$pw_file" ]]; then
+    if ! SOPS_AGE_KEY_FILE="$KEYS_FILE" sops --decrypt "$pw_file" > "$tmp_plain" 2>/dev/null; then
+      sudo SOPS_AGE_KEY_FILE="$MASTER_KEY_DEST" sops --decrypt "$pw_file" > "$tmp_plain" \
+        || die "could not decrypt existing $pw_file"
+    fi
+  fi
+
+  # Update or append <serial> and default entries safely (hashes contain $ and /, never sed)
+  python3 - "$tmp_plain" "$serial" "$hash" <<'PY'
+import sys
+path, serial, pw_hash = sys.argv[1:4]
+entries = {}
+try:
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            k = k.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            entries[k] = v
+except FileNotFoundError:
+    pass
+entries[serial] = pw_hash
+entries["default"] = pw_hash
+with open(path, "w") as f:
+    for k in sorted(entries):
+        # Single-quoted YAML scalar: escape any literal ' as ''
+        escaped = entries[k].replace("'", "''")
+        f.write(f"{k}: '{escaped}'\n")
+PY
+
+  if ! (cd "$SECRETS_DIR" && SOPS_AGE_RECIPIENTS="$pub" sops --encrypt --filename-override passwords.yaml "$tmp_plain" > "$tmp_enc"); then
+    die "sops encryption of passwords.yaml failed"
+  fi
+  mv "$tmp_enc" "$pw_file"
+  shred -u "$tmp_plain" 2>/dev/null || rm -f "$tmp_plain"
+  trap - EXIT
+
+  git -C "$CONFIG_DIR" add secrets/passwords.yaml 2>/dev/null || true
+  echo -e "${GREEN}Saved encrypted password hash for '${target_user}' (${serial} + default) to secrets/passwords.yaml.${NC}"
+  echo "Commit and push (safe: encrypted to the master key, never plaintext):"
+  echo -e "  ${BOLD}git -C $CONFIG_DIR commit -m 'feat(secrets): sync host password hash for ${serial}'${NC}"
+}
+
 case "${1:-}" in
   "")
     if [[ -f "$SOPS_YAML" ]]; then
@@ -386,6 +478,7 @@ case "${1:-}" in
   --rekey) rekey ;;
   --enroll-fido2) enroll_fido2 ;;
   --vault-key) shift; vault_key "$@" ;;
+  --sync-password) shift; sync_password "$@" ;;
   -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0" ;;
   *) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

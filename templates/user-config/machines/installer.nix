@@ -193,6 +193,7 @@
       # githubSecretsFile = ../secrets/github.yaml;
       # wifiSecretsFile   = ../secrets/wifi.yaml;
       # vaultKeyFile      = ../secrets/vault.key;
+      # userPasswordFile  = ../secrets/passwords.yaml;
     };
 
   

@@ -6,8 +6,9 @@ evaluation never touches (a git input only one option uses, a test-only dependen
 this roots only those already in the store: each locked input's store path follows from
 its narHash (fixed-output, recursive sha256, name "source").
 
-usage: flake-input-roots.py <nix bin dir> <flake.lock> <roots dir>
+usage: flake-input-roots.py [--store-root <dir>] <nix bin dir> <flake.lock> <roots dir>
        flake-input-roots.py --list-fetch <nix bin dir> <flake.lock>
+       flake-input-roots.py --print-paths [--store-root <dir>] <nix bin dir> <flake.lock>
 
 --list-fetch prints, one per line, the profile pins a lockdown host cannot evaluate yet: their
 source is not in the store, or (a pinned flake) one of its own locked inputs is not.
@@ -89,7 +90,7 @@ def profile_pins(flake_dir):
     return pins
 
 
-def store_paths(nix_bin, wanted):
+def store_paths(nix_bin, wanted, store_root=""):
     """name -> store path, for the narHashes already fetched into the store."""
     paths = {}
     if not wanted:
@@ -98,10 +99,12 @@ def store_paths(nix_bin, wanted):
     hashes = run(nix_bin, "nix", "--extra-experimental-features", "nix-command",
                  "hash", "convert", "--hash-algo", "sha256", "--to", "nix32",
                  *[wanted[n] for n in names])
+    root_prefix = store_root.rstrip("/")
     for name, h in zip(names, hashes):
         path = run(nix_bin, "nix-store", "--print-fixed-path", "--recursive",
                    "sha256", h, "source")[0]
-        if STORE_PATH.match(path) and os.path.isdir(path) and not os.path.islink(path):
+        check_path = root_prefix + path if root_prefix else path
+        if STORE_PATH.match(path) and os.path.isdir(check_path) and not os.path.islink(check_path):
             paths[name] = path
     return paths
 
@@ -125,11 +128,14 @@ def run(nix_bin, *args):
     return out.split()
 
 
-def nested_inputs(pins, paths):
+def nested_inputs(pins, paths, store_root=""):
     """name-input -> narHash for every input locked by a pinned flake already in the store."""
     nested = {}
+    root_prefix = store_root.rstrip("/")
     for name, _, is_flake, _ in pins:
-        sub_lock = os.path.join(paths.get(name, ""), "flake.lock")
+        base = paths.get(name, "")
+        check_base = root_prefix + base if (root_prefix and base) else base
+        sub_lock = os.path.join(check_base, "flake.lock")
         if is_flake and name in paths and os.path.isfile(sub_lock) and not os.path.islink(sub_lock):
             nested.update({f"{name}-{i}": nar for i, nar in lock_hashes(sub_lock).items()})
     return nested
@@ -155,21 +161,46 @@ def list_fetch(nix_bin, lock_file):
             print(line)
 
 
-def main():
-    if sys.argv[1:2] == ["--list-fetch"]:
-        list_fetch(*sys.argv[2:4])
-        return
-    nix_bin, lock_file, roots = sys.argv[1:4]
+def collect_present(nix_bin, lock_file, store_root=""):
     wanted = lock_hashes(lock_file)
-    inputs = len(wanted)
+    inputs_count = len(wanted)
     pins = profile_pins(os.path.dirname(os.path.abspath(lock_file)))
     wanted.update({name: nar for name, nar, _, _ in pins})
-    paths = store_paths(nix_bin, wanted)
+    paths = store_paths(nix_bin, wanted, store_root=store_root)
 
     # A pinned flake's own inputs: from its flake.lock, once its source is in the store.
-    nested = nested_inputs(pins, paths)
-    paths.update(store_paths(nix_bin, nested))
+    nested = nested_inputs(pins, paths, store_root=store_root)
+    paths.update(store_paths(nix_bin, nested, store_root=store_root))
     pin_names = {name for name, _, _, _ in pins} | set(nested)
+    return paths, inputs_count, pin_names
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--list-fetch"]:
+        list_fetch(*args[1:3])
+        return
+
+    print_paths = False
+    store_root = ""
+    while args and args[0].startswith("--"):
+        opt = args.pop(0)
+        if opt == "--print-paths":
+            print_paths = True
+        elif opt == "--store-root":
+            store_root = args.pop(0)
+        else:
+            raise SystemExit(f"unknown option: {opt}")
+
+    if print_paths:
+        nix_bin, lock_file = args[:2]
+        paths, _, _ = collect_present(nix_bin, lock_file, store_root=store_root)
+        for name in sorted(paths):
+            print(f"{name}\t{paths[name]}")
+        return
+
+    nix_bin, lock_file, roots = args[:3]
+    paths, inputs, pin_names = collect_present(nix_bin, lock_file, store_root=store_root)
 
     os.makedirs(roots, mode=0o755, exist_ok=True)
     for entry in os.listdir(roots):

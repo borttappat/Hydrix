@@ -37,7 +37,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; `hydrix.microvmHost.byName.<name>.encryption = true` works for any profile, task slots set `hydrix.microvm.encryption.enable` directly. The first `shard -b` creates the container at the VM's own `homeSize`. `shard -p` deletes it; `shard -s` then fails fast and points at `shard -b <name>` to provision a new one.
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
 - [x] **Builder build progress**: `shard builder build X` now streams live status (`Building...` / `OK building ...` / `DONE`/`ERROR`) instead of going silent; errors are visible without socat'ing into the builder. Still coarse-grained: not the full per-derivation live stream `shard build X` shows in administrative mode.
-- [ ] **Setup script** (`setup-hydrix.sh`): not fully end-to-end tested
+- [x] **Legacy bash installers retired**: `install-hydrix.sh` and `setup-hydrix.sh` are replaced by the Nix-packaged `hydrix-install` CLI (`nix run github:borttappat/Hydrix#install`), supporting both remote `nixos-anywhere` deployments and local live-ISO installs on declarative BTRFS + disko.
 - [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: `modules/user.nix` sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
 - [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
 - [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation, grouping VM clients by their host-side waypipe process. VM windows also cannot fullscreen, maximize, focus themselves or grab host keybinds.
@@ -123,24 +123,33 @@ Specialisation files live in `hydrix-config/specialisations/`. Add extra package
 
 ## Getting Started
 
-### Fresh install (NixOS live environment)
+Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt lockdown VMs and seeded offline flake inputs.
+
+### Remote install over SSH (Recommended — works on ANY Linux/NixOS target)
+
+Run from any machine that has Nix (another Hydrix machine, Linux, macOS, or a VM) targeting any machine reachable over SSH (Ubuntu/Debian/Arch/Fedora live USB, an existing Linux OS, or a NixOS ISO — no NixOS live media required on the target):
 
 ```bash
-curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/install-hydrix.sh | sudo bash
+nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- remote root@<target-ip>
 ```
 
-The script partitions the disk via disko, auto-detects hardware (CPU, WiFi PCI address, ASUS features, and the live ISO's own NixOS release as this machine's `system.stateVersion`), prompts for username and colorscheme, generates `machines/<serial>.nix` + `modules/user.nix` + `modules/common.nix`, runs `nixos-install`, and pre-builds the router and builder VMs.
+The installer probes the target hardware over SSH (board serial, CPU, ASUS, WiFi PCI, display, disks), generates or reconciles your `hydrix-config`, validates the flake before touching the disk, builds on your controller (avoiding live-ISO OOMs), runs `nixos-anywhere` (`kexec` + declarative `disko` BTRFS + `--extra-files`), sets `/etc/shadow`, and prebuilds + links `firstbootVms` and flake inputs so the target reboots straight into offline lockdown mode.
 
-**If you already have a `hydrix-config` on another machine**, provide the repo URL when prompted. The installer enters **add** mode: it clones your repo and generates only `machines/<serial>.nix` for the new hardware. User identity, locale, and VM configs are already in the repo - no re-prompting.
-
-### Migrate existing NixOS
+### Local install (Single machine booted from a stock NixOS live ISO)
 
 ```bash
-curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/setup-hydrix.sh | bash
+sudo nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- local
 ```
 
-The script detects your current system (user, locale, WiFi), creates `~/hydrix-config/`, generates your machine config, and handles multi-machine setups. `system.stateVersion` is read from your existing `/etc/nixos/configuration.nix` (or prompted for manually if not found) rather than re-detected, since it must reflect this machine's original install, not its current release. Same three modes apply: **fresh** (new config), **add** (new machine to existing repo), **use-existing** (serial already present).
+Runs the exact same probe, validation, declarative BTRFS `disko` setup, on-disk swap + `TMPDIR` hardening, phased resumable `nixos-install`, and offline lockdown prebuild locally.
 
+### Read-only target probe
+
+```bash
+nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- probe [root@<target-ip>]
+```
+
+**Multi-machine & zero-config reinstalls:** Provide your existing `hydrix-config` URL or local path (`--config <path-or-url>`). If the hardware board ID (`mb-*`) is new, the installer enters **add** mode; if it already exists (including machines previously enrolled without disko), it enters **use-existing** mode — migrating cleanly to declarative BTRFS while preserving custom hardware tweaks in `machines/<serial>-hardware.nix` and automatically restoring your sops-encrypted password hash from `secrets/passwords.yaml`.
 
 Start a profile VM (the display tunnel starts automatically), or build and start several:
 
@@ -220,7 +229,7 @@ sops secrets/wifi.yaml             # create/edit an encrypted secret
 hydrix-sops-setup --unlock         # on any other machine or reinstall
 ```
 
-Both installers (`install-hydrix.sh`, `setup-hydrix.sh`) drive this automatically: a fresh install generates and activates the master key, an add-mode install or reinstall offers to unlock it.
+`hydrix-install` drives this automatically: a fresh install generates and activates the master key (plus encrypted `secrets/passwords.yaml` for zero-prompt future reinstalls), and an add-mode install or reinstall offers to unlock it. Run `hydrix-sops-setup --sync-password` on an existing machine to save its current `/etc/shadow` hash into `secrets/passwords.yaml` before reinstalling.
 
 See [DOCUMENTATION.md § Secrets Management](DOCUMENTATION.md#secrets-management) for declaring secret files, per-VM delivery, and the full `hydrix-sops-setup` reference.
 

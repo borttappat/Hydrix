@@ -14,13 +14,37 @@
     nixpkgs-pywal.url = "github:nixos/nixpkgs/d96b37bbeb9840f1c0ebfe90585ef5067b69bbb3";
   };
 
-  outputs = { self, ... }@inputs:
+  outputs = { self, nixpkgs, ... }@inputs:
   let
     system = "x86_64-linux";
+    pkgs = nixpkgs.legacyPackages.${system};
 
     lib = import ./lib { inherit inputs; };
+    installerPkg = import ./installer/package.nix {
+      inherit pkgs self;
+      lib = pkgs.lib;
+    };
 
   in {
+    # =========================================================================
+    # INSTALLER (nixos-anywhere remote + live-ISO local)
+    # =========================================================================
+    packages.${system} = {
+      install = installerPkg;
+      default = installerPkg;
+    };
+
+    apps.${system} = {
+      install = {
+        type = "app";
+        program = "${installerPkg}/bin/hydrix-install";
+      };
+      default = {
+        type = "app";
+        program = "${installerPkg}/bin/hydrix-install";
+      };
+    };
+
     # =========================================================================
     # LIB - Helper functions for users
     # =========================================================================

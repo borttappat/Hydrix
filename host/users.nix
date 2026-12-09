@@ -34,8 +34,8 @@ in {
       # SSH authorized keys from options
       openssh.authorizedKeys.keys = cfg.user.sshPublicKeys;
 
-      # Note: No hashedPassword set - user's existing password is preserved
-      # To set password declaratively, use: hydrix.user.hashedPassword = "...";
+      # Preserve /etc/shadow when null; apply declarative hash when explicitly set
+      hashedPassword = lib.mkIf (cfg.user.hashedPassword != null) cfg.user.hashedPassword;
     };
 
     # Allow wheel group to sudo without password

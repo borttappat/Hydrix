@@ -15,7 +15,10 @@
     content = {
       type = "luks";
       name = luksName;
-      settings.allowDiscards = true;
+      settings = {
+        allowDiscards = true;
+        bypassWorkqueues = true;
+      };
       passwordFile = "/tmp/luks-password";
       content = {
         type = "btrfs";
@@ -35,11 +38,11 @@
           };
           "@persist" = {
             mountpoint = "/persist";
-            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
           };
           "@log" = {
             mountpoint = "/var/log";
-            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
           };
           "@vms" = {
             mountpoint = "/var/lib/libvirt/images";
@@ -56,7 +59,7 @@
           };
           "@snapshots" = {
             mountpoint = "/.snapshots";
-            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+            mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
           };
           "@swap" = {
             mountpoint = "/.swap";

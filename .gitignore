@@ -29,6 +29,10 @@ hardware-results.json
 *.bak
 *~
 
+# Python bytecode
+__pycache__/
+*.py[cod]
+
 # Editor files
 .vscode/
 .idea/

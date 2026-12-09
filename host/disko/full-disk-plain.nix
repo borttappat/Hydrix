@@ -53,12 +53,12 @@
                 # Persistent state (for impermanence setups)
                 "@persist" = {
                   mountpoint = "/persist";
-                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
                 };
                 # Logs (separate for rollback safety)
                 "@log" = {
                   mountpoint = "/var/log";
-                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
                 };
                 # VM instances - CoW enabled for reflink cloning
                 "@vms" = {
@@ -78,7 +78,7 @@
                 # BTRFS snapshots
                 "@snapshots" = {
                   mountpoint = "/.snapshots";
-                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" ];
+                  mountOptions = [ "compress=zstd:1" "noatime" "space_cache=v2" "discard=async" ];
                 };
                 # Swap subvolume
                 "@swap" = {

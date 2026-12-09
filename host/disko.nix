@@ -117,6 +117,7 @@ in {
                 content = {
                   type = "luks";
                   name = "cryptroot";
+                  passwordFile = "/tmp/luks-password";
                   settings = {
                     allowDiscards = true;
                     bypassWorkqueues = true;
@@ -145,6 +146,7 @@ in {
           content = {
             type = "luks";
             name = "cryptroot";
+            passwordFile = "/tmp/luks-password";
             settings = {
               allowDiscards = true;
               bypassWorkqueues = true;
