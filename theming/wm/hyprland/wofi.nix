@@ -4,6 +4,7 @@
 # - Host workspace: shows host drun (applications)
 # - VM workspace (VM running): shows VM executables from /nix/store sw/bin/
 # - VM workspace (VM stopped): prompts to start the VM
+# - --host: host applications on any workspace; --run: host PATH programs
 #
 # VM apps are listed from the VM's nix store profile (sw/bin/), which is
 # accessible from the host without SSH. Selected app is launched inside the
@@ -408,11 +409,12 @@
     # ── Main Entry Point ───────────────────────────────────────────────────
 
     main() {
-        # --host flag: always show host run launcher regardless of workspace
-        if [[ "''${1:-}" == "--host" ]]; then
-            show_host_run_launcher
-            return
-        fi
+        # Host menus regardless of workspace: --host lists desktop applications,
+        # --run every program on PATH.
+        case "''${1:-}" in
+            --host) show_host_launcher; return ;;
+            --run) show_host_run_launcher; return ;;
+        esac
 
         local ws vm_type
         ws=$(get_current_workspace)
