@@ -88,8 +88,8 @@
 +// The frames of the image's current revision: a reloaded image (a clock) gets
 +// its frames reloaded with it, so they always show what it shows.
 +void CImage::requestGlitchFrames() {
-+    for (auto& a : glitchAssets)
-+        g_asyncResourceManager->unload(a);
++    for (const auto id : glitchIDs)
++        g_asyncResourceManager->unloadById(id);
 +    glitchIDs.clear();
 +    glitchAssets.assign(glitchFrames, nullptr);
 +    const auto STEM = path.ends_with(".png") ? path.substr(0, path.size() - 4) : path;
@@ -155,8 +155,8 @@
      m_pendingResource = false;
      resourceID        = 0;
 +
-+    for (auto& a : glitchAssets)
-+        g_asyncResourceManager->unload(a);
++    for (const auto id : glitchIDs)
++        g_asyncResourceManager->unloadById(id);
 +    glitchAssets.clear();
 +    glitchIDs.clear();
 +    glitching = false;
