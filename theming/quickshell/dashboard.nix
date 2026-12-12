@@ -212,6 +212,38 @@
     '';
   };
 
+  # Host-side usage of each running VM, from its microvm@ unit's cgroup (no VM input):
+  # CPU time and memory counters plus start time; the dashboard turns them into rates.
+  dashVmUsage = pkgs.writeShellApplication {
+    name = "hydrix-dash-vm-usage";
+    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.systemd];
+    text = ''
+      registry="/etc/hydrix/vm-registry.json"
+      empty='{"nowUs":0,"vms":{}}'
+      [ -f "$registry" ] || { echo "$empty"; exit 0; }
+      names=$(jq -c 'with_entries({key: .value.vmName, value: .key})' "$registry")
+      units=()
+      while IFS= read -r vm; do
+        [ -L "/var/lib/microvms/$vm/booted" ] && units+=("microvm@$vm.service")
+      done < <(jq -r 'keys[]' <<< "$names")
+      [ "''${#units[@]}" -gt 0 ] || { echo "$empty"; exit 0; }
+      now_us=$(date +%s%6N)
+      systemctl show "''${units[@]}" --timestamp=unix \
+        -p Id,ActiveState,CPUUsageNSec,MemoryCurrent,ActiveEnterTimestamp 2>/dev/null \
+        | jq -Rsc --argjson names "$names" --argjson now "$now_us" '
+            def num: if test("^[0-9]+$") then tonumber else null end;
+            [split("\n\n")[]
+             | [split("\n")[] | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries
+             | select(.ActiveState == "active")
+             | {key: $names[.Id | ltrimstr("microvm@") | rtrimstr(".service")],
+                value: {cpuNs: (.CPUUsageNSec | num),
+                        memB: (.MemoryCurrent | num),
+                        since: (.ActiveEnterTimestamp | ltrimstr("@") | num)}}
+             | select(.key != null)]
+            | {nowUs: $now, vms: from_entries}'
+    '';
+  };
+
   dashGcStatus = pkgs.writeShellApplication {
     name = "hydrix-dash-gc-status";
     runtimeInputs = [pkgs.coreutils];
@@ -883,6 +915,7 @@ in {
             dashWgStatus
             dashVpnToggle
             dashMvmStatus
+            dashVmUsage
             dashGcStatus
             dashNetStats
             dashGitStatus

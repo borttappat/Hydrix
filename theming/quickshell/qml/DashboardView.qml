@@ -163,6 +163,11 @@ Item {
                 height: root.leftHeights[0]
                 visible: (store.vmStatus.running && store.vmStatus.running.length > 0) || (store.gcStatus.count > 0)
 
+                // Fixed column widths so CPU, RAM and uptime line up across rows.
+                TextMetrics { id: usageCpuWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "100%" }
+                TextMetrics { id: usageMemWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "10.0G" }
+                TextMetrics { id: usageUpWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "10h59m" }
+
                 RowGlitch {
                     theme: root.theme
                     changeStamp: store.gcStamp
@@ -216,10 +221,29 @@ Item {
                                     elide: Text.ElideRight
                                 }
                                 Text {
-                                    text: modelData.ip
+                                    readonly property var use: store.vmUsage[modelData.name] || ({})
+                                    text: use.cpu || ""
+                                    font.family: theme.fontFamily
+                                    font.pointSize: theme.fontSize
+                                    color: use.hot ? theme.color1 : theme.color8
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.minimumWidth: usageCpuWidth.width
+                                }
+                                Text {
+                                    text: (store.vmUsage[modelData.name] || {}).mem || ""
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
                                     color: theme.color8
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.minimumWidth: usageMemWidth.width
+                                }
+                                Text {
+                                    text: (store.vmUsage[modelData.name] || {}).up || ""
+                                    font.family: theme.fontFamily
+                                    font.pointSize: theme.fontSize
+                                    color: theme.color8
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.minimumWidth: usageUpWidth.width
                                 }
                             }
                         }
