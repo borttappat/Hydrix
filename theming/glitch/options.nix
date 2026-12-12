@@ -154,7 +154,9 @@ in {
           steps and the waypipe-connect log, from the start until the tunnel is up
           (hydrix.microvmHost.consoleCommand), only when it runs without a terminal, like the
           start stages. The newest line glitches in, older ones dim; the block glitches out at
-          the end. VM output is untrusted: escape sequences are dropped, only printable ASCII
+          the end. It shows only on the VM's own workspace: lines are held while you are
+          elsewhere and shown when you switch there; a boot that ends meanwhile shows nothing.
+          VM output is untrusted: escape sequences are dropped, only printable ASCII
           shows.
         '';
       };

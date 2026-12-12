@@ -536,6 +536,7 @@ impl App {
             .insert_source(timer, |_, _, app| {
                 app.debounce = None;
                 if let Some((name, monitor)) = active_workspace() {
+                    app.console_follow_workspace(&name);
                     let (text, vm) = workspace_text(&app.cfg.vm_registry, &name);
                     let item = Item { text, notification: false, vm };
                     app.show(Slot::Bottom, item, Some(&monitor));
@@ -991,6 +992,17 @@ fn clean(line: &str) -> Option<String> {
     let text: String = line.chars().filter(|c| !c.is_control()).collect();
     let text: String = text.trim().chars().take(MAX_CHARS).collect();
     (!text.is_empty()).then_some(text)
+}
+
+/// A registry key's workspace, None for keys without one.
+fn vm_workspace(registry: &PathBuf, key: &str) -> Option<i64> {
+    let reg: serde_json::Value = serde_json::from_str(&fs::read_to_string(registry).ok()?).ok()?;
+    reg[key]["workspace"].as_i64()
+}
+
+/// The focused workspace's number, None for a named one.
+fn focused_workspace() -> Option<i64> {
+    active_workspace()?.0.parse().ok()
 }
 
 /// "3 BROWSING" and its registry key for a VM's workspace, the plain name

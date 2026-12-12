@@ -8,6 +8,12 @@
 //! and dim. The whole block glitches out once the stream ends (or goes quiet).
 //! One block at a time: lines from another VM replace it.
 //!
+//! A VM's block shows only on that VM's workspace (vm-registry.json). Lines that
+//! arrive while another workspace is focused are held; switching to the VM's
+//! workspace shows the newest of them, leaving it hides the block again. A
+//! stream that ends while hidden is dropped. Keys without a workspace (the
+//! login summary's `host`) show wherever you are.
+//!
 //! By default on the bottom layer, under windows: it shows on an empty or
 //! partly covered workspace without drawing over what you work in.
 //!
@@ -40,7 +46,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{commit_frame, control_socket, paint_step, valid_vm, App, Overlay, TICK_MS};
+use crate::{commit_frame, control_socket, focused_workspace, paint_step, valid_vm, vm_workspace, App, Overlay, TICK_MS};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
 const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
@@ -109,6 +115,10 @@ pub struct Console {
     end: Option<RegistrationToken>,
     last_step: Option<Instant>,
     count: u64,
+    ws: Option<i64>,           // the VM's workspace; None: shows on any
+    focused: Option<i64>,      // the focused workspace, as of the last switch
+    hidden: bool,              // the stream runs while another workspace is focused
+    backlog: VecDeque<String>, // its lines meanwhile, newest last
 }
 
 /// `hydrix-glitch console VM`: every stdin line to the running service, then
@@ -249,7 +259,30 @@ impl App {
         if !self.cfg.console.enable {
             return;
         }
-        if self.console.vm.as_deref() != Some(vm.as_str()) || self.console.overlay.is_none() {
+        if self.console.vm.as_deref() != Some(vm.as_str()) {
+            self.console_close();
+            self.console.ws = vm_workspace(&self.cfg.vm_registry, &vm);
+            self.console.focused = focused_workspace();
+            self.console.vm = Some(vm.clone());
+        }
+        if !self.console_here() {
+            if self.console.overlay.is_some() {
+                self.console_hide();
+            }
+            let c = &mut self.console;
+            c.vm.get_or_insert(vm);
+            c.hidden = true;
+            if c.backlog.len() >= MAX_PENDING {
+                c.backlog.pop_front();
+            }
+            c.backlog.push_back(line.to_uppercase());
+            self.console_idle();
+            return;
+        }
+        if self.console.hidden {
+            self.console_unhide();
+        }
+        if self.console.overlay.is_none() {
             self.console_open(vm);
         }
         if self.console.layout.is_none() {
@@ -329,7 +362,14 @@ impl App {
     /// The stream ended: once any staged lines finish scrolling in, the block
     /// stays clean for the indicator's show time, then glitches out.
     pub fn console_end(&mut self, vm: String) {
-        if self.console.vm.as_deref() != Some(vm.as_str()) || self.console.overlay.is_none() {
+        if self.console.vm.as_deref() != Some(vm.as_str()) {
+            return;
+        }
+        if self.console.hidden {
+            self.console_close();
+            return;
+        }
+        if self.console.overlay.is_none() {
             return;
         }
         if !self.console.pending.is_empty() {
@@ -573,9 +613,11 @@ impl App {
         c.pending.clear();
         c.ending = false;
         c.last_step = None;
-        let Some(mut o) = c.overlay.take() else { return };
+        c.hidden = false;
+        c.backlog.clear();
         c.vm = None;
         c.lines.clear();
+        let Some(mut o) = c.overlay.take() else { return };
         if let (Some(content), Some(colors), Some(l)) = (c.content.take(), c.colors.as_ref(), c.layout.as_ref()) {
             if self.live.bursts {
                 o.burst = glitch::curve(self.cfg.frames)
@@ -614,7 +656,71 @@ impl App {
         c.pending.clear();
         c.ending = false;
         c.last_step = None;
+        c.hidden = false;
+        c.backlog.clear();
         true
+    }
+
+    /// Whether the stream's block belongs on the focused workspace.
+    fn console_here(&self) -> bool {
+        self.console.ws.is_none_or(|ws| self.console.focused == Some(ws))
+    }
+
+    /// After a workspace switch settles: a held block shows on its VM's
+    /// workspace, a shown one hides when you leave it.
+    pub fn console_follow_workspace(&mut self, name: &str) {
+        self.console.focused = name.parse().ok();
+        if self.console.vm.is_none() {
+            return;
+        }
+        let here = self.console_here();
+        if self.console.hidden && here {
+            self.console_unhide();
+        } else if !self.console.hidden && !here && self.console.overlay.is_some() {
+            self.console_hide();
+        }
+    }
+
+    /// The block goes (glitching out), its stream stays: the lines wait in the
+    /// backlog. A stream already ending just closes.
+    fn console_hide(&mut self) {
+        if self.console.end.is_some() || self.console.ending {
+            self.console_close();
+            return;
+        }
+        let c = &mut self.console;
+        let backlog: VecDeque<String> = c.lines.iter().map(|l| l.text.clone()).chain(c.pending.drain(..)).collect();
+        let (vm, ws, focused) = (c.vm.clone(), c.ws, c.focused);
+        self.console_close();
+        let c = &mut self.console;
+        c.vm = vm;
+        c.ws = ws;
+        c.focused = focused;
+        c.hidden = true;
+        c.backlog = backlog;
+        self.console_idle();
+    }
+
+    /// A held stream's block opens and its newest lines scroll in.
+    fn console_unhide(&mut self) {
+        let Some(vm) = self.console.vm.clone() else { return };
+        let mut backlog = std::mem::take(&mut self.console.backlog);
+        let (ws, focused) = (self.console.ws, self.console.focused);
+        self.console_open(vm);
+        let c = &mut self.console;
+        c.ws = ws;
+        c.focused = focused;
+        c.hidden = false;
+        if c.layout.is_none() {
+            return;
+        }
+        let keep = c.layout.as_ref().map_or(1, |l| l.lines);
+        if backlog.len() > keep {
+            backlog.drain(..backlog.len() - keep);
+        }
+        c.pending = backlog;
+        self.console_schedule_pace();
+        self.console_idle();
     }
 }
 
