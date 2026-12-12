@@ -4,7 +4,7 @@
 # Machine-specific overrides go in machines/<serial>.nix using plain assignment
 # there takes priority over the lib.mkDefault values here.
 #
-# Bar style and module layout -> modules/waybar.nix
+# Bar layout                 -> hydrix.quickshell.bar (machines/<serial>.nix)
 # Font packages and mappings  -> modules/fonts.nix
 # Font family/size/relations  -> modules/fonts.nix (or machines/<serial>.nix)
 {lib, ...}: {
@@ -12,16 +12,16 @@
     # ─── Layout ────────────────────────────────────────────────────────
     # ui.gaps         = lib.mkDefault 10;    # Gap size everywhere (px): screen-to-bar, bar-to-window, window-to-window
     # ui.border       = lib.mkDefault 2;     # Window border width (px)
-    # ui.cornerRadius = lib.mkDefault 2;     # Window corner radius (px); waybar pills = cornerRadius * pillRadiusScale, eww/wofi = cornerRadius + border - 1
+    # ui.cornerRadius = lib.mkDefault 2;     # Window corner radius (px); bar pills = cornerRadius * pillRadiusScale, panels = cornerRadius + border - 1
 
     # ─── Shadows ───────────────────────────────────────────────────────
-    # One setting for window (Hyprland), eww, waybar pill, wofi and notification shadows.
+    # One setting for window (Hyprland), dashboard, bar pill, launcher and notification shadows.
     # ui.shadow.enable   = lib.mkDefault true;
     # ui.shadow.strength = lib.mkDefault 1.0;   # Multiplier on every shadow's opacity and size
 
-    # ─── Waybar sizing (active bar stack) ───────────────────────────────
+    # ─── Bar sizing ────────────────────────────────────────────────────
     # Bar content height and pill vertical padding are auto-derived from
-    # font.size and ui.gaps (see modules/waybar.nix).
+    # font.size and ui.gaps (Hydrix theming/quickshell/bar.nix).
     # ui.barGaps         = lib.mkDefault null;  # Bar-to-edge margin (null = gaps/2)
     # ui.pillRadius      = lib.mkDefault null;  # Explicit pill radius (null = cornerRadius * pillRadiusScale)
     # ui.pillRadiusScale = lib.mkDefault 2.0;   # Scale factor applied to cornerRadius for pill radius

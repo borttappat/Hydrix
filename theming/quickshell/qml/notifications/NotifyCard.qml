@@ -5,7 +5,7 @@ import qs
 
 // Notification card matching Hydrix's swaync style: translucent color0 fill,
 // per-VM or host accent border, bold color3 summary, wrapped foreground body,
-// optional action buttons, and waybar-matched RowGlitch on arrival.
+// optional action buttons, and bar-matched RowGlitch on arrival.
 Item {
     id: card
 

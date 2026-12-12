@@ -2,7 +2,8 @@
 # and lock titles burst like a corrupted signal, workspace switches and
 # notifications show as a glitching title where the splash's sits, the menu glitches
 # in and out, and so do windows as they open, take focus and fill a closed one's
-# space; waybar's pills and the lockscreen glitch with it.
+# space; the bar's pills (hydrix.quickshell.bar.glitch) and the lockscreen
+# glitch with it.
 #
 # Runtime: ~/.config/hydrix/glitch.conf shows the active values of everything that
 # changes without a rebuild (bursts, times, notification size, strengths, frames,
@@ -13,7 +14,7 @@
 # `hydrix-glitch status` shows the state.
 #
 # enable = false leaves all of it out of the system: plain Plymouth, SDDM and
-# hyprlock, wofi as the menu, swaync for notifications. bursts = false keeps all
+# hyprlock, the QuickShell menu, swaync for notifications. bursts = false keeps all
 # of it and only drops the glitching. Each surface has its own enable (default:
 # follows enable).
 #
@@ -87,26 +88,15 @@
     };
 
     launcher = {
-      # enable = false;                    # wofi instead
+      # enable = false;                    # QuickShell launcher only
       # openFrames = lib.mkDefault 6;      # DEFAULT: frames
       # closeFrames = lib.mkDefault 5;     # DEFAULT: 5 - 0 closes at once
       # strength = lib.mkDefault 0.5;      # DEFAULT: 0.5
     };
 
-    # The bar's pills (modules/waybar.nix calls Hydrix's tools.waybar).
-    waybar = {
-      # enable = false;                    # plain pills, the battery alert only alternates
-      # idle = false;                      # DEFAULT: true - false: no random bursts while in a state
-      # idleIntervalMs = lib.mkDefault 10000; # DEFAULT: 10000 - random bursts while in a state
-      # idleJitterMs = lib.mkDefault 3000; # DEFAULT: 3000 - +- per gap
-      # strong = lib.mkDefault 2;          # DEFAULT: 2 - filled pills burst this much larger
-      # fills = lib.mkDefault ["custom-cpu.high" "custom-memory.high"]; # DEFAULT: these
-      # classes = lib.mkDefault ["high" "active" "connected" "warning" "critical" "charging" "full" "unsaved"]; # DEFAULT: these
-    };
-
     # localSettings = false;               # DEFAULT: true - rewrite glitch.conf at every activation
 
     # Plumbing, set by Hydrix and the bar module, not settings: onToggle (runtime
-    # on/off hooks), tools, waybar.style.
+    # on/off hooks), tools.
   };
 }

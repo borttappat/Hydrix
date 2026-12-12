@@ -707,13 +707,13 @@ in {
       pillRadius = lib.mkOption {
         type = lib.types.nullOr lib.types.int;
         default = null;
-        description = "Border radius for waybar island pills (px). null = derive from cornerRadius * pillRadiusScale";
+        description = "Border radius for the bar's island pills (px). null = derive from cornerRadius * pillRadiusScale";
       };
 
       pillRadiusScale = lib.mkOption {
         type = lib.types.float;
         default = 2.0;
-        description = "Multiplier applied to cornerRadius to get waybar pill radius when pillRadius is null";
+        description = "Multiplier applied to cornerRadius to get the bar pill radius when pillRadius is null";
       };
 
       barPadding = lib.mkOption {
@@ -750,7 +750,7 @@ in {
         enable = lib.mkOption {
           type = lib.types.bool;
           default = true;
-          description = "Drop shadows on windows (Hyprland), eww dashboard blocks, waybar pills and wofi";
+          description = "Drop shadows on windows (Hyprland), dashboard blocks, bar pills, the launcher and notifications";
         };
 
         strength = lib.mkOption {
@@ -765,13 +765,13 @@ in {
       };
 
       # A Hyprland window's visible corner is its rounding plus the border
-      # drawn outside it; GTK panels (eww blocks, wofi) sit one px under that
+      # drawn outside it; GTK panels (eww blocks) sit one px under that
       # so their plain circular corners read the same as the squarer windows.
       panelRadius = lib.mkOption {
         type = lib.types.int;
         readOnly = true;
         default = lib.max 0 (cfg.graphical.ui.cornerRadius + cfg.graphical.ui.border - 1);
-        description = "Corner radius for GTK panels (eww, wofi, notifications), derived from cornerRadius and border.";
+        description = "Corner radius for panels (dashboard, launcher, notifications), derived from cornerRadius and border.";
       };
 
       # GTK box-shadow for a surface, from that surface's baseline blur (px)
@@ -847,13 +847,13 @@ in {
         overlay = lib.mkOption {
           type = lib.types.float;
           default = 0.85;
-          description = "Background opacity shared by alacritty, waybar, wofi, eww and notifications. Text stays opaque. Also sets the layer blur cutoff for the layer-shell surfaces.";
+          description = "Background opacity shared by alacritty, the bar, the launcher, the dashboard and notifications. Text stays opaque. Also sets the layer blur cutoff for the layer-shell surfaces.";
         };
 
         overlayOverrides = lib.mkOption {
           type = lib.types.attrsOf lib.types.float;
           default = {};
-          description = "Per-app overrides for overlay opacity, keyed by app name (alacritty, waybar, wofi, eww, notifications)";
+          description = "Per-app overrides for overlay opacity, keyed by app name (alacritty, bar, launcher, quickshell, notifications)";
         };
       };
 
@@ -874,13 +874,14 @@ in {
         default = null;
         description = ''
           Executable behind `hydrix-menu`, the menu every Hydrix launcher and picker uses
-          (wofi-launcher, vm-launch, vm-select, focus-wofi, the encrypted VM unlock prompt).
-          null: wofi. Otherwise a program taking
+          (hydrix-apps, vm-launch, vm-select, focus-menu, the encrypted VM unlock prompt).
+          Set by hydrix.quickshell.launcher, else hydrix.glitch.launcher; null is an
+          assertion error. A program taking
             `dmenu [--prompt P] [--lines N] [--width W] [--password]`: lines on stdin, the
               choice (or the typed text when nothing matches) on stdout
             `drun` / `run`: an application / a PATH program; the command to start on stdout
           exiting 0 with a choice and non-zero without one. hydrix-menu starts drun and run
-          choices through `hyprctl dispatch exec`. Setting it leaves wofi out of the system.
+          choices through `hyprctl dispatch exec`.
         '';
         example = lib.literalExpression ''"''${myLauncher}/bin/my-launcher"'';
       };
@@ -1235,7 +1236,7 @@ in {
       default = false;
       description = ''
         Enable the Hyprland/Wayland window manager stack.
-        Activates: Hyprland, Waybar, wofi, hypridle, hyprlock, hypr-focus-daemon.
+        Activates: Hyprland, the QuickShell shell, hypridle, hyprlock, hypr-focus-daemon.
       '';
     };
 
@@ -1430,4 +1431,23 @@ in {
       '';
     };
   };
+
+  # Per-app keys are free-form attrs, so a renamed one would silently do nothing.
+  config.warnings = let
+    renamed = {
+      wofi = "launcher";
+      waybar = "bar";
+    };
+    font = cfg.graphical.font;
+    sets = {
+      "font.relations" = font.relations;
+      "font.familyOverrides" = font.familyOverrides;
+      "font.overrides" = font.overrides;
+      "ui.opacity.overlayOverrides" = cfg.graphical.ui.opacity.overlayOverrides;
+    };
+  in
+    lib.concatLists (lib.mapAttrsToList (path: set:
+      lib.mapAttrsToList (old: new: "hydrix.graphical.${path}.${old} is no longer read; use hydrix.graphical.${path}.${new}.")
+      (lib.filterAttrs (old: _: set ? ${old}) renamed))
+    sets);
 }

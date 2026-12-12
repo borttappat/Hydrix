@@ -1,8 +1,8 @@
 # hydrix.glitch: the glitch look (theming/glitch/default.nix).
 #
 # One switch for all of it. With enable = false nothing of it is built or
-# installed: Plymouth, SDDM and hyprlock stay plain, the launcher is wofi and
-# notifications are swaync. Each surface has its own enable, defaulting to the
+# installed: Plymouth, SDDM and hyprlock stay plain, and the menu and
+# notifications are QuickShell's. Each surface has its own enable, defaulting to the
 # master switch, to leave single ones out. bursts = false keeps every surface
 # and only drops the glitch itself; `hydrix-glitch on|off` flips it at runtime.
 {
@@ -24,6 +24,10 @@
       inherit default description;
     };
 in {
+  imports = [
+    (lib.mkRemovedOptionModule ["hydrix" "glitch" "waybar"] "waybar is gone; the QuickShell bar's pill glitch is hydrix.quickshell.bar.glitch.")
+  ];
+
   options.hydrix.glitch = {
     enable = lib.mkOption {
       type = lib.types.bool;
@@ -32,7 +36,7 @@ in {
         The glitch look: the boot splash, login and lock titles burst like a
         corrupted signal, workspace switches and notifications show as a
         glitching title where the splash's sits, and the menu glitches in and
-        out. Off: none of it is in the system (wofi and swaync instead).
+        out. Off: none of it is in the system (QuickShell's menu and notifications instead).
       '';
     };
 
@@ -41,8 +45,8 @@ in {
       default = true;
       description = ''
         The glitch bursts themselves. false keeps every surface, its timing and its
-        fades (workspace names, notifications, the menu, the lock and login titles,
-        waybar's pills) and draws them clean; the splash is plain Plymouth. At runtime
+        fades (workspace names, notifications, the menu, the lock and login titles)
+        and draws them clean; the splash is plain Plymouth. At runtime
         `hydrix-glitch on|off|toggle` flips it (`bursts` in glitch.conf, see
         `localSettings`) until the next rebuild or reboot: the services, the menu and
         the lock screen follow at once, the login and splash titles keep the declared
@@ -56,8 +60,8 @@ in {
       description = ''
         Executables run with `on` or `off` after `hydrix-glitch on|off|toggle`, and
         after an activation that changes `bursts` back to the declared value: for
-        surfaces drawn from build-time files, such as a waybar stylesheet with and
-        without its bursts. Failures are ignored.
+        surfaces drawn from build-time files, such as a stylesheet with and without
+        its bursts. Failures are ignored.
       '';
     };
 
@@ -287,7 +291,7 @@ in {
     };
 
     launcher = {
-      enable = surface "the menu: hydrix-launcher replaces wofi behind hydrix-menu";
+      enable = surface "the menu: hydrix-launcher behind hydrix-menu (the QuickShell launcher takes precedence)";
       openFrames = lib.mkOption {
         type = lib.types.ints.unsigned;
         default = cfg.frames;
@@ -303,42 +307,6 @@ in {
         type = lib.types.numbers.between 0.0 1.0;
         default = 0.5;
         description = "Burst strength, as a share of the titles'.";
-      };
-    };
-
-    waybar = {
-      enable = surface "waybar's pills: they burst on appearing and disappearing, on a state change, on hover and at random moments while in a state; the battery below 5% at every switch of its alert flash";
-      idle = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Random bursts while a pill is in a state (idleIntervalMs). false: pills burst only on appearing, disappearing, a state change and hover.";
-      };
-      idleIntervalMs = ms 10000 "Time between a pill's random bursts while it is in a state.";
-      idleJitterMs = ms 3000 "Randomness of idleIntervalMs: each gap is drawn from idleIntervalMs +- idleJitterMs (at build time, CSS has no random numbers).";
-      strong = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 2;
-        description = "How much larger the bursts of filled pills (`fills`) are.";
-      };
-      fills = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = ["custom-cpu.high" "custom-memory.high"];
-        description = "Pill states (`<pill id>.<class>`) drawn with a full color fill, which burst `strong` times larger.";
-      };
-      classes = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = ["high" "active" "connected" "warning" "critical" "charging" "full" "unsaved"];
-        description = "The state classes: a pill bursts when it gains or drops one, and at random while it has one.";
-      };
-      style = lib.mkOption {
-        type = lib.types.nullOr (lib.types.functionTo lib.types.str);
-        default = null;
-        internal = true;
-        description = ''
-          Set by the module that writes waybar's style.css: the stylesheet as a
-          function of the bursts (true/false). With it `hydrix-glitch on|off` swaps
-          the two (through onToggle).
-        '';
       };
     };
 
@@ -367,8 +335,7 @@ in {
         glitch frames: `<frames> --height PX PREFIX TEXT`), `framesRaw` (argv glitching
         drawn pixels), `hyprlockPatch` (lets hyprlock image widgets play frames),
         `titleSize`, `refHeight`, `rightRatio` and `bottomRatio` (the splash title's
-        size and place), `lockTitle` (the LOCKED frames' path stem). Always set:
-        `waybar` (`wrapBars`, `pills`, `css`, `bursts`; see waybar.nix).
+        size and place), `lockTitle` (the LOCKED frames' path stem).
       '';
     };
   };

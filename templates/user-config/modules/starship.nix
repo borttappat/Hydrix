@@ -4,7 +4,7 @@
 #
 # starship.toml is written as a plain writable file via home.activation (not
 # xdg.configFile, which symlinks into the read-only nix store), editable
-# freely between rebuilds, like hyprland/waybar/eww. Rebuild restores it to
+# freely between rebuilds, like hyprland/eww. Rebuild restores it to
 # the value below.
 
 { config, lib, pkgs, ... }:

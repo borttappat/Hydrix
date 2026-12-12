@@ -142,7 +142,7 @@ in {
         strength = lib.mkOption {
           type = lib.types.float;
           default = 1.0;
-          description = "Burst scale for updated or added rows (1.0 matches waybar pill glitches).";
+          description = "Burst scale for updated or added rows (1.0 matches the bar's pill glitches).";
         };
       };
     };
@@ -151,17 +151,16 @@ in {
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Enable the QuickShell status bar (default Hyprland bar, replaces waybar).";
+        description = "Enable the QuickShell status bar (the Hyprland bar).";
       };
 
       preview = lib.mkEnableOption ''
-        the hydrix-qs-bar-preview command to test the QuickShell bar without
-        disabling waybar'';
+        the hydrix-qs-bar-preview command to test bar changes without
+        restarting the live bar'';
 
       barType = lib.mkOption {
         type = lib.types.enum ["monobar" "dualbar"];
-        default = config.hydrix.graphical.waybar.barType or "monobar";
-        defaultText = lib.literalExpression ''"monobar"'';
+        default = "monobar";
         description = "monobar (single top bar) or dualbar (top + bottom bars).";
       };
 
@@ -170,7 +169,7 @@ in {
           type = lib.types.bool;
           default = gl.enable or false;
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
-          description = "Enable waybar-style pill glitches (also respects hydrix-glitch off|on|toggle).";
+          description = "Enable pill glitches (also respects hydrix-glitch off|on|toggle).";
         };
         bursts = lib.mkOption {
           type = lib.types.bool;
@@ -265,13 +264,13 @@ in {
         default = true;
         description = ''
           Enable the QuickShell launcher as hydrix.graphical.ui.launcher.menu
-          (replaces hydrix-launcher / wofi behind hydrix-menu).
+          (takes precedence over hydrix-launcher behind hydrix-menu).
         '';
       };
 
       preview = lib.mkEnableOption ''
         the hydrix-qs-launcher-preview command to test the QuickShell launcher
-        without replacing hydrix-launcher or wofi'';
+        without making it the menu'';
 
       showTerminalApps = lib.mkOption {
         type = lib.types.bool;

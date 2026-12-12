@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Data backend for the QuickShell bar, mirroring modules/waybar.nix without
+// Data backend for the QuickShell bar, without
 // spawning per-module shell forks for every metric.
 QtObject {
     id: data

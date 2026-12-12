@@ -47,7 +47,6 @@ templates/user-config/               # Becomes ~/hydrix-config/
 │   ├── firefox.nix                  # Host Firefox toggle, user-agent spoofing
 │   ├── obsidian.nix                 # Host Obsidian toggle, vault CSS deployment
 │   ├── hyprland.nix                 # Hyprland keybindings and extra rules
-│   ├── waybar.nix                   # Waybar module layout and styling
 │   ├── helix.nix                    # Helix editor config
 │   ├── eww.nix                      # eww widget daemon (exit-nodes, vm-status overlay)
 │   ├── tor-hardening.nix            # Tor anonymity module (import in lurking profile)

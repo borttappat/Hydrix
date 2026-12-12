@@ -326,7 +326,7 @@ in {
             label = lib.mkOption {
               type = lib.types.str;
               default = "";
-              description = "Short display label (e.g. OFFICE) used in waybar workspace-desc";
+              description = "Short display label (e.g. OFFICE) used in the bar's workspace pill";
             };
             hasDisplay = lib.mkOption {
               type = lib.types.bool;
@@ -409,7 +409,7 @@ in {
         description = ''
           Build-time VM registry, keyed by profile name. Written to
           /etc/hydrix/vm-registry.json at activation. All runtime
-          tooling (scripts, waybar) reads from there instead of
+          tooling (scripts, the bar) reads from there instead of
           hardcoded CID maps.
         '';
       };

@@ -44,7 +44,7 @@
     # Optional framework inputs (user-controlled versions)
     # Stylix isn't declared by default (keeps flake.lock lean -- fonts, console
     # colors, and wallpaper are already handled natively; GTK/zathura/alacritty/
-    # firefox/swaync/waybar are already wal-themed at runtime). Add it back if you
+    # firefox/swaync/the bar are already wal-themed at runtime). Add it back if you
     # want Stylix's broader auto-theming reach for packages Hydrix doesn't
     # curate itself:
     #   stylix.url = "github:danth/stylix/release-26.05";
@@ -362,7 +362,7 @@
       builtins.foldl' (acc: v: acc // v.meta.tapBridges)
       {} (builtins.filter (v: v.meta ? tapBridges) (ofKind "infra"));
 
-    # One /etc/hydrix/vm-registry.json entry (shard, waybar and eww read these fields).
+    # One /etc/hydrix/vm-registry.json entry (shard, the bar and the dashboard read these fields).
     registryEntry = machineName: v: let
       m = v.meta;
     in

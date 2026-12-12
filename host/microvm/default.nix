@@ -405,7 +405,7 @@ in {
       # Trust microVM TAP interfaces in firewall
       networking.firewall.trustedInterfaces = ["mv-+"];
 
-      # VM registry: written at activation, read by scripts/waybar at runtime
+      # VM registry: written at activation, read by scripts and the bar at runtime
       # Populated by flake.nix from discovered profile meta.nix files
       environment.etc."hydrix/vm-registry.json" = let
         combined =
@@ -1160,12 +1160,12 @@ in {
     })
 
     # Periodically refreshes /tmp/hydrix-gc-status (orphaned VM directory count)
-    # for waybar/eww to read cheaply. `shard gc` itself always checks live -
+    # for the bar/dashboard to read cheaply. `shard gc` itself always checks live -
     # this cache exists purely because a fresh `nix eval` on every 10-30s UI
     # poll would be wasteful; orphans don't appear or disappear that often.
     # User-level (not system) service: runs as the logged-in user so
     # detect_flake_dir()'s $USER/$HOME fallback in scripts/shard.nix resolves
-    # naturally, and shares /tmp with the waybar/eww processes reading the cache.
+    # naturally, and shares /tmp with the bar/dashboard processes reading the cache.
     (lib.mkIf cfg.enable {
       systemd.user.services.hydrix-gc-check = {
         description = "Refresh orphaned microVM directory cache";

@@ -1961,7 +1961,7 @@
           fi
 
           # Register task slots as the active VM of their base profile's workspace
-          # for waybar/vm-select
+          # for the bar/vm-select
           local slot_profile
           slot_profile=$(task_slot_profile "$vm_name")
           if [[ -n "$slot_profile" ]]; then
@@ -2806,7 +2806,7 @@
 
       # Prints orphaned VM directory names (one per line): dirs under /var/lib/microvms/
       # with no matching nixosConfiguration in the current flake. Shared by cmd_gc
-      # (interactive) and cmd_gc_check (cache-writing, for waybar/eww). Returns 1 if
+      # (interactive) and cmd_gc_check (cache-writing, for the bar/dashboard). Returns 1 if
       # the flake couldn't be evaluated at all (caller decides how to handle that).
       _gc_find_orphans() {
           local declared
@@ -2820,7 +2820,7 @@
           done
       }
 
-      # Writes orphan count + names to a cache file for waybar/eww to read cheaply
+      # Writes orphan count + names to a cache file for the bar/dashboard to read cheaply
       # (they poll far more often than a fresh `nix eval` is worth doing). Called
       # periodically by the hydrix-gc-check user timer; never deletes anything.
       cmd_gc_check() {

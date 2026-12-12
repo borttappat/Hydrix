@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Effects
 import qs
 
-// Waybar-matched island pill: translucent color0 fill, shadow, hover invert,
-// state-driven text/fill colors, and waybar-style RowGlitch on appear, state
+// Island pill: translucent color0 fill, shadow, hover invert,
+// state-driven text/fill colors, and RowGlitch on appear, state
 // transitions, hover, and critical battery flash.
 Item {
     id: pill

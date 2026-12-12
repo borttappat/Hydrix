@@ -248,7 +248,6 @@
   hyprApplyColors = pkgs.writeShellScriptBin "hypr-apply-colors" ''
     WAL="$HOME/.cache/wal/colors.sh"
     HYPR_OUT="$HOME/.config/hypr/colors.lua"
-    BAR_OUT="$HOME/.config/waybar/colors.css"
 
     if [ -f "$WAL" ]; then
       . "$WAL"
@@ -264,27 +263,6 @@
     printf 'hydrix_colors = {\n  active_border = { colors = { "rgba(%sff)", "rgba(%sff)" }, angle = %s },\n  inactive_border = "rgba(%sff)",\n}\n' \
       "''${_host#\#}" "''${_base#\#}" "${toString focusCfg.gradientAngle}" "''${color0#\#}" > "$HYPR_OUT"
 
-    mkdir -p "$(dirname "$BAR_OUT")"
-    printf '@define-color background %s;\n' "$color0" > "$BAR_OUT"
-    printf '@define-color foreground %s;\n' "$color7" >> "$BAR_OUT"
-    printf '@define-color accent     %s;\n' "$color4" >> "$BAR_OUT"
-    printf '@define-color alert      %s;\n' "$color1" >> "$BAR_OUT"
-    printf '@define-color color6     %s;\n' "$color6" >> "$BAR_OUT"
-    printf '@define-color color8     %s;\n' "$color8" >> "$BAR_OUT"
-    printf '@define-color color1     %s;\n' "$color1" >> "$BAR_OUT"
-    printf '@define-color color2     %s;\n' "$color2" >> "$BAR_OUT"
-    printf '@define-color color4     %s;\n' "$color4" >> "$BAR_OUT"
-    printf '@define-color vram       %s;\n' "$color1" >> "$BAR_OUT"
-    printf '@define-color vcpu       %s;\n' "$color1" >> "$BAR_OUT"
-
-    ${lib.optionalString (cfg.ui.launcher.menu == null) ''
-      WOFI_OUT="$HOME/.config/wofi/colors.css"
-      mkdir -p "$(dirname "$WOFI_OUT")"
-      printf '@define-color background %s;\n' "$color0" > "$WOFI_OUT"
-      printf '@define-color foreground %s;\n' "$color7" >> "$WOFI_OUT"
-      printf '@define-color accent     %s;\n' "$color4" >> "$WOFI_OUT"
-    ''}
-
     LOCK_OUT="$HOME/.config/hypr/colors-lock.conf"
     mkdir -p "$(dirname "$LOCK_OUT")"
     printf '$lockBg = rgba(%sff)\n$lockFg = rgba(%sff)\n$lockAccent = rgba(%sff)\n$lockWrong = rgba(%sff)\n' \
@@ -296,21 +274,6 @@
     # old palette is never drawn after the reload.
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
     ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true
-    # CSS-only reload through waybar's reload_style_on_change watch on
-    # style.css (which imports colors.css). SIGUSR2 would rebuild every module,
-    # racing the hyprland/workspaces reinit that `hyprctl reload` triggers.
-    # The watch needs a content write in place; touch or mv does not fire it.
-    # GTK keeps a running animation's colors while its name stays, so endless
-    # loops named with -wal0-/-wal1- (glitch idle bursts, battery flash) swap names here
-    # and restart in the new palette.
-    _style="$HOME/.config/waybar/style.css"
-    if [ -f "$_style" ]; then
-      _css=$(cat "$_style"; echo x)
-      _css=''${_css//-wal0-/-walT-}
-      _css=''${_css//-wal1-/-wal0-}
-      _css=''${_css//-walT-/-wal1-}
-      printf '%s' "''${_css%x}" > "$_style"
-    fi
   '';
 
   hydrixBrightnessHypr = pkgs.writeShellScriptBin "hydrix-brightness-hypr" ''

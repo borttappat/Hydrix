@@ -40,7 +40,7 @@
     '';
 
   # Compiled staging server: one persistent process instead of a fork-per-
-  # connection socat listener. `list`/`dev` (the commands waybar's periodic
+  # connection socat listener. `list`/`dev` (the commands the bar's periodic
   # sync poll actually hits) answer directly via opendir/stat, no process
   # ever forked for those. Source lives alongside this file as
   # vm-staging-server.c.
@@ -344,13 +344,13 @@ in {
     # GUI apps are forwarded to host via waypipe
     # No local graphical environment needed
 
-    # ===== VM Metrics Server for Host Waybar =====
+    # ===== VM Metrics Server for the Host Bar =====
     # Pre-collects metrics every vmCollectInterval seconds into a snapshot file.
     # The vsock handler (port 14501) serves the snapshot instantly for "all" queries.
     # Individual commands remain on-demand for hydrix-monitor compatibility.
     # Host reads snapshot via: echo "all" | socat - VSOCK-CONNECT:CID:14501
     systemd.services.vm-metrics = {
-      description = "VM metrics server for host waybar";
+      description = "VM metrics server for the host bar";
       wantedBy = ["multi-user.target"];
       after = ["network.target"];
 
@@ -433,7 +433,7 @@ in {
     #   echo "list" | socat - VSOCK-CONNECT:CID:14502
     #   echo "get <pkg>" | socat - VSOCK-CONNECT:CID:14502 | tar xf -
     # See vm-staging-server.c - one process instead of fork-per-connection,
-    # since `list` is hit every 120s by waybar's sync poll across every
+    # since `list` is hit every 120s by the bar's sync poll across every
     # running VM (same fork/exec-avoidance rationale as router-stats-server).
     systemd.services.vm-staging = {
       description = "VM staging server for host package sync";

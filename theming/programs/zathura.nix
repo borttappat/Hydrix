@@ -2,7 +2,7 @@
 #
 # The base zathurarc is written as a plain writable file via home.activation
 # (not xdg.configFile, which symlinks into the read-only nix store), editable
-# freely between rebuilds, like hyprland/waybar/eww in hydrix-config. Rebuild
+# freely between rebuilds, like hyprland/eww in hydrix-config. Rebuild
 # restores it to the settings below.
 #
 # A launch wrapper builds a temp --config-dir from that same writable file

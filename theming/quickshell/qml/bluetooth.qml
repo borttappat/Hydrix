@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Floating keyboard-driven Bluetooth Manager (replaces bluetui on Mod+Shift+B).
+// Floating keyboard-driven Bluetooth Manager (Mod+Shift+B).
 // Talks directly to bluetoothctl (BlueZ).
 ShellRoot {
     id: shellRoot

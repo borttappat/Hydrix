@@ -402,7 +402,7 @@ do_build() {
     # bootloader entry outside test mode); it must never live-activate,
     # since that activation is immediately superseded by the specialisation's
     # own activation below. boot/build instead of switch/test here means
-    # home-manager (and anything it manages, e.g. waybar) activates once per
+    # home-manager (and anything it manages, e.g. the bar) activates once per
     # rebuild instead of twice.
     local base_verb="$verb"
     local out_link=""

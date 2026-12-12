@@ -41,7 +41,7 @@
       # hyprctl runs through setpriv, not runuser: runuser opens a PAM session
       # per call, two journal lines each, several times per tick per VM.
       HOST_GID=$(id -g ${vmCfg.hostUsername})
-      # Keyed by unitName (matches the vm_name field waybar's poller already
+      # Keyed by unitName (matches the vm_name field the bar's poller already
       # writes to its cache) so the display side can find this without any
       # separate name-mapping. This is the only place cur_mem is visible
       # from outside this process - vm-metrics' own rammb can't be used for

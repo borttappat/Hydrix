@@ -1,17 +1,16 @@
-# hydrix-launcher (Rust, hydrix-ui/launcher/, hydrix.glitch.launcher): replaces wofi as the menu
-# behind Hydrix's hydrix-menu (wofi-launcher on $mod+D / $mod+Shift+D, vm-launch,
-# vm-select, focus-wofi, the encrypted VM unlock prompt). Text only, drawn like
-# the wofi style (translucent panel, accent selection). It glitches and fades in
+# hydrix-launcher (Rust, hydrix-ui/launcher/, hydrix.glitch.launcher): the menu
+# behind Hydrix's hydrix-menu when the QuickShell launcher is off (hydrix-apps on
+# $mod+D / $mod+Shift+D, vm-launch, vm-select, focus-menu, the encrypted VM unlock
+# prompt). Text only: a translucent panel with an accent selection. It glitches and fades in
 # like the Plymouth title, taking input from the start, and glitches out while
 # it fades on Escape or a choice.
 #
-# Sizes come from the same options the wofi style used (font relation `wofi`,
-# ui.launcher.width/height, panelRadius, shadow strength); opacity from
-# ui.opacity.overlayOverrides.launcher, else wofi's;
+# Sizes: font relation `launcher`, ui.launcher.width/height, panelRadius, shadow
+# strength; opacity from ui.opacity.overlayOverrides.launcher;
 # colors from wal at every open (color0/color7/color4). Glitch timing from
 # hydrix.glitch (frames held frameMs, in 20 ms ticks).
 #
-# Font: the wofi font family (familyOverrides.wofi, else the main family),
+# Font: familyOverrides.launcher, else the main family,
 # found with fc-match at each open. Only scalable fonts render; a bitmap family
 # falls back to Iosevka.
 {
@@ -26,10 +25,10 @@
   cfg = config.hydrix.glitch;
   pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
 
-  family = font.familyOverrides.wofi or font.family;
+  family = font.familyOverrides.launcher or font.family;
   fallbackFont = "${pkgs.iosevka}/share/fonts/truetype/Iosevka-Regular.ttf";
-  # Same size as the wofi style: base x relation, at least 11px.
-  fontSize = lib.max 11 (builtins.floor (font.size * (font.relations.wofi or 1.0)));
+  # Base x relation, at least 11px.
+  fontSize = lib.max 11 (builtins.floor (font.size * (font.relations.launcher or 1.0)));
   # ui.shadowFor {blur = 2; alpha = 0.9;}, as numbers.
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
   shadowBlur =
@@ -47,7 +46,7 @@
   opacity = let
     o = ui.opacity;
   in
-    o.overlayOverrides.launcher or o.overlayOverrides.wofi or o.overlay;
+    o.overlayOverrides.launcher or o.overlay;
   frameTicks = lib.max 1 (cfg.frameMs / 20);
 
   args = lib.escapeShellArgs [

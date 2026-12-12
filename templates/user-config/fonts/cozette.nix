@@ -13,7 +13,7 @@ in {
 
       relations = lib.mkDefault {
         notifications = 1.0;
-        wofi = 1.2;
+        launcher = 1.2;
         firefox = 1.2;
         gtk = 1.0;
       };

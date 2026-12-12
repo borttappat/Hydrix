@@ -1,5 +1,5 @@
 # custom/quickshell-dashboard.nix: standalone QuickShell desktop dashboard
-# (left-half dashboard, todo CLI, lockscreen VMS/NETWORK blocks, waybar-matched
+# (left-half dashboard, todo CLI, lockscreen VMS/NETWORK blocks, bar-matched
 # per-row update glitches). Requires no eww package or modules/eww.nix import.
 #
 # Testing side-by-side (even if modules/eww.nix is also imported):
@@ -62,7 +62,7 @@
     or ui.opacity.overlayOverrides.eww
     or ui.opacity.overlay;
 
-  # Shared router snapshot cache (modules/waybar.nix reads this path too).
+  # Shared router snapshot cache (the bar reads this path too).
   routerAllCache = "/tmp/hydrix-eww-router-all.json";
   vmStatusCache = "/tmp/hydrix-dash-vm-status.json";
   todoFile = "${config.hydrix.paths.configDir}/todo.txt";

@@ -1,20 +1,16 @@
-# custom/quickshell-bar.nix: QuickShell status bar replacement for waybar
-# (supports monobar and dualbar, waybar-matched island pills and pill glitches,
+# QuickShell status bar (monobar and dualbar, island pills and pill glitches,
 # full usability with or without glitching).
 #
-# Preview without touching waybar:
+# Preview without touching the live bar:
 #   hydrix.quickshell.bar.preview = true;
 #   hydrix-qs-bar-preview                 # floating preview window (g: glitch, m: mono/dual, Esc: quit)
-#   hydrix-qs-bar-preview --swap          # stops waybar temporarily, shows QuickShell bar live, restores on Ctrl+C
+#   hydrix-qs-bar-preview --swap          # stops the live bar, shows the preview in its place, restores on Ctrl+C
 #   hydrix-qs-bar-preview --dualbar       # force dualbar layout in preview
 #   hydrix-qs-bar-preview --no-glitch
 #   hydrix-qs-bar-preview --live ~/hydrix-config/custom/quickshell/bar
 #
-# Replace waybar when ready:
-#   hydrix.quickshell.bar.enable = true;
 {
   config,
-  options,
   lib,
   pkgs,
   ...
@@ -24,7 +20,6 @@
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
   isHost = config.hydrix.isHost;
-  hasWaybarModule = options.hydrix.graphical ? waybar;
   hostPollInterval = toString (config.hydrix.vmMetrics.hostPollInterval or 5);
 
   hyprlandPkg = pkgs.hyprland;
@@ -36,7 +31,6 @@
     base = config.hydrix.graphical.font.size or 12;
     relation =
       config.hydrix.graphical.font.relations.bar
-      or config.hydrix.graphical.font.relations.waybar
       or 1.0;
     raw = builtins.floor (base * relation);
   in
@@ -57,7 +51,7 @@
     then ui.pillRadius
     else builtins.floor (ui.cornerRadius * ui.pillRadiusScale);
 
-  pillOpacity = ui.opacity.overlayOverrides.waybar or ui.opacity.overlay;
+  pillOpacity = ui.opacity.overlayOverrides.bar or ui.opacity.overlay;
   pillShadow = ui.shadowFor {
     blur = 4;
     alpha = 0.5;
@@ -218,7 +212,7 @@
     '';
   };
 
-  # Single persistent inotify reader replacing 9 separate waybar VM scripts.
+  # Single persistent inotify reader replacing 9 separate per-pill VM scripts.
   vmMetricsScript = pkgs.writeShellApplication {
     name = "hydrix-bar-vm-metrics";
     runtimeInputs = [pkgs.inotify-tools pkgs.jq];
@@ -531,8 +525,7 @@
     cp ${configJson} "$out/config.json"
   '';
 
-  # VM metrics poller: writes /tmp/hydrix-metrics-current for VM bar pills
-  # when modules/waybar.nix is not imported.
+  # VM metrics poller: writes /tmp/hydrix-metrics-current for VM bar pills.
   vmPollerScript = pkgs.writeShellApplication {
     name = "hydrix-vm-poller";
     runtimeInputs = [hyprlandPkg pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.gawk pkgs.socat pkgs.systemd];
@@ -675,8 +668,8 @@
         cat <<'EOF'
       usage: hydrix-qs-bar-preview [--swap] [--monobar|--dualbar] [--no-glitch] [--live PATH]
         (default)    floating preview window (g: glitch, m: mono/dual, Esc/q: quit)
-        --swap       temporarily stop waybar.service, show QuickShell bar live,
-                     and restart waybar.service on exit (Ctrl+C)
+        --swap       temporarily stop quickshell-bar.service, show the preview live,
+                     and restart it on exit (Ctrl+C)
         --monobar    preview single top bar
         --dualbar    preview top + bottom bars
         --no-glitch  run with pill glitch effects disabled
@@ -713,14 +706,9 @@
         cfg_file="$tmp_cfg"
       fi
 
-      if [ "$swap" = 1 ]; then
-        for svc in quickshell-bar.service waybar.service; do
-          if systemctl --user is-active --quiet "$svc" 2>/dev/null; then
-            stopped_svc="$svc"
-            systemctl --user stop "$svc"
-            break
-          fi
-        done
+      if [ "$swap" = 1 ] && systemctl --user is-active --quiet quickshell-bar.service 2>/dev/null; then
+        stopped_svc=quickshell-bar.service
+        systemctl --user stop "$stopped_svc"
       fi
 
       export QT_QPA_PLATFORM=wayland
@@ -732,51 +720,44 @@
     '';
   };
 in {
-  config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && installed) (
-    {
-      hydrix.glitch.waybar.enable = lib.mkIf cfg.enable (lib.mkOverride 1100 false);
+  config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && installed) {
+    home-manager.users.${username} = {
+      home.packages =
+        [
+          pkgs.quickshell
+          previewCmd
+        ]
+        ++ lib.optionals cfg.enable [runDaemon];
 
-      home-manager.users.${username} = {
-        home.packages =
-          [
-            pkgs.quickshell
-            previewCmd
-          ]
-          ++ lib.optionals cfg.enable [runDaemon];
-
-        systemd.user.services.quickshell-bar = lib.mkIf cfg.enable {
-          Unit = {
-            Description = "QuickShell status bar";
-            After = ["hyprland-session.target"];
-            PartOf = ["hyprland-session.target"];
-          };
-          Service = {
-            Type = "simple";
-            ExecStart = "${runDaemon}/bin/quickshell-bar";
-            Restart = "on-failure";
-            RestartSec = 2;
-          };
-          Install.WantedBy = ["hyprland-session.target"];
+      systemd.user.services.quickshell-bar = lib.mkIf cfg.enable {
+        Unit = {
+          Description = "QuickShell status bar";
+          After = ["hyprland-session.target"];
+          PartOf = ["hyprland-session.target"];
         };
-
-        systemd.user.services.hydrix-vm-poller = lib.mkIf (cfg.enable && isHost && !hasWaybarModule) {
-          Unit = {
-            Description = "Hydrix VM metrics poller";
-            After = ["graphical-session.target"];
-            PartOf = ["graphical-session.target"];
-          };
-          Service = {
-            Type = "simple";
-            ExecStart = "${vmPollerScript}/bin/hydrix-vm-poller";
-            Restart = "on-failure";
-            RestartSec = 5;
-          };
-          Install.WantedBy = ["graphical-session.target"];
+        Service = {
+          Type = "simple";
+          ExecStart = "${runDaemon}/bin/quickshell-bar";
+          Restart = "on-failure";
+          RestartSec = 2;
         };
+        Install.WantedBy = ["hyprland-session.target"];
       };
-    }
-    // lib.optionalAttrs hasWaybarModule {
-      hydrix.graphical.waybar.enable = lib.mkIf cfg.enable (lib.mkOverride 1100 false);
-    }
-  );
+
+      systemd.user.services.hydrix-vm-poller = lib.mkIf (cfg.enable && isHost) {
+        Unit = {
+          Description = "Hydrix VM metrics poller";
+          After = ["graphical-session.target"];
+          PartOf = ["graphical-session.target"];
+        };
+        Service = {
+          Type = "simple";
+          ExecStart = "${vmPollerScript}/bin/hydrix-vm-poller";
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+        Install.WantedBy = ["graphical-session.target"];
+      };
+    };
+  };
 }

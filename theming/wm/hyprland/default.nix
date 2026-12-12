@@ -5,8 +5,8 @@
 #
 # Hyprland config (keybindings, rules, aesthetics) lives in:
 #   modules/wm/hyprland/hyprland.nix
-# Wofi launcher lives in:
-#   modules/wm/hyprland/wofi.nix (menus through hydrix-menu, menu.nix)
+# App launcher lives in:
+#   launcher.nix (hydrix-apps, vm-launch; menus through hydrix-menu, menu.nix)
 #
 # Use `hyprland-launch` to start Hyprland: it supervises Hyprland (restart after a
 # crash, fallback config, see hyprlandSupervise) with stdout/stderr piped to the
@@ -127,7 +127,7 @@ let
   '';
 
 in {
-  imports = [ ./hyprland.nix ./hyprimate.nix ./lockscreen.nix ./wofi.nix ./waypipe.nix ];
+  imports = [ ./hyprland.nix ./hyprimate.nix ./lockscreen.nix ./launcher.nix ./waypipe.nix ];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so
@@ -182,11 +182,7 @@ in {
       # Waypipe + socat for VM app forwarding
       waypipe
       socat
-    ]
-    # waybar, unless QuickShell bar replaces it
-    ++ lib.optional (!(config.hydrix.quickshell.bar.enable or false)) waybar
-    # wofi, unless hydrix.graphical.ui.launcher.menu replaces it
-    ++ lib.optional (cfg.ui.launcher.menu == null) wofi;
+    ];
 
     # Polkit agent (needed by Hyprland for auth dialogs)
     security.polkit.enable = true;

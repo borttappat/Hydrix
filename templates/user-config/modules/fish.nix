@@ -9,7 +9,7 @@
 # (including functions contributed by the Hydrix framework module, not just
 # the ones declared below) into the read-only nix store. Every fish/* entry
 # is converted to a plain writable file instead below, editable between
-# rebuilds, like hyprland/waybar/eww. Rebuild restores them to the config
+# rebuilds, like hyprland/eww. Rebuild restores them to the config
 # below.
 {
   config,

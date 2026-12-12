@@ -46,7 +46,7 @@
   offsetY = n.offset + n.offsetCompensation.y;
   # Panel bottom: offsetY past the bottom window edge, which sits gaps_out
   # above the screen on monobar and on the bottom bar's exclusive zone on dualbar.
-  barType = config.hydrix.quickshell.bar.barType or config.hydrix.graphical.waybar.barType or "monobar";
+  barType = config.hydrix.quickshell.bar.barType or "monobar";
   panelBottom =
     offsetY
     + (
@@ -54,7 +54,7 @@
       then ui.gaps
       else 0
     );
-  # px equivalent of the pt size eww and alacritty use (14px, waybar's size, at
+  # px equivalent of the pt size eww and alacritty use (14px, the bar's size, at
   # the 11pt default).
   fontSize = builtins.floor (cfg.font.size * (cfg.font.relations.notifications or 1.0) * 4 / 3);
   opacity = toString (ui.opacity.overlayOverrides.notifications or ui.opacity.overlay);
@@ -132,7 +132,7 @@
       --font-size-summary: ${toString fontSize}px;
     }
 
-    /* Same font as eww and alacritty, sized in px like waybar. */
+    /* Same font as eww and alacritty, sized in px like the bar. */
     * {
       font-family: "${cfg.font.family}", monospace;
       font-size: ${toString fontSize}px;
@@ -250,7 +250,7 @@ in {
           # Not graphical-session-pre: swaync queries the Settings portal on
           # startup, the portal activates xdph, and xdph is ordered after
           # graphical-session.target. Holding the target on swaync deadlocks
-          # until two 25s D-Bus timeouts expire, delaying waybar ~50s.
+          # until two 25s D-Bus timeouts expire, delaying the bar ~50s.
           After = ["graphical-session.target"];
         };
         Service = {
@@ -258,7 +258,7 @@ in {
           BusName = "org.freedesktop.Notifications";
           ExecStart = "${package}/bin/swaync";
           # GTK4's default renderer draws text heavier than the GTK3 surfaces
-          # (eww, waybar, wofi); cairo matches them.
+          # (eww); cairo matches them.
           Environment = ["GSK_RENDERER=cairo"];
           ExecReload = "${client} --reload-config --reload-css";
           Restart = "on-failure";

@@ -7,7 +7,7 @@ import Quickshell.Io
 // QuickShell launcher & dmenu matching hydrix-launcher (Hydrix hydrix-ui/launcher):
 //   - XDG desktop-entry scanning + ~/.cache/hydrix-launcher/drun usage sorting
 //   - Exact label-only substring + fuzzy scorer
-//   - Matching wofi/hydrix-launcher layout metrics (no input underline, sharp caret,
+//   - Matching hydrix-launcher layout metrics (no input underline, sharp caret,
 //     accent-filled selection row)
 //   - Whole-panel tapered open/close glitch + fade animation (clean fade when bursts off)
 //

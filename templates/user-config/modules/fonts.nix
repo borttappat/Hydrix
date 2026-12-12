@@ -41,7 +41,7 @@
     # Override individual apps without changing the base size.
     #
     # relations = lib.mkDefault {
-    #   wofi      = 1.0;
+    #   launcher  = 1.0;
     #   notifications = 1.0;
     #   firefox   = 1.2;
     #   gtk       = 1.0;
@@ -51,7 +51,7 @@
     # Use a different font for specific apps while keeping the main family elsewhere.
     #
     # familyOverrides = lib.mkDefault {
-    #   wofi = "Tamzen";
+    #   launcher = "Tamzen";
     #   glitch = "CozetteVector";  # glitch titles: workspace names, notifications,
     #                              # LOGIN/LOCKED, lock and SDDM clock; scalable
     #                              # fonts only, a bitmap one falls back to the splash's

@@ -43,7 +43,7 @@
 
   offsetX = ui.gaps + n.offset + n.offsetCompensation.x;
   offsetY = n.offset + n.offsetCompensation.y;
-  barType = config.hydrix.quickshell.bar.barType or config.hydrix.graphical.waybar.barType or "monobar";
+  barType = config.hydrix.quickshell.bar.barType or "monobar";
   panelBottom =
     offsetY
     + (

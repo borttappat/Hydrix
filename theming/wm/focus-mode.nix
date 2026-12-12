@@ -74,7 +74,7 @@ let
 
   stripMarker = "${pkgs.gnused}/bin/sed 's/^★ //; s/^  //'";
 
-  focus-wofi = pkgs.writeShellScriptBin "focus-wofi" ''
+  focus-menu = pkgs.writeShellScriptBin "focus-menu" ''
     ${buildMenu}
     lines=$(echo -e "$options" | ${pkgs.gnugrep}/bin/grep -c .)
     selected=$(echo -e "$options" | ${menu} dmenu --prompt Focus --width 200 --lines "$lines")
@@ -84,6 +84,6 @@ let
   '';
 in {
   config = lib.mkIf config.hydrix.hyprland.enable {
-    environment.systemPackages = [ focus focus-wofi ];
+    environment.systemPackages = [ focus focus-menu ];
   };
 }

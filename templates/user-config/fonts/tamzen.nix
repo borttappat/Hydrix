@@ -15,7 +15,7 @@ in {
 
       relations = lib.mkDefault {
         notifications = 0.75;
-        wofi = 1.2;
+        launcher = 1.2;
         firefox = 1.3;
         gtk = 1.0;
       };

@@ -380,9 +380,9 @@ Hyprland window via waypipe.
 | Compositor | Hyprland 0.57+ (Lua) | `hydrix.hyprland.config` rendered to `hyprland.lua`; optional `hyprimate` GPU window glitch |
 | Login manager | SDDM | Wal-themed with live glitch title/widgets (`hydrix.sddm.*`) |
 | Lockscreen | `hyprlock` | Wal-themed with optional glitch title & VMS/NETWORK blocks (`hydrix.hyprland.hyprlockBlocks`) |
-| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; legacy `waybar` when `bar.enable = false` |
+| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when `bar.enable = false` |
 | Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard (VMs, exit nodes, network, traffic, CPU, git, todo, phone, weather) |
-| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Drop-in backend behind `hydrix-menu`; `hydrix-launcher` / `wofi` when disabled |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Backend behind `hydrix-menu`; `hydrix-launcher` when disabled |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VM control deck, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center (`Mod+Shift+N`) | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
 | Boot splash | Plymouth | Frames rendered by Rust `hydrix-glitch frames` |

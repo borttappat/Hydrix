@@ -33,7 +33,7 @@
 #   frames, the move time; hydrix-ui/ui/src/local.rs), rewritten from the declared
 #   ones at every activation (localSettings). bursts = false, or `hydrix-glitch
 #   off`, keeps every surface and draws it clean; onToggle carries a runtime
-#   switch to surfaces built from files (waybar).
+#   switch to surfaces built from files.
 # - login, lock: "LOGIN" in SDDM (hydrix.sddm.title) and "LOCKED" frames for
 #   hyprlock (`tools.lockTitle`), rendered with the declared colors and again with
 #   wal's whenever the colorscheme changes. SDDM's clock, date, field and options
@@ -381,7 +381,7 @@
     # hydrix-glitch service whenever it changes. "declared" is what your config
     # sets (hydrix.glitch.<option>): to keep a tweak, set it there.
     #
-    #   hydrix-glitch on | off | toggle   the bursts (waybar and the lock screen follow)
+    #   hydrix-glitch on | off | toggle   the bursts (the bar and the lock screen follow)
     #   hydrix-glitch set KEY VALUE       any line below
     #   hydrix-glitch notify size + | -   notifications.scale
 
@@ -432,7 +432,7 @@
       ${n "windows.close_ms" cfg.windows.hyprimate.closeMs "windows.hyprimate.closeMs"}''}
   '';
 in {
-  imports = [./plymouth.nix ./launcher.nix ./waybar.nix ./hyprimate.nix];
+  imports = [./plymouth.nix ./launcher.nix ./hyprimate.nix];
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {

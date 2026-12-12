@@ -5,7 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.bar
 
-// Entry point for the QuickShell status bar (replaces waybar).
+// Entry point for the QuickShell status bar.
 // HYDRIX_QS_BAR_MODE:
 //   "layer"  (default) -> WlrLayershell PanelWindow per monitor
 //   "window"           -> FloatingWindow preview (g: glitch, m: mono/dual, Esc: quit)
@@ -26,7 +26,7 @@ ShellRoot {
         font.pixelSize: themeObj.fontSizePx
     }
 
-    // Exact waybar gap invariant (matches modules/hyprland.nix gaps_out.top = 0):
+    // Gap invariant (matches modules/hyprland.nix gaps_out.top = 0):
     //   pillH         = actual rendered pill height
     //   barH          = pillH + 2 * gaps
     //   screen -> top = gaps, pill -> tiled window = gaps, left/right = gaps
@@ -115,7 +115,7 @@ ShellRoot {
         }
     }
 
-    // ── Windowed preview mode (safe test without stopping waybar) ───────────
+    // ── Windowed preview mode (safe test without stopping the live bar) ───────────
     Variants {
         model: shellRoot.mode === "window" ? [true] : []
 

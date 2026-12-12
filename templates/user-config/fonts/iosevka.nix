@@ -13,9 +13,9 @@ in {
       size = lib.mkDefault 11;
 
       relations = lib.mkDefault {
-        waybar    = 1.28;  # floor(11 * 1.28) = 14px
+        bar       = 1.28;  # floor(11 * 1.28) = 14px
         notifications = 1.0;
-        wofi      = 1.3;
+        launcher  = 1.3;
         firefox   = 1.2;
         gtk       = 1.0;
       };

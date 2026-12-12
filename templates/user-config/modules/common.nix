@@ -41,7 +41,7 @@
   };
 
   # ─── Panel opacity (host and VMs) ────────────────────────────────────
-  # Background opacity for alacritty, waybar, wofi, eww, notifications; layer blur
+  # Background opacity for alacritty, bar, launcher, dashboard, notifications; layer blur
   # follows it. Here rather than modules/graphical.nix so VM terminals get the
   # host's value; a machine-level override reaches the host only.
   # hydrix.graphical.ui.opacity.overlay          = lib.mkDefault 0.85;

@@ -31,8 +31,8 @@
   lk = gfx.lockscreen;
   ui = gfx.ui;
 
-  # The options' background opacity, as waybar's island pills.
-  optionsOpacity = ui.opacity.overlayOverrides.waybar or ui.opacity.overlay;
+  # The options' background opacity, as the bar's island pills.
+  optionsOpacity = ui.opacity.overlayOverrides.bar or ui.opacity.overlay;
 
   scheme = (import ../lib.nix {inherit lib pkgs;}).resolveScheme config;
 
@@ -171,7 +171,7 @@ in {
       defaultText = lib.literalExpression "config.hydrix.graphical.scaling.hyprInternalScale (or 1.0)";
       description = ''
         Physical pixels per logical pixel, the output scale Hyprland runs at,
-        so the greeter matches hyprlock and waybar; the greeter itself
+        so the greeter matches hyprlock and the bar; the greeter itself
         (Weston kiosk) runs unscaled.
       '';
     };

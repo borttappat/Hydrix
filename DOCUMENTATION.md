@@ -1273,7 +1273,7 @@ The router VM's NetworkManager keeps its connections in `/var/lib/NetworkManager
 
 The router reverts to its baseline on every boot: its `/var/lib` is ephemeral (tmpfs root, see [Infra VM Persistence Model](#infra-vm-persistence-model)), so runtime-added networks only last until the next restart unless they are saved to `secrets/wifi.yaml`. `wifi-sync add`/`pull` do that. `hydrix.router.persistence.enable` keeps `/var/lib/NetworkManager` on a small volume instead; leave it off unless a router must keep state of its own.
 
-`wifi-sync` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The waybar WiFi widget shows **+N** when the router has N connected networks that are not saved. This is your signal to run `wifi-sync pull`.
+`wifi-sync` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The bar's WiFi pill shows **+N** when the router has N connected networks that are not saved. This is your signal to run `wifi-sync pull`.
 
 #### Commands
 
@@ -1586,8 +1586,8 @@ instead of ~10s.
 
 #### `rammb`: what it measures, and why it reads lower than htop
 
-`vm-metrics.c`'s `rammb` field - the number both the elastic daemon and waybar's VRAM
-widget read - is `Active(anon) + Inactive(anon) + Shmem` from `/proc/meminfo`: process
+`vm-metrics.c`'s `rammb` field - the number both the elastic daemon and the bar's VRAM
+pill read - is `Active(anon) + Inactive(anon) + Shmem` from `/proc/meminfo`: process
 heap/stack and shared memory pages. It deliberately excludes page cache and buffers.
 
 This choice is load-bearing, not cosmetic. `MemTotal` is fixed for the life of the guest;
@@ -1606,7 +1606,7 @@ the daemon's headroom signal (`cur_mem - rammb`).
 Because it excludes cache/buffers, `rammb` will consistently read lower than `htop`'s
 "used" line - virtiofs/Nix-store reads and journal data don't count toward it. This is
 the intended definition: "how much memory can safely be reclaimed right now," not "how
-much memory has this VM touched." waybar and the elastic daemon both use this definition
+much memory has this VM touched." The bar and the elastic daemon both use this definition
 on purpose.
 
 The legacy `ram=` percentage field (`(MemTotal - MemAvailable) * 100 / MemTotal`) is
@@ -1660,8 +1660,8 @@ daemon's logic runs unaffected.
       # Per-app font size multipliers (final size = base * scale_factor * relation)
       relations = {
         alacritty = 1.0;
-        waybar = 1.0;
-        wofi = 1.0;
+        bar = 1.0;
+        launcher = 1.0;
         notifications = 1.0;
         firefox = 1.2;
         gtk = 1.0;
@@ -1678,10 +1678,10 @@ daemon's logic runs unaffected.
       gaps = 15;
       border = 2;
       barPadding = 2;
-      cornerRadius = 2;              # Windows; eww/wofi panels use cornerRadius + border - 1
+      cornerRadius = 2;              # Windows; panels use cornerRadius + border - 1
 
-      # Drop shadows on windows (Hyprland), eww blocks, waybar pills, wofi and
-      # notifications. Each keeps its own tuned baseline; strength scales them
+      # Drop shadows on windows (Hyprland), dashboard blocks, bar pills, the launcher
+      # and notifications. Each keeps its own tuned baseline; strength scales them
       # all together.
       shadow = {
         enable = true;
@@ -1703,13 +1703,13 @@ daemon's logic runs unaffected.
         exclude = [ "Alacritty" "feh" "Feh" "firefox" "Firefox" "mpv" "vlc" ];
       };
 
-      # Wofi dimensions
-      rofiWidth = 800;                # Read by wofi.nix (name predates the wofi migration)
-      rofiHeight = 400;
+      # Launcher dimensions
+      launcher.width = 800;
+      launcher.height = 400;
 
-      # The menu behind hydrix-menu (every launcher and picker); null is wofi.
-      # Takes `dmenu [--prompt P] [--lines N] [--width W] [--password]` and `drun`/`run`
-      # (print the command, hydrix-menu starts it). Setting it leaves wofi out.
+      # The menu behind hydrix-menu (every launcher and picker): QuickShell's, else
+      # hydrix-launcher (hydrix.glitch.launcher). Takes `dmenu [--prompt P] [--lines N]
+      # [--width W] [--password]` and `drun`/`run` (print the command, hydrix-menu starts it).
       # launcher.menu = "${myLauncher}/bin/my-launcher";
 
       # Notifications (swaync, see "Notifications" below)
@@ -1821,7 +1821,6 @@ The `modules/` directory in your `hydrix-config` holds settings that apply to al
 | `common.nix` | Locale, timezone, keyboard layout, system packages | Installer (auto-detected) |
 | `fonts.nix` | Font packages and per-app size relations | User |
 | `graphical.nix` | Opacity, bluelight filter, bar layout, lockscreen | User |
-| `waybar.nix` | Waybar config (Hyprland) | User |
 | `hyprland.nix` | Hyprland keybindings and per-machine rules | User |
 | `fish.nix` | Shell abbreviations and functions | User |
 | `alacritty.nix` | Terminal cursor shape, keyboard overrides | User |
@@ -1958,21 +1957,13 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 - **Guards**: the build fails when a VM names an undeclared repo, or lists `"github"` in its own
   `secrets` (extend `hydrix.secrets.github.vms` instead, only for a VM that must push).
 
-#### waybar.nix
+#### Status bar
 
-Unlike the old polybar setup, waybar's module layout is not driven by string options -
-it's a fixed Nix-defined list per bar (`topBar`/`bottomBar`/`monoBar` in `modules/waybar.nix`).
-To add or remove modules, edit that file directly (see its header comment for the pattern);
-`hydrix.graphical.waybar.barType` (`"dualbar"` or `"monobar"`) is the only user-facing switch.
+The bar is QuickShell's (`hydrix.quickshell.bar`, Hydrix `theming/quickshell/bar.nix`, pills in
+`qml/bar/BarView.qml`). `hydrix.quickshell.bar.barType` (`"monobar"` or `"dualbar"`) is the
+layout switch; `hydrix.quickshell.overrideDir` replaces individual QML files.
 
-Module keys used in the layout include: `custom/workspace-desc`, `custom/focus`, `custom/pomo`,
-`custom/sync`, `custom/git`, `custom/mvms`, `custom/vms`, `custom/volume`, `custom/temp`,
-`custom/memory`, `custom/cpu`, `custom/disk`, `custom/uptime`, `custom/clock`,
-`custom/power-profile`, `custom/battery`, `custom/battery-time`, `custom/rproc`, `custom/cproc`,
-`custom/rproc-bottom`, `custom/cproc-bottom`, `custom/vm-cpu`, `custom/vm-ram`, `custom/vm-fs`,
-`custom/vm-sync-dev`, `custom/vm-sync-stg`, `custom/vm-tun`, `custom/vm-up`, `custom/wifi-sync`.
-
-### Waybar VM Integration
+### Status Bar VM Integration
 
 **workspace-desc** - Shows current workspace label (e.g., "BROWSING", "PENTEST") read from `/etc/hydrix/vm-registry.json` at runtime. Works automatically for any VM added to your config.
 
@@ -2041,9 +2032,9 @@ power-profile status       # Show both profiles
 
 The status bar PWR module shows the current mode (SAVE/AUTO/PERF) and left-clicking cycles through all three modes.
 
-### Waybar Layout
+### Bar Layout
 
-| `hydrix.graphical.waybar.barType` | Description |
+| `hydrix.quickshell.bar.barType` | Description |
 |-------|-------------|
 | `dualbar` | Top + bottom bars, all modules always visible |
 | `monobar` (default) | Single top bar; conditional modules hide below threshold |
@@ -2294,7 +2285,7 @@ Hydrix uses pywal-based colorschemes with real-time synchronization between the 
 ┌─────────────────────────────────────────────────────────────────────┐
 │  Layer 1: VM internal colorscheme                                   │
 │  hydrix.colorscheme = "punk"                                        │
-│  Drives pywal palette inside the VM: alacritty, wofi, GTK           │
+│  Drives pywal palette inside the VM: alacritty, GTK                 │
 │  This is the VM's own base theme, independent of the host.          │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Layer 2: Host wal cache inheritance (virtiofs)                     │
@@ -2319,7 +2310,7 @@ Each VM has its own declarative colorscheme that drives pywal inside the VM:
 hydrix.colorscheme = "hydrix";   # default colorscheme 
 ```
 
-This scheme is used for the VM's own terminals, wofi, GTK, and any other pywal-aware apps running inside the VM. It acts as the base palette, which colors are actually applied depends on Layer 2.
+This scheme is used for the VM's own terminals, GTK, and any other pywal-aware apps running inside the VM. It acts as the base palette, which colors are actually applied depends on Layer 2.
 
 **Available colorschemes** (located in `colorschemes/`):
 - `hydrix` - Default teal/cyan
@@ -2601,7 +2592,7 @@ Whichever tier you pick, **Stylix only themes at rebuild time.** It bakes in wha
 everything else uses, so it's not a second/disconnected palette. But Stylix never
 plugs into the live `walrgb`/`refresh-colors` runtime path. A new app it covers won't
 recolor live when you run `walrgb <wallpaper>`; it needs a rebuild. The wal-owned apps
-(GTK, zathura, alacritty, firefox, swaync, waybar, console) always update live
+(GTK, zathura, alacritty, firefox, swaync, the bar, console) always update live
 regardless of any of this.
 
 ---
@@ -2624,10 +2615,10 @@ its panel: history, clear, do not disturb.
   window's edge on both axes. `offsetCompensation.{x,y}` fixes per-machine fractional-scale
   rounding, tuned by editing the `.notification-background` padding in
   `~/.config/swaync/style.css` and running `swaync-client -rs`.
-- **Look:** corners use `scaling.computed.panelRadius` like eww and wofi, the drop shadow
+- **Look:** corners use `ui.panelRadius` like the other panels, the drop shadow
   comes from `ui.shadow`, the fill uses `ui.opacity.overlay` (or `overlayOverrides.notifications`).
   Text only (no images or app icons), in the system font at the px equivalent of the eww and
-  alacritty size (`font.size * relations.notifications * 4/3`, waybar's 14px at 11pt). The
+  alacritty size (`font.size * relations.notifications * 4/3`, the bar's 14px at 11pt). The
   service runs with `GSK_RENDERER=cairo`: GTK4's default renderer draws text heavier than the
   GTK3 surfaces around it.
 - **Borders follow the sender**, with the same gradients as windows: the host gradient
@@ -2678,8 +2669,8 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 
 | Component | Option (default) | What it provides |
 |---|---|---|
-| Status bar | `bar.enable` (`true`) | Island-pill status bar (`bar.barType = "monobar" \| "dualbar"`) with workspaces, VM metrics, WiFi/VPN status, audio, battery, and pill glitches. Disabling falls back to `waybar`. |
-| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling falls back to `hydrix-launcher` / `wofi`. |
+| Status bar | `bar.enable` (`true`) | Island-pill status bar (`bar.barType = "monobar" \| "dualbar"`) with workspaces, VM metrics, WiFi/VPN status, audio, battery, and pill glitches. Disabling leaves the system without a bar. |
+| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling falls back to `hydrix-launcher`. |
 | Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+Ctrl+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
 | Desktop dashboard | `dashboard.enable` (`false`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, PHONE, WEATHER) with optional `workspace` pinning (writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` for `hyprlock` VMS/NETWORK blocks. |
@@ -2699,7 +2690,7 @@ without rebuilding.
 `hydrix.glitch` (`theming/glitch/`, options in `theming/glitch/options.nix`) is one look across
 the system: titles burst like a corrupted signal, ghosts split sideways, bands tear, blocks
 corrupt, scanlines fade. On by default. `hydrix.glitch.enable = false` leaves every part of it
-out of the system: plain Plymouth, SDDM and hyprlock, wofi as the menu, swaync for
+out of the system: plain Plymouth, SDDM and hyprlock, the QuickShell menu, swaync for
 notifications, no Rust build. `hydrix.glitch.bursts = false` keeps every surface, its timing and
 its fades, and only drops the glitching (see "Bursts at runtime"). Each surface has its own
 `enable`, following the master switch:
@@ -2810,7 +2801,7 @@ screen follows at its next lock: its title is re-rendered (an `onToggle` hook), 
 and blocks render clean frames (`frames`/`framesRaw` read `bursts`), and a lockscreen can
 turn its field's bursts off from `tools.cli get bursts`. The login title and the splash keep
 the declared value. `onToggle` runs further hooks with `on`/`off` for surfaces built from
-files, such as a waybar stylesheet with and without its bursts; an activation that changes
+files, such as a stylesheet with and without its bursts; an activation that changes
 `bursts` back runs them too. `on` and `toggle` work the same way.
 
 ---
@@ -2828,8 +2819,8 @@ Fonts are configured via `hydrix.graphical.font` and flow through two separate p
     size = 10;                        # Base size at 96 DPI
     relations = {                     # Per-app size multipliers
       alacritty = 1.0;
-      waybar = 1.0;
-      wofi = 1.2;
+      bar = 1.0;
+      launcher = 1.2;
       notifications = 0.9;
     };
   };
@@ -2980,7 +2971,7 @@ live system (its switch service), so it is right after live switches too.
 INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYPIPE ACTIVE`, or a
 failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT CONFIRMED`); `<LABEL> WAYPIPE RETRYING` when a
 `waypipe-connect` cycle fails, after which shard keeps watching its retries for up to 90s. Only starts without
-a terminal call it (the wofi VM menu, scripts); in a terminal shard's own output shows the stages.
+a terminal call it (the hydrix-apps VM menu, scripts); in a terminal shard's own output shows the stages.
 It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
 watches, `waypipe-connect` keeps its `<LABEL> connected` notification in the history only
 (`HYDRIX_NOTIFY_QUIET_UNTIL`); a tunnel that comes up after that (a later cycle, or `Tunnel live
@@ -5328,10 +5319,8 @@ actual config Hyprland re-reads, not a one-off runtime change that the next relo
 | `monitor-layout list` | Show saved positions. |
 | `monitor-layout forget <match>` | Drop a saved entry (substring match on description). |
 
-Waybar doesn't reposition itself when monitors change - `monitor-layout set`/`gui` restart
-it directly, and `waybar-monitor-watch` restarts it automatically on any monitor
-plug/unplug (Hyprland re-applies the saved `desc:` rule to a reconnecting monitor on its
-own, since it's already part of the loaded config).
+Hyprland re-applies the saved `desc:` rule to a reconnecting monitor on its own, since it is
+already part of the loaded config; the QuickShell bar follows monitor changes by itself.
 
 ---
 
@@ -5515,9 +5504,9 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 | Compositor | Hyprland 0.57+ (Lua) | `hydrix.hyprland.config` rendered to `hyprland.lua`; optional `hyprimate` GPU window glitch |
 | Login manager | SDDM | Wal-themed (`hydrix.sddm.*`) |
 | Lockscreen | `hyprlock` | Paired with `hypridle`; optional glitch title & VMS/NETWORK blocks |
-| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; legacy `waybar` when disabled |
+| Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when disabled |
 | Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard |
-| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu`; `hydrix-launcher` / `wofi` when disabled |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu`; `hydrix-launcher` when disabled |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VMs, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
 | VM forwarding | waypipe | Per-VM `hydrix-secctx` + `hypr-clip-guard` |
@@ -5850,7 +5839,7 @@ Verified working for `notify-send`, GTK apps (`zenity`) and Firefox web notifica
 
 ### Status Bar Notes
 
-waybar is used as the status bar, managed via a systemd user service and restarted automatically on monitor add/remove events.
+The QuickShell bar (`hydrix.quickshell.bar`) runs as the `quickshell-bar` user service.
 
 ---
 
@@ -5884,7 +5873,7 @@ resolved display value to `/run/user/1000/xwayland-display`, which is then read 
 
 - **Interactive shells** - via `programs.fish.interactiveShellInit`, so typing `burpsuite`
   in a VM terminal picks up `$DISPLAY` on login.
-- **`waypipe-launch` (vsock:14508)** - the receiver behind mod+D / `wofi-launcher` /
+- **`waypipe-launch` (vsock:14508)** - the receiver behind mod+D / `hydrix-apps` /
   `hypr-ws-app`. This service builds its own environment from scratch and never goes
   through a login shell, so the fish fix above is invisible to it; it needs its own
   override (also in `xwayland.nix`) that reads the display file fresh on every launch

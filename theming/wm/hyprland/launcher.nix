@@ -1,25 +1,17 @@
-# Wofi Launcher
-#
-# Workspace-aware launcher (wofi-launcher, vm-launch) that:
-# - Host workspace: shows host drun (applications)
-# - VM workspace (VM running): shows VM executables from /nix/store sw/bin/
+# App launcher (hydrix-apps, vm-launch), workspace-aware:
+# - Host workspace: host desktop applications
+# - VM workspace (VM running): the VM's desktop applications
 # - VM workspace (VM stopped): prompts to start the VM
 # - --host: host applications on any workspace; --run: host PATH programs
 #
-# VM apps are listed from the VM's nix store profile (sw/bin/), which is
-# accessible from the host without SSH. Selected app is launched inside the
-# VM via hypr-ws-app.
+# VM apps are listed from the VM's nix store profile, which is accessible from
+# the host without SSH. The selected app is launched inside the VM via
+# hypr-ws-app.
+#
+# Every menu goes through hydrix-menu (menu.nix), the program in
+# hydrix.graphical.ui.launcher.menu.
 #
 # Gated on hydrix.hyprland.enable.
-#
-# Every menu goes through hydrix-menu (menu.nix): wofi by default, or the
-# program in hydrix.graphical.ui.launcher.menu, which leaves wofi out entirely.
-#
-# Style (wofi only): split like waybar (style.css imports colors.css). style.css is
-# structural (font/padding/radius from Nix), written once per rebuild via
-# home.activation and hand-editable in between. colors.css holds only
-# @define-color background/foreground/accent, written by hypr-apply-colors
-# on every colorscheme change, same as waybar's own colors.css.
 {
   config,
   lib,
@@ -27,118 +19,10 @@
   ...
 }: let
   username = config.hydrix.username;
-  fontFamily = config.hydrix.graphical.font.family;
-
-  # Compute font size from Nix options - same formula as waybar.nix.
-  wofiSize = let
-    base = config.hydrix.graphical.font.size;
-    relation = config.hydrix.graphical.font.relations.wofi or 1.0;
-    raw = builtins.floor (base * relation);
-  in
-    toString (
-      if raw < 11
-      then 11
-      else raw
-    );
-
-  ui = config.hydrix.graphical.ui;
-  wofiCornerRadius = toString ui.panelRadius;
-  wofiShadow = ui.shadowFor {
-    blur = 2;
-    alpha = 0.9;
-  };
-
-  # wofi is a layer-shell surface, so Hyprland's decoration active_opacity
-  # (window-only) never reaches it; transparency has to be baked into its
-  # own GTK CSS instead, same as Alacritty manages its own opacity.
-  wofiOpacity = let
-    o = config.hydrix.graphical.ui.opacity;
-  in
-    toString (o.overlayOverrides.wofi or o.overlay);
-
-  homeDir = "/home/${username}";
-
-  useWofi = config.hydrix.graphical.ui.launcher.menu == null;
   menuPkg = import ./menu.nix {inherit config lib pkgs;};
   menu = "${menuPkg}/bin/hydrix-menu";
 
-  # Structural CSS only - all color values come from colors.css via @import.
-  wofiStyleContent = ''
-    @import url("file://${homeDir}/.config/wofi/colors.css");
-
-    * {
-        font-family: ${fontFamily};
-        font-size: ${wofiSize}px;
-        color: @foreground;
-        transition: none;
-        animation: none;
-    }
-
-    /* Transparent so #outer-box can carry the panel and a shadow; its margin
-       is the room the shadow needs inside the window (padding on #window has
-       no effect). */
-    #window {
-        background-color: transparent;
-        border: 0px solid transparent;
-    }
-
-    #outer-box {
-        background-color: alpha(@background, ${wofiOpacity});
-        border-radius: ${wofiCornerRadius}px;
-        box-shadow: ${wofiShadow.css};
-        margin: ${toString wofiShadow.room}px ${toString wofiShadow.room}px ${toString wofiShadow.roomBottom}px ${toString wofiShadow.room}px;
-        padding: 8px;
-    }
-
-    #input {
-        background-color: transparent;
-        box-shadow: none;
-        outline: none;
-        border: none;
-        border-bottom: 1px solid @accent;
-        border-radius: 0;
-        padding: 4px 8px;
-        margin-bottom: 4px;
-        color: @foreground;
-    }
-
-    #scroll { }
-
-    #inner-box {
-        padding: 4px;
-    }
-
-    #entry {
-        padding: 6px 8px;
-        border-radius: ${wofiCornerRadius}px;
-    }
-
-    #entry:selected {
-        background-color: @accent;
-    }
-
-    #text {
-        color: @foreground;
-    }
-
-    #text:selected {
-        color: @background;
-    }
-
-    #img {
-        margin-right: 6px;
-    }
-  '';
-
-  # Fallback only - hypr-apply-colors owns this file from here on (matches
-  # waybar's colors.css default in modules/waybar.nix).
-  defaultWofiColorsCss = ''
-    @define-color background #0c0c0c;
-    @define-color foreground #d8dee9;
-    @define-color accent     #7aa2f7;
-  '';
-
-  wofiLauncher = pkgs.writeShellScriptBin "wofi-launcher" ''
+  appsLauncher = pkgs.writeShellScriptBin "hydrix-apps" ''
     set -euo pipefail
 
     # A VM's display label (PENTEST) for notification headlines, else its name.
@@ -394,7 +278,7 @@
         fi
     }
 
-    # ── Host App Launcher (drun — icon picker) ─────────────────────────────
+    # ── Host App Launcher (drun: desktop applications) ─────────────────────
 
     show_host_launcher() {
         ${menu} drun || true
@@ -432,9 +316,9 @@
     main "$@"
   '';
 
-  # Cross-VM launcher — lists all running display VMs (not workspace-scoped),
+  # Cross-VM launcher: lists all running display VMs (not workspace-scoped),
   # lets user pick one then pick an app from that VM's sw/bin/.
-  # Uses the same menu as wofi-launcher.
+  # Uses the same menu as hydrix-apps.
   vmLaunch = pkgs.writeShellScriptBin "vm-launch" ''
     set -euo pipefail
 
@@ -573,31 +457,12 @@
   '';
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable) {
-    environment.systemPackages = [menuPkg wofiLauncher vmLaunch];
-
-    home-manager.users.${username} = {
-      lib,
-      pkgs,
-      ...
-    }: {
-      programs.wofi = {
-        enable = lib.mkDefault useWofi;
-        package = lib.mkDefault pkgs.wofi;
-      };
-
-      # style.css: structural, rebuild-only, hand-editable in between.
-      # colors.css: only written if absent - hypr-apply-colors owns it from
-      # here on, same split as waybar's colors.css.
-      home.activation.wofiStyle = lib.mkIf useWofi (lib.hm.dag.entryAfter ["writeBoundary"] ''
-                _dir="$HOME/.config/wofi"
-                mkdir -p "$_dir"
-                cat > "$_dir/style.css" <<'WOFI_STYLE_EOF'
-        ${wofiStyleContent}
-        WOFI_STYLE_EOF
-                [ -f "$_dir/colors.css" ] || cat > "$_dir/colors.css" <<'WOFI_COLORS_EOF'
-        ${defaultWofiColorsCss}
-        WOFI_COLORS_EOF
-      '');
-    };
+    assertions = [
+      {
+        assertion = config.hydrix.graphical.ui.launcher.menu != null;
+        message = "hydrix.graphical.ui.launcher.menu is null: enable hydrix.quickshell.launcher or hydrix.glitch.launcher, or set the option to your own menu.";
+      }
+    ];
+    environment.systemPackages = [menuPkg appsLauncher vmLaunch];
   };
 }

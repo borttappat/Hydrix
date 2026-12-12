@@ -4,7 +4,7 @@
 # Provides toggle-on-repress floating overlays with launcher-matched open/close
 # glitch + fade animations (clean fades when hydrix-glitch is off):
 #   hydrix-qs-help       Tools & Bindings helper + interactive command palette (Mod+I)
-#   hydrix-qs-bluetooth  Bluetooth manager (Mod+Shift+B, replaces bluetui)
+#   hydrix-qs-bluetooth  Bluetooth manager (Mod+Shift+B)
 #   hydrix-qs-audio      Audio mixer & quick output switcher (Mod+Shift+A)
 #   hydrix-qs-wallpaper  Wallpaper & wal theme picker with hi-res preview (Mod+Ctrl+W, replaces wp)
 #   hydrix-qs-vault      Vault credential picker with VM-isolated copy (Mod+P, replaces vault-pick)

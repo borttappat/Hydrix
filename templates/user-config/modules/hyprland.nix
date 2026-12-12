@@ -31,11 +31,11 @@
   ui = config.hydrix.graphical.ui;
   # Window shadow at ui.shadow.strength 1.0: range 4, 25% black (0x40), power 2.
   # Hyprland starts at full alpha at the window edge where a GTK box-shadow
-  # starts at half, so this approximates the waybar pill and eww block falloff.
+  # starts at half, so this approximates the bar pill and dashboard block falloff.
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
   shadowRange = builtins.floor (4 * ui.shadow.strength + 0.5);
   shadowAlpha = lib.fixedWidthString 2 "0" (lib.toHexString (lib.min 255 (builtins.floor (64 * ui.shadow.strength + 0.5))));
-  # Layer-shell surfaces (eww, waybar, wofi/hydrix-launcher, swaync) are only blurred
+  # Layer-shell surfaces (hydrix-launcher, swaync) are only blurred
   # when a layerrule asks for it. ignore_alpha just below each app's overlay opacity
   # confines the blur to the panel fill, leaving transparent padding and
   # box-shadow halos unblurred.
@@ -49,13 +49,11 @@
       })
       namespaces)) {
     eww = ["eww-dashboard"];
-    waybar = ["waybar"];
-    wofi = ["wofi"];
     launcher = ["hydrix-launcher"];
     notifications = ["swaync-notification-window" "swaync-control-center"];
   });
   gaps = ui.gaps or 10;
-  barType = config.hydrix.quickshell.bar.barType or config.hydrix.graphical.waybar.barType or "monobar";
+  barType = config.hydrix.quickshell.bar.barType or "monobar";
   # Bottom gap: dualbar's bottom bar provides it via exclusive zone, monobar needs gaps_out.
   gapsOutBottom =
     if barType == "monobar"
@@ -64,10 +62,6 @@
   # Round rather than floor: plain `gaps / 2` truncates (5 -> 2), visibly
   # undersizing the inner gap relative to gaps_out for odd values.
   gapsIn = (gaps + 1) / 2;
-  lkRounding =
-    if (ui.cornerRadius or 0) > 0
-    then ui.cornerRadius * 2
-    else 2;
 
   lk = config.hydrix.graphical.lockscreen;
   idleTimeout = toString (lk.idleTimeout or 300);
@@ -76,9 +70,7 @@
 
   # Remembers monitor position/scale per monitor identity (EDID-based `description`,
   # stable across ports/docks/cables - unlike `name` which is just DP-1/HDMI-A-1 and
-  # can shift), and re-applies it on connect. Also the single place that restarts
-  # waybar after a manual monitor reposition, since that command alone fires neither
-  # monitoradded nor monitorremoved (see waybarMonitorWatch below).
+  # can shift), and re-applies it on connect.
   #
   # Some Hyprland builds embed the port name in `description` (e.g. "... (DP-1)");
   # stripped defensively so identity stays port-independent either way.
@@ -92,11 +84,6 @@
 
     _monitors_json() { ${hyprlandPkg}/bin/hyprctl monitors -j; }
     _strip_port() { ${pkgs.gnused}/bin/sed -E 's/[[:space:]]*\([^)]*\)[[:space:]]*$//'; }
-    _restart_waybar() {
-      systemctl --user stop waybar 2>/dev/null || true
-      sleep 0.3
-      systemctl --user start waybar
-    }
 
     # Regenerates the Lua Hyprland config snippet from the JSON state, so
     # saved positions are part of the config Hyprland re-reads on every
@@ -114,11 +101,8 @@
     }
 
     cmd_apply() {
-      _restart=1
-      [ "''${1:-}" = "--no-restart" ] && _restart=0
       _write_conf
       ${hyprlandPkg}/bin/hyprctl reload
-      [ "$_restart" = 1 ] && _restart_waybar
     }
 
     cmd_capture() {
@@ -166,14 +150,12 @@
       ${pkgs.jq}/bin/jq --arg d "$_desc" --argjson x "$_x" --argjson y "$_y" --argjson s "$_scale" \
         '.[$d] = {x: $x, y: $y, scale: $s}' "$_state" > "$_state.new" && mv "$_state.new" "$_state"
       _write_conf
-      _restart_waybar
       echo "Saved position for $_desc ($_name): $_x,$_y @ ''${_scale}x"
     }
 
     cmd_gui() {
       ${pkgs.nwg-displays}/bin/nwg-displays
       cmd_capture
-      _restart_waybar
     }
 
     cmd_list() {
@@ -198,34 +180,6 @@
         exit 1
         ;;
     esac
-  '';
-
-  # Restarts waybar (via systemd) on monitor plug/unplug. Positioning itself needs
-  # no action here: monitor-layout's saved positions live as desc:-matched rules in
-  # ~/.config/hypr/monitor-layout.lua, so Hyprland applies them to a
-  # reconnecting monitor on its own, same as any other config rule.
-  waybarMonitorWatch = pkgs.writeShellScript "waybar-monitor-watch" ''
-    _sock="''${XDG_RUNTIME_DIR}/hypr/''${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock"
-    [ -S "$_sock" ] || exit 1
-    _boot=$(${pkgs.coreutils}/bin/date +%s)
-    _grace=10
-    _seq="''${XDG_RUNTIME_DIR}/waybar-monitor-watch-seq"
-    echo 0 > "$_seq"
-    ${pkgs.socat}/bin/socat -u "UNIX-CONNECT:$_sock" - | while IFS= read -r line; do
-      case "$line" in
-        monitoradded*|monitorremoved*)
-          [ "$(( $(${pkgs.coreutils}/bin/date +%s) - _boot ))" -lt "$_grace" ] && continue
-          systemctl --user stop waybar 2>/dev/null || true
-          _n=$(( $(cat "$_seq") + 1 ))
-          echo "$_n" > "$_seq"
-          _my=$_n
-          ( sleep 1
-            [ "$(cat "$_seq" 2>/dev/null)" = "$_my" ] || exit 0
-            systemctl --user start waybar
-          ) &
-          ;;
-      esac
-    done
   '';
 
   dockRight = pkgs.writeShellScript "dock-right" ''
@@ -394,9 +348,9 @@
     # Launcher / Focus / Helper / Notifications
     ++ [
       (bind M "Q" {"window.close" = {};})
-      (exec M "D" "wofi-launcher")
-      (exec MS "D" "wofi-launcher --host")
-      (exec M "F4" "focus-wofi")
+      (exec M "D" "hydrix-apps")
+      (exec MS "D" "hydrix-apps --host")
+      (exec M "F4" "focus-menu")
       (exec M "I" "hydrix-qs-help")
       (exec MS "N" "hydrix-qs-notify-panel")
     ]
@@ -516,16 +470,6 @@
       match.class = "^(${class})$";
       opacity = "1.0 override";
     }) ["Alacritty" "alacritty" "hypr-float"]
-    ++ [
-      {
-        match.class = "^(wofi)$";
-        rounding = lkRounding;
-      }
-      {
-        match.class = "^(wofi)$";
-        no_anim = true;
-      }
-    ]
     # Hide the border when a workspace has exactly one tiled window.
     ++ lib.optional config.hydrix.hyprland.hideBorderOnSingleWindow {
       match = {
@@ -539,7 +483,7 @@
     map (ns: {
       match.namespace = "^(${ns})$";
       no_anim = true;
-    }) ["wofi" "eww-dashboard" "quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator|hydrix-glitch-console" "hydrix-launcher"]
+    }) ["eww-dashboard" "quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator|hydrix-glitch-console" "hydrix-launcher"]
     ++ layerBlur;
 
   hyprlock_conf = pkgs.writeText "hyprlock.conf" ''
@@ -811,7 +755,7 @@ in {
         cat ${hyprlock_conf} > "$_dir/hyprlock.conf"
       '';
 
-      # Target activated by Hyprland exec-once; waybar and other services WantedBy this.
+      # Target activated by Hyprland exec-once; the bar and other services WantedBy this.
       systemd.user.targets.hyprland-session = {
         Unit = {
           Description = "Hyprland compositor session";
@@ -819,22 +763,6 @@ in {
           After = ["graphical-session-pre.target"];
           Wants = ["graphical-session-pre.target"];
         };
-      };
-
-      # Systemd user service - only when waybar is enabled instead of QuickShell bar.
-      systemd.user.services.waybar-monitor-watch = lib.mkIf (config.hydrix.graphical.waybar.enable or false) {
-        Unit = {
-          Description = "Restart waybar on Hyprland monitor/config events";
-          After = ["hyprland-session.target"];
-          PartOf = ["hyprland-session.target"];
-        };
-        Service = {
-          Type = "simple";
-          ExecStart = "${waybarMonitorWatch}";
-          Restart = "on-failure";
-          RestartSec = 2;
-        };
-        Install.WantedBy = ["hyprland-session.target"];
       };
     };
   };

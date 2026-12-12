@@ -1,5 +1,5 @@
-# custom/quickshell-launcher.nix: QuickShell launcher & dmenu (drop-in
-# replacement candidate for hydrix-launcher / wofi behind hydrix-menu).
+# QuickShell launcher & dmenu behind hydrix-menu (takes precedence over
+# hydrix-launcher, hydrix.glitch.launcher).
 #
 # Implements the exact hydrix-menu backend interface:
 #   hydrix-qs-launcher dmenu [--prompt P] [--lines N] [--width W] [--password]
@@ -14,8 +14,7 @@
 #   hydrix-qs-launcher-preview --no-glitch
 #   hydrix-qs-launcher-preview --live ~/hydrix-config/custom/quickshell/launcher
 #
-# Replace hydrix-launcher / wofi when ready:
-#   hydrix.quickshell.launcher.enable = true;
+# hydrix.quickshell.launcher.enable = false hands the menu to hydrix-launcher.
 {
   config,
   lib,
@@ -33,9 +32,9 @@
   ui = gfx.ui;
   gl = config.hydrix.glitch;
 
-  fontFamily = gfx.font.familyOverrides.wofi or gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.wofi or 1.0)));
-  launcherOpacity = ui.opacity.overlayOverrides.launcher or ui.opacity.overlayOverrides.wofi or ui.opacity.overlay;
+  fontFamily = gfx.font.familyOverrides.launcher or gfx.font.family or "Iosevka";
+  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or 1.0)));
+  launcherOpacity = ui.opacity.overlayOverrides.launcher or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
 
   configJson = pkgs.writeText "quickshell-launcher-config.json" (builtins.toJSON {

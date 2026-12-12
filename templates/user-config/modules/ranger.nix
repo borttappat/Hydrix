@@ -6,7 +6,7 @@
 # programs.ranger normally symlinks rc.conf/rifle.conf into the read-only nix
 # store. That placement is disabled below and the same generated content is
 # copied into plain writable files instead, editable between rebuilds, like
-# hyprland/waybar/eww. Rebuild restores them to the settings/mappings/rifle
+# hyprland/eww. Rebuild restores them to the settings/mappings/rifle
 # below.
 #
 # Image previews are text: ranger's own scope.sh with chafa rendering images as

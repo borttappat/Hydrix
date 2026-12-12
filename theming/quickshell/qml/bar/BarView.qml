@@ -5,7 +5,7 @@ import Quickshell.Hyprland
 import qs
 
 // Renders either monobar (single top bar), dualbar top, or dualbar bottom.
-// Mirrors the island-pill layout and color semantics of modules/waybar.nix.
+// The island-pill layout and its color semantics.
 Item {
     id: barView
 
@@ -37,7 +37,7 @@ Item {
         return -1;
     }
 
-    // Spacer matching #custom-sep in modules/waybar.nix (invisible group gap).
+    // Spacer between pill groups (invisible group gap).
     component Sep: Item {
         property bool shown: true
         visible: shown

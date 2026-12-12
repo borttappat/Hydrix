@@ -1,4 +1,4 @@
-# Audio control: one `audio` CLI on every machine, used by the waybar audio
+# Audio control: one `audio` CLI on every machine, used by the bar's audio
 # and volume pills and the volume keybinds.
 #
 #   audio speakers|headphones|bluetooth   switch output
@@ -6,8 +6,8 @@
 #   audio volume [+|-|N]                  step 5%, set N%, or print
 #   audio mute|unmute                     default sink
 #   audio status                          output and volume, human readable
-#   audio output                          "AUD SPKR|HP|BT|OUT" (waybar)
-#   audio level                           "VOL N%|VOL MUTED" (waybar)
+#   audio output                          "AUD SPKR|HP|BT|OUT" (bar)
+#   audio level                           "VOL N%|VOL MUTED" (bar)
 #
 # The default works on plain PipeWire: outputs are picked by sink and port
 # names. A machine whose hardware needs its own handling sets
@@ -133,7 +133,7 @@ in {
     description = ''
       Package providing the `audio` command (see the header of this file for
       its interface). Replace it on machines whose audio hardware needs its
-      own handling; waybar and the volume keybinds only ever call `audio`.
+      own handling; the bar and the volume keybinds only ever call `audio`.
     '';
   };
 

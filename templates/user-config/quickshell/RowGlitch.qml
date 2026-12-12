@@ -1,8 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 
-// Per-row glitch burst matching Hydrix's waybar pill glitch
-// (Hydrix theming/glitch/waybar.nix):
+// Per-row glitch burst matching the bar's pill glitch:
 //   - 6 discrete frames (frameMs each, hard cuts)
 //   - color4 / color2 chromatic ghosts behind the text with x/y jitter
 //   - alternating left/right inset accent bars (color4 / color2)
@@ -27,7 +26,7 @@ Item {
     implicitHeight: body.implicitHeight
     opacity: step >= 0 ? frameOp : 1.0
 
-    // Exact frame table from Hydrix theming/glitch/waybar.nix:
+    // Frame table shared with the bar's pill glitch:
     //   k:  strength
     //   gx: text ghost horizontal offset (px)
     //   bx: inset edge bar width (px)

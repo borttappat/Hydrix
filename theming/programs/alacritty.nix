@@ -14,7 +14,7 @@
 # store. That placement is disabled below and the same generated content is
 # copied into a plain writable file instead, editable between rebuilds (on
 # top of the already-live colors-runtime.toml import), like
-# hyprland/waybar/eww in hydrix-config. Rebuild restores it to the settings
+# hyprland/eww in hydrix-config. Rebuild restores it to the settings
 # above.
 
 { config, lib, pkgs, ... }:

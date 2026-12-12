@@ -424,7 +424,7 @@
     # Run nixwal to update nix-specific cache
     ${nixWalScript}/bin/nixwal
 
-    # Refresh all color-aware apps (waybar, zathura, firefox, swaync, etc)
+    # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
 
     # Pre-generate lockscreen background in background (instant lock on next use)
@@ -495,7 +495,7 @@
     # Run nixwal to update nix-specific cache
     ${nixWalScript}/bin/nixwal
 
-    # Refresh all color-aware apps (waybar, zathura, firefox, swaync, etc)
+    # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
 
     # Pre-generate lockscreen background in background (instant lock on next use)
