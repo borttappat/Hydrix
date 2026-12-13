@@ -314,7 +314,7 @@ def _cmd_probe(args: argparse.Namespace, log: Logger) -> None:
     target: Target
     if args.target:
         ssh = SshTarget(args.target, port=args.port, identity=args.identity, log=log)
-        ssh.connect()
+        ssh.connect(require_root=False)
         target = ssh
     else:
         target = LocalTarget()
@@ -355,8 +355,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_remote = sub.add_parser("remote", help="Deploy Hydrix over SSH to any Linux/NixOS target via nixos-anywhere")
-    p_remote.add_argument("target", help="SSH target, e.g. root@192.168.1.50")
+    p_remote.add_argument("target", help="SSH target, e.g. user@192.168.1.50 or root@192.168.1.50")
     p_remote.add_argument("--port", type=int, default=22, help="SSH port (default: 22)")
+    p_remote.add_argument("--post-kexec-port", type=int, default=None,
+                          help="SSH port after kexec (set to 22 if using a temporary sshd on a non-22 port)")
     p_remote.add_argument("-i", "--identity", default=None, help="SSH private key path")
     p_remote.add_argument("--config", default=None, help="Existing hydrix-config path or git URL")
     p_remote.add_argument("--build-on", choices=("local", "remote", "auto"), default="local",
@@ -380,7 +382,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "probe":
             _cmd_probe(args, log)
         elif args.command == "remote":
-            ssh = SshTarget(args.target, port=args.port, identity=args.identity, log=log)
+            ssh = SshTarget(
+                args.target,
+                port=args.port,
+                post_kexec_port=args.post_kexec_port,
+                identity=args.identity,
+                log=log,
+            )
             log.info(f"Connecting to {args.target} over SSH...")
             ssh.connect()
             try:

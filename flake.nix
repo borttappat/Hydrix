@@ -24,13 +24,18 @@
       inherit pkgs self;
       lib = pkgs.lib;
     };
+    kexecPkg = import ./installer/kexec.nix {
+      inherit nixpkgs pkgs system;
+      lib = pkgs.lib;
+    };
 
   in {
     # =========================================================================
-    # INSTALLER (nixos-anywhere remote + live-ISO local)
+    # INSTALLER (nixos-anywhere remote + live-ISO local + WiFi-capable kexec)
     # =========================================================================
     packages.${system} = {
       install = installerPkg;
+      kexec = kexecPkg;
       default = installerPkg;
     };
 

@@ -26,10 +26,12 @@ from .models import (
     extra_substituter_args,
     hash_password,
     hydrix_src_dir,
+    make_tree_writable,
     nix_env,
     prompt,
     prompt_confirm,
     prompt_password_confirmed,
+    prompt_secret,
     shred_file,
     throttle_cmd_prefix,
     throttle_nix_args,
@@ -62,7 +64,7 @@ def init_git_repo(config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
     log.info("Committing configuration in git...")
     git_dir = config_dir / ".git"
     if not git_dir.is_dir():
-        subprocess.run(["git", "-C", str(config_dir), "init"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", str(config_dir), "init", "-b", "main"], check=True, stdout=subprocess.DEVNULL)
 
     subprocess.run(["git", "-C", str(config_dir), "config", "--local", "user.name", cfg.serial], check=False)
     subprocess.run(
@@ -106,7 +108,18 @@ def init_git_repo(config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
 def verify_installed_system(target: Target, log: Logger) -> None:
     """Verify critical boot artifacts landed on /mnt (nixos-install can exit 0 despite boot failures)."""
     failures: list[str] = []
-    if not target.exists("/mnt/nix/var/nix/profiles/system"):
+    # /mnt/nix/var/nix/profiles/system -> system-1-link -> /nix/store/... is dangling outside /mnt chroot,
+    # so check the symlink itself and verify its target exists under /mnt.
+    sys_ok = (
+        target.run(
+            'test -L /mnt/nix/var/nix/profiles/system && '
+            'tgt=$(readlink -f /mnt/nix/var/nix/profiles/system 2>/dev/null || true) && '
+            'test -n "$tgt" && (test -e "$tgt" || test -e "/mnt$tgt")',
+            check=False,
+        ).returncode
+        == 0
+    )
+    if not sys_ok:
         failures.append("NixOS system profile missing at /mnt/nix/var/nix/profiles/system")
     if not target.exists("/mnt/boot/grub/grub.cfg"):
         failures.append("GRUB config missing at /mnt/boot/grub/grub.cfg")
@@ -251,6 +264,123 @@ def load_resume_state(cfg: InstallConfig, log: Logger) -> int | None:
 # REMOTE DEPLOY ENGINE (nixos-anywhere over SSH)
 # =============================================================================
 
+def _escape_wpa(val: str) -> str:
+    return val.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _prepare_wifi_kexec(
+    target: SshTarget,
+    cfg: InstallConfig,
+    log: Logger,
+) -> list[str]:
+    """If the target has no wired Ethernet link up, build & stage Hydrix's WiFi-capable kexec image.
+
+    Returns extra CLI args for nixos-anywhere (either ["--kexec", "<tarball>"] or []).
+    WiFi credentials are uploaded directly to /tmp/hydrix-kexec-wifi.conf (0600, RAM-only after kexec)
+    and never enter /nix/store or git.
+    """
+    # If target is already in a RAM NixOS installer (live ISO / kexec), nixos-anywhere skips kexec
+    root_fs = target.run("findmnt -n -o FSTYPE / 2>/dev/null || true", check=False).stdout.strip()
+    if root_fs in ("tmpfs", "overlay", "ramfs") and target.is_nixos():
+        return []
+
+    # Check if any wired Ethernet interface currently has link carrier
+    wired_check = target.run(
+        "for d in /sys/class/net/e*; do "
+        "[ -e \"$d/carrier\" ] || continue; "
+        "[ -d \"$d/wireless\" ] && continue; "
+        "if [ \"$(cat \"$d/carrier\" 2>/dev/null)\" = \"1\" ]; then echo \"wired:$(basename \"$d\")\"; exit 0; fi; "
+        "done; echo wireless",
+        check=False,
+    ).stdout.strip()
+    if wired_check.startswith("wired:"):
+        log.info(f"Wired Ethernet carrier detected on target ({wired_check.split(':', 1)[1]}, using standard kexec")
+        return []
+
+    log.info("No wired Ethernet carrier detected on target, preparing WiFi-capable Hydrix kexec image...")
+    ssid = cfg.wifi_ssid
+    pw = cfg.wifi_password
+    if not ssid:
+        print("")
+        log.info("Enter WiFi credentials so the RAM kexec installer can reconnect over WiFi:")
+        ssid = prompt("WiFi SSID")
+        if not ssid:
+            raise InstallerError("WiFi SSID is required for wireless remote kexec (or plug in Ethernet)")
+        pw = prompt_secret("WiFi password (leave empty for open network)")
+
+    log.info("Building WiFi-capable Hydrix kexec tarball on controller (cached in /nix/store after first build)...")
+    res = subprocess.run(
+        [
+            "nix", "build", "--no-link", "--print-out-paths",
+            f"path:{hydrix_src_dir()}#packages.x86_64-linux.kexec",
+        ],
+        env=nix_env(),
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        raise InstallerError(f"Failed to build WiFi-capable Hydrix kexec image (exit {res.returncode})")
+    out_dir = Path(res.stdout.strip().splitlines()[-1])
+    tarball = out_dir / "hydrix-kexec-x86_64-linux.tar.gz"
+    if not tarball.is_file():
+        raise InstallerError(f"Built kexec package missing expected tarball: {tarball}")
+    log.ok(f"WiFi kexec tarball ready: {tarball}")
+
+    # Build wpa_supplicant.conf (supports WPA2-PSK, WPA2/WPA3 transition, WPA3-SAE, hidden SSID, or open)
+    if pw:
+        wpa_conf = (
+            "ctrl_interface=/run/wpa_supplicant\n"
+            "update_config=0\n"
+            "network={\n"
+            f'    ssid="{_escape_wpa(ssid)}"\n'
+            f'    psk="{_escape_wpa(pw)}"\n'
+            "    key_mgmt=WPA-PSK SAE\n"
+            "    ieee80211w=1\n"
+            "    scan_ssid=1\n"
+            "}\n"
+        )
+    else:
+        wpa_conf = (
+            "ctrl_interface=/run/wpa_supplicant\n"
+            "update_config=0\n"
+            "network={\n"
+            f'    ssid="{_escape_wpa(ssid)}"\n'
+            "    key_mgmt=NONE\n"
+            "    scan_ssid=1\n"
+            "}\n"
+        )
+
+    # Write /tmp/hydrix-kexec-wifi.conf (0600) on target (never enters /nix/store)
+    upload_wifi_sh = (
+        "umask 077\n"
+        "cat > /tmp/hydrix-kexec-wifi.conf <<'__HYDRIX_WIFI_EOF__'\n"
+        f"{wpa_conf}"
+        "__HYDRIX_WIFI_EOF__\n"
+        "chmod 600 /tmp/hydrix-kexec-wifi.conf\n"
+    )
+    target.run("bash -s", input_text=upload_wifi_sh)
+
+    # Record pre-kexec IPv4 CIDR + gateway so kexec WiFi preserves exact target IP if DHCP differs
+    host = target.spec.split("@", 1)[1] if "@" in target.spec else target.spec
+    upload_ip_sh = (
+        f"TARGET_HOST={shlex.quote(host)}\n"
+        'IP_CIDR=$(ip -4 -o addr show 2>/dev/null | awk -v h="$TARGET_HOST" \'$4 ~ ("^" h "/") {print $4; exit}\')\n'
+        'GW=$(ip -4 route show default 2>/dev/null | awk \'{print $3; exit}\')\n'
+        'if [ -n "$IP_CIDR" ] || [ -n "$GW" ]; then\n'
+        '  umask 077\n'
+        '  {\n'
+        '    [ -n "$IP_CIDR" ] && printf \'TARGET_IP_CIDR=%s\\n\' "$IP_CIDR"\n'
+        '    [ -n "$GW" ] && printf \'TARGET_GW=%s\\n\' "$GW"\n'
+        '  } > /tmp/hydrix-kexec-target-ip\n'
+        '  chmod 600 /tmp/hydrix-kexec-target-ip\n'
+        'fi\n'
+    )
+    target.run("bash -s", input_text=upload_ip_sh, check=False)
+    log.ok(f"Staged ephemeral WiFi config for SSID '{ssid}' on target (will be injected into RAM kexec initrd)")
+    return ["--kexec", str(tarball)]
+
+
 def deploy_remote(
     target: SshTarget,
     temp_cfg: Path,
@@ -262,8 +392,15 @@ def deploy_remote(
     """Deploy Hydrix over SSH to any Linux/NixOS target using nixos-anywhere."""
     staging = Path(tempfile.mkdtemp(prefix="hydrix-extra-files-"))
     luks_key_file: Path | None = None
+    kexec_completed = False
 
     try:
+        # Ensure passwordless key-based root@<host> SSH for nixos-anywhere (handles non-root sudo users seamlessly)
+        target.bootstrap_ephemeral_root_ssh(log)
+
+        # If target is wireless-only (no wired Ethernet carrier), prepare WiFi-capable Hydrix kexec tarball
+        kexec_args = _prepare_wifi_kexec(target, cfg, log)
+
         # Step A: If target is non-NixOS and dual-boot is selected, kexec first so the disk is unmounted
         # and we can safely prepare dual-boot partitions + probe real nixos-generate-config hardware!
         already_kexecd = False
@@ -273,6 +410,7 @@ def deploy_remote(
                 [
                     "nixos-anywhere",
                     "--phases", "kexec",
+                    *kexec_args,
                     *target.nixos_anywhere_ssh_options(),
                     target.spec,
                 ],
@@ -282,6 +420,7 @@ def deploy_remote(
             target.switch_to_root()
             target.connect()
             already_kexecd = True
+            kexec_completed = True
             log.ok("Target kexec'd into RAM NixOS installer")
 
             # Now prepare dual-boot partitions safely while disk is unmounted
@@ -308,6 +447,7 @@ def deploy_remote(
             staged_hydrix = staging / cfg.hydrix_local_target.lstrip("/")
             staged_hydrix.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(hydrix_src_dir(), staged_hydrix, symlinks=True)
+            make_tree_writable(staged_hydrix)
             _restore_local_hydrix_url(staged_cfg, cfg)
             log.info(f"Staged local Hydrix copy for {cfg.hydrix_local_target}")
 
@@ -332,7 +472,6 @@ def deploy_remote(
             subprocess.run(
                 [
                     "nixos-anywhere",
-                    "--no-reboot",
                     "--phases", "disko",
                     "--disko-mode", "format,mount",
                     "--build-on", cfg.build_on,
@@ -359,11 +498,11 @@ def deploy_remote(
             log.info(f"Running nixos-anywhere ({phases}, build-on={cfg.build_on})...")
             cmd = [
                 "nixos-anywhere",
-                "--no-reboot",
                 "--phases", phases,
                 "--build-on", cfg.build_on,
                 "--flake", f"path:{temp_cfg}#{cfg.serial}",
                 "--extra-files", str(staging),
+                *(kexec_args if "kexec" in phases else []),
                 *luks_args,
                 *target.nixos_anywhere_ssh_options(),
                 target.spec,
@@ -378,14 +517,30 @@ def deploy_remote(
             )
             res = subprocess.run(cmd, env=env, check=False)
             if res.returncode == 0:
+                kexec_completed = True
                 break
             log.err(f"nixos-anywhere failed (exit {res.returncode})")
             if not prompt_confirm("Retry nixos-anywhere?", default=True):
                 raise InstallerError("Remote deployment aborted")
-            # After kexec succeeded, subsequent retries skip kexec
+            # After kexec succeeded, subsequent retries skip kexec (RAM NixOS runs / on tmpfs/overlay as root)
             if "kexec," in phases:
                 target.reset_control_master()
-                if target.run("test -f /etc/NIXOS", check=False).returncode == 0:
+                host = target.spec.split("@", 1)[1] if "@" in target.spec else target.spec
+                probe_cmd = [
+                    "ssh", "-p", str(target.post_kexec_port or target.port),
+                    "-o", "BatchMode=yes",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", "UserKnownHostsFile=/dev/null",
+                    "-o", "ConnectTimeout=10",
+                    *(["-i", target.identity] if target.identity else []),
+                    *(["-o", "IdentitiesOnly=yes"] if target.identities_only else []),
+                    f"root@{host}",
+                    "findmnt -n -o FSTYPE / 2>/dev/null || true",
+                ]
+                root_fs = subprocess.run(probe_cmd, capture_output=True, text=True, check=False).stdout.strip()
+                if root_fs in ("tmpfs", "overlay", "ramfs"):
+                    kexec_completed = True
+                    target.switch_to_root()
                     phases = phases.replace("kexec,", "")
 
         # Refresh SSH connection as root@<host> after kexec (RAM NixOS only has root)
@@ -408,6 +563,7 @@ def deploy_remote(
                     "-o", "StrictHostKeyChecking=accept-new",
                     "-o", "UserKnownHostsFile=/dev/null",
                     *(["-i", target.identity] if target.identity else []),
+                    *(["-o", "IdentitiesOnly=yes"] if target.identities_only else []),
                     str(log.log_path),
                     f"{target.spec}:/mnt/var/log/hydrix/{log.log_path.name}",
                 ],
@@ -421,6 +577,7 @@ def deploy_remote(
             target.run("umount -R /mnt 2>/dev/null || true; reboot", check=False)
             log.ok("Reboot command sent to target")
     finally:
+        target.cleanup_ephemeral_root_ssh(kexec_completed=kexec_completed)
         shred_file(luks_key_file)
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -559,6 +716,7 @@ def deploy_local(
                 if not mnt_hydrix.exists():
                     mnt_hydrix.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(hydrix_src_dir(), mnt_hydrix, symlinks=True)
+                    make_tree_writable(mnt_hydrix)
                     log.ok(f"Copied Hydrix to {mnt_hydrix}")
                 _restore_local_hydrix_url(target_cfg_dir, cfg)
                 # Temporary symlink so prebuild_firstboot_vms resolves path:<target> on live ISO

@@ -7,6 +7,7 @@ import getpass
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -249,6 +250,34 @@ def hydrix_src_dir() -> Path:
     if (candidate / "flake.nix").is_file():
         return candidate
     raise InstallerError("Cannot locate Hydrix source directory (HYDRIX_SRC not set)")
+
+
+def make_tree_writable(root: Path) -> None:
+    """Ensure files/dirs copied from the read-only Nix store (/nix/store, 0444/0555) are user-writable."""
+    if not root.exists():
+        return
+    if root.is_dir() and not root.is_symlink():
+        try:
+            st = root.stat().st_mode
+            os.chmod(root, st | stat.S_IWUSR | stat.S_IXUSR)
+        except OSError:
+            pass
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        dp = Path(dirpath)
+        for d in dirnames:
+            p = dp / d
+            if not p.is_symlink():
+                try:
+                    os.chmod(p, p.stat().st_mode | stat.S_IWUSR | stat.S_IXUSR)
+                except OSError:
+                    pass
+        for f in filenames:
+            p = dp / f
+            if not p.is_symlink():
+                try:
+                    os.chmod(p, p.stat().st_mode | stat.S_IWUSR)
+                except OSError:
+                    pass
 
 
 def throttle_nix_args(throttle: str) -> list[str]:

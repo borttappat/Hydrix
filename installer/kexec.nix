@@ -23,6 +23,7 @@
         ...
       }: {
         networking.hostName = lib.mkForce "hydrix-kexec";
+        system.stateVersion = lib.trivial.release;
 
         # Bundle all redistributable WiFi/NIC firmware (Intel iwlwifi, Realtek, MediaTek, etc.)
         hardware.enableRedistributableFirmware = lib.mkForce true;
@@ -319,8 +320,14 @@
       --no-checks \
       --command-line="init=$init $kernelParams"
 
-    echo "Machine will kexec into Hydrix WiFi-capable NixOS installer in 3s..."
-    nohup sh -c "sleep 3; systemctl kexec 2>/dev/null || '$KEXEC' -e" </dev/null >/dev/null 2>&1 &
+    echo "Machine will kexec into Hydrix WiFi-capable NixOS installer in 6s..."
+    if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+      systemd-run --no-block --unit=hydrix-kexec-go \
+        "$BUSYBOX" sh -c "'$BUSYBOX' sleep 6; '$KEXEC' -e" >/dev/null 2>&1
+    else
+      "$BUSYBOX" setsid "$BUSYBOX" sh -c "'$BUSYBOX' sleep 6; '$KEXEC' -e" </dev/null >/dev/null 2>&1 &
+    fi
+    exit 0
   '';
 in
   pkgs.runCommand "hydrix-kexec-${system}" {

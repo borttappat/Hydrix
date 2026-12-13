@@ -186,17 +186,27 @@ def _derive_serial(board_name: str, product_name: str) -> str:
     return f"hydrix-{secrets.token_hex(4)}"
 
 
-def _probe_disks(target: Target, live_sources_raw: str) -> list[DiskInfo]:
+def _probe_disks(target: Target, live_sources_raw: str, log: Logger) -> list[DiskInfo]:
     res = target.run(
-        "lsblk --json -b -o NAME,PATH,SIZE,MODEL,TYPE,FSTYPE,PARTTYPE,UUID,PARTUUID,MOUNTPOINT,PKNAME 2>/dev/null",
+        ["lsblk", "--json", "-b", "-o", "NAME,PATH,SIZE,MODEL,TYPE,FSTYPE,PARTTYPE,UUID,PARTUUID,MOUNTPOINT,PKNAME"],
         check=False,
     )
     if res.returncode != 0 or not res.stdout.strip():
+        log.warn(
+            f"Full lsblk probe failed (rc={res.returncode}: {(res.stderr or '').strip()[:160]}); retrying with minimal columns..."
+        )
+        res = target.run(
+            ["lsblk", "--json", "-b", "-o", "NAME,SIZE,MODEL,TYPE,FSTYPE,MOUNTPOINT"],
+            check=False,
+        )
+    if res.returncode != 0 or not res.stdout.strip():
+        log.warn(f"lsblk returned no disk data (rc={res.returncode}: {(res.stderr or '').strip()[:200]})")
         return []
 
     try:
         data: dict[str, Any] = json.loads(res.stdout)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        log.warn(f"Failed to parse lsblk JSON ({exc}); raw output: {res.stdout[:200]!r}")
         return []
 
     # Resolve parent disks of live-media mountpoints and current root
@@ -212,12 +222,12 @@ def _probe_disks(target: Target, live_sources_raw: str) -> list[DiskInfo]:
     def _collect_parent_disks(dev_src: str, bucket: set[str]) -> None:
         if not dev_src.startswith("/dev/"):
             return
-        # Walk up via lsblk -no PKNAME
-        out = target.run(f"lsblk -no PKNAME,NAME '{dev_src}' 2>/dev/null || true", check=False).stdout
+        # Walk inverse dependency chain (-s) all the way up through LUKS/LVM/partitions to the base disk
+        out = target.run(["lsblk", "-s", "-no", "NAME", dev_src], check=False).stdout
         for line in out.splitlines():
-            for tok in line.split():
-                if tok:
-                    bucket.add(tok)
+            tok = line.strip().lstrip("`|-─└├ ")
+            if tok:
+                bucket.add(tok)
         base = re.sub(r"p?[0-9]+$", "", os.path.basename(dev_src))
         if base:
             bucket.add(base)
@@ -333,7 +343,7 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
     drm_res = kv.get("drm_res", "") or "auto"
     state_ver = kv.get("nixos_ver", "") or "26.05"
 
-    disks = _probe_disks(target, kv.get("live_sources", ""))
+    disks = _probe_disks(target, kv.get("live_sources", ""), log)
 
     probe = HardwareProbe(
         serial=serial,

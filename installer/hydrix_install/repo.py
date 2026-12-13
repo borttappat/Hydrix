@@ -24,6 +24,7 @@ from .models import (
     extra_substituter_args,
     hash_password,
     hydrix_src_dir,
+    make_tree_writable,
     nix_env,
     prompt,
     prompt_confirm,
@@ -440,6 +441,9 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
             for img in wp_src.glob(ext):
                 shutil.copy2(img, wp_dst / img.name)
 
+    # Nix store copies preserve 0444/0555 read-only modes; make the working copy writable before substitutions & git
+    make_tree_writable(config_dir)
+
     # Substitute flake.nix placeholders
     flake_tmpl = (tmpl_root / "flake.nix").read_text(encoding="utf-8")
     flake_rendered = (
@@ -576,6 +580,7 @@ def build_temp_config(
 
     if cfg.mode in ("use-existing", "add") and cfg.cloned_repo_dir:
         shutil.copytree(cfg.cloned_repo_dir, temp_cfg, dirs_exist_ok=True, symlinks=True)
+        make_tree_writable(temp_cfg)
         handle_local_hydrix_path(temp_cfg, cfg, log)
         if cfg.mode == "add":
             generate_machine_nix(temp_cfg, cfg, log)
