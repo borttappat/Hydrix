@@ -396,7 +396,7 @@ ShellRoot {
                         }
 
                         Text {
-                            text: shellRoot.openCount + " open" + (shellRoot.doneCount > 0 ? (" · " + shellRoot.doneCount + " done") : "")
+                            text: shellRoot.openCount + " open" + (shellRoot.doneCount > 0 ? ("  " + shellRoot.doneCount + " done") : "")
                             font.family: themeObj.fontFamily
                             font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)
                             color: themeObj.color8
@@ -500,7 +500,7 @@ ShellRoot {
                             spacing: 8
 
                             Text {
-                                text: shellRoot.inputMode === "edit" ? ("rename #" + shellRoot.editItemId + ">") : "new>"
+                                text: shellRoot.inputMode === "edit" ? ("rename #" + shellRoot.editItemId + ":") : "new:"
                                 font.family: themeObj.fontFamily
                                 font.pixelSize: themeObj.fontSizePx
                                 font.bold: true
@@ -685,9 +685,9 @@ ShellRoot {
                                     }
 
                                     Text {
-                                        text: "×"
+                                        text: "x"
                                         font.family: themeObj.fontFamily
-                                        font.pixelSize: themeObj.fontSizePx + 1
+                                        font.pixelSize: themeObj.fontSizePx
                                         font.bold: true
                                         color: delMouse.containsMouse ? themeObj.color1 : themeObj.color8
                                         opacity: (todoCard.isSel || cardMouse.containsMouse) ? 1.0 : 0.35

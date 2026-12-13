@@ -205,13 +205,6 @@ Item {
                                 spacing: 6
 
                                 Text {
-                                    text: "●"
-                                    font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
-                                    color: theme.color2
-                                    Layout.minimumWidth: 14
-                                }
-                                Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
@@ -272,13 +265,6 @@ Item {
                                 spacing: 6
 
                                 Text {
-                                    text: "○"
-                                    font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
-                                    color: theme.color8
-                                    Layout.minimumWidth: 14
-                                }
-                                Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
@@ -323,18 +309,11 @@ Item {
                         spacing: 6
 
                         Text {
-                            text: (store.routerStats.corp && store.routerStats.corp.up) ? "●" : "○"
-                            font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
-                            color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.color2 : theme.color1
-                            Layout.minimumWidth: 14
-                        }
-                        Text {
                             text: "corp"
                             font.family: theme.fontFamily
                             font.pointSize: theme.fontSize
                             font.bold: true
-                            color: theme.foreground
+                            color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.foreground : theme.color1
                         }
                         Text {
                             text: {
@@ -398,13 +377,6 @@ Item {
                                     spacing: 6
 
                                     Text {
-                                        text: (modelData.vpn === "on" && modelData.class === "active") ? "●" : "○"
-                                        font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
-                                        color: nodeWrap.stateCol
-                                        Layout.minimumWidth: 14
-                                    }
-                                    Text {
                                         text: modelData.vm
                                         font.family: theme.fontFamily
                                         font.pointSize: theme.fontSize
@@ -416,7 +388,7 @@ Item {
                                     Text {
                                         text: modelData.vpn === "on"
                                             ? modelData.location
-                                            : (modelData.vpn === "blocked" ? "blocked" : "vpn off · direct")
+                                            : (modelData.vpn === "blocked" ? "blocked" : "vpn off, direct")
                                         font.family: theme.fontFamily
                                         font.pointSize: theme.fontSize
                                         color: nodeWrap.stateCol
@@ -426,7 +398,7 @@ Item {
                                 Text {
                                     width: parent.width
                                     text: (modelData.location === modelData.endpoint ? "" : (modelData.endpoint + "   "))
-                                        + modelData.age + "   " + modelData.rx + "↓  " + modelData.tx + "↑  total"
+                                        + modelData.age + "   rx " + modelData.rx + "  tx " + modelData.tx
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
                                     color: theme.color8
@@ -458,6 +430,38 @@ Item {
 
                 Item {
                     width: parent.width
+                    implicitHeight: netHdrRow.implicitHeight + 2
+
+                    RowLayout {
+                        id: netHdrRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 2
+                        spacing: 6
+
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: "down"
+                            font.family: theme.fontFamily
+                            font.pointSize: theme.fontSize
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Text {
+                            text: "up"
+                            font.family: theme.fontFamily
+                            font.pointSize: theme.fontSize
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+
+                Item {
+                    width: parent.width
                     implicitHeight: wanRow.implicitHeight + 4
 
                     RowLayout {
@@ -478,7 +482,7 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            text: ((store.netStats.wan && store.netStats.wan.down) || "") + "↓"
+                            text: (store.netStats.wan && store.netStats.wan.down) || ""
                             font.family: theme.fontFamily
                             font.pointSize: theme.fontSize
                             color: theme.color8
@@ -486,7 +490,7 @@ Item {
                             horizontalAlignment: Text.AlignRight
                         }
                         Text {
-                            text: ((store.netStats.wan && store.netStats.wan.up) || "") + "↑"
+                            text: (store.netStats.wan && store.netStats.wan.up) || ""
                             font.family: theme.fontFamily
                             font.pointSize: theme.fontSize
                             color: theme.color8
@@ -521,7 +525,7 @@ Item {
                                 elide: Text.ElideRight
                             }
                             Text {
-                                text: modelData.down + "↓"
+                                text: modelData.down
                                 font.family: theme.fontFamily
                                 font.pointSize: theme.fontSize
                                 color: theme.color8
@@ -529,7 +533,7 @@ Item {
                                 horizontalAlignment: Text.AlignRight
                             }
                             Text {
-                                text: modelData.up + "↑"
+                                text: modelData.up
                                 font.family: theme.fontFamily
                                 font.pointSize: theme.fontSize
                                 color: theme.color8
@@ -547,8 +551,8 @@ Item {
                 theme: root.theme
                 title: "TRAFFIC"
                 aside: "all " + ((store.netStats && store.netStats.vms) ? store.netStats.vms.length : 0)
-                    + " bridges, down + up · " + ((store.netStats && store.netStats.total_fmt) || "0B/s")
-                    + " · peak " + ((store.graphHist && store.graphHist.net_peak) || "0B/s")
+                    + " bridges, down + up, " + ((store.netStats && store.netStats.total_fmt) || "0B/s")
+                    + ", peak " + ((store.graphHist && store.graphHist.net_peak) || "0B/s")
                 scrollable: false
                 width: leftCol.width
                 height: implicitHeight
@@ -611,18 +615,11 @@ Item {
                                     spacing: 6
 
                                     Text {
-                                        text: modelData.state === "clean" ? "●" : (modelData.state === "missing" ? "○" : "◆")
-                                        font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
-                                        color: theme.gitColor(modelData.state)
-                                        Layout.minimumWidth: 14
-                                    }
-                                    Text {
                                         text: modelData.name
                                         font.family: theme.fontFamily
                                         font.pointSize: theme.fontSize
                                         font.bold: modelData.state !== "missing"
-                                        color: modelData.state === "missing" ? theme.color8 : theme.foreground
+                                        color: modelData.state === "clean" ? theme.foreground : theme.gitColor(modelData.state)
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                     }
@@ -635,8 +632,7 @@ Item {
                                 }
 
                                 Text {
-                                    width: parent.width - 20
-                                    x: 20
+                                    width: parent.width
                                     text: modelData.summary || ""
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
@@ -703,11 +699,10 @@ Item {
                                 spacing: 6
 
                                 Text {
-                                    text: modelData.done ? "●" : "○"
+                                    text: modelData.done ? "[x]" : "[ ]"
                                     font.family: theme.fontFamily
                                     font.pointSize: theme.fontSize
                                     color: modelData.done ? theme.color8 : theme.color4
-                                    Layout.minimumWidth: 14
                                     Layout.alignment: Qt.AlignTop
                                 }
                                 Text {
@@ -864,12 +859,6 @@ Item {
                                         text: modelData.desc || ""
                                         font.family: theme.fontFamily
                                         font.pointSize: theme.fontSize
-                                        color: theme.color8
-                                    }
-                                    Text {
-                                        text: modelData.icon || ""
-                                        font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
                                         color: theme.wxColor(modelData.class)
                                     }
                                     Text {
@@ -920,16 +909,10 @@ Item {
                                                     anchors.horizontalCenter: dayCol.hAlign === Qt.AlignHCenter ? parent.horizontalCenter : undefined
 
                                                     Text {
-                                                        text: dayCol.modelData.icon || ""
-                                                        font.family: theme.fontFamily
-                                                        font.pointSize: theme.fontSize
-                                                        color: theme.wxColor(dayCol.modelData.class)
-                                                    }
-                                                    Text {
                                                         text: (dayCol.modelData.hi || "") + "/" + (dayCol.modelData.lo || "")
                                                         font.family: theme.fontFamily
                                                         font.pointSize: theme.fontSize
-                                                        color: theme.color8
+                                                        color: theme.wxColor(dayCol.modelData.class)
                                                     }
                                                 }
                                             }
@@ -947,7 +930,7 @@ Item {
                 id: cpuBlock
                 theme: root.theme
                 title: "CPU"
-                aside: "load " + store.loadavg + " · " + store.cpuThreads + " threads · " + store.cpuAvg + "%"
+                aside: "load " + store.loadavg + "  " + store.cpuThreads + " threads  " + store.cpuAvg + "%"
                 scrollable: false
                 width: rightCol.width
                 height: implicitHeight

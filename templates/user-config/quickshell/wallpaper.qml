@@ -423,14 +423,6 @@ ShellRoot {
                         anchors.rightMargin: 8
                         spacing: 6
 
-                        Text {
-                            text: ">"
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: themeObj.fontSizePx
-                            font.bold: true
-                            color: shellRoot.searching ? themeObj.color4 : themeObj.color8
-                        }
-
                         Item {
                             Layout.fillWidth: true
                             implicitHeight: searchInput.implicitHeight
@@ -528,7 +520,7 @@ ShellRoot {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
-                            text: (wpRow.isCur ? "● " : "") + wpRow.modelData.name
+                            text: wpRow.modelData.name
                             font.family: themeObj.fontFamily
                             font.pixelSize: Math.max(11, themeObj.fontSizePx - 1)
                             font.bold: wpRow.isSel || wpRow.isCur

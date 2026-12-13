@@ -33,7 +33,7 @@ ShellRoot {
             { cat: "Popups", key: "Mod+Shift+A", name: "Audio Mixer", desc: "Floating PipeWire outputs, inputs, app streams, quick switch", cmd: "hydrix-qs-audio" },
             { cat: "Popups", key: "Mod+W", name: "Wallpaper & Theme Picker", desc: "Image previews, wallpaper-only toggle, try/revert, random & black", cmd: "hydrix-qs-wallpaper" },
             { cat: "Popups", key: "Mod+M", name: "VM Control Deck", desc: "VM start/stop/restart/rebuild/logs/status/VPN/backup with notification output", cmd: "hydrix-qs-vms" },
-            { cat: "Popups", key: "Mod+Shift+O", name: "File Searcher", desc: "VM file finder (fzf/ranger/joshuto) with Tab toggle to Host ~", cmd: "hydrix-qs-files" },
+            { cat: "Popups", key: "Mod+O", name: "File & PDF Browser", desc: "Instant VM & Host file/PDF search inside QuickShell (opens PDFs in zathura)", cmd: "hydrix-qs-files" },
             { cat: "Popups", key: "Mod+Shift+Q", name: "Power & Session Menu", desc: "Lock, suspend, logout, reboot, shutdown", cmd: "hydrix-qs-power" },
             { cat: "Launcher", key: "Mod+D", name: "App Launcher", desc: "Context-aware VM/host launcher (hydrix-qs-launcher)", cmd: "hydrix-apps" },
             { cat: "Launcher", key: "Mod+Shift+D", name: "Host App Launcher", desc: "Launch graphical apps directly on host", cmd: "hydrix-apps --host" },
@@ -43,7 +43,7 @@ ShellRoot {
             { cat: "VMs", key: "Mod+B", name: "VM Browser", desc: "Open Firefox in current workspace VM", cmd: "hypr-ws-app firefox" },
             { cat: "VMs", key: "Mod+Shift+R", name: "Router Console", desc: "Attach to router VM console in floating terminal", cmd: "alacritty --class hypr-float -e shard -c router" },
             { cat: "VMs", key: "Mod+Shift+P", name: "Cross-VM Clipboard Bridge", desc: "One-shot clipboard handoff across VM boundaries", cmd: "vm-clip-bridge" },
-            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open Joshuto file manager in current workspace VM", cmd: "hypr-ws-app alacritty -e joshuto" },
+            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open " + themeObj.fileManager + " in current workspace VM", cmd: "hypr-ws-app " + themeObj.launcherTerminal + " -e " + themeObj.fileManager },
             { cat: "Media", key: "Mod+F1 / F2 / F3", name: "Volume Mute / - / +", desc: "Audio CLI mute toggle and 5% volume steps", cmd: "hydrix-qs-audio" },
             { cat: "Media", key: "Mod+F7 / F8", name: "Brightness - / +", desc: "Screen brightness (Shift: color vibrancy)", cmd: "" },
             { cat: "Media", key: "Mod+F12", name: "Region Screenshot", desc: "grim + slurp saved into ~/screenshots", cmd: "" },
@@ -259,14 +259,6 @@ ShellRoot {
                     anchors.leftMargin: 10
                     anchors.rightMargin: 10
                     spacing: 8
-
-                    Text {
-                        text: ">"
-                        font.family: themeObj.fontFamily
-                        font.pixelSize: themeObj.fontSizePx
-                        font.bold: true
-                        color: shellRoot.searching ? themeObj.color4 : themeObj.color8
-                    }
 
                     Item {
                         Layout.fillWidth: true

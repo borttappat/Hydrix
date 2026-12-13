@@ -470,7 +470,7 @@ ShellRoot {
                         selectionColor: themeObj.color4
                         selectedTextColor: themeObj.color0
                         echoMode: shellRoot.passwordMode ? TextInput.Password : TextInput.Normal
-                        passwordCharacter: "•"
+                        passwordCharacter: "*"
                         clip: true
                         onTextChanged: shellRoot.query = text
 

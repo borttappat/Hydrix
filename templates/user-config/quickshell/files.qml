@@ -3,11 +3,13 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Floating keyboard-driven File Searcher (replaces broken `file-finder` on Mod+Shift+O).
-// Two tabs (Tab / Shift+Tab):
-//   - VM (<active-vm>): launches a themed file finder (fzf) or file manager (ranger/joshuto)
-//     strictly inside the active workspace's VM via `hypr-ws-app` (preserves host/VM isolation).
-//   - Host: live searchable file list across $HOME with Enter (xdg-open), e ($EDITOR), c (copy path).
+// Floating keyboard-driven File & PDF Browser (Mod+O).
+// Instant live search directly inside QuickShell (full pywal theme, no TUI):
+//   - VM tab: lists relative paths under the active workspace VM's $HOME via
+//     vm-files-agent (vsock:14506 LIST, filenames only) and opens selections
+//     directly inside the VM via `hypr-ws-app hydrix-file-open` (PDFs/docs in
+//     zathura, text in floating $EDITOR, images/media in feh/mpv).
+//   - Host tab: live search across host $HOME with identical opening & shortcuts.
 ShellRoot {
     id: shellRoot
 
@@ -18,44 +20,75 @@ ShellRoot {
     // 0 = VM, 1 = Host
     property int tabIndex: 0
     property string activeVm: ""
+    property string activeVmName: ""
+    property int activeVmCid: 0
     property bool activeVmRunning: false
-    property string hostQuery: ""
-    property string vmQuery: ""
+
+    property string query: ""
+    property bool docsOnly: false
+    property var vmFiles: []
     property var hostFiles: []
+    property bool scanningVm: false
     property bool scanningHost: false
+    property string vmScanError: ""
+    property bool vmScanNeedsUpdate: false
     property int selectedIndex: 0
-    property int vmActionIndex: 0
     property var pendingLaunch: null
 
-    readonly property var vmActions: [
-        { key: "enter", label: "Fuzzy File Search (fzf)", desc: "Search files inside VM home and open selection", action: "fzf" },
-        { key: "r", label: "Ranger File Manager", desc: "Browse VM files in ranger", action: "ranger" },
-        { key: "j", label: "Joshuto File Manager", desc: "Browse VM files in joshuto", action: "joshuto" }
-    ]
+    readonly property var activeFiles: tabIndex === 0 ? vmFiles : hostFiles
+    readonly property bool isScanning: tabIndex === 0 ? scanningVm : scanningHost
 
-    readonly property var filteredHostFiles: {
-        const q = hostQuery.trim().toLowerCase();
-        if (q === "") return hostFiles.slice(0, 200);
-        const terms = q.split(/\s+/);
-        const out = [];
-        for (let i = 0; i < hostFiles.length; i++) {
-            const p = hostFiles[i];
-            const hay = p.toLowerCase();
-            let ok = true;
-            for (let t = 0; t < terms.length; t++) {
-                if (hay.indexOf(terms[t]) < 0) { ok = false; break; }
-            }
-            if (ok) {
-                out.push(p);
-                if (out.length >= 200) break;
-            }
-        }
-        return out;
+    function isZathuraDoc(path) {
+        return /\.(pdf|djvu?|e?ps|epub|cb[rz]|o?xps)$/i.test(path);
     }
 
-    onFilteredHostFilesChanged: {
+    function toBase64(str) {
+        const bin = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+        return Qt.btoa(bin);
+    }
+
+    readonly property var filteredFiles: {
+        const files = activeFiles;
+        const q = query.trim().toLowerCase();
+        const docs = docsOnly;
+        const terms = q === "" ? [] : q.split(/\s+/);
+        const nameMatches = [];
+        const pathMatches = [];
+
+        for (let i = 0; i < files.length; i++) {
+            const p = files[i];
+            if (docs && !isZathuraDoc(p)) continue;
+            if (terms.length === 0) {
+                nameMatches.push(p);
+                if (nameMatches.length >= 200) break;
+                continue;
+            }
+            const low = p.toLowerCase();
+            let ok = true;
+            for (let t = 0; t < terms.length; t++) {
+                if (low.indexOf(terms[t]) < 0) { ok = false; break; }
+            }
+            if (!ok) continue;
+
+            const slash = low.lastIndexOf("/");
+            const base = slash >= 0 ? low.slice(slash + 1) : low;
+            let inBase = true;
+            for (let t = 0; t < terms.length; t++) {
+                if (base.indexOf(terms[t]) < 0) { inBase = false; break; }
+            }
+            if (inBase) {
+                nameMatches.push(p);
+                if (nameMatches.length >= 200) break;
+            } else if (pathMatches.length < 200) {
+                pathMatches.push(p);
+            }
+        }
+        return nameMatches.concat(pathMatches).slice(0, 200);
+    }
+
+    onFilteredFilesChanged: {
         selectedIndex = 0;
-        if (hostList) hostList.positionViewAtBeginning();
+        if (fileList) fileList.positionViewAtBeginning();
     }
 
     Process {
@@ -66,17 +99,47 @@ ShellRoot {
                 try {
                     const d = JSON.parse(text);
                     shellRoot.activeVm = d.key || "";
+                    shellRoot.activeVmName = d.vm || "";
+                    shellRoot.activeVmCid = Number(d.cid || 0);
                     shellRoot.activeVmRunning = Boolean(d.running);
-                    // Default to Host tab when on WS1 / host workspace with no running VM.
-                    shellRoot.tabIndex = (shellRoot.activeVm !== "" && shellRoot.activeVmRunning) ? 0 : 1;
-                    Qt.callLater(() => {
-                        if (shellRoot.tabIndex === 0) vmSearchInput.forceActiveFocus();
-                        else hostSearchInput.forceActiveFocus();
-                    });
+                    if (shellRoot.activeVm !== "" && shellRoot.activeVmRunning && shellRoot.activeVmCid > 0) {
+                        shellRoot.tabIndex = 0;
+                        shellRoot.scanVm(shellRoot.activeVmCid);
+                    } else {
+                        shellRoot.tabIndex = 1;
+                    }
                 } catch (e) {
                     shellRoot.tabIndex = 1;
-                    Qt.callLater(() => hostSearchInput.forceActiveFocus());
                 }
+                Qt.callLater(() => searchInput.forceActiveFocus());
+            }
+        }
+    }
+
+    Process {
+        id: vmScanProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                shellRoot.scanningVm = false;
+                const trimmed = text.trim();
+                if (trimmed.indexOf("ERROR:") === 0) {
+                    const needsUpd = trimmed.indexOf("unknown command") >= 0;
+                    shellRoot.vmScanNeedsUpdate = needsUpd;
+                    shellRoot.vmScanError = needsUpd
+                        ? ("VM needs update for live file search: shard -r " + shellRoot.activeVm)
+                        : ("Could not list files in " + shellRoot.activeVm + " (" + trimmed.replace(/^ERROR:\s*/, "") + ")");
+                    shellRoot.vmFiles = [];
+                    return;
+                }
+                shellRoot.vmScanNeedsUpdate = false;
+                shellRoot.vmScanError = "";
+                const lines = text.split(/\r?\n/);
+                const out = [];
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i]) out.push(lines[i]);
+                }
+                shellRoot.vmFiles = out;
             }
         }
     }
@@ -98,27 +161,19 @@ ShellRoot {
     }
 
     function detectWorkspaceVm() {
-        const script = [
-            'REG=/etc/hydrix/vm-registry.json',
-            'ws=$(hyprctl activeworkspace -j 2>/dev/null | jq -r ".id // 1" || echo 1)',
-            'key=""; vm=""',
-            'if [ -f "$HOME/.cache/hydrix/focus-mode" ] && [ -r "$REG" ]; then',
-            '  f=$(cat "$HOME/.cache/hydrix/focus-mode")',
-            '  vm=$(jq -r --arg k "$f" ".[$k].vmName // empty" "$REG" 2>/dev/null || true)',
-            '  [ -n "$vm" ] && key="$f"',
-            'fi',
-            'if [ -z "$key" ] && [ -r "$REG" ]; then',
-            '  row=$(jq -r --argjson w "$ws" \'first(to_entries[] | select(.value.workspace == $w) | "\(.key)\t\(.value.vmName)") // empty\' "$REG" 2>/dev/null || true)',
-            '  if [ -n "$row" ]; then key="${row%%	*}"; vm="${row#*	}"; fi',
-            'fi',
-            'running=false',
-            'if [ -n "$vm" ] && { [ -L "/run/systemd/units/invocation:microvm@${vm}.service" ] || systemctl is-active --quiet "microvm@${vm}.service" 2>/dev/null; }; then',
-            '  running=true',
-            'fi',
-            'jq -cn --arg key "$key" --argjson running "$running" \'{key:$key,running:$running}\''
-        ].join("\n");
-        wsProc.command = ["sh", "-c", script];
+        const detectBin = Quickshell.env("HYDRIX_QS_FILES_DETECT") || "hydrix-qs-files-detect";
+        wsProc.command = [detectBin];
         wsProc.running = true;
+    }
+
+    function scanVm(cid) {
+        if (vmScanProc.running || cid <= 0) return;
+        scanningVm = true;
+        vmScanNeedsUpdate = false;
+        vmScanError = "";
+        const listBin = Quickshell.env("HYDRIX_QS_FILES_LIST") || "hydrix-qs-files-list";
+        vmScanProc.command = [listBin, String(cid)];
+        vmScanProc.running = true;
     }
 
     function scanHost() {
@@ -127,83 +182,92 @@ ShellRoot {
         const script = [
             'cd "$HOME" || exit 0',
             'if command -v fd >/dev/null 2>&1; then',
-            '  fd --hidden --follow --max-depth 6 --exclude .git --exclude .cache --exclude node_modules --exclude .local/share/Trash . 2>/dev/null | head -n 4000',
+            '  fd --type f --hidden --follow --max-depth 6 --exclude .git --exclude .cache --exclude node_modules --exclude .local/share/Trash --exclude .mozilla . 2>/dev/null | head -n 4000',
             'else',
-            '  find . -maxdepth 5 \\( -name .git -o -name .cache -o -name node_modules \\) -prune -o -type f -printf "%P\\n" 2>/dev/null | head -n 4000',
+            '  find . -maxdepth 6 \\( -name .git -o -name .cache -o -name node_modules -o -name .mozilla -o -path "./.local/share/Trash" \\) -prune -o -type f -printf "%P\\n" 2>/dev/null | head -n 4000',
             'fi'
         ].join("\n");
         hostScanProc.command = ["sh", "-c", script];
         hostScanProc.running = true;
     }
 
-    function launchVmTool(action) {
-        const q = vmQuery.trim().replace(/'/g, "'\\''");
-        if (action === "ranger") {
-            pendingLaunch = "hypr-ws-app alacritty -e ranger";
-        } else if (action === "joshuto") {
-            pendingLaunch = "hypr-ws-app alacritty -e joshuto";
+    function openSelected(inEditor) {
+        if (filteredFiles.length === 0 || selectedIndex < 0 || selectedIndex >= filteredFiles.length) return;
+        const rel = filteredFiles[selectedIndex];
+        const b64 = toBase64(rel);
+        const edFlag = inEditor ? " --editor" : "";
+
+        if (tabIndex === 0) {
+            if (!activeVmRunning) return;
+            // Single space-free tokens so waypipe-launch (`read -r -a ARGS`)
+            // delivers the path intact into the VM without splitting on spaces.
+            pendingLaunch = "hypr-ws-app hydrix-file-open" + edFlag + " --path-b64 " + b64;
         } else {
-            // Themed in-VM fzf file searcher launched via hypr-ws-app (respects VM isolation).
-            const fzfScript = "cd ~ && f=$(find . -maxdepth 5 \\( -name .git -o -name .cache -o -name node_modules \\) -prune -o -type f -print 2>/dev/null | sed 's|^\\./||' | fzf --layout=reverse --border=rounded --prompt='vm-file> ' --query='" + q + "') && [ -n \"$f\" ] && (xdg-open \"$f\" >/dev/null 2>&1 || ${EDITOR:-vi} \"$f\")";
-            pendingLaunch = "hypr-ws-app alacritty --class hypr-float --title 'files' -e sh -c '" + fzfScript.replace(/'/g, "'\\''") + "'";
+            pendingLaunch = "hydrix-file-open" + edFlag + " --path-b64 " + b64;
         }
         popup.requestClose();
     }
 
-    function openHostFile(inEditor) {
-        if (filteredHostFiles.length === 0 || selectedIndex < 0 || selectedIndex >= filteredHostFiles.length) return;
-        const full = themeObj.homeDir + "/" + filteredHostFiles[selectedIndex];
-        const esc = full.replace(/'/g, "'\\''");
-        if (inEditor) {
-            pendingLaunch = themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vi}\" \"$1\"' -- '" + esc + "'";
+    function launchFileManager() {
+        const fm = themeObj.fileManager || "ranger";
+        if (tabIndex === 0 && activeVmRunning) {
+            pendingLaunch = "hypr-ws-app " + themeObj.launcherTerminal + " -e " + fm;
         } else {
-            pendingLaunch = "xdg-open '" + esc + "' >/dev/null 2>&1 || " + themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vi}\" \"$1\"' -- '" + esc + "'";
+            pendingLaunch = themeObj.launcherTerminal + " -e " + fm;
         }
         popup.requestClose();
     }
 
-    function copyHostPath() {
-        if (filteredHostFiles.length === 0 || selectedIndex < 0 || selectedIndex >= filteredHostFiles.length) return;
-        const full = themeObj.homeDir + "/" + filteredHostFiles[selectedIndex];
-        Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | wl-copy && notify-send -a files -t 1500 "Path copied" "$1"', "--", full]);
+    function copySelectedPath() {
+        if (filteredFiles.length === 0 || selectedIndex < 0 || selectedIndex >= filteredFiles.length) return;
+        const rel = filteredFiles[selectedIndex];
+        const path = (tabIndex === 0) ? ("~/" + rel) : (themeObj.homeDir + "/" + rel);
+        Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | wl-copy && notify-send -a files -t 1500 "Path copied" "$1"', "--", path]);
         popup.requestClose();
     }
 
-    function switchTab() {
-        tabIndex = (tabIndex === 0) ? 1 : 0;
-        Qt.callLater(() => {
-            if (tabIndex === 0) vmSearchInput.forceActiveFocus();
-            else hostSearchInput.forceActiveFocus();
-        });
+    function switchTab(target) {
+        const next = (target === undefined) ? ((tabIndex === 0) ? 1 : 0) : target;
+        tabIndex = next;
+        selectedIndex = 0;
+        if (fileList) fileList.positionViewAtBeginning();
+        Qt.callLater(() => searchInput.forceActiveFocus());
     }
 
-    function moveHostSel(delta) {
-        const len = filteredHostFiles.length;
+    function moveSel(delta) {
+        const len = filteredFiles.length;
         if (len === 0) return;
         const next = Math.max(0, Math.min(len - 1, selectedIndex + delta));
         selectedIndex = next;
-        hostList.positionViewAtIndex(next, ListView.Contain);
+        fileList.positionViewAtIndex(next, ListView.Contain);
     }
 
     Component.onCompleted: {
         if (!themeObj.configLoaded) themeObj.glitchDeclaredEnable = true;
         detectWorkspaceVm();
         scanHost();
+        Qt.callLater(() => searchInput.forceActiveFocus());
     }
 
     PopupShell {
         id: popup
         theme: themeObj
         title: "FILES"
-        subtitle: shellRoot.tabIndex === 0
-            ? (shellRoot.activeVm !== "" ? ("vm: " + shellRoot.activeVm + (shellRoot.activeVmRunning ? "" : " (stopped)")) : "no VM on workspace")
-            : (shellRoot.scanningHost ? "scanning ~..." : (shellRoot.filteredHostFiles.length + " host files"))
+        subtitle: {
+            if (shellRoot.tabIndex === 0) {
+                if (shellRoot.activeVm === "") return "no VM on workspace";
+                if (!shellRoot.activeVmRunning) return "vm: " + shellRoot.activeVm + " (stopped)";
+                if (shellRoot.scanningVm) return "scanning " + shellRoot.activeVm + "...";
+                if (shellRoot.vmScanError !== "") return "vm: " + shellRoot.activeVm + (shellRoot.vmScanNeedsUpdate ? " (update needed)" : " (scan error)");
+                return shellRoot.activeVm + ": " + shellRoot.filteredFiles.length + (shellRoot.docsOnly ? " docs" : " files");
+            }
+            if (shellRoot.scanningHost) return "scanning ~...";
+            return "host: " + shellRoot.filteredFiles.length + (shellRoot.docsOnly ? " docs" : " files");
+        }
         ipcTarget: "files"
         panelW: 720
         panelH: 520
-        hintText: shellRoot.tabIndex === 0
-            ? "tab switch host/vm  type query + enter search in VM  r ranger  j joshuto  esc close"
-            : "tab switch host/vm  type filter  down/up nav  enter open  ctrl-e editor  ctrl-y copy path  esc close"
+        hintText: "tab vm/host  ctrl-d pdf/docs  enter open (zathura for pdf)  ctrl-e editor  ctrl-y copy  ctrl-r " + themeObj.fileManager + "  esc close"
         onClosed: {
             if (shellRoot.pendingLaunch) {
                 Quickshell.execDetached(["sh", "-c", shellRoot.pendingLaunch]);
@@ -215,14 +279,14 @@ ShellRoot {
             anchors.fill: parent
             spacing: 8
 
-            // VM / Host tab switcher
-            Row {
+            // VM / Host tab switcher + Docs filter chip
+            RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
 
                 Repeater {
                     model: [
-                        shellRoot.activeVm !== "" ? ("VM: " + shellRoot.activeVm) : "VM (active workspace)",
+                        shellRoot.activeVm !== "" ? ("VM: " + shellRoot.activeVm) : "VM (none)",
                         "Host (~)"
                     ]
 
@@ -248,293 +312,138 @@ ShellRoot {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                shellRoot.tabIndex = index;
-                                Qt.callLater(() => {
-                                    if (index === 0) vmSearchInput.forceActiveFocus();
-                                    else hostSearchInput.forceActiveFocus();
-                                });
+                            onClicked: shellRoot.switchTab(index)
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    radius: themeObj.panelRadius
+                    color: shellRoot.docsOnly
+                        ? themeObj.color2
+                        : Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.16)
+                    implicitWidth: docsChipLbl.implicitWidth + 14
+                    implicitHeight: docsChipLbl.implicitHeight + 6
+
+                    Text {
+                        id: docsChipLbl
+                        anchors.centerIn: parent
+                        text: shellRoot.docsOnly ? "PDF/Docs: ON" : "PDF/Docs"
+                        font.family: themeObj.fontFamily
+                        font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)
+                        font.bold: shellRoot.docsOnly
+                        color: shellRoot.docsOnly ? themeObj.color0 : themeObj.foreground
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            shellRoot.docsOnly = !shellRoot.docsOnly;
+                            searchInput.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+
+            // Unified live search input (focused immediately on open)
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: searchInput.implicitHeight + 12
+                radius: themeObj.panelRadius
+                color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.1)
+                border.width: 1
+                border.color: themeObj.color4
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 8
+
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: searchInput.implicitHeight
+
+                        Text {
+                            visible: searchInput.text === ""
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            text: {
+                                const target = (shellRoot.tabIndex === 0 && shellRoot.activeVm !== "")
+                                    ? shellRoot.activeVm
+                                    : "host ~";
+                                return "search " + (shellRoot.docsOnly ? "PDFs/docs" : "files") + " in " + target + "...";
+                            }
+                            font.family: themeObj.fontFamily
+                            font.pixelSize: themeObj.fontSizePx
+                            color: themeObj.foreground
+                            opacity: 0.45
+                        }
+
+                        TextInput {
+                            id: searchInput
+                            anchors.fill: parent
+                            verticalAlignment: TextInput.AlignVCenter
+                            font.family: themeObj.fontFamily
+                            font.pixelSize: themeObj.fontSizePx
+                            color: themeObj.foreground
+                            selectionColor: themeObj.color4
+                            selectedTextColor: themeObj.color0
+                            clip: true
+                            onTextChanged: shellRoot.query = text
+
+                            cursorDelegate: Rectangle {
+                                width: 1
+                                color: themeObj.foreground
+                                visible: searchInput.activeFocus
+                            }
+
+                            Keys.onPressed: event => {
+                                const ctrl = Boolean(event.modifiers & Qt.ControlModifier);
+                                if (event.key === Qt.Key_Escape || (ctrl && (event.key === Qt.Key_C || event.key === Qt.Key_BracketLeft))) {
+                                    popup.requestClose(); event.accepted = true;
+                                } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                                    shellRoot.switchTab(); event.accepted = true;
+                                } else if (event.key === Qt.Key_Down || (ctrl && (event.key === Qt.Key_J || event.key === Qt.Key_N))) {
+                                    shellRoot.moveSel(1); event.accepted = true;
+                                } else if (event.key === Qt.Key_Up || (ctrl && (event.key === Qt.Key_K || event.key === Qt.Key_P))) {
+                                    shellRoot.moveSel(-1); event.accepted = true;
+                                } else if (event.key === Qt.Key_PageDown) {
+                                    shellRoot.moveSel(10); event.accepted = true;
+                                } else if (event.key === Qt.Key_PageUp) {
+                                    shellRoot.moveSel(-10); event.accepted = true;
+                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    shellRoot.openSelected(false); event.accepted = true;
+                                } else if (ctrl && event.key === Qt.Key_D) {
+                                    shellRoot.docsOnly = !shellRoot.docsOnly; event.accepted = true;
+                                } else if (ctrl && event.key === Qt.Key_E) {
+                                    shellRoot.openSelected(true); event.accepted = true;
+                                } else if (ctrl && event.key === Qt.Key_Y) {
+                                    shellRoot.copySelectedPath(); event.accepted = true;
+                                } else if (ctrl && event.key === Qt.Key_R) {
+                                    shellRoot.launchFileManager(); event.accepted = true;
+                                } else if (ctrl && event.key === Qt.Key_U) {
+                                    searchInput.text = ""; event.accepted = true;
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // ── Tab 0: VM File Searcher Launcher ────────────────────────────
-            ColumnLayout {
-                visible: shellRoot.tabIndex === 0
+            // Live file list (or status message when empty/unavailable)
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 8
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: vmSearchInput.implicitHeight + 12
-                    radius: themeObj.panelRadius
-                    color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.1)
-                    border.width: 1
-                    border.color: themeObj.color4
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-
-                        Text {
-                            text: ">"
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: themeObj.fontSizePx
-                            font.bold: true
-                            color: themeObj.color4
-                        }
-
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: vmSearchInput.implicitHeight
-
-                            Text {
-                                visible: vmSearchInput.text === ""
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "optional initial search query for VM fzf..."
-                                font.family: themeObj.fontFamily
-                                font.pixelSize: themeObj.fontSizePx
-                                color: themeObj.foreground
-                                opacity: 0.45
-                            }
-
-                            TextInput {
-                                id: vmSearchInput
-                                anchors.fill: parent
-                                verticalAlignment: TextInput.AlignVCenter
-                                font.family: themeObj.fontFamily
-                                font.pixelSize: themeObj.fontSizePx
-                                color: themeObj.foreground
-                                selectionColor: themeObj.color4
-                                selectedTextColor: themeObj.color0
-                                clip: true
-                                onTextChanged: shellRoot.vmQuery = text
-
-                                cursorDelegate: Rectangle {
-                                    width: 1
-                                    color: themeObj.foreground
-                                    visible: vmSearchInput.activeFocus
-                                }
-
-                                Keys.onPressed: event => {
-                                    const ctrl = Boolean(event.modifiers & Qt.ControlModifier);
-                                    if (event.key === Qt.Key_Escape || (ctrl && (event.key === Qt.Key_C || event.key === Qt.Key_BracketLeft))) {
-                                        popup.requestClose(); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                                        shellRoot.switchTab(); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Down || (ctrl && (event.key === Qt.Key_J || event.key === Qt.Key_N))) {
-                                        shellRoot.vmActionIndex = (shellRoot.vmActionIndex + 1) % shellRoot.vmActions.length; event.accepted = true;
-                                    } else if (event.key === Qt.Key_Up || (ctrl && (event.key === Qt.Key_K || event.key === Qt.Key_P))) {
-                                        shellRoot.vmActionIndex = (shellRoot.vmActionIndex - 1 + shellRoot.vmActions.length) % shellRoot.vmActions.length; event.accepted = true;
-                                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                        shellRoot.launchVmTool(shellRoot.vmActions[shellRoot.vmActionIndex].action); event.accepted = true;
-                                    } else if (vmSearchInput.text === "" && event.key === Qt.Key_R) {
-                                        shellRoot.launchVmTool("ranger"); event.accepted = true;
-                                    } else if (vmSearchInput.text === "" && event.key === Qt.Key_J) {
-                                        shellRoot.launchVmTool("joshuto"); event.accepted = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Repeater {
-                        model: shellRoot.vmActions
-
-                        Rectangle {
-                            id: vmActRow
-                            required property var modelData
-                            required property int index
-                            readonly property bool isSel: index === shellRoot.vmActionIndex
-
-                            Layout.fillWidth: true
-                            implicitHeight: vmActLay.implicitHeight + 16
-                            radius: themeObj.panelRadius
-                            color: isSel
-                                ? Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.16)
-                                : (vmActMouse.containsMouse ? Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.1) : "transparent")
-                            border.width: isSel ? 1 : 0
-                            border.color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.5)
-
-                            Rectangle {
-                                visible: vmActRow.isSel
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                width: 3
-                                radius: 1
-                                color: themeObj.color4
-                            }
-
-                            MouseArea {
-                                id: vmActMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: shellRoot.vmActionIndex = vmActRow.index
-                                onClicked: shellRoot.launchVmTool(vmActRow.modelData.action)
-                            }
-
-                            RowLayout {
-                                id: vmActLay
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 10
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Text {
-                                        text: vmActRow.modelData.label
-                                        font.family: themeObj.fontFamily
-                                        font.pixelSize: themeObj.fontSizePx
-                                        font.bold: true
-                                        color: themeObj.foreground
-                                    }
-
-                                    Text {
-                                        text: vmActRow.modelData.desc
-                                        font.family: themeObj.fontFamily
-                                        font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)
-                                        color: themeObj.color8
-                                    }
-                                }
-
-                                Rectangle {
-                                    radius: themeObj.panelRadius
-                                    color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.18)
-                                    implicitWidth: kLbl.implicitWidth + 12
-                                    implicitHeight: kLbl.implicitHeight + 4
-
-                                    Text {
-                                        id: kLbl
-                                        anchors.centerIn: parent
-                                        text: vmActRow.modelData.key
-                                        font.family: themeObj.fontFamily
-                                        font.pixelSize: Math.max(9, themeObj.fontSizePx - 2)
-                                        font.bold: true
-                                        color: themeObj.color4
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-            }
-
-            // ── Tab 1: Live Host File Searcher ──────────────────────────────
-            ColumnLayout {
-                visible: shellRoot.tabIndex === 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 8
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: hostSearchInput.implicitHeight + 12
-                    radius: themeObj.panelRadius
-                    color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.1)
-                    border.width: 1
-                    border.color: themeObj.color4
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-
-                        Text {
-                            text: ">"
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: themeObj.fontSizePx
-                            font.bold: true
-                            color: themeObj.color4
-                        }
-
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: hostSearchInput.implicitHeight
-
-                            Text {
-                                visible: hostSearchInput.text === ""
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "search host files in ~..."
-                                font.family: themeObj.fontFamily
-                                font.pixelSize: themeObj.fontSizePx
-                                color: themeObj.foreground
-                                opacity: 0.45
-                            }
-
-                            TextInput {
-                                id: hostSearchInput
-                                anchors.fill: parent
-                                verticalAlignment: TextInput.AlignVCenter
-                                font.family: themeObj.fontFamily
-                                font.pixelSize: themeObj.fontSizePx
-                                color: themeObj.foreground
-                                selectionColor: themeObj.color4
-                                selectedTextColor: themeObj.color0
-                                clip: true
-                                onTextChanged: shellRoot.hostQuery = text
-
-                                cursorDelegate: Rectangle {
-                                    width: 1
-                                    color: themeObj.foreground
-                                    visible: hostSearchInput.activeFocus
-                                }
-
-                                Keys.onPressed: event => {
-                                    const ctrl = Boolean(event.modifiers & Qt.ControlModifier);
-                                    if (event.key === Qt.Key_Escape || (ctrl && (event.key === Qt.Key_C || event.key === Qt.Key_BracketLeft))) {
-                                        popup.requestClose(); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                                        shellRoot.switchTab(); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Down || (ctrl && (event.key === Qt.Key_J || event.key === Qt.Key_N))) {
-                                        shellRoot.moveHostSel(1); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Up || (ctrl && (event.key === Qt.Key_K || event.key === Qt.Key_P))) {
-                                        shellRoot.moveHostSel(-1); event.accepted = true;
-                                    } else if (event.key === Qt.Key_PageDown) {
-                                        shellRoot.moveHostSel(10); event.accepted = true;
-                                    } else if (event.key === Qt.Key_PageUp) {
-                                        shellRoot.moveHostSel(-10); event.accepted = true;
-                                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                        shellRoot.openHostFile(false); event.accepted = true;
-                                    } else if (ctrl && event.key === Qt.Key_E) {
-                                        shellRoot.openHostFile(true); event.accepted = true;
-                                    } else if (ctrl && event.key === Qt.Key_Y) {
-                                        shellRoot.copyHostPath(); event.accepted = true;
-                                    } else if (ctrl && event.key === Qt.Key_U) {
-                                        hostSearchInput.text = ""; event.accepted = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
                 ListView {
-                    id: hostList
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    model: shellRoot.filteredHostFiles
+                    id: fileList
+                    anchors.fill: parent
+                    visible: shellRoot.filteredFiles.length > 0
+                    model: shellRoot.filteredFiles
                     currentIndex: shellRoot.selectedIndex
                     spacing: 2
                     clip: true
@@ -546,8 +455,9 @@ ShellRoot {
                         required property string modelData
                         required property int index
                         readonly property bool isSel: index === shellRoot.selectedIndex
+                        readonly property bool isDoc: shellRoot.isZathuraDoc(modelData)
 
-                        width: hostList.width
+                        width: fileList.width
                         height: fLbl.implicitHeight + 10
                         radius: themeObj.panelRadius
                         color: isSel
@@ -562,23 +472,70 @@ ShellRoot {
                             onEntered: shellRoot.selectedIndex = fRow.index
                             onClicked: {
                                 shellRoot.selectedIndex = fRow.index;
-                                shellRoot.openHostFile(false);
+                                shellRoot.openSelected(false);
                             }
                         }
 
-                        Text {
-                            id: fLbl
+                        RowLayout {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
-                            text: fRow.modelData
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
-                            color: fRow.isSel ? themeObj.color0 : themeObj.foreground
-                            elide: Text.ElideMiddle
+                            spacing: 8
+
+                            Text {
+                                id: fLbl
+                                Layout.fillWidth: true
+                                text: fRow.modelData
+                                font.family: themeObj.fontFamily
+                                font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
+                                color: fRow.isSel ? themeObj.color0 : themeObj.foreground
+                                elide: Text.ElideMiddle
+                            }
+
+                            Rectangle {
+                                visible: fRow.isDoc
+                                radius: themeObj.panelRadius
+                                color: fRow.isSel
+                                    ? Qt.rgba(themeObj.color0.r, themeObj.color0.g, themeObj.color0.b, 0.22)
+                                    : Qt.rgba(themeObj.color2.r, themeObj.color2.g, themeObj.color2.b, 0.18)
+                                implicitWidth: docTag.implicitWidth + 10
+                                implicitHeight: docTag.implicitHeight + 2
+
+                                Text {
+                                    id: docTag
+                                    anchors.centerIn: parent
+                                    text: "zathura"
+                                    font.family: themeObj.fontFamily
+                                    font.pixelSize: Math.max(9, themeObj.fontSizePx - 3)
+                                    font.bold: true
+                                    color: fRow.isSel ? themeObj.color0 : themeObj.color2
+                                }
+                            }
                         }
+                    }
+                }
+
+                Text {
+                    visible: shellRoot.filteredFiles.length === 0
+                    anchors.centerIn: parent
+                    width: parent.width - 32
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    font.family: themeObj.fontFamily
+                    font.pixelSize: themeObj.fontSizePx
+                    color: themeObj.color8
+                    text: {
+                        if (shellRoot.tabIndex === 0) {
+                            if (shellRoot.activeVm === "") return "No VM assigned to this workspace.\nPress Tab to search Host (~).";
+                            if (!shellRoot.activeVmRunning) return "VM " + shellRoot.activeVm + " is not running.\nPress Tab to search Host (~).";
+                            if (shellRoot.scanningVm) return "Scanning " + shellRoot.activeVm + "...";
+                            if (shellRoot.vmScanError !== "") return shellRoot.vmScanError + "\n(Ctrl+R for " + themeObj.fileManager + ")";
+                        } else if (shellRoot.scanningHost) {
+                            return "Scanning host ~...";
+                        }
+                        return shellRoot.docsOnly ? "No matching PDFs/documents." : "No matching files.";
                     }
                 }
             }

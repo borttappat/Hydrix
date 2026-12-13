@@ -178,9 +178,9 @@ Item {
 
                     Text {
                         visible: card.showDismiss
-                        text: "×"
+                        text: "x"
                         font.family: card.theme.fontFamily
-                        font.pixelSize: card.theme.fontSizePx + 1
+                        font.pixelSize: card.theme.fontSizePx
                         font.bold: true
                         color: closeMouse.containsMouse ? card.theme.color1 : card.theme.color8
 

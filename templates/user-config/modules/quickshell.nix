@@ -6,7 +6,7 @@
 #   - Floating notification center over hydrix-glitch's background notifications (Mod+Shift+N)
 #   - Floating popups: help (Mod+I), todo (Mod+Shift+T), bluetooth (Mod+Shift+B),
 #     audio (Mod+Shift+A), wallpaper (Mod+W), vault (Mod+P), vms (Mod+M),
-#     files (Mod+Shift+O), power (Mod+Shift+Q)
+#     files (Mod+O), power (Mod+Shift+Q)
 #
 # Customizing QML templates:
 #   Editable copies of all QML files live in ../quickshell/. Uncomment
