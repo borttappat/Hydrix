@@ -3,8 +3,8 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Floating keyboard-driven Wallpaper & Theme Picker (replaces wp on Mod+Ctrl+W).
-// Real hi-res Qt Image preview + live pywal palette swatches + try/revert semantics.
+// Floating keyboard-driven Wallpaper & Theme Picker (Mod+W).
+// Real hi-res Qt Image preview + live pywal palette swatches + wallpaper-only mode + try/revert semantics.
 ShellRoot {
     id: shellRoot
 
@@ -18,9 +18,13 @@ ShellRoot {
     property string query: ""
     property bool searching: false
     property int selectedIndex: 0
-    property string initialApplied: ""
-    property bool initialActive: false
-    property bool triedUnapplied: false
+    property bool wallpaperOnly: Quickshell.env("HYDRIX_QS_WP_ONLY") === "1"
+    property string savedWalPath: ""
+    property bool savedWalActive: false
+    property string savedWallpaper: ""
+    property string currentWallpaper: ""
+    property bool triedTheme: false
+    property bool triedWallpaper: false
     property string statusMsg: ""
     property bool busy: false
 
@@ -64,10 +68,10 @@ ShellRoot {
                     out.push({ path: p, name: name });
                 }
                 shellRoot.allFiles = out;
-                // Jump selection to currently applied wallpaper if present.
-                if (shellRoot.initialApplied !== "") {
+                // Jump selection to currently displayed wallpaper if present.
+                if (shellRoot.currentWallpaper !== "") {
                     for (let j = 0; j < out.length; j++) {
-                        if (out[j].path === shellRoot.initialApplied) {
+                        if (out[j].path === shellRoot.currentWallpaper) {
                             shellRoot.selectedIndex = j;
                             listView.positionViewAtIndex(j, ListView.Center);
                             break;
@@ -84,8 +88,11 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split(/\r?\n/);
-                shellRoot.initialActive = (lines[0] || "").trim() === "1";
-                shellRoot.initialApplied = (lines[1] || "").trim();
+                shellRoot.savedWalActive = (lines[0] || "").trim() === "1";
+                shellRoot.savedWalPath = (lines[1] || "").trim();
+                const runningWp = (lines[2] || "").trim();
+                shellRoot.savedWallpaper = runningWp !== "" ? runningWp : shellRoot.savedWalPath;
+                shellRoot.currentWallpaper = shellRoot.savedWallpaper;
                 shellRoot.scanWallpapers();
             }
         }
@@ -110,38 +117,117 @@ ShellRoot {
         scanProc.running = true;
     }
 
-    function applySelected(isTry) {
-        const f = selectedFile;
+    function toggleWallpaperOnly() {
+        wallpaperOnly = !wallpaperOnly;
+        statusMsg = wallpaperOnly
+            ? "mode: wallpaper only (keeps colors)"
+            : "mode: wallpaper + wal theme";
+    }
+
+    function applyFile(f, isTry, statusOverride) {
         if (!f || applyProc.running) return;
         busy = true;
-        if (isTry) {
-            triedUnapplied = true;
-            statusMsg = "trying " + f.name + " (esc reverts)";
+        if (wallpaperOnly) {
+            if (isTry) {
+                triedWallpaper = true;
+                statusMsg = statusOverride || ("trying wallpaper " + f.name + " (esc reverts)");
+            } else {
+                savedWallpaper = f.path;
+                currentWallpaper = f.path;
+                triedWallpaper = false;
+                statusMsg = statusOverride || ("wallpaper only: " + f.name);
+            }
+            applyProc.command = ["sh", "-c", 'setsid -w wallpaper "$1" >/dev/null 2>&1', "--", f.path];
         } else {
-            initialApplied = f.path;
-            initialActive = true;
-            triedUnapplied = false;
-            statusMsg = "applied " + f.name;
+            if (isTry) {
+                triedTheme = true;
+                triedWallpaper = true;
+                statusMsg = statusOverride || ("trying " + f.name + " (esc reverts)");
+            } else {
+                savedWalPath = f.path;
+                savedWalActive = true;
+                savedWallpaper = f.path;
+                currentWallpaper = f.path;
+                triedTheme = false;
+                triedWallpaper = false;
+                statusMsg = statusOverride || ("applied " + f.name);
+            }
+            applyProc.command = ["sh", "-c", 'setsid -w walrgb "$1" >/dev/null 2>&1', "--", f.path];
         }
-        applyProc.command = ["sh", "-c", 'setsid -w walrgb "$1" >/dev/null 2>&1', "--", f.path];
         applyProc.running = true;
     }
 
-    function runSpecial(label, cmd) {
+    function applySelected(isTry) {
+        applyFile(selectedFile, isTry, "");
+    }
+
+    function applyRandom() {
+        if (applyProc.running) return;
+        const pool = filteredFiles.length > 1 ? filteredFiles : allFiles;
+        if (pool.length === 0) {
+            if (!wallpaperOnly) {
+                busy = true;
+                triedTheme = false;
+                triedWallpaper = false;
+                statusMsg = "random wallpaper...";
+                applyProc.command = ["sh", "-c", "setsid -w randomwalrgb >/dev/null 2>&1"];
+                applyProc.running = true;
+            }
+            return;
+        }
+        let candidates = pool;
+        if (pool.length > 1 && currentWallpaper !== "") {
+            const others = [];
+            for (let i = 0; i < pool.length; i++) {
+                if (pool[i].path !== currentWallpaper) others.push(pool[i]);
+            }
+            if (others.length > 0) candidates = others;
+        }
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        for (let j = 0; j < filteredFiles.length; j++) {
+            if (filteredFiles[j].path === pick.path) {
+                selectedIndex = j;
+                listView.positionViewAtIndex(j, ListView.Center);
+                break;
+            }
+        }
+        applyFile(pick, false, (wallpaperOnly ? "random wallpaper: " : "random theme: ") + pick.name);
+    }
+
+    function applyBlack() {
         if (applyProc.running) return;
         busy = true;
-        triedUnapplied = false;
-        statusMsg = label;
-        applyProc.command = ["sh", "-c", cmd];
+        savedWallpaper = "__BLACK__";
+        currentWallpaper = "";
+        triedWallpaper = false;
+        statusMsg = "solid black...";
+        applyProc.command = ["sh", "-c", "setsid -w wallpaper-black >/dev/null 2>&1"];
         applyProc.running = true;
     }
 
     function revertIfTried() {
-        if (!triedUnapplied) return;
-        if (initialActive && initialApplied !== "") {
-            Quickshell.execDetached(["sh", "-c", 'setsid -f walrgb "$1" >/dev/null 2>&1', "--", initialApplied]);
-        } else {
-            Quickshell.execDetached(["sh", "-c", "setsid -f restore-colorscheme >/dev/null 2>&1"]);
+        if (!triedTheme && !triedWallpaper) return;
+        if (triedTheme) {
+            const restoreCmd = (savedWalActive && savedWalPath !== "")
+                ? 'walrgb "$1"'
+                : 'restore-colorscheme';
+            let postCmd = '';
+            if (savedWallpaper === "__BLACK__") {
+                postCmd = ' && wallpaper-black';
+            } else if (savedWallpaper !== "" && (!savedWalActive || savedWallpaper !== savedWalPath)) {
+                postCmd = ' && wallpaper "$2"';
+            }
+            Quickshell.execDetached([
+                "sh", "-c",
+                'setsid -f sh -c \'' + restoreCmd + postCmd + '\' -- "$1" "$2" >/dev/null 2>&1',
+                "--", savedWalPath, savedWallpaper
+            ]);
+        } else if (triedWallpaper) {
+            if (savedWallpaper === "__BLACK__") {
+                Quickshell.execDetached(["sh", "-c", "setsid -f wallpaper-black >/dev/null 2>&1"]);
+            } else if (savedWallpaper !== "") {
+                Quickshell.execDetached(["sh", "-c", 'setsid -f wallpaper "$1" >/dev/null 2>&1', "--", savedWallpaper]);
+            }
         }
     }
 
@@ -155,7 +241,33 @@ ShellRoot {
 
     Component.onCompleted: {
         if (!themeObj.configLoaded) themeObj.glitchDeclaredEnable = true;
-        stateProc.command = ["sh", "-c", '[ -e "$HOME/.cache/wal/.active" ] && echo 1 || echo 0; cat "$HOME/.cache/wal/wal" 2>/dev/null || true'];
+        const stateScript = [
+            '[ -e "$HOME/.cache/wal/.active" ] && echo 1 || echo 0',
+            'cat "$HOME/.cache/wal/wal" 2>/dev/null || echo ""',
+            'cur_wp=""',
+            'for p in /proc/[0-9]*/cmdline; do',
+            '  [ -r "$p" ] || continue',
+            '  idx=0; found=0; next=0; cand=""',
+            '  while IFS= read -r arg; do',
+            '    if [ "$idx" = 0 ]; then',
+            '      case "$arg" in',
+            '        swaybg|*/swaybg) found=1 ;;',
+            '        *) break ;;',
+            '      esac',
+            '    elif [ "$next" = 1 ]; then',
+            '      cand="$arg"; break',
+            '    elif [ "$arg" = "-i" ]; then',
+            '      next=1',
+            '    fi',
+            '    idx=$((idx + 1))',
+            '  done <<EOF',
+            '$(tr "\\0" "\\n" < "$p" 2>/dev/null)',
+            'EOF',
+            '  if [ -n "$cand" ]; then cur_wp="$cand"; break; fi',
+            'done',
+            'printf "%s\\n" "$cur_wp"'
+        ].join("\n");
+        stateProc.command = ["sh", "-c", stateScript];
         stateProc.running = true;
     }
 
@@ -169,11 +281,35 @@ ShellRoot {
         panelH: 540
         hintText: shellRoot.searching
             ? "type to filter  down/up nav  enter apply  esc back"
-            : "j/k nav  f filter  enter apply  t try  r random  b black  esc close"
+            : "j/k nav  f filter  enter apply  t try  w wp-only  r random  b black  esc close"
         onClosingStarted: shellRoot.revertIfTried()
         onClosed: Qt.quit()
 
         headerActions: [
+            Rectangle {
+                radius: themeObj.panelRadius
+                color: shellRoot.wallpaperOnly
+                    ? themeObj.color3
+                    : (wpOnlyMouse.containsMouse ? themeObj.color4 : Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.2))
+                implicitWidth: wpOnlyLbl.implicitWidth + 12
+                implicitHeight: wpOnlyLbl.implicitHeight + 6
+                Text {
+                    id: wpOnlyLbl
+                    anchors.centerIn: parent
+                    text: shellRoot.wallpaperOnly ? "Wallpaper Only: ON (w)" : "Wallpaper Only (w)"
+                    font.family: themeObj.fontFamily
+                    font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
+                    font.bold: shellRoot.wallpaperOnly
+                    color: (shellRoot.wallpaperOnly || wpOnlyMouse.containsMouse) ? themeObj.color0 : themeObj.foreground
+                }
+                MouseArea {
+                    id: wpOnlyMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: shellRoot.toggleWallpaperOnly()
+                }
+            },
             Rectangle {
                 radius: themeObj.panelRadius
                 color: rndMouse.containsMouse ? themeObj.color4 : Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.2)
@@ -192,7 +328,7 @@ ShellRoot {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: shellRoot.runSpecial("random wallpaper...", "setsid -w randomwalrgb >/dev/null 2>&1")
+                    onClicked: shellRoot.applyRandom()
                 }
             },
             Rectangle {
@@ -213,7 +349,7 @@ ShellRoot {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: shellRoot.runSpecial("solid black...", "setsid -w wallpaper-black >/dev/null 2>&1")
+                    onClicked: shellRoot.applyBlack()
                 }
             }
         ]
@@ -253,10 +389,12 @@ ShellRoot {
                     shellRoot.applySelected(false); event.accepted = true;
                 } else if (event.key === Qt.Key_T) {
                     shellRoot.applySelected(true); event.accepted = true;
+                } else if (event.key === Qt.Key_W) {
+                    shellRoot.toggleWallpaperOnly(); event.accepted = true;
                 } else if (event.key === Qt.Key_R) {
-                    shellRoot.runSpecial("random wallpaper...", "setsid -w randomwalrgb >/dev/null 2>&1"); event.accepted = true;
+                    shellRoot.applyRandom(); event.accepted = true;
                 } else if (event.key === Qt.Key_B) {
-                    shellRoot.runSpecial("solid black...", "setsid -w wallpaper-black >/dev/null 2>&1"); event.accepted = true;
+                    shellRoot.applyBlack(); event.accepted = true;
                 }
             }
 
@@ -364,7 +502,7 @@ ShellRoot {
                         required property var modelData
                         required property int index
                         readonly property bool isSel: index === shellRoot.selectedIndex
-                        readonly property bool isCur: modelData.path === shellRoot.initialApplied
+                        readonly property bool isCur: modelData.path === shellRoot.currentWallpaper
 
                         width: listView.width
                         height: wpLbl.implicitHeight + 10
@@ -444,9 +582,10 @@ ShellRoot {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
+                    opacity: shellRoot.wallpaperOnly ? 0.35 : 1.0
 
                     Text {
-                        text: "WAL"
+                        text: shellRoot.wallpaperOnly ? "WAL (kept)" : "WAL"
                         font.family: themeObj.fontFamily
                         font.pixelSize: Math.max(9, themeObj.fontSizePx - 3)
                         font.bold: true

@@ -5,7 +5,7 @@
 #   - Launcher / dmenu behind hydrix-menu (Mod+D / Mod+Shift+D / Mod+F4 / Mod+Shift+M)
 #   - Floating notification center over hydrix-glitch's background notifications (Mod+Shift+N)
 #   - Floating popups: help (Mod+I), todo (Mod+Shift+T), bluetooth (Mod+Shift+B),
-#     audio (Mod+Shift+A), wallpaper (Mod+Ctrl+W), vault (Mod+P), vms (Mod+M),
+#     audio (Mod+Shift+A), wallpaper (Mod+W), vault (Mod+P), vms (Mod+M),
 #     files (Mod+Shift+O), power (Mod+Shift+Q)
 #
 # Customizing QML templates:

@@ -404,11 +404,10 @@
     ]
     # Git status in hydrix-config
     ++ [(exec MS "G" "alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'")]
-    # Wallpaper
+    # Wallpaper (picker handles apply, wallpaper-only, try/revert, random, and black)
     ++ [
-      (exec M "W" "randomwalrgb")
+      (exec M "W" "hydrix-qs-wallpaper")
       (exec MS "W" "wallpaper-black")
-      (exec MC "W" "hydrix-qs-wallpaper")
     ]
     # Lock / Suspend / Session menu / Exit
     ++ [
@@ -490,7 +489,6 @@
     source = /home/${username}/.config/hypr/colors-lock.conf
 
     general {
-      disable_loading_bar = false
       grace = 5
       hide_cursor = true
     }

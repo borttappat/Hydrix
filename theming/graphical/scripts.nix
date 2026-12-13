@@ -521,6 +521,11 @@
       exit 1
     fi
 
+    # Mark wallpaper as user-set (prevents restore-wallpaper from overwriting)
+    WALLPAPER_INIT_MARKER="$HOME/.cache/hydrix/wallpaper-initialized"
+    mkdir -p "$(dirname "$WALLPAPER_INIT_MARKER")"
+    touch "$WALLPAPER_INIT_MARKER"
+
     pkill swaybg 2>/dev/null || true
     ${pkgs.swaybg}/bin/swaybg -i "$1" -m fill &
     echo "Wallpaper set"
