@@ -220,6 +220,9 @@
           readonly RED="" GREEN="" YELLOW="" CYAN="" MAGENTA="" BOLD="" DIM="" NC=""
       fi
 
+      # Detail lines (log_detail) show only with -v or SHARD_VERBOSE=1
+      SHARD_VERBOSE="''${SHARD_VERBOSE:-0}"
+
       # nh/rebuild-style activation formatter (shared with scripts/rebuild)
       filter_activation() {
           awk -v color="$COLOR" -f ${./lib/activation-filter.awk}
@@ -239,6 +242,9 @@
       log_warn() { echo -e "''${YELLOW}::''${NC} $*"; }
       log_error() { echo -e "''${RED}!!''${NC} $*" >&2; }
       log_time() { echo -e "''${MAGENTA}::''${NC} ''${DIM}$*''${NC}"; }
+      # nh-style stage header: building, comparing, activating, done
+      step() { echo -e "''${GREEN}''${BOLD}>''${NC} ''${BOLD}$*''${NC}"; }
+      log_detail() { [[ "$SHARD_VERBOSE" == 1 ]] && log "$@"; return 0; }
 
       # Detect current specialisation (lockdown, administrative, fallback)
       detect_current_specialisation() {
@@ -546,7 +552,7 @@
           # never sees the flake, only the exported recipes.
           local attr="nixosConfigurations.''${vm_name}.config.system.build.tierSystem"
           local host_part tier_system drv paths
-          log "Evaluating ''${BOLD}''${vm_name}''${NC}..."
+          log_detail "Evaluating ''${BOLD}''${vm_name}''${NC}..."
           local eval_err eval_rc=0
           eval_err=$(mktemp)
           paths=$(nix eval --raw "''${FLAKE_DIR}#nixosConfigurations.''${vm_name}.config.system.build" \
@@ -584,9 +590,9 @@
 
           # The runner changes only with the kernel, initrd or QEMU settings: when this exact
           # host part is already in the host store, the host builder is not started at all.
-          log "''${BOLD}[1/4]''${NC} Host part of ''${vm_name}: runner and kernel"
+          log_detail "''${BOLD}[1/4]''${NC} Host part of ''${vm_name}: runner and kernel"
           if nix path-info "$host_part" &>/dev/null; then
-              log "Unchanged, already built: ''${host_part}"
+              log_detail "Unchanged, already built: ''${host_part}"
               vm_link "$vm_name" tier-host "$host_part"
           else
               _HYDRIX_TIER_FLOW=1 cmd_build "$vm_name" || return 1
@@ -601,13 +607,13 @@
           local tier_path="''${TIER_STORES}/''${tier}''${tier_system}"
 
           if [[ -d "$tier_path" && ! -L "$tier_path" ]]; then
-              log "''${BOLD}[2/4]''${NC} Skipped: the system is already in the ''${tier} store"
-              log "''${BOLD}[3/4]''${NC} Skipped"
+              log_detail "''${BOLD}[2/4]''${NC} Skipped: the system is already in the ''${tier} store"
+              log_detail "''${BOLD}[3/4]''${NC} Skipped"
           else
-              log "''${BOLD}[2/4]''${NC} Exporting what the host already has to the host cache"
+              log_detail "''${BOLD}[2/4]''${NC} Exporting what the host already has to the host cache"
               cache_export_tier "$vm_name" "$drv" || return 1
 
-              log "''${BOLD}[3/4]''${NC} Building the system in the ''${tier} store (''${builder})"
+              log_detail "''${BOLD}[3/4]''${NC} Building the system in the ''${tier} store (''${builder})"
               local cid started=0 rc=0 step
               step=$(timer_start)
               cid=$(get_cid "$builder")
@@ -615,7 +621,7 @@
                   cmd_start "$builder" || return 1
                   started=1
               fi
-              log "Waiting for ''${builder}..."
+              log_detail "Waiting for ''${builder}..."
               if ! wait_for_builder 90 "$cid"; then
                   log_error "Timeout waiting for ''${builder}"
                   rc=1
@@ -631,17 +637,19 @@
                   log_error "Built system is missing from the ''${tier} store: ''${tier_path}"
                   return 1
               fi
-              log_time "System built in ''${BOLD}$(timer_end "$step")s''${NC}"
+              log_detail "System built in $(timer_end "$step")s"
           fi
 
           if is_headless "$vm_name"; then
-              log "''${BOLD}[4/4]''${NC} Store view and runner"
+              log_detail "''${BOLD}[4/4]''${NC} Store view and runner"
           else
-              log "''${BOLD}[4/4]''${NC} Store view, runner and app list"
+              log_detail "''${BOLD}[4/4]''${NC} Store view, runner and app list"
           fi
           # The view gets the new closure before current and tier-system move, so the recorded
           # build always has a complete view (start's exact sync reads tier-system).
           tier_view_sync "$vm_name" add "$tier_system" || return 1
+          local old_system
+          old_system=$(cat "/var/lib/microvms/''${vm_name}/tier-system" 2>/dev/null || true)
           vm_link "$vm_name" current "$runner"
           # cmd_switch finds the system and its registration through this (tier store path).
           printf '%s\n' "$tier_system" | sudo install -m 644 /dev/stdin "/var/lib/microvms/''${vm_name}/tier-system"
@@ -652,8 +660,9 @@
           fi
           gen_record "$vm_name" "$host_part" "$tier_system"
           root_flake_inputs
-          log_success "Build complete in ''${BOLD}$(timer_end "$start")s''${NC}: $runner"
-          echo ""
+          log_detail "Runner: $runner"
+          show_diff "$old_system" "$tier_system" "$tier"
+          build_summary "$vm_name" "$(timer_end "''${build_t0:-$start}")"
           build_apply_hint "$vm_name"
       }
 
@@ -687,21 +696,21 @@
           if [[ -z "$drv" ]]; then
               drv=$(nix eval --raw "''${FLAKE_DIR}#''${attr}.drvPath") || return 1
           fi
-          log "Exporting the build recipes of ''${vm_name}..."
+          log_detail "Exporting the build recipes of ''${vm_name}..."
           host_cache_copy --derivation "$drv" || { log_error "Recipe export failed"; return 1; }
           mapfile -t paths < <(nix derivation show -r "''${drv}^*" 2>/dev/null \
               | python3 ${./lib/tier-export-walk.py} "$drv")
           if [[ ''${#paths[@]} -eq 0 ]]; then
-              log "Nothing to export: the host has none of it"
+              log_detail "Nothing to export: the host has none of it"
               return 0
           fi
           local before after step
           step=$(timer_start)
           before=$(sudo find "$HOST_CACHE" -maxdepth 1 -name '*.narinfo' | wc -l)
-          log "''${#paths[@]} paths shared with the host store, copying them with their closures..."
+          log_detail "''${#paths[@]} paths shared with the host store, copying them with their closures..."
           host_cache_copy "''${paths[@]}" || { log_error "Host cache export failed"; return 1; }
           after=$(sudo find "$HOST_CACHE" -maxdepth 1 -name '*.narinfo' | wc -l)
-          log_time "Exported $((after - before)) new paths in ''${BOLD}$(timer_end "$step")s''${NC} (cache: $(sudo du -sh "$HOST_CACHE" | cut -f1))"
+          log_detail "Exported $((after - before)) new paths in $(timer_end "$step")s (cache: $(sudo du -sh "$HOST_CACHE" | cut -f1))"
       }
 
       # Host binary cache, exported for tier builders (unsigned, read trusted and read-only).
@@ -780,6 +789,8 @@
       # Build microVM
       cmd_build() {
           local vm_name="$1"
+          # The outermost call's start (dynamic scope: the builder flow calls back in)
+          local build_t0="''${build_t0:-$(timer_start)}"
           engagement_prompt "$vm_name" || return 1
           # A VM built before generations existed keeps its current build as generation 1
           gen_adopt "$vm_name"
@@ -824,7 +835,7 @@
           if [[ "''${_HYDRIX_BUILDER_FLOW:-}" != "1" ]] && \
              [[ "$(detect_current_specialisation)" == "lockdown" ]] && \
              { ! is_builder "$vm_name" || [[ -e "/var/lib/microvms/''${vm_name}/current" ]]; }; then
-              log "Lockdown mode, routing build through builder VM"
+              log_detail "Lockdown mode, routing build through builder VM"
               cmd_builder_build "$vm_name"
               return
           fi
@@ -838,7 +849,7 @@
               sudo systemctl start nix-daemon.socket
           fi
 
-          log "Building ''${BOLD}''${vm_name}''${NC}..."
+          log_detail "Building ''${BOLD}''${vm_name}''${NC} on the host..."
           local start
           start=$(timer_start)
 
@@ -853,9 +864,7 @@
               return 1
           fi
 
-          local build_time
-          build_time=$(timer_end "$start")
-          log_time "Build completed in ''${BOLD}''${build_time}s''${NC}"
+          log_detail "Host build: $(timer_end "$start")s"
 
           # Resolve to the store path (systemd has PrivateTmp, can't see /tmp). The out-link is
           # only a GC root until current or tier-host points at the build: dropped below, so
@@ -869,7 +878,7 @@
           if [[ -n "$(vm_store_tier "$vm_name")" ]]; then
               vm_link "$vm_name" tier-host "$store_path"
               rm -f "$out_link" 2>/dev/null || true
-              log_success "Host part built: $store_path"
+              log_detail "Host part built: $store_path"
               return 0
           fi
 
@@ -885,7 +894,8 @@
               return 1
           fi
 
-          log "Updating symlink..."
+          local old_system
+          old_system=$(readlink -f "/var/lib/microvms/''${vm_name}/current/share/microvm/system" 2>/dev/null || true)
           vm_link "$vm_name" current "$store_path"
           rm -f "$out_link" 2>/dev/null || true
           gen_record "$vm_name" "$store_path"
@@ -893,8 +903,9 @@
           # Only tier VMs have one (cmd_tier_build); a VM moved off a tier reads its system again.
           sudo rm -f "/var/lib/microvms/''${vm_name}/apps.tsv"
 
-          log_success "Build complete: $store_path"
-          echo ""
+          log_detail "Runner: $store_path"
+          show_diff "$old_system" "$(readlink -f "$store_path/share/microvm/system" 2>/dev/null || true)"
+          build_summary "$vm_name" "$(timer_end "$build_t0")"
           build_apply_hint "$vm_name"
       }
 
@@ -1079,6 +1090,46 @@
           fi
       }
 
+      # nh-style package diff between a VM's previous and new system: versions from
+      # nix store diff-closures, laid out by lib/closure-diff.awk. A tier VM's systems
+      # are in its tier's chroot store, read read-only. Sets BUILD_CLOSURE_SIZE (bytes)
+      # for build_summary.
+      show_diff() {
+          local old="$1" new="$2" tier="''${3:-}" store=() as=() old_size
+          if [[ -n "$tier" ]]; then
+              store=(--extra-experimental-features read-only-local-store
+                  --store "local?root=''${TIER_STORES}/''${tier}&read-only=true")
+              as=(sudo)
+          fi
+          BUILD_CLOSURE_SIZE=$("''${as[@]}" nix path-info -S "''${store[@]}" "$new" 2>/dev/null | awk '{print $NF}' || true)
+          [[ -n "$old" ]] || return 0
+          if [[ "$old" == "$new" ]]; then
+              log "No changes: same system as the previous build"
+              return 0
+          fi
+          old_size=$("''${as[@]}" nix path-info -S "''${store[@]}" "$old" 2>/dev/null | awk '{print $NF}' || true)
+          [[ -n "$old_size" && -n "$BUILD_CLOSURE_SIZE" ]] || return 0
+          step "Comparing changes"
+          echo -e "''${RED}<<<''${NC} $old"
+          echo -e "''${GREEN}>>>''${NC} $new"
+          "''${as[@]}" nix store diff-closures "''${store[@]}" "$old" "$new" 2>/dev/null \
+              | awk -v color="$COLOR" -v old_size="$old_size" -v new_size="$BUILD_CLOSURE_SIZE" \
+                  -f ${./lib/closure-diff.awk} || true
+      }
+
+      # The line closing a VM build: its generation, time and closure size.
+      build_summary() {
+          local vm_name="$1" secs="$2" gen line
+          gen=$(gen_numbers "$vm_name" | tail -n 1)
+          line="$(vm_short_name "$vm_name"): generation ''${gen:-?}, built in ''${secs}s"
+          if [[ -n "''${BUILD_CLOSURE_SIZE:-}" ]]; then
+              line+=", closure $(awk -v b="$BUILD_CLOSURE_SIZE" 'BEGIN { split("B KiB MiB GiB TiB", u, " ")
+                  for (i = 1; b >= 1024 && i < 5; i++) b /= 1024; printf "%.1f %s", b, u[i] }')"
+          fi
+          echo ""
+          step "$line"
+      }
+
       # ===== Generations =====
       # Every build that moves current is a generation: /var/lib/microvms/<vm>/generations/<N>/
       # with host (the runner, or tier-host for a tier VM), system (tier VMs: the system's
@@ -1130,7 +1181,7 @@
               sudo install -d -m 755 "''${TIER_STORES}/''${tier}/nix/var/nix/gcroots/hydrix"
               sudo ln -sfn "$system" "''${TIER_STORES}/''${tier}/nix/var/nix/gcroots/hydrix/''${vm_name}-gen''${n}"
           fi
-          log "Recorded as generation ''${BOLD}''${n}''${NC} (shard -g list ''${vm_name})"
+          log_detail "Recorded as generation ''${BOLD}''${n}''${NC} (shard -g list ''${vm_name})"
           gen_prune "$vm_name"
       }
 
@@ -1166,7 +1217,7 @@
           for a in "''${drop[@]}"; do
               gen_drop "$vm_name" "$a"
           done
-          log "Dropped generation(s) ''${drop[*]} (keeping ''${KEEP_GENERATIONS}; space frees at the next shard -g gc)"
+          log_detail "Dropped generation(s) ''${drop[*]} (keeping ''${KEEP_GENERATIONS}; space frees at the next shard -g gc)"
       }
 
       # A VM built before generations existed: its current build becomes generation 1.
@@ -3100,7 +3151,8 @@
               fi
           fi
 
-          log "Switching ''${BOLD}''${vm_name}''${NC} to: ''${path}"
+          step "Activating $(vm_short_name "$vm_name")"
+          log_detail "Switching to: ''${path}"
           local start
           start=$(timer_start)
 
@@ -3114,7 +3166,7 @@
           # Without this, the VM's nix DB doesn't know about host-built store paths
           # and home-manager activation fails during switch-to-configuration.
           local reg_file="/var/lib/microvms/''${vm_name}/config/.switch-reg"
-          log "Registering store paths for VM..."
+          log_detail "Registering store paths for VM..."
           local reg_start
           reg_start=$(timer_start)
           local reg_output
@@ -3131,7 +3183,7 @@
           fi
           local reg_time
           reg_time=$(timer_end "$reg_start")
-          log_time "Registration dump in ''${BOLD}''${reg_time}s''${NC}"
+          log_detail "Registration dump in ''${reg_time}s"
 
           # Send switch command
           local result
@@ -3449,10 +3501,10 @@
 
           # Step 1: Start builder if not running
           if ! is_running "$BUILDER_NAME"; then
-              log "Starting builder..."
+              log_detail "Starting builder..."
               cmd_start "$BUILDER_NAME" || return 1
           else
-              log "Builder already running"
+              log_detail "Builder already running"
           fi
 
           # Step 2: Build all targets in one builder session
@@ -3463,7 +3515,12 @@
               local flake_target request
               flake_target=$(resolve_builder_flake_attr "$target")
               request="BUILD $flake_target"
-              log "Building ''${BOLD}''${target}''${NC}..."
+              # Within shard -b the VM's header is already out (build_t0 is cmd_build's)
+              if [[ -n "''${build_t0:-}" ]]; then
+                  log_detail "Building ''${target} in ''${BUILDER_NAME}..."
+              else
+                  step "Building ''${target}"
+              fi
 
               # The host toplevel carries rebuild's build time and tag (GRUB entries): when the
               # builder evaluates it, it gets them on the ENV line (microvm-builder.nix), so its
@@ -3499,12 +3556,12 @@
           done
 
           # Step 3: Stop builder (restores host nix-daemon and read-only store)
-          log "Stopping builder..."
+          log_detail "Stopping builder..."
           cmd_stop "$BUILDER_NAME" || return 1
 
           # Step 4: Host-side registration for each successful target
           # Store is already populated - these complete in seconds
-          log "Registering builds on host..."
+          log_detail "Registering builds on host..."
           local host_failed=false
           for target in "''${targets[@]}"; do
               # Skip targets that failed in builder
@@ -3576,7 +3633,7 @@
                   local vm_name
                   vm_name=$(resolve_vm_name "$target")
                   if [[ -n "$vm_name" ]]; then
-                      _HYDRIX_BUILDER_FLOW=1 cmd_build "$vm_name" || { log_error "Host registration failed: ''${target}"; host_failed=true; }
+                      _HYDRIX_BUILDER_FLOW=1 build_t0="''${build_t0:-$total_start}" cmd_build "$vm_name" || { log_error "Host registration failed: ''${target}"; host_failed=true; }
                   else
                       local flake_target_check
                       flake_target_check=$(resolve_builder_flake_attr "$target")
@@ -3600,6 +3657,8 @@
               return 1
           fi
 
+          # Within shard -b, cmd_build closes with its own summary
+          [[ -n "''${build_t0:-}" ]] && return 0
           local count=''${#targets[@]}
           local label
           [[ $count -gt 1 ]] && label="''${count} targets: ''${targets[*]}" || label="''${targets[0]}"
@@ -4904,6 +4963,8 @@
       ''${BOLD}USAGE''${NC}
           shard <command> [args...]      Word form
           shard -<flags> <name> [...]    Flag form: combinable, run in the order given
+          -v | --verbose               Show every step of builds and switches
+                                         (also SHARD_VERBOSE=1, for the word form)
 
       ''${BOLD}COMMANDS''${NC} (flag | word, both always work)
         ''${BOLD}Lifecycle:''${NC}
@@ -5097,11 +5158,15 @@
                   -f|--force)
                       force="-f"
                       ;;
+                  --verbose)
+                      SHARD_VERBOSE=1
+                      ;;
                   -*)
                       local letters="''${tok#-}"
                       local i ch
                       for ((i = 0; i < ''${#letters}; i++)); do
                           ch="''${letters:$i:1}"
+                          [[ "$ch" == v ]] && { SHARD_VERBOSE=1; continue; }
                           [[ "$VALID_FLAG_LETTERS" == *"$ch"* ]] || {
                               log_error "Unknown flag: -$ch"
                               usage
@@ -5142,11 +5207,11 @@
               for v in "''${vms[@]}"; do
                   vm="$(resolve_vm_name "$v")"
                   case "$f" in
-                      b) log "Building ''${BOLD}''${vm}''${NC}..."; cmd_build "$vm"; echo "" ;;
+                      b) step "Building $(vm_short_name "$vm")"; cmd_build "$vm"; echo "" ;;
                       s) log "Starting ''${BOLD}''${vm}''${NC}..."; cmd_start "$vm"; echo "" ;;
                       S) log "Stopping ''${BOLD}''${vm}''${NC}..."; cmd_stop "$vm"; echo "" ;;
                       r)
-                          log "Rebuilding ''${BOLD}''${vm}''${NC} (build + live switch)..."
+                          step "Rebuilding $(vm_short_name "$vm") (build + live switch)"
                           _HYDRIX_APPLYING=1 cmd_build "$vm" || continue
                           if is_running "$vm"; then
                               cmd_switch "$vm" || continue
@@ -5195,7 +5260,7 @@
                   [[ $# -lt 1 ]] && { log_error "Usage: shard build <name1> [name2] ..."; exit 1; }
                   for vm in "$@"; do
                       vm="$(resolve_vm_name "$vm")"
-                      log "Building ''${BOLD}''${vm}''${NC}..."
+                      step "Building $(vm_short_name "$vm")"
                       cmd_build "$vm"
                       echo ""
                   done
@@ -5204,7 +5269,7 @@
                   [[ $# -lt 1 ]] && { log_error "Usage: shard rebuild <name1> [name2] ..."; exit 1; }
                   for vm in "$@"; do
                       vm="$(resolve_vm_name "$vm")"
-                      log "Rebuilding ''${BOLD}''${vm}''${NC} (build + live switch)..."
+                      step "Rebuilding $(vm_short_name "$vm") (build + live switch)"
                       _HYDRIX_APPLYING=1 cmd_build "$vm" || continue
                       if is_running "$vm"; then
                           cmd_switch "$vm" || continue
