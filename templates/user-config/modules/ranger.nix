@@ -115,9 +115,6 @@ in {
         ];
       };
 
-      # Joshuto as alternative file manager
-      home.packages = [ pkgs.joshuto ];
-
       xdg.configFile."ranger/rc.conf".enable = lib.mkForce false;
       xdg.configFile."ranger/rifle.conf".enable = lib.mkForce false;
 

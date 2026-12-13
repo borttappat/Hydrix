@@ -66,6 +66,7 @@ QtObject {
     property int launcherHeight: 400
     property real launcherOpacity: 0.9
     property string launcherTerminal: "alacritty"
+    property string fileManager: "ranger"
     property int launcherOpenFramesDeclared: 6
     property int launcherCloseFramesDeclared: 5
     property real launcherStrengthDeclared: 0.5
@@ -131,6 +132,7 @@ QtObject {
             if (c.monitors !== undefined) monitors = c.monitors;
             if (c.borderWidth !== undefined) borderWidth = c.borderWidth;
             if (c.fontSizePx !== undefined) fontSizePx = c.fontSizePx;
+            if (c.fileManager !== undefined) fileManager = c.fileManager;
             if (c.bar) {
                 if (c.bar.barType !== undefined) barType = c.bar.barType;
                 if (c.bar.barHeight !== undefined) barHeight = c.bar.barHeight;

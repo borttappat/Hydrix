@@ -31,6 +31,7 @@ ShellRoot {
     property bool scanningVm: false
     property bool scanningHost: false
     property string vmScanError: ""
+    property bool vmScanNeedsUpdate: false
     property int selectedIndex: 0
     property var pendingLaunch: null
 
@@ -123,12 +124,15 @@ ShellRoot {
                 shellRoot.scanningVm = false;
                 const trimmed = text.trim();
                 if (trimmed.indexOf("ERROR:") === 0) {
-                    shellRoot.vmScanError = (trimmed.indexOf("unknown command") >= 0)
+                    const needsUpd = trimmed.indexOf("unknown command") >= 0;
+                    shellRoot.vmScanNeedsUpdate = needsUpd;
+                    shellRoot.vmScanError = needsUpd
                         ? ("VM needs update for live file search: shard -r " + shellRoot.activeVm)
                         : ("Could not list files in " + shellRoot.activeVm + " (" + trimmed.replace(/^ERROR:\s*/, "") + ")");
                     shellRoot.vmFiles = [];
                     return;
                 }
+                shellRoot.vmScanNeedsUpdate = false;
                 shellRoot.vmScanError = "";
                 const lines = text.split(/\r?\n/);
                 const out = [];
@@ -165,8 +169,10 @@ ShellRoot {
     function scanVm(cid) {
         if (vmScanProc.running || cid <= 0) return;
         scanningVm = true;
+        vmScanNeedsUpdate = false;
         vmScanError = "";
-        vmScanProc.command = ["sh", "-c", "printf 'LIST\\n' | socat -T4 - VSOCK-CONNECT:" + cid + ":14506 2>/dev/null || printf 'ERROR: vm-files-agent unreachable\\n'"];
+        const listBin = Quickshell.env("HYDRIX_QS_FILES_LIST") || "hydrix-qs-files-list";
+        vmScanProc.command = [listBin, String(cid)];
         vmScanProc.running = true;
     }
 
@@ -202,11 +208,12 @@ ShellRoot {
         popup.requestClose();
     }
 
-    function launchFileManager(tool) {
+    function launchFileManager() {
+        const fm = themeObj.fileManager || "ranger";
         if (tabIndex === 0 && activeVmRunning) {
-            pendingLaunch = "hypr-ws-app alacritty -e " + tool;
+            pendingLaunch = "hypr-ws-app " + themeObj.launcherTerminal + " -e " + fm;
         } else {
-            pendingLaunch = themeObj.launcherTerminal + " -e " + tool;
+            pendingLaunch = themeObj.launcherTerminal + " -e " + fm;
         }
         popup.requestClose();
     }
@@ -251,7 +258,7 @@ ShellRoot {
                 if (shellRoot.activeVm === "") return "no VM on workspace";
                 if (!shellRoot.activeVmRunning) return "vm: " + shellRoot.activeVm + " (stopped)";
                 if (shellRoot.scanningVm) return "scanning " + shellRoot.activeVm + "...";
-                if (shellRoot.vmScanError !== "") return "vm: " + shellRoot.activeVm + " (update needed)";
+                if (shellRoot.vmScanError !== "") return "vm: " + shellRoot.activeVm + (shellRoot.vmScanNeedsUpdate ? " (update needed)" : " (scan error)");
                 return shellRoot.activeVm + ": " + shellRoot.filteredFiles.length + (shellRoot.docsOnly ? " docs" : " files");
             }
             if (shellRoot.scanningHost) return "scanning ~...";
@@ -260,7 +267,7 @@ ShellRoot {
         ipcTarget: "files"
         panelW: 720
         panelH: 520
-        hintText: "tab vm/host  ctrl-d pdf/docs  enter open (pdf->zathura)  ctrl-e editor  ctrl-y copy  ctrl-r ranger  esc close"
+        hintText: "tab vm/host  ctrl-d pdf/docs  enter open (zathura for pdf)  ctrl-e editor  ctrl-y copy  ctrl-r " + themeObj.fileManager + "  esc close"
         onClosed: {
             if (shellRoot.pendingLaunch) {
                 Quickshell.execDetached(["sh", "-c", shellRoot.pendingLaunch]);
@@ -356,14 +363,6 @@ ShellRoot {
                     anchors.rightMargin: 10
                     spacing: 8
 
-                    Text {
-                        text: ">"
-                        font.family: themeObj.fontFamily
-                        font.pixelSize: themeObj.fontSizePx
-                        font.bold: true
-                        color: themeObj.color4
-                    }
-
                     Item {
                         Layout.fillWidth: true
                         implicitHeight: searchInput.implicitHeight
@@ -425,9 +424,7 @@ ShellRoot {
                                 } else if (ctrl && event.key === Qt.Key_Y) {
                                     shellRoot.copySelectedPath(); event.accepted = true;
                                 } else if (ctrl && event.key === Qt.Key_R) {
-                                    shellRoot.launchFileManager("ranger"); event.accepted = true;
-                                } else if (ctrl && event.key === Qt.Key_O) {
-                                    shellRoot.launchFileManager("joshuto"); event.accepted = true;
+                                    shellRoot.launchFileManager(); event.accepted = true;
                                 } else if (ctrl && event.key === Qt.Key_U) {
                                     searchInput.text = ""; event.accepted = true;
                                 }
@@ -534,7 +531,7 @@ ShellRoot {
                             if (shellRoot.activeVm === "") return "No VM assigned to this workspace.\nPress Tab to search Host (~).";
                             if (!shellRoot.activeVmRunning) return "VM " + shellRoot.activeVm + " is not running.\nPress Tab to search Host (~).";
                             if (shellRoot.scanningVm) return "Scanning " + shellRoot.activeVm + "...";
-                            if (shellRoot.vmScanError !== "") return shellRoot.vmScanError + "\n(Ctrl+R for ranger, Ctrl+O for joshuto)";
+                            if (shellRoot.vmScanError !== "") return shellRoot.vmScanError + "\n(Ctrl+R for " + themeObj.fileManager + ")";
                         } else if (shellRoot.scanningHost) {
                             return "Scanning host ~...";
                         }

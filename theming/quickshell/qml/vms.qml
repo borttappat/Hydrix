@@ -59,27 +59,27 @@ ShellRoot {
             }
             list.push({ id: "terminal", key: "a", name: "Launch terminal", desc: "shard app " + v.key + " " + themeObj.launcherTerminal, tone: "ok" });
             list.push({ id: "app", key: "A", name: "Run custom app...", desc: "Prompt for command via shard app", tone: "ok" });
-            list.push({ id: "stop", key: "S", name: "Stop VM", desc: "shard stop (output -> notify)", tone: "danger" });
-            list.push({ id: "restart", key: "R", name: "Restart VM", desc: "shard restart (output -> notify)", tone: "warn" });
-            list.push({ id: "rebuild", key: "u", name: "Rebuild & switch", desc: "shard rebuild (output -> notify)", tone: "accent" });
-            list.push({ id: "switch", key: "w", name: "Live switch", desc: "shard switch (output -> notify)", tone: "accent" });
-            list.push({ id: "status", key: "i", name: "Status & diff", desc: "shard status + switch-status -> notify", tone: "muted" });
-            list.push({ id: "logs", key: "l", name: "Recent logs", desc: "Last 25 journal lines -> notify", tone: "muted" });
-            list.push({ id: "vpn", key: "v", name: "VPN -> " + vpnNext, desc: vpnDesc, tone: "warn" });
+            list.push({ id: "stop", key: "S", name: "Stop VM", desc: "shard stop", tone: "danger" });
+            list.push({ id: "restart", key: "R", name: "Restart VM", desc: "shard restart", tone: "warn" });
+            list.push({ id: "rebuild", key: "u", name: "Rebuild & switch", desc: "shard rebuild", tone: "accent" });
+            list.push({ id: "switch", key: "w", name: "Live switch", desc: "shard switch", tone: "accent" });
+            list.push({ id: "status", key: "i", name: "Status & diff", desc: "shard status + switch-status", tone: "muted" });
+            list.push({ id: "logs", key: "l", name: "Recent logs", desc: "Last 25 journal lines", tone: "muted" });
+            list.push({ id: "vpn", key: "v", name: "VPN " + vpnNext, desc: vpnDesc, tone: "warn" });
             list.push({ id: "console", key: "c", name: "Serial console", desc: "Attach floating terminal", tone: "muted" });
-            list.push({ id: "backup", key: "B", name: "Create backup", desc: "shard backup create -> notify", tone: "muted" });
-            list.push({ id: "generations", key: "g", name: "Generations", desc: "List VM builds -> notify", tone: "muted" });
+            list.push({ id: "backup", key: "B", name: "Create backup", desc: "shard backup create", tone: "muted" });
+            list.push({ id: "generations", key: "g", name: "Generations", desc: "List VM builds", tone: "muted" });
             return list;
         }
         return [
-            { id: "start", key: "s", name: "Start VM", desc: "shard start (output -> notify)", tone: "ok" },
-            { id: "build", key: "b", name: "Build image", desc: "shard build (output -> notify)", tone: "accent" },
-            { id: "rebuild", key: "u", name: "Rebuild & switch", desc: "shard rebuild (output -> notify)", tone: "accent" },
-            { id: "status", key: "i", name: "Status", desc: "shard status -> notify", tone: "muted" },
-            { id: "logs", key: "l", name: "Recent logs", desc: "Last 25 journal lines -> notify", tone: "muted" },
-            { id: "vpn", key: "v", name: "VPN -> " + vpnNext, desc: vpnDesc, tone: "warn" },
-            { id: "backup", key: "B", name: "Create backup", desc: "shard backup create -> notify", tone: "muted" },
-            { id: "generations", key: "g", name: "Generations", desc: "List VM builds -> notify", tone: "muted" }
+            { id: "start", key: "s", name: "Start VM", desc: "shard start", tone: "ok" },
+            { id: "build", key: "b", name: "Build image", desc: "shard build", tone: "accent" },
+            { id: "rebuild", key: "u", name: "Rebuild & switch", desc: "shard rebuild", tone: "accent" },
+            { id: "status", key: "i", name: "Status", desc: "shard status", tone: "muted" },
+            { id: "logs", key: "l", name: "Recent logs", desc: "Last 25 journal lines", tone: "muted" },
+            { id: "vpn", key: "v", name: "VPN " + vpnNext, desc: vpnDesc, tone: "warn" },
+            { id: "backup", key: "B", name: "Create backup", desc: "shard backup create", tone: "muted" },
+            { id: "generations", key: "g", name: "Generations", desc: "List VM builds", tone: "muted" }
         ];
     }
 
@@ -171,7 +171,7 @@ ShellRoot {
         if (extra !== undefined && extra !== null && String(extra) !== "") {
             args.push(String(extra));
         }
-        statusMsg = v.label + ": " + labelText + " (output -> notifications)";
+        statusMsg = v.label + ": " + labelText + " (see notifications)";
         statusClearTimer.restart();
         quickRefreshTimer.restart();
         Quickshell.execDetached(args);
@@ -205,7 +205,7 @@ ShellRoot {
             runNotifyAction("logs", "", "fetching logs");
         } else if (actionId === "vpn") {
             const target = v.vpn === "on" ? "off" : "on";
-            runNotifyAction("vpn", target, "VPN -> " + target);
+            runNotifyAction("vpn", target, "VPN " + target);
         } else if (actionId === "backup") {
             runNotifyAction("backup", "", "backing up");
         } else if (actionId === "generations") {
@@ -559,14 +559,6 @@ ShellRoot {
                                 anchors.rightMargin: 10
                                 spacing: 8
 
-                                Rectangle {
-                                    width: 8
-                                    height: 8
-                                    radius: 4
-                                    color: vmRow.modelData.running ? vmRow.vmCol : themeObj.color8
-                                    opacity: vmRow.modelData.running ? 1.0 : 0.45
-                                }
-
                                 Text {
                                     text: vmRow.modelData.label
                                     font.family: themeObj.fontFamily
@@ -685,7 +677,7 @@ ShellRoot {
                                     if (v.cid) parts.push("cid " + v.cid);
                                     if (v.ws !== null) parts.push("ws " + v.ws);
                                     if (v.vpn !== null) parts.push("vpn " + v.vpn);
-                                    return parts.join(" · ");
+                                    return parts.join("  ");
                                 }
                                 font.family: themeObj.fontFamily
                                 font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)

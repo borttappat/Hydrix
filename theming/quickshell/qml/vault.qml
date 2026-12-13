@@ -231,7 +231,7 @@ ShellRoot {
                         font.pixelSize: themeObj.fontSizePx
                         color: themeObj.foreground
                         echoMode: TextInput.Password
-                        passwordCharacter: "•"
+                        passwordCharacter: "*"
                         readOnly: shellRoot.busy
 
                         cursorDelegate: Rectangle {
@@ -300,14 +300,6 @@ ShellRoot {
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
                         spacing: 8
-
-                        Text {
-                            text: ">"
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: themeObj.fontSizePx
-                            font.bold: true
-                            color: themeObj.color4
-                        }
 
                         Item {
                             Layout.fillWidth: true

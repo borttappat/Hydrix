@@ -39,6 +39,7 @@
     set -euo pipefail
     X() { ${xfer} --state ${state} "$@"; }
     read -r CMD A1 A2 A3 _ || exit 0
+    CMD="''${CMD%$'\r'}"
 
     case "$CMD" in
       PING)
@@ -120,7 +121,7 @@ in {
         ProtectKernelModules = true;
         CapabilityBoundingSet = "";
         RestrictAddressFamilies = ["AF_INET" "AF_VSOCK" "AF_UNIX"];
-        ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14506,reuseaddr,fork EXEC:${handlerScript}";
+        ExecStart = "${pkgs.socat}/bin/socat -t30 VSOCK-LISTEN:14506,reuseaddr,fork EXEC:${handlerScript},nofork";
       };
     };
 

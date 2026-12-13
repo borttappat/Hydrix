@@ -346,7 +346,7 @@ ShellRoot {
                             }
 
                             Text {
-                                text: devRow.modelData.mac + (devRow.modelData.trusted ? " · trusted" : "")
+                                text: devRow.modelData.mac + (devRow.modelData.trusted ? "  trusted" : "")
                                 font.family: themeObj.fontFamily
                                 font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)
                                 color: themeObj.color8

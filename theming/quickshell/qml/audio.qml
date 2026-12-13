@@ -130,7 +130,7 @@ ShellRoot {
         ipcTarget: "audio"
         panelW: 640
         panelH: 480
-        hintText: "j/k nav  h/l vol ±5%  m mute  enter default  tab section  1/2/3 spkr/hp/bt  esc close"
+        hintText: "j/k nav  h/l vol +/-5%  m mute  enter default  tab section  1/2/3 spkr/hp/bt  esc close"
         onClosed: Qt.quit()
 
         headerActions: [
@@ -327,19 +327,11 @@ ShellRoot {
                                 spacing: 8
 
                                 Text {
-                                    visible: audRow.modelData.isDefault
-                                    text: "●"
-                                    font.family: themeObj.fontFamily
-                                    font.pixelSize: themeObj.fontSizePx
-                                    color: themeObj.color2
-                                }
-
-                                Text {
                                     text: audRow.modelData.label
                                     font.family: themeObj.fontFamily
                                     font.pixelSize: themeObj.fontSizePx
                                     font.bold: audRow.modelData.isDefault
-                                    color: audRow.modelData.mute ? themeObj.color8 : themeObj.foreground
+                                    color: audRow.modelData.mute ? themeObj.color8 : (audRow.modelData.isDefault ? themeObj.color2 : themeObj.foreground)
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }

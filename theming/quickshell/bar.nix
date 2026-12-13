@@ -135,7 +135,7 @@
         printf -v now '%(%s)T' -1
         if [[ "$state" == PAUSED_* ]]; then
           remaining="$start_time"
-          printf 'POMO %s %02d:%02d ⏸\n' "''${state#PAUSED_}" $((remaining / 60)) $((remaining % 60))
+          printf 'POMO %s %02d:%02d PAUSED\n' "''${state#PAUSED_}" $((remaining / 60)) $((remaining % 60))
         else
           [ "$state" = "WORK" ] && duration=1500 || duration=300
           remaining=$((duration - (now - start_time)))

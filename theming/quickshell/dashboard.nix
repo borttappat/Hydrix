@@ -319,8 +319,8 @@
         (if $s == "vms" then
           if ($d.running + $d.stopped | length) > 0 then
             [ title("VMS"; "") ]
-            + [ $d.running[] | .ip as $ip | ("• " | color($c.on)) + "<b>" + (.name | pad($w - 2 - ($ip | length)) | esc | color($c.fg)) + "</b>" + ($ip | color($c.dim)) ]
-            + [ $d.stopped[] | "◦ " + (.name | pad($w - 2)) | esc | color($c.dim) ]
+            + [ $d.running[] | .ip as $ip | "<b>" + (.name | pad($w - ($ip | length)) | esc | color($c.fg)) + "</b>" + ($ip | color($c.dim)) ]
+            + [ $d.stopped[] | (.name | pad($w)) | esc | color($c.dim) ]
           else [] end
         else
           if ($d.router.current // "") != "" then
@@ -398,7 +398,7 @@
                 (if .behind > 0 then "\(.behind) behind" else empty end),
                 (if .ahead_main > 0 then "\(.ahead_main) ahead of \(.default)" else empty end),
                 (if .stashes > 0 then "\(.stashes) stashed" else empty end)
-              ] | if length == 0 then "clean" else join(" · ") end)'
+              ] | if length == 0 then "clean" else join(", ") end)'
         }
       done < ${gitReposFile} | jq -sc '.'
     '';
@@ -444,17 +444,17 @@
 
       jq -c --argjson names "$(printf '%s\n' "''${names[@]}" | jq -Rn '[inputs]')" --argjson now "$now" --argjson ttl "$ttl" '
         def wmo(day):
-          if   . == 0 then [(if day then "☀" else "☾" end), "clear", (if day then "sun" else "night" end)]
-          elif . == 1 then [(if day then "☀" else "☾" end), "mostly clear", (if day then "sun" else "night" end)]
-          elif . == 2 then ["☁", "partly cloudy", "cloud"]
-          elif . == 3 then ["☁", "overcast", "cloud"]
-          elif . <= 48 then ["≋", "fog", "fog"]
-          elif . <= 57 then ["☂", "drizzle", "rain"]
-          elif . <= 67 then ["☂", "rain", "rain"]
-          elif . <= 77 then ["❄", "snow", "snow"]
-          elif . <= 82 then ["☂", "showers", "rain"]
-          elif . <= 86 then ["❄", "snow showers", "snow"]
-          else ["⚡", "thunder", "storm"] end;
+          if   . == 0 then ["", "clear", (if day then "sun" else "night" end)]
+          elif . == 1 then ["", "mostly clear", (if day then "sun" else "night" end)]
+          elif . == 2 then ["", "partly cloudy", "cloud"]
+          elif . == 3 then ["", "overcast", "cloud"]
+          elif . <= 48 then ["", "fog", "fog"]
+          elif . <= 57 then ["", "drizzle", "rain"]
+          elif . <= 67 then ["", "rain", "rain"]
+          elif . <= 77 then ["", "snow", "snow"]
+          elif . <= 82 then ["", "showers", "rain"]
+          elif . <= 86 then ["", "snow showers", "snow"]
+          else ["", "thunder", "storm"] end;
         def deg: round | (if . == 0 then 0 else . end) | tostring + "°";
         .fetched as $t
         | (.data | if type == "array" then . else [.] end) as $all
@@ -545,11 +545,11 @@
         wal_fzf_colors
         SHELL=$(command -v bash)
         export SHELL
-        local help='type+enter add · enter tick · ctrl-r rename · ctrl-d delete
-      shift-up/down move · ctrl-x clear done · ctrl-e $EDITOR · esc quit'
+        local help='type+enter add  enter tick  ctrl-r rename  ctrl-d delete
+      shift-up/down move  ctrl-x clear done  ctrl-e $EDITOR  esc quit'
         "$self" _fzf | fzf \
           --disabled --no-sort --ansi --cycle --layout=reverse --border=rounded \
-          --border-label=' todo ' --prompt='new> ' --info=hidden --pointer='>' \
+          --border-label=' todo ' --prompt='new: ' --info=hidden --pointer=' ' \
           --header="$help" --header-first \
           --preview "$self show \$(({n}+1))" --preview-window='down,40%,wrap,border-top' \
           --bind "enter:execute-silent($self _enter {q} {n})+clear-query+reload($self _fzf)" \

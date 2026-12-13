@@ -55,7 +55,7 @@ in {
           };
 
           # Common packages available to user
-          # Note: starship, ranger, joshuto, vim are configured in hydrix-config/modules/
+          # Note: starship, ranger, vim are configured in hydrix-config/modules/
           home.packages = with pkgs; [
             # Terminal utilities
             tmux

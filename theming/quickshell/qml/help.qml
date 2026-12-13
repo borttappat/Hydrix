@@ -43,7 +43,7 @@ ShellRoot {
             { cat: "VMs", key: "Mod+B", name: "VM Browser", desc: "Open Firefox in current workspace VM", cmd: "hypr-ws-app firefox" },
             { cat: "VMs", key: "Mod+Shift+R", name: "Router Console", desc: "Attach to router VM console in floating terminal", cmd: "alacritty --class hypr-float -e shard -c router" },
             { cat: "VMs", key: "Mod+Shift+P", name: "Cross-VM Clipboard Bridge", desc: "One-shot clipboard handoff across VM boundaries", cmd: "vm-clip-bridge" },
-            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open Joshuto file manager in current workspace VM", cmd: "hypr-ws-app alacritty -e joshuto" },
+            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open " + themeObj.fileManager + " in current workspace VM", cmd: "hypr-ws-app " + themeObj.launcherTerminal + " -e " + themeObj.fileManager },
             { cat: "Media", key: "Mod+F1 / F2 / F3", name: "Volume Mute / - / +", desc: "Audio CLI mute toggle and 5% volume steps", cmd: "hydrix-qs-audio" },
             { cat: "Media", key: "Mod+F7 / F8", name: "Brightness - / +", desc: "Screen brightness (Shift: color vibrancy)", cmd: "" },
             { cat: "Media", key: "Mod+F12", name: "Region Screenshot", desc: "grim + slurp saved into ~/screenshots", cmd: "" },
@@ -259,14 +259,6 @@ ShellRoot {
                     anchors.leftMargin: 10
                     anchors.rightMargin: 10
                     spacing: 8
-
-                    Text {
-                        text: ">"
-                        font.family: themeObj.fontFamily
-                        font.pixelSize: themeObj.fontSizePx
-                        font.bold: true
-                        color: shellRoot.searching ? themeObj.color4 : themeObj.color8
-                    }
 
                     Item {
                         Layout.fillWidth: true

@@ -398,7 +398,7 @@
     ]
     # File manager / file & PDF browser (VM + Host tab)
     ++ [
-      (exec MS "F" "hypr-ws-app alacritty -e joshuto")
+      (exec MS "F" "hypr-ws-app ${config.hydrix.terminal} -e ${config.hydrix.fileManager}")
       (exec M "O" "hydrix-qs-files")
     ]
     # Git status in hydrix-config

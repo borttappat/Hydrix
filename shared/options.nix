@@ -159,6 +159,13 @@ in {
       description = "Default text editor (sets EDITOR/VISUAL env vars)";
     };
 
+    fileManager = lib.mkOption {
+      type = lib.types.str;
+      default = "ranger";
+      description = "Default terminal file manager command";
+      example = "yazi";
+    };
+
     # =========================================================================
     # SERVICES
     # =========================================================================

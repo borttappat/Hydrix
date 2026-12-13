@@ -43,6 +43,7 @@
     panelRadius = ui.panelRadius;
     borderWidth = ui.border;
     shadowEnabled = shadowOn;
+    fileManager = config.hydrix.fileManager;
     launcher = {
       terminal = config.hydrix.terminal;
       openFrames = gl.launcher.openFrames or gl.frames or 6;
@@ -241,7 +242,7 @@
           ;;
         vpn)
           target="''${extra:-on}"
-          announce="VPN -> ''${target}..."
+          announce="VPN ''${target}..."
           done_label="VPN ''${target}"
           ;;
         terminal)
@@ -458,13 +459,51 @@
     '';
   };
 
+  # Query vm-files-agent (vsock:14506 LIST) without SHUT_WR half-close so socat
+  # on the VM side never tears down the connection before `find` finishes.
+  filesListCmd = pkgs.writeScriptBin "hydrix-qs-files-list" ''
+    #!${pkgs.python3}/bin/python3
+    import socket, sys
+
+    if len(sys.argv) < 2 or not sys.argv[1].isdigit():
+        sys.stdout.write("ERROR: invalid VM CID\n")
+        sys.exit(0)
+
+    cid = int(sys.argv[1])
+    port = 14506
+    sock = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(4.0)
+        sock.connect((cid, port))
+        sock.settimeout(8.0)
+        sock.sendall(b"LIST\n")
+        chunks = []
+        while True:
+            chunk = sock.recv(8192)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        raw = b"".join(chunks).decode("utf-8", errors="replace")
+        # Drop control characters except tab and newline.
+        clean = "".join(ch for ch in raw if ch in ("\n", "\t") or (ord(ch) >= 32 and ord(ch) != 127))
+        sys.stdout.write(clean)
+        sys.stdout.flush()
+    except TimeoutError:
+        sys.stdout.write("ERROR: vm-files-agent timed out\n")
+    except OSError as exc:
+        sys.stdout.write(f"ERROR: vm-files-agent unreachable ({exc.strerror or exc})\n")
+    finally:
+        sock.close()
+  '';
+
   filesCmd = mkPopup {
     name = "hydrix-qs-files";
     qml = "files.qml";
     ipc = "files";
-    extraInputs = [hyprlandPkg pkgs.findutils pkgs.socat pkgs.wl-clipboard pkgs.libnotify pkgs.systemd pkgs.xdg-utils filesDetectCmd];
+    extraInputs = [hyprlandPkg pkgs.findutils pkgs.wl-clipboard pkgs.libnotify pkgs.systemd pkgs.xdg-utils filesDetectCmd filesListCmd];
     extraEnv = ''
       export HYDRIX_QS_FILES_DETECT="${filesDetectCmd}/bin/hydrix-qs-files-detect"
+      export HYDRIX_QS_FILES_LIST="${filesListCmd}/bin/hydrix-qs-files-list"
     '';
   };
 

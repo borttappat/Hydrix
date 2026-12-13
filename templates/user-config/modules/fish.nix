@@ -109,9 +109,8 @@ in {
 
             # Navigation
             "..." = "cd ../..";
-            j = "joshuto";
             r = "ranger";
-            wp = "cd ${config.hydrix.paths.configDir}/wallpapers && joshuto";
+            wp = "cd ${config.hydrix.paths.configDir}/wallpapers && ${config.hydrix.fileManager}";
             hyd = "cd ${config.hydrix.paths.configDir} && git status";
             hydrix = "cd ${config.hydrix.paths.configDir}";
 
