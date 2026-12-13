@@ -372,6 +372,11 @@ fn daemon(args: &[String]) -> i32 {
         .handle()
         .insert_source(rx, |ev, _, app: &mut App| match ev {
             channel::Event::Msg(Msg::Switch) => {
+                if app.console_active() {
+                    if let Some((name, _)) = active_workspace() {
+                        app.console_follow_workspace(&name, false);
+                    }
+                }
                 app.windows_switched();
                 app.schedule()
             }
@@ -536,7 +541,7 @@ impl App {
             .insert_source(timer, |_, _, app| {
                 app.debounce = None;
                 if let Some((name, monitor)) = active_workspace() {
-                    app.console_follow_workspace(&name);
+                    app.console_follow_workspace(&name, true);
                     let (text, vm) = workspace_text(&app.cfg.vm_registry, &name);
                     let item = Item { text, notification: false, vm };
                     app.show(Slot::Bottom, item, Some(&monitor));

@@ -10,8 +10,8 @@
 //!
 //! A VM's block shows only on that VM's workspace (vm-registry.json). Lines that
 //! arrive while another workspace is focused are held; switching to the VM's
-//! workspace shows the newest of them, leaving it hides the block again. A
-//! stream that ends while hidden is dropped. Keys without a workspace (the
+//! workspace shows the block as it stands by then, glitching in whole; leaving
+//! it glitches the block out at once. A stream that ends while hidden is dropped. Keys without a workspace (the
 //! login summary's `host`) show wherever you are.
 //!
 //! By default on the bottom layer, under windows: it shows on an empty or
@@ -666,15 +666,20 @@ impl App {
         self.console.ws.is_none_or(|ws| self.console.focused == Some(ws))
     }
 
-    /// After a workspace switch settles: a held block shows on its VM's
-    /// workspace, a shown one hides when you leave it.
-    pub fn console_follow_workspace(&mut self, name: &str) {
+    /// Whether a stream is running, shown or held.
+    pub fn console_active(&self) -> bool {
+        self.console.vm.is_some()
+    }
+
+    /// On a workspace switch: a shown block hides as soon as you leave its VM's
+    /// workspace; a held one shows only with `show` (once switching settles).
+    pub fn console_follow_workspace(&mut self, name: &str, show: bool) {
         self.console.focused = name.parse().ok();
         if self.console.vm.is_none() {
             return;
         }
         let here = self.console_here();
-        if self.console.hidden && here {
+        if self.console.hidden && here && show {
             self.console_unhide();
         } else if !self.console.hidden && !here && self.console.overlay.is_some() {
             self.console_hide();
@@ -701,7 +706,8 @@ impl App {
         self.console_idle();
     }
 
-    /// A held stream's block opens and its newest lines scroll in.
+    /// A held stream's block opens with its newest lines already in place,
+    /// the whole block glitching in; new lines then scroll in as usual.
     fn console_unhide(&mut self) {
         let Some(vm) = self.console.vm.clone() else { return };
         let mut backlog = std::mem::take(&mut self.console.backlog);
@@ -718,9 +724,36 @@ impl App {
         if backlog.len() > keep {
             backlog.drain(..backlog.len() - keep);
         }
-        c.pending = backlog;
-        self.console_schedule_pace();
+        let App { console: c, cfg, .. } = self;
+        if let (Some(l), Some(colors)) = (c.layout.as_ref(), c.colors.as_ref()) {
+            for text in backlog {
+                let img = fit(cfg, &text, l.height, l.inner, colors);
+                c.lines.push_back(Line { text, img });
+                c.count += 1;
+            }
+        }
+        c.last_step = Some(Instant::now());
+        self.console_compose(false);
+        self.console_glitch_in();
         self.console_idle();
+    }
+
+    /// The whole block's burst instead of the newest line's, from the start.
+    fn console_glitch_in(&mut self) {
+        let bursts = self.live.bursts;
+        let App { console: c, cfg, .. } = self;
+        let (Some(content), Some(colors), Some(l), Some(o)) = (c.content.as_ref(), c.colors.as_ref(), c.layout.as_ref(), c.overlay.as_mut()) else { return };
+        if bursts {
+            o.burst = glitch::curve(cfg.frames)
+                .into_iter()
+                .enumerate()
+                .map(|(i, k)| glitch::frame(content, k, c.count * 7 + i as u64, colors, l.line_h, &Spread::NONE).to_argb())
+                .collect();
+        }
+        o.tick = 0;
+        if o.configured {
+            self.console_animate();
+        }
     }
 }
 
