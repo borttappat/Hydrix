@@ -937,10 +937,7 @@ User profiles are layered ON TOP of Hydrix base profiles. You get all base funct
   # Add extra packages
   environment.systemPackages = with pkgs; [ gobuster ffuf ];
 
-  # Add CTF hosts
-  networking.extraHosts = ''
-    10.10.10.1  target.htb
-  '';
+  # Target hosts and DNS are runtime settings, not Nix: see "Engagement network (engage)"
 }
 ```
 
@@ -5970,35 +5967,73 @@ resurrect. `zj` is the launcher (regenerate theme, restart `main` if colors chan
 bare `zellij` is the raw tool. It is not auto-started, so the default terminal stays a
 cleanly-logged plain shell.
 
+### Engagement network (`engage`)
+
+`profiles/pentest/engage/` replaces the old `targets.nix`, `targets-cli.nix` and `krb5.nix`.
+DNS, hosts, Kerberos realms, inbound ports and routes are runtime settings in files the VM user
+owns, under `~/engagement/net/`. They apply on save without sudo or a rebuild, persist across
+rebuilds and restarts (home volume), and on an encrypted task slot are encrypted and archived
+with the engagement. Client names never reach Nix, git or the store. Rebuild (`shard -r`) only
+for changes to the tooling itself.
+
+| File | Holds |
+|------|-------|
+| `net.conf` | One setting per line, the same words as the commands below; `#` comments |
+| `hosts` | Hosts format (`IP NAME...`); `nxc smb <range> --generate-hosts-file` can write to it |
+| `krb5.d/*.conf` | Your own krb5.conf snippets, included first so they win over the generated settings |
+
+| Command | Purpose |
+|---------|---------|
+| `engage ad DOMAIN DC_IP...` | `dns` + `realm` + `search` for a domain in one go; several domains add up (trusts) |
+| `engage dns DOMAIN SERVER_IP...` | Send DOMAIN (all record types, AD SRV included) to the client's DNS; `IP#PORT` works |
+| `engage upstream IP...\|public\|none` | DNS for everything else; `none` leaks nothing to public resolvers |
+| `engage search DOMAIN...` | Search domains for short names |
+| `engage host IP NAME...` | A hosts entry |
+| `engage wildcard DOMAIN IP` | DOMAIN and `*.DOMAIN` to IP (web/CTF targets, not AD) |
+| `engage realm REALM KDC...` | A Kerberos realm; the first is `default_realm` |
+| `engage port PORT[-PORT][/udp]` | Open an inbound port (listeners, relays, reverse shells) |
+| `engage route CIDR main\|DEV\|GW` | A route that wins over Tailscale's (`main`: the VM's normal routes, e.g. the client VPN) |
+| `engage rm KIND WHAT` | Undo (`rm ad corp.local`, `rm port 445`, `rm upstream`) |
+| `engage status` / `check NAME\|IP` | What is applied and skipped / which server a name asks, its A and AD SRV answers, the route an IP takes |
+| `engage edit [hosts\|krb5]` / `reset` / `guide` | Edit a file / clear all (keeps `*.bak`) / walkthroughs |
+
+`target-add`, `target-dns` and `krb5-set` remain as thin aliases for `engage wildcard`, `dns` and
+`realm`.
+
+**How a save applies.** `engage-apply.path` watches `net.conf` and `hosts` and starts the root
+oneshot `engage-apply.service` (also at boot and when a network device appears, so routes over a
+VPN or pivot device land once it exists). It reads the files with the user's rights (the files
+may be symlinks, followed only as the user), validates every line, and writes from what passed:
+dnsmasq servers and addresses (`/run/hydrix-engage/dnsmasq.d`, checked with `dnsmasq --test`
+before a restart), `/etc/krb5.conf` (a symlink to `/run/hydrix-engage/krb5.conf`), search
+domains (resolvconf), the `engage-fw` iptables chain and policy routing. A bad line is skipped and
+reported, the rest applies, so a typo cannot take DNS down. The commands validate before writing;
+`/run/hydrix-engage/status.json` holds the result `engage status` shows.
+
+**Name resolution.** `/etc/resolv.conf` always points at the local dnsmasq (`no-resolv`, no
+negative caching); a VPN's pushed DNS never replaces it. Order: `hosts` entries, then wildcards,
+then the longest matching `dns` domain, then `upstream` (public resolvers by default).
+
+**Kerberos.** The generated config sets `rdns = false`, no DNS realm/KDC discovery,
+`udp_preference_limit = 1` (TCP), `allow_rc4 = true` and `forwardable = true`. Because it is
+`/etc/krb5.conf` rather than `KRB5_CONFIG`, tools run with sudo read it too.
+
+**Tailscale next to a client VPN.** `tailscaled` runs in the pentest VM and task slots, logged
+out until `tailscale up --accept-dns=false` (the user is the operator, no sudo; state under
+`/home/.tailscale`, so a login persists). It never takes over DNS. `engage route` rules sit at
+priority 5200/5201, ahead of Tailscale's 5210+, so `engage route 10.0.0.0/8 main` keeps client
+ranges on the VPN when the tailnet advertises overlapping routes. `openvpn` and `kerberos-time`
+still need sudo: running a user-editable VPN config as root would amount to full root.
+
+`engage guide` covers name resolution, joining the client VPN, Tailscale alongside it, AD,
+pivoting (ligolo, chisel, proxychains), keeping DNS from leaking and catching inbound connections.
+
 ### Malleable engagement config (no rebuild)
 
 Several per-engagement settings are writable at runtime rather than baked into the build, so
 they can be retargeted mid-engagement. All are seeded with sane defaults and inherited by task
-slots. Run `pentest` (`pentest help` / `pentest status` / `pentest reset`, from
+slots. DNS, hosts, Kerberos, ports and routes are covered by `engage` above. Run `pentest` (`pentest help` / `pentest status` / `pentest reset`, from
 `pentest-helper.nix`) for an in-terminal cheat sheet, live status overview, or one-shot reset.
-
-**Kerberos** (`krb5.nix`): `KRB5_CONFIG` points at a writable `~/.config/krb5/krb5.conf`
-(seeded with `rdns = false`, `forwardable = true`, no DNS realm/KDC discovery), so `kinit`,
-impacket and netexec can be aimed at a domain controller without a rebuild.
-
-| Command | Purpose |
-|---------|---------|
-| `krb5-set <REALM> <KDC_IP> [DOMAIN]` | Aim the config at a target (realm uppercased, domain defaults to lowercased realm) |
-| `krb5-edit` / `krb5-show` / `krb5-reset` | Edit, print, or restore the default |
-
-**Targets & Split DNS** (`targets-cli.nix`): `targets.nix` holds the stable targets baked into
-dnsmasq at build time; this adds a writable dnsmasq conf-dir (`/var/lib/hydrix-targets`, wired
-via `conf-dir` in `default.nix`) for ad-hoc wildcard targets and per-domain/upstream DNS
-forwarders (for AD SRV records or internal DNS servers). The dir is on tmpfs, so runtime entries
-are session scoped; put permanent targets in `targets.nix`. Each change restarts dnsmasq (sudo).
-
-| Command | Purpose |
-|---------|---------|
-| `target-add <ip> <domain>` | Resolve `<domain>` and `*.<domain>` to `<ip>` |
-| `target-rm <domain>` | Drop a runtime target |
-| `target-dns <domain\|.> <dns_ip>` | Forward `<domain>` (all record types, incl. AD SRV) to `<dns_ip>`, or `.` for a global upstream |
-| `target-dns-rm <domain\|ip\|.>` | Drop a runtime DNS forwarder or upstream |
-| `target-list` / `target-clear` | List or clear runtime targets and DNS forwarders |
 
 **Proxychains** (`proxychains.nix`): `PROXYCHAINS_CONF_FILE` points at a writable
 `~/.config/proxychains.conf` (seeded with a socks5 default), editable with `proxychains-edit`.
