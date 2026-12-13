@@ -75,6 +75,8 @@ in {
           case "''${1:-}" in -h | --help | help | "") echo "Usage: usb-rw /dev/sdX[N]  (makes the disk and its partitions writable)"; exit 0 ;; esac
           [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
           dev=$1
+          [ -b "$dev" ] && ${pkgs.systemd}/bin/udevadm info -q property -n "$dev" | ${pkgs.gnugrep}/bin/grep -qx ID_BUS=usb \
+            || { echo "usb-rw: not a USB block device: $dev" >&2; exit 1; }
           parent=$(${utils}/bin/lsblk -no PKNAME "$dev" 2>/dev/null | head -n1)
           disk=''${parent:+/dev/$parent}
           disk=''${disk:-$dev}
