@@ -38,9 +38,19 @@
   #   - Base config = LOCKDOWN (no host internet, builder VM for builds)
   #   - Administrative = adds gateway, libvirtd, full packages
   #   - Fallback = emergency direct WiFi (requires reboot)
-  
+  #
+  # specialisations/*.nix hold what every machine gets in a mode. What only this
+  # machine gets goes here: top level for every mode, the blocks below for one mode.
+
+  # Example: Steam on this machine only. Its udev rules belong at the top level, the
+  # same in every mode, or each switch between modes restarts systemd-udevd.
+  # hardware.steam-hardware.enable = true;
+
   specialisation.administrative.configuration = {
     imports = [ ../specialisations/administrative.nix ];
+    # programs.steam.enable = true;
+    # hardware.graphics.enable32Bit = true;
+    # environment.systemPackages = with pkgs; [ krita ];
   };
 
   specialisation.fallback.configuration = {
