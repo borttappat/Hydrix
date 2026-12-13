@@ -122,6 +122,8 @@
         "set highlight-active-color \"$COLOR4\""
         "set default-bg \"$BG\""
         "set default-fg \"$FG\""
+        "set render-loading-bg \"$BG\""
+        "set render-loading-fg \"$FG\""
         "set recolor-lightcolor \"$BG\""
         "set recolor-darkcolor \"$FG\""
       )
@@ -137,10 +139,12 @@
   # file.
   zathuraWrapped = pkgs.writeShellScriptBin "zathura" ''
     set -eu
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    tmp=$(${pkgs.coreutils}/bin/mktemp -d)
+    trap '${pkgs.coreutils}/bin/rm -rf "$tmp"' EXIT
 
-    cat "$HOME/.config/zathura/zathurarc" > "$tmp/zathurarc"
+    if [ -f "$HOME/.config/zathura/zathurarc" ]; then
+      ${pkgs.coreutils}/bin/cat "$HOME/.config/zathura/zathurarc" > "$tmp/zathurarc"
+    fi
 
     ${colorCommands}
     for cmd in "''${COMMANDS[@]}"; do
@@ -156,24 +160,43 @@
   # inputbar, so each `set` line is pushed as its own call.
   zathuraReloadColors = pkgs.writeShellScriptBin "zathura-reload-colors" ''
     set -eu
+    export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(${pkgs.coreutils}/bin/id -u)}"
+    if [ -z "''${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+      export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    fi
+
+    buses=$(${gdbus} call --session \
+        --dest org.freedesktop.DBus \
+        --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.ListNames 2>/dev/null \
+        | ${pkgs.coreutils}/bin/tr ',' '\n' \
+        | ${pkgs.gnugrep}/bin/grep -o 'org\.pwmt\.zathura\.PID-[0-9]*' || true)
+    if [ -z "$buses" ]; then
+      exit 0
+    fi
+
     ${colorCommands}
     if [ "''${#COMMANDS[@]}" -eq 0 ]; then
       exit 0
     fi
 
-    for bus in $(${gdbus} call --session \
-        --dest org.freedesktop.DBus \
-        --object-path /org/freedesktop/DBus \
-        --method org.freedesktop.DBus.ListNames 2>/dev/null \
-        | tr ',' '\n' | grep -o 'org\.pwmt\.zathura\.PID-[0-9]*'); do
-      for cmd in "''${COMMANDS[@]}"; do
-        ${gdbus} call --session \
-          --dest "$bus" \
-          --object-path /org/pwmt/zathura \
-          --method org.pwmt.zathura.ExecuteCommand \
-          "'$cmd'" >/dev/null 2>&1 || true
-      done
+    if [ -d "$XDG_RUNTIME_DIR" ]; then
+      exec 9>"$XDG_RUNTIME_DIR/zathura-reload-colors.lock"
+      ${pkgs.util-linux}/bin/flock 9
+    fi
+
+    for bus in $buses; do
+      (
+        for cmd in "''${COMMANDS[@]}"; do
+          ${gdbus} call --session \
+            --dest "$bus" \
+            --object-path /org/pwmt/zathura \
+            --method org.pwmt.zathura.ExecuteCommand \
+            "'$cmd'" >/dev/null 2>&1 || true
+        done
+      ) &
     done
+    wait
   '';
 in {
   config = lib.mkMerge [
@@ -189,6 +212,23 @@ in {
           [ -L "$_dir/zathurarc" ] && rm -f "$_dir/zathurarc"
           cat ${zathurarc} > "$_dir/zathurarc"
         '';
+
+        # Watch the wal cache directly from the user session so open zathura
+        # windows update live on both host and VMs whenever colors.json changes
+        # (including vsock theme sync into microVMs and wal-sync in libvirt VMs).
+        systemd.user.services.zathura-colors = {
+          Unit.Description = "Reload open zathura windows from wal colors";
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${zathuraReloadColors}/bin/zathura-reload-colors";
+          };
+        };
+
+        systemd.user.paths.zathura-colors = {
+          Unit.Description = "Watch wal colors for zathura";
+          Path.PathChanged = "%h/.cache/wal/colors.json";
+          Install.WantedBy = ["default.target"];
+        };
 
         # Shadows pkgs.zathura's system .desktop so xdg-open and app launchers
         # invoke the wal-themed wrapper instead of the unwrapped binary.

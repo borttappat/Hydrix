@@ -526,6 +526,8 @@ in {
                   HOME="/home/${username}" \
                   DISPLAY=:100 \
                   XDG_RUNTIME_DIR="/run/user/$UID_NUM" \
+                  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_NUM/bus" \
+                  PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin" \
                   "$REFRESH" >>"$LOG" 2>&1 &
               fi
 
@@ -591,6 +593,7 @@ in {
 
         # refresh-colors: regenerate TOML + push OSC sequences to all running terminals.
         (lib.hiPrio (pkgs.writeShellScriptBin "refresh-colors" ''
+          export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
           WAL_COLORS="$HOME/.cache/wal/colors.json"
           if [ ! -f "$WAL_COLORS" ]; then
             echo "No wal colors at $WAL_COLORS"
@@ -613,6 +616,11 @@ in {
           # pywalfox
           if command -v pywalfox >/dev/null 2>&1; then
             pywalfox update 2>/dev/null || true
+          fi
+
+          # Zathura
+          if command -v zathura-reload-colors >/dev/null 2>&1; then
+            zathura-reload-colors 2>/dev/null || true
           fi
 
           # GTK wal colors

@@ -526,6 +526,8 @@ in {
                 HOME="/home/$USERNAME" \
                 DISPLAY=:100 \
                 XDG_RUNTIME_DIR="/run/user/$UID_NUM" \
+                DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_NUM/bus" \
+                PATH="/run/current-system/sw/bin:/etc/profiles/per-user/$USERNAME/bin:/nix/var/nix/profiles/default/bin" \
                 "$REFRESH" 2>/dev/null &
             fi
 

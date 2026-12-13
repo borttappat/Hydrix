@@ -34,6 +34,7 @@
   appEnv =
     {
       XDG_RUNTIME_DIR = "/run/user/1000";
+      DBUS_SESSION_BUS_ADDRESS = "unix:path=/run/user/1000/bus";
       WAYLAND_DISPLAY = "waypipe-0";
       HOME = "/home/${username}";
       USER = username;
@@ -502,6 +503,7 @@ in {
           # Detach from socat connection so closing it doesn't kill the app
           export HOME="/home/${username}"
           export USER="${username}"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus"
           export PATH="/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin"
           export ELECTRON_OZONE_PLATFORM_HINT=auto
           ${lib.optionalString audioEnabled ''export PULSE_SERVER="unix:/run/user/1000/pulse/host-native"''}

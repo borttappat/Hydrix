@@ -52,6 +52,11 @@
       zellij-apply-colors 2>/dev/null || true
     fi
 
+    # Zathura
+    if command -v zathura-reload-colors >/dev/null 2>&1; then
+      zathura-reload-colors 2>/dev/null || true
+    fi
+
     # Firefox via pywalfox last — all other color state must be written first
     if command -v pywalfox >/dev/null 2>&1; then
       pywalfox update 2>/dev/null || true
