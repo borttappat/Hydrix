@@ -130,7 +130,10 @@
       case "$kind" in
         microvm)
           if sock=$(qmp_sock "$vm"); then
-            qmp "$sock" "{\"execute\":\"device_del\",\"arguments\":{\"id\":\"usb-$busid\"}}" | grep -q '"return"' || rc=1
+            out=$(qmp "$sock" "{\"execute\":\"device_del\",\"arguments\":{\"id\":\"usb-$busid\"}}") || out=""
+            if grep -q '"error"' <<< "$out" || ! grep -q '"return"' <<< "$out"; then
+              rc=1
+            fi
           else
             rc=1
           fi
