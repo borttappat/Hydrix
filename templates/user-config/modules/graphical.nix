@@ -31,7 +31,7 @@
     # active/inactive: whole-window opacity (text included) for non-excluded Hyprland windows
     ui.opacity.active = lib.mkDefault 0.95;
     ui.opacity.inactive = lib.mkDefault 0.95;
-    # ui.opacity.exclude          = lib.mkDefault [ "Alacritty" "feh" "Feh" "firefox" "Firefox" "mpv" "vlc" ];
+    # ui.opacity.exclude          = lib.mkDefault [ "Alacritty" "imv" "firefox" "Firefox" "mpv" "vlc" ];
 
     # ─── Keyboard remapping ────────────────────────────────────────────
     # keyboard.xmodmap = lib.mkDefault ''

@@ -18,7 +18,7 @@
 
   fileOpen = pkgs.writeShellApplication {
     name = "hydrix-file-open";
-    # Intentionally omit pkgs.zathura/feh/mpv/firefox/alacritty so they resolve
+    # Intentionally omit pkgs.zathura/imv/mpv/firefox/alacritty so they resolve
     # from PATH (picking up Hydrix's wal-themed wrappers).
     runtimeInputs = [
       pkgs.coreutils
@@ -114,9 +114,9 @@
             launch_gui zathura "$full"
           fi
           ;;
-        *.png|*.jpg|*.jpeg|*.gif|*.webp|*.bmp|*.svg|*.tif|*.tiff)
-          if command -v feh >/dev/null 2>&1; then
-            launch_gui feh "$full"
+        *.png|*.jpg|*.jpeg|*.gif|*.webp|*.bmp|*.svg|*.tif|*.tiff|*.avif|*.heif|*.heic|*.jxl|*.ico|*.pbm|*.pgm|*.ppm)
+          if command -v imv >/dev/null 2>&1; then
+            launch_gui imv "$full"
           fi
           ;;
         *.mp4|*.mkv|*.webm|*.avi|*.mov|*.mp3|*.flac|*.ogg|*.wav|*.opus)
@@ -133,9 +133,14 @@
 
       mime=$(file --brief --mime-type --dereference "$full" 2>/dev/null || true)
       case "$mime" in
-        application/pdf|image/vnd.djvu*|application/postscript|application/eps|application/epub+zip|application/oxps)
+        application/pdf|image/vnd.djvu*|image/eps|image/x-eps|application/postscript|application/eps|application/epub+zip|application/oxps)
           if command -v zathura >/dev/null 2>&1; then
             launch_gui zathura "$full"
+          fi
+          ;;
+        image/*)
+          if command -v imv >/dev/null 2>&1; then
+            launch_gui imv "$full"
           fi
           ;;
         text/*|application/json|application/xml|application/javascript|application/x-shellscript|inode/x-empty)
@@ -254,6 +259,25 @@ in {
         fileSearch
         pkgs.xdg-utils
       ];
+
+      xdg.mimeApps = {
+        enable = lib.mkDefault true;
+        defaultApplications = {
+          "image/png" = lib.mkDefault ["imv.desktop"];
+          "image/jpeg" = lib.mkDefault ["imv.desktop"];
+          "image/gif" = lib.mkDefault ["imv.desktop"];
+          "image/webp" = lib.mkDefault ["imv.desktop"];
+          "image/bmp" = lib.mkDefault ["imv.desktop"];
+          "image/svg+xml" = lib.mkDefault ["imv.desktop"];
+          "image/tiff" = lib.mkDefault ["imv.desktop"];
+          "image/avif" = lib.mkDefault ["imv.desktop"];
+          "image/heif" = lib.mkDefault ["imv.desktop"];
+          "image/jxl" = lib.mkDefault ["imv.desktop"];
+          "image/x-portable-pixmap" = lib.mkDefault ["imv.desktop"];
+          "image/x-portable-graymap" = lib.mkDefault ["imv.desktop"];
+          "image/x-portable-bitmap" = lib.mkDefault ["imv.desktop"];
+        };
+      };
     };
   };
 }

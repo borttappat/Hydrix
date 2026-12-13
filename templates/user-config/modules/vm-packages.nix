@@ -53,7 +53,7 @@
     busybox
 
     # Media
-    feh
+    imv
     zathura
     mpv
 

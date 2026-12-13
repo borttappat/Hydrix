@@ -97,8 +97,7 @@ in {
           { condition = "ext nix, label editor"; command = "\${VISUAL:-$EDITOR} -- \"$@\""; }
 
           # Images
-          { condition = "mime ^image, has feh, X, flag f"; command = "feh -- \"$@\""; }
-          { condition = "mime ^image, has sxiv, X, flag f"; command = "sxiv -- \"$@\""; }
+          { condition = "mime ^image, has imv, X, flag f"; command = "imv -- \"$@\""; }
 
           # Video/Audio
           { condition = "mime ^video, has mpv, X, flag f"; command = "mpv -- \"$@\""; }

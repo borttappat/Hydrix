@@ -29,7 +29,7 @@ in {
         pywal
         pywalfox-native
         imagemagick
-        feh
+        imv
         jq
 
         # All tiers: audio

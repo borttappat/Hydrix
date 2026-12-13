@@ -467,7 +467,7 @@
     ++ map (class: {
       match.class = "^(${class})$";
       opacity = "1.0 override";
-    }) ["Alacritty" "alacritty" "hypr-float"]
+    }) ["Alacritty" "alacritty" "hypr-float" "imv"]
     # Hide the border when a workspace has exactly one tiled window.
     ++ lib.optional config.hydrix.hyprland.hideBorderOnSingleWindow {
       match = {

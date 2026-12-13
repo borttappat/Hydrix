@@ -840,7 +840,7 @@ in {
 
         exclude = lib.mkOption {
           type = lib.types.listOf lib.types.str;
-          default = ["Alacritty" "feh" "Feh" "firefox" "Firefox" "mpv" "vlc"];
+          default = ["Alacritty" "imv" "firefox" "Firefox" "mpv" "vlc"];
           description = "Windows excluded from opacity rules";
         };
 
