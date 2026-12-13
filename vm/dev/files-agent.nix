@@ -8,6 +8,7 @@
 #
 # Commands (paths and names base64, relative to hydrix.files.agent.root):
 #   PING                               -> PONG
+#   LIST                               -> relative file paths under root (one per line, max 4000)
 #   SEND <age-recipient> <path>        listen on 8888, stream tar|zstd|age of
 #                                      <path> to the files VM
 #                                      -> LISTENING SIZE=<n>, then OK SHA256=<h> BYTES=<n>
@@ -42,6 +43,15 @@
     case "$CMD" in
       PING)
         echo "PONG"
+        ;;
+      LIST)
+        cd ${lib.escapeShellArg cfg.root} 2>/dev/null || exit 0
+        ${pkgs.findutils}/bin/find . -maxdepth 6 \
+          \( -name .git -o -name .cache -o -name node_modules -o -name .mozilla -o -name .cargo -o -name .npm -o -path './.local/share/Trash' \) -prune \
+          -o -type f -printf '%P\n' 2>/dev/null \
+          | ${pkgs.coreutils}/bin/tr -d '\r' \
+          | ${pkgs.coreutils}/bin/head -n 4000 \
+          || true
         ;;
       SEND)
         X abort --root ${cfg.root} >/dev/null || true

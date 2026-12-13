@@ -366,11 +366,106 @@
     extraInputs = [pkgs.systemd];
   };
 
+  filesDetectCmd = pkgs.writeShellApplication {
+    name = "hydrix-qs-files-detect";
+    runtimeInputs = [hyprlandPkg pkgs.jq pkgs.systemd pkgs.coreutils];
+    bashOptions = ["nounset" "pipefail"];
+    text = ''
+      REG=/etc/hydrix/vm-registry.json
+      ws=$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // 1' || echo 1)
+      key=""
+      vm=""
+      cid=0
+      running=false
+
+      is_running() {
+        [ -n "$1" ] || return 1
+        [ -L "/run/systemd/units/invocation:microvm@$1.service" ] \
+          || systemctl is-active --quiet "microvm@$1.service" 2>/dev/null
+      }
+
+      if [ -r "$REG" ]; then
+        if [ "$ws" = "1" ]; then
+          IFS=$'\t' read -r k v c < <(
+            jq -r 'first(to_entries[] | select(.value.workspace == 1) | "\(.key)\t\(.value.vmName)\t\(.value.cid // 0)") // empty' "$REG" 2>/dev/null || true
+          ) || true
+          if [ -n "''${k:-}" ] && is_running "''${v:-}"; then
+            key="$k"
+            vm="$v"
+            cid="''${c:-0}"
+            running=true
+          fi
+        else
+          if [ -f "$HOME/.cache/hydrix/focus-mode" ]; then
+            f=$(cat "$HOME/.cache/hydrix/focus-mode" 2>/dev/null || true)
+            if [ -n "$f" ]; then
+              IFS=$'\t' read -r k v c < <(
+                jq -r --arg k "$f" 'if .[$k] then "\($k)\t\(.[$k].vmName)\t\(.[$k].cid // 0)" else empty end' "$REG" 2>/dev/null || true
+              ) || true
+              if [ -n "''${k:-}" ]; then
+                key="$k"
+                vm="$v"
+                cid="''${c:-0}"
+                if is_running "$vm"; then
+                  running=true
+                fi
+              fi
+            fi
+          fi
+
+          if [ -z "$key" ] && [ -f "$HOME/.cache/hydrix/active-vms.json" ]; then
+            ws_vms=$(jq -rc --argjson w "$ws" '[to_entries[] | select(.value.workspace == $w) | .value.vmName]' "$REG" 2>/dev/null || echo '[]')
+            avm=$(jq -r --argjson vms "$ws_vms" 'to_entries[] | select((.value | type == "string") and (.value as $v | $vms | index($v) != null)) | .value' "$HOME/.cache/hydrix/active-vms.json" 2>/dev/null | head -n 1 || true)
+            if [ -n "$avm" ] && is_running "$avm"; then
+              IFS=$'\t' read -r k v c < <(
+                jq -r --arg v "$avm" 'first(to_entries[] | select(.value.vmName == $v) | "\(.key)\t\(.value.vmName)\t\(.value.cid // 0)") // empty' "$REG" 2>/dev/null || true
+              ) || true
+              if [ -n "''${k:-}" ]; then
+                key="$k"
+                vm="$v"
+                cid="''${c:-0}"
+                running=true
+              fi
+            fi
+          fi
+
+          if [ -z "$key" ]; then
+            while IFS=$'\t' read -r k v c; do
+              [ -n "$k" ] || continue
+              if [ -z "$key" ]; then
+                key="$k"
+                vm="$v"
+                cid="''${c:-0}"
+              fi
+              if is_running "$v"; then
+                key="$k"
+                vm="$v"
+                cid="''${c:-0}"
+                running=true
+                break
+              fi
+            done < <(jq -r --argjson w "$ws" 'to_entries[] | select(.value.workspace == $w) | "\(.key)\t\(.value.vmName)\t\(.value.cid // 0)"' "$REG" 2>/dev/null || true)
+          fi
+        fi
+      fi
+
+      jq -cn \
+        --arg key "$key" \
+        --arg vm "$vm" \
+        --argjson cid "''${cid:-0}" \
+        --argjson running "$running" \
+        '{key:$key,vm:$vm,cid:$cid,running:$running}'
+    '';
+  };
+
   filesCmd = mkPopup {
     name = "hydrix-qs-files";
     qml = "files.qml";
     ipc = "files";
-    extraInputs = [hyprlandPkg pkgs.findutils pkgs.wl-clipboard pkgs.libnotify pkgs.systemd pkgs.xdg-utils];
+    extraInputs = [hyprlandPkg pkgs.findutils pkgs.socat pkgs.wl-clipboard pkgs.libnotify pkgs.systemd pkgs.xdg-utils filesDetectCmd];
+    extraEnv = ''
+      export HYDRIX_QS_FILES_DETECT="${filesDetectCmd}/bin/hydrix-qs-files-detect"
+    '';
   };
 
   # Vault picker preserves hypr-clip-guard VM clipboard isolation by recording the
