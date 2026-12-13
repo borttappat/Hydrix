@@ -60,7 +60,7 @@
     };
 
     console = {
-      # enable = false;                    # a starting VM's console lines above the bottom title
+      # enable = false;                    # a starting VM's console lines, on its workspace only
       # lines = lib.mkDefault 6;           # DEFAULT: 6
       # scale = lib.mkDefault 0.3;         # DEFAULT: 0.3 - text size, relative to workspace names
       # chars = lib.mkDefault 72;          # DEFAULT: 72 - per line, longer ones are cut

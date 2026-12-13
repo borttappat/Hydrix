@@ -12,6 +12,9 @@ QtObject {
 
     // ── Live data models ────────────────────────────────────────────────────
     property var vmStatus: ({ running: [], stopped: [] })
+    // Per running VM, host-side: { cpu: "12%" ("" until two samples), hot, mem: "1.4G", up: "3h12m" }
+    property var vmUsage: ({})
+    property var _usagePrev: null
     property var gcStatus: ({ count: 0, names: [] })
     property var routerStats: ({ current: "", connections: [], pending: 0 })
     property var wgNodes: []
@@ -142,8 +145,9 @@ QtObject {
                     for (let i = 0; i < stop.length; i++) nextMap[stop[i].name] = "stop";
                     store.vmStamps = store.diffSection("vm", nextMap, store.vmStamps);
                     store.vmStatus = data;
-                    // Refresh exit nodes when running VMs change.
+                    // Refresh exit nodes and usage when running VMs change.
                     if (!store._wgProc.running) store._wgProc.running = true;
+                    if (!store._usageProc.running) store._usageProc.running = true;
                 } catch (e) {}
             }
         }
@@ -251,6 +255,55 @@ QtObject {
         }
     }
 
+    function _fmtMem(b) {
+        if (b === null || b === undefined) return "";
+        const m = b / 1048576;
+        return m >= 1024 ? (m / 1024).toFixed(1) + "G" : Math.round(m) + "M";
+    }
+
+    function _fmtUp(s) {
+        if (s === null || s === undefined || s < 0) return "";
+        const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+        if (d > 0) return d + "d" + h + "h";
+        if (h > 0) return h + "h" + m + "m";
+        return m + "m";
+    }
+
+    // CPU is a share of one host core (100% = one core busy), from the cgroup's CPU
+    // time between two samples.
+    property Process _usageProc: Process {
+        command: ["hydrix-dash-vm-usage"]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(text.trim());
+                    const prev = store._usagePrev;
+                    const next = {};
+                    for (const key in data.vms) {
+                        const v = data.vms[key];
+                        const p = prev && prev.vms[key];
+                        const dt = prev ? (data.nowUs - prev.nowUs) * 1000 : 0;
+                        let cpu = "", hot = false;
+                        if (p && dt > 0 && v.cpuNs !== null && p.cpuNs !== null && v.since === p.since) {
+                            const pct = Math.max(0, (v.cpuNs - p.cpuNs) / dt * 100);
+                            cpu = Math.round(pct) + "%";
+                            hot = pct >= 80;
+                        }
+                        next[key] = {
+                            cpu: cpu,
+                            hot: hot,
+                            mem: store._fmtMem(v.memB),
+                            up: v.since === null ? "" : store._fmtUp(Math.floor(data.nowUs / 1000000) - v.since)
+                        };
+                    }
+                    store._usagePrev = data;
+                    store.vmUsage = next;
+                } catch (e) {}
+            }
+        }
+    }
+
     property Process _gcProc: Process {
         command: ["hydrix-dash-gc-status"]
         running: true
@@ -344,7 +397,10 @@ QtObject {
         interval: 5000
         running: true
         repeat: true
-        onTriggered: store._loadavgFile.reload()
+        onTriggered: {
+            store._loadavgFile.reload();
+            if (!store._usageProc.running) store._usageProc.running = true;
+        }
     }
 
     property Timer _t10s: Timer {
