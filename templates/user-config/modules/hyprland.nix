@@ -362,7 +362,6 @@
     ++ [
       (exec M "M" "hydrix-qs-vms")
       (exec MS "M" "vm-select")
-      (exec M "Z" "zathura")
     ]
     # Vault credential picker; cross-VM clipboard bridge (one-shot)
     ++ [
@@ -397,10 +396,10 @@
       (exec MS "T" "hydrix-qs-todo")
       (exec MS "R" "alacritty --class hypr-float -e shard -c router")
     ]
-    # File manager / file searcher (VM + Host tab)
+    # File manager / file & PDF browser (VM + Host tab)
     ++ [
       (exec MS "F" "hypr-ws-app alacritty -e joshuto")
-      (exec MS "O" "hydrix-qs-files")
+      (exec M "O" "hydrix-qs-files")
     ]
     # Git status in hydrix-config
     ++ [(exec MS "G" "alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'")]

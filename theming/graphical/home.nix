@@ -31,6 +31,7 @@ in {
     ../programs/fish.nix
     ../programs/swaync.nix
     ../programs/zathura.nix
+    ../programs/file-search.nix
     ../programs/firefox.nix
     ../programs/gtk.nix
     ../programs/zellij.nix

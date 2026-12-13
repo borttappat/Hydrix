@@ -189,10 +189,59 @@ in {
           [ -L "$_dir/zathurarc" ] && rm -f "$_dir/zathurarc"
           cat ${zathurarc} > "$_dir/zathurarc"
         '';
+
+        # Shadows pkgs.zathura's system .desktop so xdg-open and app launchers
+        # invoke the wal-themed wrapper instead of the unwrapped binary.
+        xdg.desktopEntries."org.pwmt.zathura" = {
+          name = "Zathura";
+          genericName = "Document Viewer";
+          exec = "${zathuraWrapped}/bin/zathura %U";
+          terminal = false;
+          type = "Application";
+          categories = ["Office" "Viewer"];
+          mimeType = [
+            "application/pdf"
+            "application/oxps"
+            "application/epub+zip"
+            "application/postscript"
+            "application/eps"
+            "application/x-eps"
+            "image/eps"
+            "image/x-eps"
+            "image/vnd.djvu"
+            "image/vnd.djvu+multipage"
+            "application/x-cbz"
+            "application/x-cbr"
+            "application/vnd.comicbook+zip"
+            "application/vnd.comicbook-rar"
+          ];
+        };
       };
     })
 
     (lib.mkIf config.hydrix.graphical.enable {
+      home-manager.users.${username} = {
+        xdg.mimeApps = {
+          enable = lib.mkDefault true;
+          defaultApplications = {
+            "application/pdf" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/oxps" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/epub+zip" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/postscript" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/eps" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/x-eps" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "image/eps" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "image/x-eps" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "image/vnd.djvu" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "image/vnd.djvu+multipage" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/x-cbz" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/x-cbr" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/vnd.comicbook+zip" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+            "application/vnd.comicbook-rar" = lib.mkDefault ["org.pwmt.zathura.desktop"];
+          };
+        };
+      };
+
       environment.systemPackages =
         if handOffToStylix
         then [pkgs.zathura]

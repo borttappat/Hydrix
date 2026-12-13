@@ -3,11 +3,12 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Floating keyboard-driven File Searcher (replaces broken `file-finder` on Mod+Shift+O).
+// Floating keyboard-driven File & Document Browser (Mod+O).
 // Two tabs (Tab / Shift+Tab):
-//   - VM (<active-vm>): launches a themed file finder (fzf) or file manager (ranger/joshuto)
-//     strictly inside the active workspace's VM via `hypr-ws-app` (preserves host/VM isolation).
-//   - Host: live searchable file list across $HOME with Enter (xdg-open), e ($EDITOR), c (copy path).
+//   - VM (<active-vm>): launches `hydrix-file-search` (all files or PDFs/docs in zathura)
+//     or ranger/joshuto strictly inside the active workspace's VM via `hypr-ws-app`.
+//   - Host: live searchable file list across $HOME with Enter (PDFs/docs in zathura,
+//     others via xdg-open), Ctrl+D (docs filter), Ctrl+E ($EDITOR), Ctrl+Y (copy path).
 ShellRoot {
     id: shellRoot
 
@@ -20,6 +21,7 @@ ShellRoot {
     property string activeVm: ""
     property bool activeVmRunning: false
     property string hostQuery: ""
+    property bool hostDocsOnly: false
     property string vmQuery: ""
     property var hostFiles: []
     property bool scanningHost: false
@@ -28,27 +30,39 @@ ShellRoot {
     property var pendingLaunch: null
 
     readonly property var vmActions: [
-        { key: "enter", label: "Fuzzy File Search (fzf)", desc: "Search files inside VM home and open selection", action: "fzf" },
+        { key: "enter", label: "Fuzzy File Search (fzf)", desc: "Search VM files (PDFs/docs open in zathura, text in editor)", action: "fzf" },
+        { key: "d", label: "Documents & PDFs (zathura)", desc: "Search PDF/DjVu/EPUB/PS/CBZ/CBR inside VM and open in zathura", action: "docs" },
         { key: "r", label: "Ranger File Manager", desc: "Browse VM files in ranger", action: "ranger" },
         { key: "j", label: "Joshuto File Manager", desc: "Browse VM files in joshuto", action: "joshuto" }
     ]
 
+    function isZathuraDoc(path) {
+        return /\.(pdf|djvu?|e?ps|epub|cb[rz]|o?xps)$/i.test(path);
+    }
+
+    function toBase64(str) {
+        const bin = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+        return Qt.btoa(bin);
+    }
+
     readonly property var filteredHostFiles: {
         const q = hostQuery.trim().toLowerCase();
-        if (q === "") return hostFiles.slice(0, 200);
-        const terms = q.split(/\s+/);
+        const docsOnly = hostDocsOnly;
+        const terms = q === "" ? [] : q.split(/\s+/);
         const out = [];
         for (let i = 0; i < hostFiles.length; i++) {
             const p = hostFiles[i];
-            const hay = p.toLowerCase();
-            let ok = true;
-            for (let t = 0; t < terms.length; t++) {
-                if (hay.indexOf(terms[t]) < 0) { ok = false; break; }
+            if (docsOnly && !isZathuraDoc(p)) continue;
+            if (terms.length > 0) {
+                const hay = p.toLowerCase();
+                let ok = true;
+                for (let t = 0; t < terms.length; t++) {
+                    if (hay.indexOf(terms[t]) < 0) { ok = false; break; }
+                }
+                if (!ok) continue;
             }
-            if (ok) {
-                out.push(p);
-                if (out.length >= 200) break;
-            }
+            out.push(p);
+            if (out.length >= 200) break;
         }
         return out;
     }
@@ -127,9 +141,9 @@ ShellRoot {
         const script = [
             'cd "$HOME" || exit 0',
             'if command -v fd >/dev/null 2>&1; then',
-            '  fd --hidden --follow --max-depth 6 --exclude .git --exclude .cache --exclude node_modules --exclude .local/share/Trash . 2>/dev/null | head -n 4000',
+            '  fd --type f --hidden --follow --max-depth 6 --exclude .git --exclude .cache --exclude node_modules --exclude .local/share/Trash --exclude .mozilla . 2>/dev/null | head -n 4000',
             'else',
-            '  find . -maxdepth 5 \\( -name .git -o -name .cache -o -name node_modules \\) -prune -o -type f -printf "%P\\n" 2>/dev/null | head -n 4000',
+            '  find . -maxdepth 6 \\( -name .git -o -name .cache -o -name node_modules -o -name .mozilla -o -path "./.local/share/Trash" \\) -prune -o -type f -printf "%P\\n" 2>/dev/null | head -n 4000',
             'fi'
         ].join("\n");
         hostScanProc.command = ["sh", "-c", script];
@@ -137,27 +151,33 @@ ShellRoot {
     }
 
     function launchVmTool(action) {
-        const q = vmQuery.trim().replace(/'/g, "'\\''");
+        const q = vmQuery.trim();
         if (action === "ranger") {
             pendingLaunch = "hypr-ws-app alacritty -e ranger";
         } else if (action === "joshuto") {
             pendingLaunch = "hypr-ws-app alacritty -e joshuto";
         } else {
-            // Themed in-VM fzf file searcher launched via hypr-ws-app (respects VM isolation).
-            const fzfScript = "cd ~ && f=$(find . -maxdepth 5 \\( -name .git -o -name .cache -o -name node_modules \\) -prune -o -type f -print 2>/dev/null | sed 's|^\\./||' | fzf --layout=reverse --border=rounded --prompt='vm-file> ' --query='" + q + "') && [ -n \"$f\" ] && (xdg-open \"$f\" >/dev/null 2>&1 || ${EDITOR:-vi} \"$f\")";
-            pendingLaunch = "hypr-ws-app alacritty --class hypr-float --title 'files' -e sh -c '" + fzfScript.replace(/'/g, "'\\''") + "'";
+            // Single space-free argv tokens so waypipe-launch (`read -r -a ARGS`)
+            // forwards everything cleanly into the VM without splitting on spaces.
+            let cmd = "hypr-ws-app alacritty --class hypr-float --title files -e hydrix-file-search";
+            if (action === "docs") cmd += " --docs";
+            if (q !== "") cmd += " --query-b64 " + toBase64(q);
+            pendingLaunch = cmd;
         }
         popup.requestClose();
     }
 
     function openHostFile(inEditor) {
         if (filteredHostFiles.length === 0 || selectedIndex < 0 || selectedIndex >= filteredHostFiles.length) return;
-        const full = themeObj.homeDir + "/" + filteredHostFiles[selectedIndex];
+        const rel = filteredHostFiles[selectedIndex];
+        const full = themeObj.homeDir + "/" + rel;
         const esc = full.replace(/'/g, "'\\''");
         if (inEditor) {
-            pendingLaunch = themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vi}\" \"$1\"' -- '" + esc + "'";
+            pendingLaunch = themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vim}\" \"$1\"' -- '" + esc + "'";
+        } else if (isZathuraDoc(rel)) {
+            pendingLaunch = "zathura '" + esc + "'";
         } else {
-            pendingLaunch = "xdg-open '" + esc + "' >/dev/null 2>&1 || " + themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vi}\" \"$1\"' -- '" + esc + "'";
+            pendingLaunch = "xdg-open '" + esc + "' >/dev/null 2>&1 || " + themeObj.launcherTerminal + " --class hypr-float -e sh -c 'exec \"${EDITOR:-vim}\" \"$1\"' -- '" + esc + "'";
         }
         popup.requestClose();
     }
@@ -197,13 +217,13 @@ ShellRoot {
         title: "FILES"
         subtitle: shellRoot.tabIndex === 0
             ? (shellRoot.activeVm !== "" ? ("vm: " + shellRoot.activeVm + (shellRoot.activeVmRunning ? "" : " (stopped)")) : "no VM on workspace")
-            : (shellRoot.scanningHost ? "scanning ~..." : (shellRoot.filteredHostFiles.length + " host files"))
+            : (shellRoot.scanningHost ? "scanning ~..." : (shellRoot.filteredHostFiles.length + (shellRoot.hostDocsOnly ? " host docs" : " host files")))
         ipcTarget: "files"
         panelW: 720
         panelH: 520
         hintText: shellRoot.tabIndex === 0
-            ? "tab switch host/vm  type query + enter search in VM  r ranger  j joshuto  esc close"
-            : "tab switch host/vm  type filter  down/up nav  enter open  ctrl-e editor  ctrl-y copy path  esc close"
+            ? "tab host/vm  enter fzf  d/ctrl-d docs (zathura)  r ranger  j joshuto  esc close"
+            : "tab host/vm  ctrl-d docs filter  enter open (pdf->zathura)  ctrl-e editor  ctrl-y copy  esc close"
         onClosed: {
             if (shellRoot.pendingLaunch) {
                 Quickshell.execDetached(["sh", "-c", shellRoot.pendingLaunch]);
@@ -215,8 +235,8 @@ ShellRoot {
             anchors.fill: parent
             spacing: 8
 
-            // VM / Host tab switcher
-            Row {
+            // VM / Host tab switcher + Host Docs filter toggle
+            RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -255,6 +275,37 @@ ShellRoot {
                                     else hostSearchInput.forceActiveFocus();
                                 });
                             }
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    visible: shellRoot.tabIndex === 1
+                    radius: themeObj.panelRadius
+                    color: shellRoot.hostDocsOnly
+                        ? themeObj.color2
+                        : Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.16)
+                    implicitWidth: docsChipLbl.implicitWidth + 14
+                    implicitHeight: docsChipLbl.implicitHeight + 6
+
+                    Text {
+                        id: docsChipLbl
+                        anchors.centerIn: parent
+                        text: shellRoot.hostDocsOnly ? "PDF/Docs: ON" : "PDF/Docs"
+                        font.family: themeObj.fontFamily
+                        font.pixelSize: Math.max(10, themeObj.fontSizePx - 2)
+                        font.bold: shellRoot.hostDocsOnly
+                        color: shellRoot.hostDocsOnly ? themeObj.color0 : themeObj.foreground
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            shellRoot.hostDocsOnly = !shellRoot.hostDocsOnly;
+                            hostSearchInput.forceActiveFocus();
                         }
                     }
                 }
@@ -334,6 +385,8 @@ ShellRoot {
                                         shellRoot.vmActionIndex = (shellRoot.vmActionIndex - 1 + shellRoot.vmActions.length) % shellRoot.vmActions.length; event.accepted = true;
                                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                         shellRoot.launchVmTool(shellRoot.vmActions[shellRoot.vmActionIndex].action); event.accepted = true;
+                                    } else if ((ctrl && event.key === Qt.Key_D) || (vmSearchInput.text === "" && event.key === Qt.Key_D)) {
+                                        shellRoot.launchVmTool("docs"); event.accepted = true;
                                     } else if (vmSearchInput.text === "" && event.key === Qt.Key_R) {
                                         shellRoot.launchVmTool("ranger"); event.accepted = true;
                                     } else if (vmSearchInput.text === "" && event.key === Qt.Key_J) {
@@ -476,7 +529,7 @@ ShellRoot {
                                 visible: hostSearchInput.text === ""
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "search host files in ~..."
+                                text: shellRoot.hostDocsOnly ? "search host PDFs/docs in ~..." : "search host files in ~..."
                                 font.family: themeObj.fontFamily
                                 font.pixelSize: themeObj.fontSizePx
                                 color: themeObj.foreground
@@ -517,6 +570,8 @@ ShellRoot {
                                         shellRoot.moveHostSel(-10); event.accepted = true;
                                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                         shellRoot.openHostFile(false); event.accepted = true;
+                                    } else if (ctrl && event.key === Qt.Key_D) {
+                                        shellRoot.hostDocsOnly = !shellRoot.hostDocsOnly; event.accepted = true;
                                     } else if (ctrl && event.key === Qt.Key_E) {
                                         shellRoot.openHostFile(true); event.accepted = true;
                                     } else if (ctrl && event.key === Qt.Key_Y) {
@@ -546,6 +601,7 @@ ShellRoot {
                         required property string modelData
                         required property int index
                         readonly property bool isSel: index === shellRoot.selectedIndex
+                        readonly property bool isDoc: shellRoot.isZathuraDoc(modelData)
 
                         width: hostList.width
                         height: fLbl.implicitHeight + 10
@@ -566,18 +622,43 @@ ShellRoot {
                             }
                         }
 
-                        Text {
-                            id: fLbl
+                        RowLayout {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
-                            text: fRow.modelData
-                            font.family: themeObj.fontFamily
-                            font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
-                            color: fRow.isSel ? themeObj.color0 : themeObj.foreground
-                            elide: Text.ElideMiddle
+                            spacing: 8
+
+                            Text {
+                                id: fLbl
+                                Layout.fillWidth: true
+                                text: fRow.modelData
+                                font.family: themeObj.fontFamily
+                                font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
+                                color: fRow.isSel ? themeObj.color0 : themeObj.foreground
+                                elide: Text.ElideMiddle
+                            }
+
+                            Rectangle {
+                                visible: fRow.isDoc
+                                radius: themeObj.panelRadius
+                                color: fRow.isSel
+                                    ? Qt.rgba(themeObj.color0.r, themeObj.color0.g, themeObj.color0.b, 0.22)
+                                    : Qt.rgba(themeObj.color2.r, themeObj.color2.g, themeObj.color2.b, 0.18)
+                                implicitWidth: docTag.implicitWidth + 10
+                                implicitHeight: docTag.implicitHeight + 2
+
+                                Text {
+                                    id: docTag
+                                    anchors.centerIn: parent
+                                    text: "zathura"
+                                    font.family: themeObj.fontFamily
+                                    font.pixelSize: Math.max(9, themeObj.fontSizePx - 3)
+                                    font.bold: true
+                                    color: fRow.isSel ? themeObj.color0 : themeObj.color2
+                                }
+                            }
                         }
                     }
                 }

@@ -33,7 +33,7 @@ ShellRoot {
             { cat: "Popups", key: "Mod+Shift+A", name: "Audio Mixer", desc: "Floating PipeWire outputs, inputs, app streams, quick switch", cmd: "hydrix-qs-audio" },
             { cat: "Popups", key: "Mod+W", name: "Wallpaper & Theme Picker", desc: "Image previews, wallpaper-only toggle, try/revert, random & black", cmd: "hydrix-qs-wallpaper" },
             { cat: "Popups", key: "Mod+M", name: "VM Control Deck", desc: "VM start/stop/restart/rebuild/logs/status/VPN/backup with notification output", cmd: "hydrix-qs-vms" },
-            { cat: "Popups", key: "Mod+Shift+O", name: "File Searcher", desc: "VM file finder (fzf/ranger/joshuto) with Tab toggle to Host ~", cmd: "hydrix-qs-files" },
+            { cat: "Popups", key: "Mod+O", name: "File & PDF Browser", desc: "VM & Host file/PDF browser (opens PDFs in zathura; fzf/ranger/joshuto)", cmd: "hydrix-qs-files" },
             { cat: "Popups", key: "Mod+Shift+Q", name: "Power & Session Menu", desc: "Lock, suspend, logout, reboot, shutdown", cmd: "hydrix-qs-power" },
             { cat: "Launcher", key: "Mod+D", name: "App Launcher", desc: "Context-aware VM/host launcher (hydrix-qs-launcher)", cmd: "hydrix-apps" },
             { cat: "Launcher", key: "Mod+Shift+D", name: "Host App Launcher", desc: "Launch graphical apps directly on host", cmd: "hydrix-apps --host" },
