@@ -13,7 +13,6 @@
 
     # Languages
     python3
-    jython
     nodejs
     go
     rustc

@@ -19,12 +19,10 @@
     "ublock-origin" "pywalfox" "vimium-ff" "detach-tab"
   ];
 
-  hydrix.services.tailscale.enable = true;
+  # Tailscale on the host (needs host internet, so administrative only):
+  # hydrix.services.tailscale.enable = true;
 
   environment.systemPackages = with pkgs; [
-    # VPN (administrative-only — not needed in lockdown)
-    mullvad-vpn
-
     # Network tools
     iproute2
     iptables
@@ -40,7 +38,6 @@
 
     # File management
     rsync
-    rclone
 
     # System administration
     parted
@@ -52,7 +49,6 @@
     gnupg
     age
     sops
-    pass
 
     # Documentation
     man-pages

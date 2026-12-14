@@ -23,8 +23,8 @@ in {
     # Compilers/Languages (basic)
     python3
 
-    # Media
-    mpv
+    # Media (mpv without yt-dlp: streaming needs network the host lacks in lockdown)
+    (mpv.override {youtubeSupport = false;})
 
     # File management
     ranger
@@ -36,12 +36,9 @@ in {
 
     # Network tools
     curl
-    iw
-    wirelesstools
 
-    # Version control
+    # Version control (the host has no GitHub credential; pushes go through gitsync)
     git
-    gh
 
     # Nix tools
     unstable.nix-output-monitor
@@ -65,18 +62,8 @@ in {
     gnused
     gawk
 
-    # Fun
-    cbonsai
-    cmatrix
-    pipes-rs
-    artem
-    asciinema
-    cava
-
-    # Qt/GTK theme support
+    # GTK theme support
     adwaita-icon-theme
-    gtk-engine-murrine
-    gtk_engines
     gsettings-desktop-schemas
   ];
 

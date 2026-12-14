@@ -14,9 +14,6 @@
     # TUI file manager
     ranger
 
-    # Terminal sharing
-    tmate
-
     # Archive tools
     unzip
     unrar
