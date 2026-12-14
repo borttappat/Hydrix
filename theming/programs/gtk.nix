@@ -215,8 +215,8 @@ in {
           adw-gtk3
           papirus-icon-theme
           vanilla-dmz
-          adwaita-qt
-          adwaita-qt6
+          # adwaita-qt/adwaita-qt6 come with qt.style above (home-manager installs a
+          # style's packages), so turning qt off removes them too.
 
           # dconf for virt-manager settings
           dconf
