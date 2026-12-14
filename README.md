@@ -36,7 +36,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [ ] **AMD hardware**: currently Intel/ASUS-specific (VFIO, ASUS driver, ZenBook audio); needs AMD parity and hardware testing
 - [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; `hydrix.microvmHost.byName.<name>.encryption = true` works for any profile, task slots set `hydrix.microvm.encryption.enable` directly. The first `shard -b` creates the container at the VM's own `homeSize`. `shard -p` deletes it; `shard -s` then fails fast and points at `shard -b <name>` to provision a new one.
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
-- [x] **Builder build progress**: `shard builder build X` now streams live status (`Building...` / `OK building ...` / `DONE`/`ERROR`) instead of going silent; errors are visible without socat'ing into the builder. Still coarse-grained: not the full per-derivation live stream `shard build X` shows in administrative mode.
+- [x] **Builder build progress**: builds in the builder and the tier builders stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` in lockdown, `shard builder build X`); errors show without attaching to the builder, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
 - [x] **Legacy bash installers retired**: `install-hydrix.sh` and `setup-hydrix.sh` are replaced by the Nix-packaged `hydrix-install` CLI (`nix run github:borttappat/Hydrix#install`), supporting both remote `nixos-anywhere` deployments and local live-ISO installs on declarative BTRFS + disko.
 - [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: `modules/user.nix` sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
 - [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
@@ -69,13 +69,13 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 - **Builder VM** - builds host and VM closures from inside a locked-down nix environment with internet via router VM; also updates flake inputs from lockdown (`shard builder update`, `rebuild -u`), so administrative mode is never needed for updates
 - **Store tiers** - profile VMs and task slots run from the profile store (built by `builder-profile`), the infra VMs (router, files, gitsync, hostsync, usb-sandbox, vault) from the infra store (built by `builder-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier builders only their own, and the host keeps only what it runs itself. The host builder and the fallback router `router-stable` stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
-- **VM generations** - every build is a generation; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest. Infra VM generations (including `router-stable`) that boot and pass `vm-switch` are automatically protected (`chattr +i`)
+- **VM generations** - every build is a generation, printed nh-style with a package diff against the previous one; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest. Infra VM generations (including `router-stable`) that boot and pass `vm-switch` are automatically protected (`chattr +i`)
 - **Per-VM store cache** - what a persistent VM fetches with `nix shell`/`run`/`develop` stays cached until `shard -p`; ephemeral VMs start from an empty store layer; profile VMs reserve GC space and auto-free thresholds on their store overlay so `nix-store --gc` stays self-service inside the VM
 - **Gitsync VM and declarative repos** - every repo is declared once (`hydrix.repos`); the host holds every clone and makes every commit with no GitHub credential, and the gitsync VM, the only holder of the GitHub key, clones, pushes and pulls them (`shard git push <repo>`), also from lockdown
 - **Repo views for VMs** - `hydrix.microvmHost.byName.<vm>.repos = { <repo> = "rw" | "ro"; }` shares a host working tree into a VM, with `.git`, `.claude` and `secrets` (or the whole repo) read-only, enforced on the host side so nothing in the VM can commit, plant hooks or touch keys. This is how a dedicated VM can edit the config repos while the host reviews, builds and commits
 - **Hostsync VM** - secure file inbox from VMs to host
 - **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), QuickShell vault popup (`hydrix-qs-vault`) or floating fzf TUI (`vault-pick`) on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
-- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones. `usb host on` allows a trusted stick on the host until reboot
+- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones: `usb` there opens every partition, BitLocker and LUKS included (password or recovery key), with no route to root beyond a checked mount helper. `usb host on` allows a trusted stick on the host until reboot
 - **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
 - **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
 
@@ -109,7 +109,7 @@ The host has three boot modes, each a NixOS specialisation:
 | fallback | Direct WiFi, no router VM | No bridges | Emergency recovery, initial setup |
 
 
-Specialisation files live in `hydrix-config/specialisations/`. Add extra packages per mode there:
+Specialisation files in `hydrix-config/specialisations/` hold what every machine gets in a mode:
 
 ```nix
 # specialisations/administrative.nix
@@ -119,15 +119,18 @@ Specialisation files live in `hydrix-config/specialisations/`. Add extra package
 }
 ```
 
+What only one machine gets goes in that machine's file: at the top level for every mode, or
+in its `specialisation.<mode>.configuration` block for one mode.
+
 ---
 
 ## Getting Started
 
 Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt lockdown VMs and seeded offline flake inputs.
 
-### Remote install over SSH (Recommended — works on ANY Linux/NixOS target)
+### Remote install over SSH (recommended: works on any Linux or NixOS target)
 
-Run from any machine that has Nix (another Hydrix machine, Linux, macOS, or a VM) targeting any machine reachable over SSH (Ubuntu/Debian/Arch/Fedora live USB, an existing Linux OS, or a NixOS ISO — no NixOS live media required on the target):
+Run from any machine that has Nix (another Hydrix machine, Linux, macOS, or a VM) targeting any machine reachable over SSH (Ubuntu/Debian/Arch/Fedora live USB, an existing Linux OS, or a NixOS ISO; no NixOS live media is required on the target):
 
 ```bash
 nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- remote root@<target-ip>
@@ -149,7 +152,7 @@ Runs the exact same probe, validation, declarative BTRFS `disko` setup, on-disk 
 nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- probe [root@<target-ip>]
 ```
 
-**Multi-machine & zero-config reinstalls:** Provide your existing `hydrix-config` URL or local path (`--config <path-or-url>`). If the hardware board ID (`mb-*`) is new, the installer enters **add** mode; if it already exists (including machines previously enrolled without disko), it enters **use-existing** mode — migrating cleanly to declarative BTRFS while preserving custom hardware tweaks in `machines/<serial>-hardware.nix` and automatically restoring your sops-encrypted password hash from `secrets/passwords.yaml`.
+**Multi-machine & zero-config reinstalls:** Provide your existing `hydrix-config` URL or local path (`--config <path-or-url>`). If the hardware board ID (`mb-*`) is new, the installer enters **add** mode; if it already exists (including machines previously enrolled without disko), it enters **use-existing** mode, migrating cleanly to declarative BTRFS while preserving custom hardware tweaks in `machines/<serial>-hardware.nix` and automatically restoring your sops-encrypted password hash from `secrets/passwords.yaml`.
 
 Start a profile VM (the display tunnel starts automatically), or build and start several:
 
@@ -170,7 +173,7 @@ ensure-repos
 Hydrix doesn't require the full Hyprland desktop stack. An existing NixOS machine can
 import it for just boot-mode specialisations and a VFIO-isolated router VM, calling
 `hydrix.lib.mkHost`/`hydrix.lib.mkMicrovmRouter` directly instead of going through
-`install-hydrix.sh`/`setup-hydrix.sh`:
+`hydrix-install`:
 
 ```nix
 hydrix.hardware.vfio.enable = true;
@@ -204,8 +207,7 @@ hostname and it's buildable and reachable through the router with no
 ```
 
 (`dev` and `pentest` are not zero-config defaults; `pentest` especially is meant to be
-individually tweaked per engagement; use `setup-hydrix`/hand-write your own profile for
-either.) Each is usable from a plain terminal with no window manager at all:
+individually tweaked per engagement; write your own profile for either.) Each is usable from a plain terminal with no window manager at all:
 `shard app <name> <cmd>` (e.g. `shard app microvm-browsing firefox`) launches an app
 inside it and forwards its window via waypipe to *any* running Wayland compositor; it
 has no Hyprland dependency. `shard console <name>` gives a real serial-console login
@@ -269,9 +271,10 @@ Built-in profiles and their defaults:
 Each profile is actually built as its own per-machine nixosConfiguration
 (`microvm-<profile>-<serial>`, the same pattern the router already uses), but you never
 need to know or type that: `shard <cmd> <profile>` always resolves to the current
-machine's real VM name via `/etc/hydrix/vm-registry.json`. Infra VMs (router, builder,
-files, gitsync, hostsync, usb-sandbox, vault) are the exception - they stay a single
-shared name across every machine, since they hold no persistent state to differentiate.
+machine's real VM name via `/etc/hydrix/vm-registry.json`. The router and router-stable are
+per-machine the same way (`microvm-router-<serial>`), since each machine passes through its
+own WiFi card. The other infra VMs (builder, files, gitsync, hostsync, usb-sandbox, vault)
+keep one shared name across every machine, since they hold no persistent state to differentiate.
 See [DOCUMENTATION.md § VM Naming and Machine Identity](DOCUMENTATION.md#vm-naming-and-machine-identity).
 
 Custom profiles start at CID 107+. Scaffold one with:
@@ -479,7 +482,7 @@ User-defined colorschemes in `hydrix-config/colorschemes/` (pywal JSON format) t
 
 ## Adding Packages
 
-### modules system packages (all machines and VMs)
+### Shared packages (all machines and VMs)
 
 Add to `modules/common.nix`:
 
@@ -489,7 +492,9 @@ environment.systemPackages = with pkgs; [ ripgrep fd ];
 
 ### Host-only packages
 
-Add to `machines/<serial>.nix` or `specialisations/administrative.nix` for mode-specific installs:
+Add to `machines/<serial>.nix`: at the top level for every mode, or in its
+`specialisation.administrative.configuration` block for administrative only
+(`specialisations/administrative.nix` when every machine should get it):
 
 ```nix
 environment.systemPackages = with pkgs; [ wireshark ];
