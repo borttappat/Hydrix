@@ -287,11 +287,39 @@
 
   hyprlockDashboard = pkgs.writeShellApplication {
     name = "hyprlock-dashboard";
-    runtimeInputs = [pkgs.jq dashMvmStatus dashRouterStats dashNetStats];
+    runtimeInputs = [pkgs.jq pkgs.coreutils dashMvmStatus dashVmUsage dashGcStatus dashRouterStats dashNetStats];
     text = ''
       case "''${1:-}" in
         vms)
-          data=$(hydrix-dash-mvm-status 2>/dev/null) || data='{"running":[],"stopped":[]}' ;;
+          # Same rows as the dashboard's VMS block: CPU is the cgroup's CPU time since
+          # the previous run (kept in $XDG_RUNTIME_DIR), a share of one host core.
+          status=$(hydrix-dash-mvm-status 2>/dev/null) || status='{"running":[],"stopped":[]}'
+          usage=$(hydrix-dash-vm-usage 2>/dev/null) || usage='{"nowUs":0,"vms":{}}'
+          gc=$(hydrix-dash-gc-status 2>/dev/null | jq -c . 2>/dev/null) || gc='{"count":0}'
+          state="''${XDG_RUNTIME_DIR:-/tmp}/hyprlock-dashboard-vm-usage.json"
+          prev=$(jq -c . "$state" 2>/dev/null) || prev='{"nowUs":0,"vms":{}}'
+          printf '%s' "$usage" > "$state.tmp" && mv "$state.tmp" "$state"
+          data=$(jq -nc --argjson s "$status" --argjson u "$usage" --argjson p "$prev" --argjson g "$gc" '
+            def fmtmem: if . == null then "" else (. / 1048576) as $m
+              | if $m >= 1024 then ($m / 1024 * 10 | round) as $t | "\($t / 10 | floor).\($t % 10)G"
+                else "\($m | round)M" end end;
+            def fmtup: if . == null or . < 0 then "" else
+              (. / 86400 | floor) as $d | (. % 86400 / 3600 | floor) as $h | (. % 3600 / 60 | floor) as $m
+              | if $d > 0 then "\($d)d\($h)h" elif $h > 0 then "\($h)h\($m)m" else "\($m)m" end end;
+            (($u.nowUs - ($p.nowUs // 0)) * 1000) as $dt
+            | {gc: ($g.count // 0), stopped: ($s.stopped // []),
+               running: [($s.running // [])[] | .name as $n
+                 | ($u.vms[$n] // null) as $v | (($p.vms // {})[$n] // null) as $q
+                 | (if $v != null and $q != null and $dt > 0 and $dt <= 30e9
+                       and $v.cpuNs != null and $q.cpuNs != null and $v.since == $q.since
+                    then ([0, ($v.cpuNs - $q.cpuNs) / $dt * 100] | max) else null end) as $pct
+                 | {name: $n,
+                    cpu: (if $pct == null then "" else "\($pct | round)%" end),
+                    hot: ($pct != null and $pct >= 80),
+                    mem: ($v.memB // null | fmtmem),
+                    up: (if $v == null or $v.since == null then null
+                         else ($u.nowUs / 1000000 | floor) - $v.since end | fmtup)}]}') \
+            || data='{"gc":0,"running":[],"stopped":[]}' ;;
         net)
           router=$(hydrix-dash-router-stats 2>/dev/null) || router='{"current":"","pending":0}'
           net=$(hydrix-dash-net-stats 2>/dev/null) || net='{"wan":{"iface":"","down":"","up":""},"vms":[]}'
@@ -315,12 +343,18 @@
           + "</b>";
         def rates: (.down | lpad(9)) + " " + (.up | lpad(9));
         def netrow($name): ($name | pad($w - 19) | esc | color($c.fg)) + (rates | color($c.dim));
+        def trunc($n): if length > $n then .[0:$n - 1] + "…" else . end;
 
         (if $s == "vms" then
-          if ($d.running + $d.stopped | length) > 0 then
+          if ($d.running | length) > 0 or $d.gc > 0 then
             [ title("VMS"; "") ]
-            + [ $d.running[] | .ip as $ip | "<b>" + (.name | pad($w - ($ip | length)) | esc | color($c.fg)) + "</b>" + ($ip | color($c.dim)) ]
-            + [ $d.stopped[] | (.name | pad($w)) | esc | color($c.dim) ]
+            + (if $d.gc > 0 then [ "+\($d.gc) orphaned (shard gc)" | trunc($w) | pad($w) | esc | color($c.warn) ] else [] end)
+            + [ $d.running[] | (if .hot then $c.warn else $c.dim end) as $cpuc
+                | "<b>" + (.name | trunc($w - 18) | pad($w - 18) | esc | color($c.fg)) + "</b>"
+                  + (.cpu | lpad(5) | color($cpuc))
+                  + (.mem | lpad(6) | color($c.dim))
+                  + (.up | lpad(7) | color($c.dim)) ]
+            + [ $d.stopped[] | (.name | trunc($w) | pad($w)) | esc | color($c.dim) ]
           else [] end
         else
           if ($d.router.current // "") != "" then
