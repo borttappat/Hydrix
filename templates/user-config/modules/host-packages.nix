@@ -46,8 +46,6 @@ in {
     # Nix tools
     unstable.nix-output-monitor
     nh
-    nix-prefetch
-    nix-prefetch-github
 
     # Archive tools
     unzip
@@ -85,11 +83,9 @@ in {
 
   services.dbus.enable = true;
 
-  # Qt theming
-  qt = {
-    enable = true;
-    platformTheme = lib.mkDefault "gtk2";
-  };
+  # Doc outputs and info pages (python, qemu, pipewire, nix, ...); man pages stay.
+  documentation.doc.enable = lib.mkDefault false;
+  documentation.info.enable = lib.mkDefault false;
 
   # GTK dark theme
   environment.etc."gtk-3.0/settings.ini".text = ''
