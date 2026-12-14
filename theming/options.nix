@@ -62,7 +62,7 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Use pywal 3.3.0 (dylanaraps/pywal) from the `nixpkgs-pywal` flake input
+        Use pywal 3.3.0 (dylanaraps/pywal), built against the system's Python,
         instead of the pywal16 fork current nixpkgs ships, which forces
         saturation onto near-black backgrounds and tints color0/color8. Also
         installs a faster `wal` backend for it with byte-identical palettes.

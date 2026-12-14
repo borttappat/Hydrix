@@ -1,11 +1,15 @@
 # pywal pin, fast backend and scheme precache (hydrix.graphical.pywal.*)
 #
-# pin: pkgs.pywal becomes pywal 3.3.0 from the `nixpkgs-pywal` input. pywal16,
+# pin: pkgs.pywal becomes pywal 3.3.0, built here against this system's Python
+# (so it adds no second nixpkgs to the closure). pywal16,
 # which current nixpkgs ships, forces HLS saturation onto any extracted
 # background with every channel below 0x10 and derives color7/color8 from the
 # result, so near-black wallpapers get a visible tint. No CLI flag undoes it
 # for both color0 and color8. pywal-fast-backend.py is appended to 3.3.0's
 # `wal` backend: same ImageMagick calls, less repeated work, same palettes.
+# pywal-convert.patch (from nixpkgs' 3.3.0 package) points the backend at
+# ImageMagick's store path. Its wallpaper setter is left unpatched: Hydrix sets
+# the wallpaper itself, so `wal` finds none and skips that step.
 #
 # precache: a user service fills ~/.cache/wal/schemes for the wallpaper
 # directories, so `wal -i` finds a palette instead of extracting one. It uses
@@ -16,24 +20,33 @@
   config,
   lib,
   pkgs,
-  inputs,
   ...
 }: let
   cfg = config.hydrix.graphical.pywal;
   username = config.hydrix.username;
   isHost = (config.hydrix.vmType or null) == "host";
 
-  pinned = import inputs.nixpkgs-pywal {inherit (pkgs.stdenv.hostPlatform) system;};
-  pywalModule = pinned.python3Packages.pywal.overridePythonAttrs (old: {
-    postPatch =
-      old.postPatch
-      + ''
-        cat ${./pywal-fast-backend.py} >> pywal/backends/wal.py
-      '';
-  });
+  py = pkgs.python3Packages;
+  pywalModule = py.buildPythonPackage rec {
+    pname = "pywal";
+    version = "3.3.0";
+    pyproject = true;
+    build-system = [py.setuptools];
+    src = pkgs.fetchPypi {
+      inherit pname version;
+      sha256 = "1drha9kshidw908k7h3gd9ws2bl64ms7bjcsa83pwb3hqa9bkspg";
+    };
+    patches = [./pywal-convert.patch];
+    postPatch = ''
+      substituteInPlace pywal/backends/wal.py --subst-var-by convert "${pkgs.imagemagick}/bin/convert"
+      cat ${./pywal-fast-backend.py} >> pywal/backends/wal.py
+    '';
+    pythonImportsCheck = ["pywal"];
+    meta.mainProgram = "wal";
+  };
 
   precache = pkgs.writeShellScript "pywal-precache" ''
-    exec ${pinned.python3.withPackages (_: [pywalModule])}/bin/python3 ${./pywal-precache.py} ${lib.escapeShellArgs cfg.precache.directories}
+    exec ${pkgs.python3.withPackages (_: [pywalModule])}/bin/python3 ${./pywal-precache.py} ${lib.escapeShellArgs cfg.precache.directories}
   '';
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && isHost) (lib.mkMerge [
@@ -47,7 +60,7 @@ in {
     }
 
     (lib.mkIf cfg.pin.enable {
-      nixpkgs.overlays = [(_: _: {pywal = pinned.python3Packages.toPythonApplication pywalModule;})];
+      nixpkgs.overlays = [(_: _: {pywal = py.toPythonApplication pywalModule;})];
     })
 
     (lib.mkIf (cfg.precache.enable && cfg.pin.enable) {
