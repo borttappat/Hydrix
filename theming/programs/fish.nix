@@ -45,6 +45,8 @@ in {
             # VMs use alacritty's live_config_reload via colors-runtime.toml instead
             if test -f ~/.cache/wal/sequences
               cat ~/.cache/wal/sequences
+              # Clear OSC 12 so Alacritty uses [colors.cursor] and [colors.vi_mode_cursor].
+              printf '\033]112\007'
             end
           ''}
         '';

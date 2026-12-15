@@ -490,7 +490,7 @@ in {
               if [ -f "$SEQ_FILE" ]; then
                 for pts in /dev/pts/[0-9]*; do
                   if [ "$(${pkgs.coreutils}/bin/stat -c %U "$pts" 2>/dev/null)" = "${username}" ]; then
-                    ${pkgs.coreutils}/bin/cat "$SEQ_FILE" > "$pts" 2>/dev/null || true
+                    { ${pkgs.coreutils}/bin/cat "$SEQ_FILE"; printf '\033]112\007'; } > "$pts" 2>/dev/null || true
                   fi
                 done
               fi
@@ -635,7 +635,7 @@ in {
           if [ -f "$WAL_SEQUENCES" ]; then
             for pts in /dev/pts/[0-9]*; do
               if [ -O "$pts" ] 2>/dev/null; then
-                ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES" > "$pts" 2>/dev/null || true
+                { ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES"; printf '\033]112\007'; } > "$pts" 2>/dev/null || true
               fi
             done
           fi

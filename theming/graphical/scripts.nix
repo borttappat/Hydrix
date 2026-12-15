@@ -326,9 +326,9 @@
     if [ -f "$WAL_SEQUENCES" ] && ${onHost}; then
         echo "  Updating terminals via sequences..."
         for pts in /dev/pts/[0-9]*; do
-            # Only write to our own terminals
+            # Only write to our own terminals (clear OSC 12 so Alacritty keeps its cursor config)
             if [ -O "$pts" ] 2>/dev/null; then
-                ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES" > "$pts" 2>/dev/null || true
+                { ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES"; printf '\033]112\007'; } > "$pts" 2>/dev/null || true
             fi
         done
     fi
