@@ -322,6 +322,28 @@ in {
       '';
     };
 
+    firefox.prewarm = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Read Firefox's hot read-only binaries (libxul.so, omni.ja, browser/omni.ja,
+          firefox-bin) into guest page cache at idle priority after boot in VMs, so
+          the first launch does not stall on cold virtiofs page faults. No-op on the
+          host or on VMs where Firefox is disabled. Resets cleanly on each VM reboot.
+        '';
+      };
+      pinActive = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Run a second sequential read pass during pre-warming so Linux promotes
+          those pages from Inactive(file) to Active(file), keeping them resident
+          across memoryReclaim passes (~320 MB of guest page cache).
+        '';
+      };
+    };
+
     zathura.recolor = lib.mkOption {
       type = lib.types.bool;
       default = true;

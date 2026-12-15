@@ -39,6 +39,7 @@
       HOME = "/home/${username}";
       USER = username;
       PATH = "/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin";
+      XDG_DATA_DIRS = "/etc/profiles/per-user/${username}/share:/run/current-system/sw/share:/nix/var/nix/profiles/default/share";
       ELECTRON_OZONE_PLATFORM_HINT = "auto";
     }
     // lib.optionalAttrs audioEnabled {PULSE_SERVER = "unix:/run/user/1000/pulse/host-native";};
@@ -505,6 +506,7 @@ in {
           export USER="${username}"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus"
           export PATH="/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin"
+          export XDG_DATA_DIRS="/etc/profiles/per-user/${username}/share:/run/current-system/sw/share:/nix/var/nix/profiles/default/share"
           export ELECTRON_OZONE_PLATFORM_HINT=auto
           ${lib.optionalString audioEnabled ''export PULSE_SERVER="unix:/run/user/1000/pulse/host-native"''}
           ${lib.optionalString terminalDaemon ''

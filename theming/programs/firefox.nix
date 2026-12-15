@@ -152,6 +152,35 @@
           echo "${extSettingsHash}" > "$FF_EXT_MARKER"
       fi
 
+      # Under Wayland tiling with VM maximize suppression, Firefox can save a
+      # degenerate fallback size (e.g. 252x304) with sizemode="maximized" into
+      # xulstore.json, causing the next launch to flash a tiny unrendered box
+      # in the top-left corner before Hyprland's tiled configure resize arrives.
+      # Seed or repair main-window geometry before starting.
+      FF_XULSTORE="$FF_PROFILE/xulstore.json"
+      if [ -d "$FF_PROFILE" ] && [ ! -L "$FF_PROFILE/lock" ]; then
+          if [ ! -f "$FF_XULSTORE" ]; then
+              printf '%s\n' '{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"0","screenY":"0","width":"1900","height":"1140","sizemode":"normal"}}}' > "$FF_XULSTORE"
+          elif ${pkgs.jq}/bin/jq -e '
+            ."chrome://browser/content/browser.xhtml"."main-window" as $w
+            | ($w == null)
+              or (($w.width // "0" | tonumber? // 0) < 800)
+              or (($w.height // "0" | tonumber? // 0) < 600)
+              or ($w.sizemode == "maximized")
+          ' "$FF_XULSTORE" >/dev/null 2>&1; then
+              ${pkgs.jq}/bin/jq '
+                ."chrome://browser/content/browser.xhtml"."main-window" = (
+                  (."chrome://browser/content/browser.xhtml"."main-window" // {})
+                  | .screenX = (.screenX // "0")
+                  | .screenY = (.screenY // "0")
+                  | .width = (if ((.width // "0" | tonumber? // 0) < 800) then "1900" else .width end)
+                  | .height = (if ((.height // "0" | tonumber? // 0) < 600) then "1140" else .height end)
+                  | .sizemode = "normal"
+                )
+              ' "$FF_XULSTORE" > "$FF_XULSTORE.tmp" && mv -f "$FF_XULSTORE.tmp" "$FF_XULSTORE"
+          fi
+      fi
+
       # Launch Firefox in background, then run pywalfox update in parallel
       ${lib.getExe firefoxPkg} "$@" &
       FF_PID=$!
@@ -204,6 +233,9 @@
     };
 
   firefoxWrapped = mkFirefoxWrapped config.hydrix.graphical.firefox.package;
+  # wrapFirefox keeps the real binaries (libxul.so, omni.ja, ...) in .unwrapped/lib/firefox;
+  # the wrapped derivation only holds bin/ wrappers and policies.
+  firefoxUnwrapped = config.hydrix.graphical.firefox.package.unwrapped or config.hydrix.graphical.firefox.package;
 
   # Helper script to add new Firefox extensions from AMO
   # Usage: firefox-extension-add <slug>
@@ -566,10 +598,19 @@ in {
               # so force sites to fall back to the cheaper codecs. Host keeps
               # AV1 enabled since it has real hardware decode.
               "media.av1.enabled" = false;
+              # Skip DRM/EGL/VA-API probing and llvmpipe GL context setup on
+              # every launch: go straight to Gecko's CPU software WebRender
+              # (swgl) so the first full-size frame paints faster.
+              "gfx.webrender.software" = lib.mkDefault true;
+              "media.hardware-video-decoding.enabled" = lib.mkDefault false;
+              "widget.dmabuf.force-enabled" = lib.mkDefault false;
+              "browser.startup.preXulSkeletonUI" = lib.mkDefault false;
             };
 
           # Custom CSS for Firefox UI
           userChrome = ''
+            @import url("wal-bg.css");
+
             /* Firefox UI styling with system font */
 
             /* Apply system font to all UI elements */
@@ -669,6 +710,8 @@ in {
           '';
 
           userContent = ''
+            @import url("wal-bg.css");
+
             /* Apply to internal pages (about:*, etc.) */
             @-moz-document url-prefix("about:") {
               body {
@@ -693,6 +736,66 @@ in {
         mv "$FF_DIR/search.json.mozlz4" "$FF_DIR/search.json.mozlz4.backup-$(date +%s)"
       fi
     '';
+
+    # Pre-warm Firefox's largest read-only store files into guest RAM page cache
+    # at idle priority on VMs where Firefox is enabled (no-op on the host).
+    systemd.services.hydrix-firefox-prewarm = lib.mkIf (!isHost && ffCfg.prewarm.enable) (let
+      hasWaypipe = config.systemd.services ? waypipe-vsock;
+      anchor =
+        if hasWaypipe
+        then "waypipe-vsock.service"
+        else "multi-user.target";
+    in {
+      description = "Pre-warm Firefox binaries into guest page cache";
+      wantedBy = [anchor];
+      after = [anchor];
+      serviceConfig = {
+        Type = "oneshot";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+      };
+      path = [pkgs.coreutils];
+      script = ''
+        ff_dir=""
+        for d in "${firefoxUnwrapped}/lib/firefox" "${firefoxUnwrapped}"/lib/firefox*; do
+          if [ -d "$d" ] && [ -r "$d/libxul.so" ]; then
+            ff_dir="$d"
+            break
+          fi
+        done
+        if [ -z "$ff_dir" ]; then
+          echo "hydrix-firefox-prewarm: libxul.so not found under ${firefoxUnwrapped}/lib" >&2
+          exit 0
+        fi
+        files=(
+          "$ff_dir/firefox"
+          "$ff_dir/firefox-bin"
+          "$ff_dir/libxul.so"
+          "$ff_dir/omni.ja"
+          "$ff_dir/browser/omni.ja"
+        )
+        passes=${
+          if ffCfg.prewarm.pinActive
+          then "2"
+          else "1"
+        }
+        count=0
+        bytes=0
+        for f in "''${files[@]}"; do
+          if [ -r "$f" ]; then
+            sz=$(stat -Lc %s "$f" 2>/dev/null || echo 0)
+            bytes=$((bytes + sz))
+            count=$((count + 1))
+          fi
+        done
+        for _ in $(seq 1 "$passes"); do
+          for f in "''${files[@]}"; do
+            [ -r "$f" ] && cat "$f" > /dev/null 2>&1 || true
+          done
+        done
+        echo "Pre-warmed $count file(s) ($((bytes / 1048576)) MiB) x $passes pass(es) from $ff_dir"
+      '';
+    });
 
     # programs.firefox.package above already gets this into
     # environment.systemPackages via the module's own cfg.package.override.

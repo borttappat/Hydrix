@@ -83,6 +83,7 @@ let
   hintCssPath = "${chromeDir}/vimium-hints.css";
   uiCssPath   = "${chromeDir}/vimium-ui.css";
   menuCssPath = "${chromeDir}/wal-menus.css";
+  bgCssPath   = "${chromeDir}/wal-bg.css";
   ddgJsonPath = "${chromeDir}/ddg-cookies.json";
   hintSel     = "#vimium-hint-marker-container div.internal-vimium-hint-marker";
 
@@ -93,7 +94,7 @@ let
   # the style loader's per-URI cache.
   walCssPaths = lib.optional hints.enable hintCssPath
     ++ lib.optional ui.enable uiCssPath
-    ++ lib.optional menus.enable menuCssPath;
+    ++ lib.optionals menus.enable [ menuCssPath bgCssPath ];
   walThemed = walCssPaths != [ ] || ddg.enable || zoom != null;
   # The same script also writes DuckDuckGo's appearance cookies from
   # ddg-cookies.json when walDuckduckgo is on. DuckDuckGo keeps each setting as
@@ -277,6 +278,22 @@ let
     }
     EOF
     mv "${menuCssPath}.tmp" "${menuCssPath}"
+    # Synchronous first-paint background (imported by userChrome/userContent) so
+    # initial chrome/viewport surfaces match wal instead of flashing grey while
+    # pywalfox connects and the tiled configure resize paints.
+    cat > "${bgCssPath}.tmp" <<EOF
+    @-moz-document url-prefix("chrome://") {
+      :root, #main-window, #tabbrowser-tabbox, #tabbrowser-tabpanels, browser[type="content"] {
+        background-color: $(c ${menus.colors.bg}) !important;
+      }
+    }
+    @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
+      html, body {
+        background-color: $(c ${menus.colors.bg}) !important;
+      }
+    }
+    EOF
+    mv "${bgCssPath}.tmp" "${bgCssPath}"
     ''}
     ${lib.optionalString ddg.enable ''
     ${pkgs.jq}/bin/jq -c --argjson p ${toString ddg.hoverMix} '
@@ -448,6 +465,11 @@ in
       # New tab page: null = Firefox activity stream, "about:blank" = blank
       # Custom URLs require the "New Tab Override" extension in your profile's extension list
       # hydrix.graphical.firefox.newTab = lib.mkDefault "about:blank";
+
+      # VM-only: pre-warm Firefox's read-only store files into guest RAM page cache at
+      # boot (no-op on the host; set here for all Firefox VMs, or per profile/tier/machine).
+      # pinActive keeps the ~320 MB cache across memoryReclaim passes until VM reboot.
+      # hydrix.graphical.firefox.prewarm = { enable = lib.mkDefault true; pinActive = lib.mkDefault true; };
     }
 
     (lib.mkIf config.programs.firefox.enable {
