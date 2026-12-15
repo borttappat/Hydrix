@@ -226,9 +226,40 @@
         fi
       }
 
-      exec {tick}<> <(:)
+      # Wake immediately when Hyprland switches to this VM's workspace instead of
+      # waiting up to pollIntervalSec (2s) while a fresh app launch is capped at
+      # cpuFloorPct. A read-write FIFO keeps read -t working as the heartbeat
+      # even if Hyprland restarts and the background socket2 watcher reconnects.
+      wake_dir=$(mktemp -d)
+      wake_fifo="$wake_dir/wake"
+      mkfifo -m 600 "$wake_fifo"
+      exec {tick}<>"$wake_fifo"
+      (
+        while true; do
+          sig=$(ls "/run/user/$HOST_UID/hypr/" 2>/dev/null | head -1) || sig=""
+          sock="/run/user/$HOST_UID/hypr/$sig/.socket2.sock"
+          if [ -n "$sig" ] && [ -S "$sock" ]; then
+            setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
+              socat -u "UNIX-CONNECT:$sock" STDOUT 2>/dev/null \
+              | while IFS= read -r ev; do
+                  case "$ev" in
+                    "workspacev2>>${toString vmCfg.workspace},"*|"focusedmonv2>>"*",${toString vmCfg.workspace}")
+                      printf '\n' >&"$tick" 2>/dev/null || exit 0
+                      ;;
+                  esac
+                done || true
+          fi
+          sleep 2
+        done
+      ) &
+      wake_pid=$!
+      trap 'kill "$wake_pid" 2>/dev/null || true; rm -rf "$wake_dir"' EXIT
+
       while true; do
         read -rt ${toString vmCfg.pollIntervalSec} -u "$tick" || true
+        # Drains queued wake-ups. A timeout of 0 only tests for input without
+        # consuming it, so it needs a small nonzero one.
+        while read -rt 0.01 -u "$tick" 2>/dev/null; do :; done
         check_host_pressure
 
         # Hold ceiling unconditionally until waypipe has actually finished
