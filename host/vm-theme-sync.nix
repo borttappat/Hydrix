@@ -11,7 +11,7 @@
 # ┌─── HOST ────────────────────────────────────────────────────────────┐
 # │ walrgb <image>                                                      │
 # │   └→ pywal generates ~/.cache/wal/{colors.json, sequences, ...}     │
-# │        └→ refresh-colors restarts wal-cache-notify (last step)      │
+# │        └→ refresh-colors restarts wal-cache-notify (first step)     │
 # │             └→ wal-cache-notify sends "REFRESH" to VM vsock:14503   │
 # └─────────────────────────────────────────────────────────────────────┘
 #          │ virtiofs share (wal-cache tag)
@@ -40,7 +40,7 @@
 # │   vm-colorscheme-refresh vsock handler receives "REFRESH"           │
 # │     1. Re-generates colors-runtime.toml from updated wal cache      │
 # │        (new terminals will pick up new colors on start)             │
-# │     2. Runs refresh-colors script for existing terminals:           │
+# │     2. Refreshes running terminals and apps:                        │
 # │        - OSC escape sequences to running terminals                  │
 # │        - pywalfox, swaync updates                                   │
 # │        Note: SIGUSR1 to alacritty is NOT used (unreliable)          │
@@ -514,13 +514,15 @@ in {
                 echo "$(${pkgs.coreutils}/bin/date -Iseconds) generate-gtk-colors exit=$?" >>"$LOG"
               fi
 
-              # Run refresh-colors for the slower, non-critical stuff (pywalfox,
-              # swaync, xsetroot). Backgrounded since these can lag without
-              # anyone noticing; stdout/stderr go to a log file rather than
-              # /dev/null so a future failure here is diagnosable, and rather
-              # than the vsock connection's pipe, which closes once this
-              # handler returns and would SIGPIPE-kill this on its first write.
-              REFRESH="/run/current-system/sw/bin/refresh-colors"
+              # The slower, non-critical apps (pywalfox, zathura, zellij, swaync):
+              # the TOML, terminal sequences and GTK colors are done above, so
+              # the full refresh-colors would repeat them. Backgrounded since
+              # these can lag without anyone noticing; stdout/stderr go to a
+              # log file rather than /dev/null so a future failure here is
+              # diagnosable, and rather than the vsock connection's pipe, which
+              # closes once this handler returns and would SIGPIPE-kill this on
+              # its first write.
+              REFRESH="/run/current-system/sw/bin/refresh-color-apps"
               if [ -x "$REFRESH" ]; then
                 ${pkgs.sudo}/bin/sudo -u "${username}" \
                   HOME="/home/${username}" \
@@ -591,7 +593,34 @@ in {
           ${pkgs.coreutils}/bin/mv "$ALACRITTY_COLORS.tmp" "$ALACRITTY_COLORS"
         '')
 
-        # refresh-colors: regenerate TOML + push OSC sequences to all running terminals.
+        # refresh-color-apps: reload the slower color-aware apps from the local
+        # wal cache. The vsock REFRESH handler runs only this, having done the
+        # TOML, terminal sequences and GTK colors itself.
+        (pkgs.writeShellScriptBin "refresh-color-apps" ''
+          export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
+
+          # pywalfox
+          if command -v pywalfox >/dev/null 2>&1; then
+            pywalfox update 2>/dev/null || true
+          fi
+
+          # Zathura
+          if command -v zathura-reload-colors >/dev/null 2>&1; then
+            zathura-reload-colors 2>/dev/null || true
+          fi
+
+          # Multiplexer (zellij): regenerate themed config; relaunch (zj) repaints.
+          if command -v zellij-apply-colors >/dev/null 2>&1; then
+            zellij-apply-colors 2>/dev/null || true
+          fi
+
+          # Notifications
+          if command -v swaync-apply-colors >/dev/null 2>&1; then
+            swaync-apply-colors 2>/dev/null || true
+          fi
+        '')
+
+        # refresh-colors: full manual refresh (TOML, terminal sequences, GTK, apps).
         (lib.hiPrio (pkgs.writeShellScriptBin "refresh-colors" ''
           export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
           WAL_COLORS="$HOME/.cache/wal/colors.json"
@@ -613,25 +642,12 @@ in {
             done
           fi
 
-          # pywalfox
-          if command -v pywalfox >/dev/null 2>&1; then
-            pywalfox update 2>/dev/null || true
-          fi
-
-          # Zathura
-          if command -v zathura-reload-colors >/dev/null 2>&1; then
-            zathura-reload-colors 2>/dev/null || true
-          fi
-
           # GTK wal colors
           if command -v generate-gtk-colors >/dev/null 2>&1; then
             generate-gtk-colors 2>/dev/null || true
           fi
 
-          # Notifications
-          if command -v swaync-apply-colors >/dev/null 2>&1; then
-            swaync-apply-colors 2>/dev/null || true
-          fi
+          refresh-color-apps
         ''))
       ];
 

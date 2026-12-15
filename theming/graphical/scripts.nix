@@ -90,6 +90,15 @@
 
     echo "Refreshing colors from wal cache..."
 
+    ${lib.optionalString isHost ''
+      # === Running microVMs (host/vm-theme-sync.nix) ===
+      # First, so VMs repaint alongside the host instead of after it: the wal
+      # cache they copy is complete once this script runs, and the push is
+      # asynchronous. Restart, not start: a push still in flight carries the
+      # previous colors.
+      systemctl --user restart --no-block wal-cache-notify.service 2>/dev/null || true
+    ''}
+
     # Extract colors
     COLOR0=$(${jq} -r '.colors.color0' "$WAL_COLORS")
     COLOR1=$(${jq} -r '.colors.color1' "$WAL_COLORS")
@@ -197,10 +206,6 @@
       # A root path unit watches this file and re-renders from the wal cache.
       mkdir -p "$HOME/.cache/hydrix"
       date +%s%N > "$HOME/.cache/hydrix/boot-theme.trigger"
-
-      # === Running microVMs (host/vm-theme-sync.nix) ===
-      # Restart, not start: a push still in flight carries the previous colors.
-      systemctl --user restart --no-block wal-cache-notify.service 2>/dev/null || true
     ''}
     echo "Colors refreshed!"
   '';
