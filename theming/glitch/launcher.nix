@@ -47,7 +47,6 @@
     o = ui.opacity;
   in
     o.overlayOverrides.launcher or o.overlay;
-  frameTicks = lib.max 1 (cfg.frameMs / 20);
 
   args = lib.escapeShellArgs [
     "--font-size"
@@ -68,8 +67,10 @@
     (toString cfg.launcher.openFrames)
     "--close-frames"
     (toString cfg.launcher.closeFrames)
-    "--frame-ticks"
-    (toString frameTicks)
+    "--frame-ms"
+    (toString cfg.frameMs)
+    "--speed"
+    (toString cfg.speed)
     "--strength"
     (toString cfg.launcher.strength)
     "--terminal"

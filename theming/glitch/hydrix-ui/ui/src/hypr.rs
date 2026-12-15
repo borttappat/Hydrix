@@ -13,6 +13,23 @@ pub fn active_workspace() -> Option<(String, String)> {
     Some((v["name"].as_str()?.to_string(), v["monitor"].as_str()?.to_string()))
 }
 
+/// Logical reserved edges `[left, top, right, bottom]` of `monitor` (else the
+/// focused monitor, else the first), as Hyprland reports them for layer-shell
+/// exclusive zones (e.g. top/bottom bars).
+pub fn monitor_reserved(monitor: Option<&str>) -> [i32; 4] {
+    let Some(list) = request("j/monitors").and_then(|v| v.as_array().cloned()) else {
+        return [0; 4];
+    };
+    let picked = monitor
+        .and_then(|name| list.iter().find(|m| m["name"].as_str() == Some(name)))
+        .or_else(|| list.iter().find(|m| m["focused"].as_bool() == Some(true)))
+        .or_else(|| list.first());
+    let Some(r) = picked.and_then(|m| m["reserved"].as_array()) else {
+        return [0; 4];
+    };
+    std::array::from_fn(|i| r.get(i).and_then(|v| v.as_i64()).unwrap_or(0) as i32)
+}
+
 /// One request on the command socket, answered as JSON.
 pub fn request(cmd: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&command(cmd)?).ok()

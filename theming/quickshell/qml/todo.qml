@@ -265,7 +265,6 @@ ShellRoot {
             closeFrames: themeObj.launcherCloseFrames
             strength: themeObj.launcherStrength
             autoOpen: true
-            openDelayMs: 20
             onClosed: shellRoot.finishClose()
 
             Item {

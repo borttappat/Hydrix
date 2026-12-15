@@ -17,6 +17,8 @@
     if cfg.bursts
     then "on"
     else "off";
+  scaleMs = ms: lib.max 50 (builtins.floor (ms / cfg.speed + 0.5));
+  tickHz = lib.min 120.0 (lib.max 4.0 (25.0 * cfg.speed));
   event = ms: {
     enabled = cfg.bursts;
     effect = "${
@@ -24,7 +26,7 @@
       then w.hyprimate.livePath
       else ./hyprimate
     }/effect.json";
-    effect_duration = ms;
+    effect_duration = scaleMs ms;
     effect_parameters = builtins.toJSON {
       strength =
         if cfg.bursts
@@ -34,6 +36,7 @@
       unit = 1.0 * w.unit;
       border_px = borderPx;
       sample_border = false;
+      tick_hz = tickHz;
     };
   };
   syncScript = pkgs.writeShellApplication {
@@ -92,12 +95,18 @@
         *) enabled="true" ;;
       esac
 
+      speed=$(clamp_float "$(get_key speed "${toString cfg.speed}")" 0.25 4.0 "${toString cfg.speed}")
       strength=$(clamp_float "$(get_key windows.strength "${toString w.strength}")" 0.0 1.0 "${toString w.strength}")
       spread=$(clamp_float "$(get_key windows.spread "${toString w.spread}")" 0.05 1.0 "${toString w.spread}")
       unit=$(clamp_float "$(get_key windows.unit "${toString w.unit}")" 8.0 400.0 "${toString w.unit}")
       density=$(clamp_float "$(get_key windows.density "${toString w.density}")" 0.0 8.0 "${toString w.density}")
       open_ms=$(clamp_int "$(get_key windows.open_ms "${toString w.hyprimate.openMs}")" 0 5000 "${toString w.hyprimate.openMs}")
       close_ms=$(clamp_int "$(get_key windows.close_ms "${toString w.hyprimate.closeMs}")" 0 5000 "${toString w.hyprimate.closeMs}")
+      eff_open_ms=$(awk -v m="$open_ms" -v s="$speed" 'BEGIN { if (m <= 0) { print 0 } else { v = int(m / s + 0.5); if (v < 50) v = 50; if (v > 5000) v = 5000; print v } }')
+      eff_close_ms=$(awk -v m="$close_ms" -v s="$speed" 'BEGIN { if (m <= 0) { print 0 } else { v = int(m / s + 0.5); if (v < 50) v = 50; if (v > 5000) v = 5000; print v } }')
+      tick_hz=$(awk -v s="$speed" 'BEGIN { v = 25.0 * s; if (v < 4.0) v = 4.0; if (v > 120.0) v = 120.0; printf "%.4f", v }')
+      open_speed=$(awk -v m="$eff_open_ms" 'BEGIN { printf "%.2f", (m > 0 ? m : 100) / 100.0 }')
+      close_speed=$(awk -v m="$eff_close_ms" 'BEGIN { printf "%.2f", (m > 0 ? m : 100) / 100.0 }')
 
       hex_a="#7aa2f7"
       hex_b="#ebcb8b"
@@ -118,9 +127,15 @@
         --argjson color_a "$color_a" \
         --argjson color_b "$color_b" \
         --argjson border_px "${toString borderPx}" \
-        '{strength: $strength, spread: $spread, unit: $unit, density: $density, color_a: $color_a, color_b: $color_b, border_px: $border_px, sample_border: false}')
+        --argjson tick_hz "$tick_hz" \
+        '{strength: $strength, spread: $spread, unit: $unit, density: $density, color_a: $color_a, color_b: $color_b, border_px: $border_px, sample_border: false, tick_hz: $tick_hz}')
 
-      lua="hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $close_ms, effect_parameters = [==[$params]==] } } } } })"
+      lua=$(cat <<EOF
+      hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $eff_open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $eff_close_ms, effect_parameters = [==[$params]==] } } } } })
+      hl.animation({ leaf = "windowsIn", enabled = true, speed = $open_speed, bezier = "default", style = "popin 99%" })
+      hl.animation({ leaf = "windowsOut", enabled = true, speed = $close_speed, bezier = "default", style = "popin 99%" })
+      EOF
+      )
 
       # Persist for hyprctl reload / hypr-apply-colors so wal colors and runtime tweaks
       # are never wiped back to static defaults when Hyprland re-reads hyprland.lua.
@@ -142,7 +157,8 @@ in {
   options.hydrix.glitch.windows.hyprimate = {
     enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = cfg.enable && config.hydrix.hyprland.enable;
+      defaultText = lib.literalExpression "config.hydrix.glitch.enable && config.hydrix.hyprland.enable";
       description = ''
         Glitch windows as they open and close with the hyprimate plugin (GPU, inside
         Hyprland, drawn on the window itself, moving continuously) instead of
@@ -165,12 +181,12 @@ in {
     };
     openMs = lib.mkOption {
       type = lib.types.ints.between 100 5000;
-      default = 500;
+      default = 375;
       description = "How long an opening glitch lasts, ms.";
     };
     closeMs = lib.mkOption {
       type = lib.types.ints.between 100 5000;
-      default = 350;
+      default = 260;
       description = "How long a closing glitch lasts, ms.";
     };
   };
@@ -194,19 +210,19 @@ in {
       }
     ];
     # Keep Hyprland's native open/close virtually full-size (popin 99%: no visible zoom,
-    # while still keeping Hyprland's animatingIn() flag active so hyprimate triggers), and
-    # snap sibling windows straight to their new tiled geometry instead of sliding underneath.
-    hydrix.hyprland.config.animations = [
+    # while still keeping Hyprland's animatingIn()/fadingOut flags active so hyprimate
+    # triggers), and snap sibling windows straight to their new tiled geometry.
+    hydrix.hyprland.config.animations = lib.mkAfter [
       {
         leaf = "windowsIn";
         enabled = true;
-        speed = w.hyprimate.openMs / 100.0;
+        speed = (scaleMs w.hyprimate.openMs) / 100.0;
         style = "popin 99%";
       }
       {
         leaf = "windowsOut";
         enabled = true;
-        speed = w.hyprimate.closeMs / 100.0;
+        speed = (scaleMs w.hyprimate.closeMs) / 100.0;
         style = "popin 99%";
       }
       {

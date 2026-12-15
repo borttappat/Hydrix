@@ -11,6 +11,7 @@ use std::{collections::HashMap, env, fs, io, path::PathBuf, time::SystemTime};
 /// Every key the file knows, for `hydrix-glitch set` to check against.
 pub const KEYS: &[&str] = &[
     "bursts",
+    "speed",
     "indicator.show_ms",
     "indicator.fade_ms",
     "notifications.scale",

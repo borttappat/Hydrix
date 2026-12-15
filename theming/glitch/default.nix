@@ -275,6 +275,8 @@
   # Not ~/.cache/hydrix/hyprlock: a lock script may recreate that one at every lock.
   lockTitle = "${config.users.users.${config.hydrix.username}.home}/.cache/hydrix/lock-title/locked";
 
+  effFrameMs = lib.max 10 (builtins.floor (cfg.frameMs / cfg.speed + 0.5));
+
   args = lib.escapeShellArgs ([
       "--font"
       font
@@ -288,8 +290,10 @@
       kerningEm
       "--frames"
       (toString cfg.frames)
-      "--frame-ticks"
-      (toString (lib.max 1 (cfg.frameMs / 20)))
+      "--frame-ms"
+      (toString cfg.frameMs)
+      "--speed"
+      (toString cfg.speed)
       "--show-ms"
       (toString cfg.indicator.showMs)
       "--fade-ms"
@@ -314,7 +318,7 @@
     ++ lib.optionals cfg.console.enable [
       "--console"
       "--console-lines"
-      (toString cfg.console.lines)
+      (toString (orZero cfg.console.lines))
       "--console-scale"
       (toString cfg.console.scale)
       "--console-chars"
@@ -387,6 +391,8 @@
 
     # Glitch bursts on every surface. off: the same surfaces, timing and fades, clean.
     ${setting "bursts" (onOff cfg.bursts) "bursts"}
+    # Global animation speed multiplier across windows, popups, bar and overlays (higher = faster).
+    ${n "speed" cfg.speed "speed"}
 
     # Workspace names and hydrix-glitch say: ms clean after the burst, ms to fade.
     ${n "indicator.show_ms" cfg.indicator.showMs "indicator.showMs"}
@@ -396,8 +402,8 @@
     ${n "notifications.scale" cfg.notifications.scale "notifications.scale"}
     ${n "notifications.show_ms" cfg.notifications.showMs "notifications.showMs"}
 
-    # A starting VM's console: lines shown, text size relative to workspace names.
-    ${n "console.lines" cfg.console.lines "console.lines"}
+    # A starting VM's console: lines shown (0: fill between top and bottom titles), text size relative to workspace names.
+    ${n "console.lines" (orZero cfg.console.lines) "console.lines"}
     ${n "console.scale" cfg.console.scale "console.scale"}
     # Shares of the screen's height and width the block may take, 0: no limit.
     ${n "console.max_height" (orZero cfg.console.maxHeight) "console.maxHeight"}
@@ -507,7 +513,8 @@ in {
     (lib.mkIf (cfg.enable && cfg.login.enable && config.hydrix.sddm.enable) {
       hydrix.sddm.title = derived {
         image = "${loginFrames}/login.png";
-        inherit (cfg) frames frameMs;
+        inherit (cfg) frames;
+        frameMs = effFrameMs;
         gapMinMs = cfg.gap.minMs;
         gapMaxMs = cfg.gap.maxMs;
         height = titleRatio;
@@ -520,7 +527,7 @@ in {
           if cfg.bursts
           then cfg.frames
           else 0;
-        inherit (cfg) frameMs;
+        frameMs = effFrameMs;
         font = family;
         kerningEm = 6.0 / titleSize;
         clockHeight = titleSize;

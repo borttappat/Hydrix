@@ -30,7 +30,7 @@ use std::{
 
 use hydrix_ui::{
     glitch::{self, Colors, Image, Spread},
-    hypr::active_workspace,
+    hypr::{active_workspace, monitor_reserved},
     local::Local,
     output,
 };
@@ -46,7 +46,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{commit_frame, control_socket, focused_workspace, paint_step, valid_vm, vm_workspace, App, Overlay, TICK_MS};
+use crate::{commit_frame, control_socket, focused_workspace, paint_step, valid_vm, vm_workspace, App, Overlay};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
 const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
@@ -73,10 +73,10 @@ pub struct Settings {
 
 impl Settings {
     /// With glitch.conf's `console.lines`, `console.scale`, `console.max_height` and
-    /// `console.max_width`.
+    /// `console.max_width`. `console.lines = 0` fills between top and bottom titles.
     pub fn with_local(self, l: &Local) -> Settings {
         Settings {
-            lines: l.num_or("console.lines", self.lines as f32, 1.0, 20.0) as usize,
+            lines: l.num_or("console.lines", self.lines as f32, 0.0, 100.0) as usize,
             scale: l.num_or("console.scale", self.scale, 0.1, 1.0),
             max_height: l.num_or("console.max_height", self.max_height, 0.0, 1.0),
             max_width: l.num_or("console.max_width", self.max_width, 0.0, 1.0),
@@ -114,6 +114,7 @@ pub struct Console {
     idle: Option<RegistrationToken>,
     end: Option<RegistrationToken>,
     last_step: Option<Instant>,
+    glitch_in_until: Option<Instant>, // hold incoming line pacing until whole-block burst finishes
     count: u64,
     ws: Option<i64>,           // the VM's workspace; None: shows on any
     focused: Option<i64>,      // the focused workspace, as of the last switch
@@ -265,8 +266,8 @@ impl App {
             self.console.focused = focused_workspace();
             self.console.vm = Some(vm.clone());
         }
-        if !self.console_here() {
-            if self.console.overlay.is_some() {
+        if !self.console_here() || (self.console.hidden && self.debounce.is_some()) {
+            if !self.console_here() && self.console.overlay.is_some() {
                 self.console_hide();
             }
             let c = &mut self.console;
@@ -295,7 +296,9 @@ impl App {
         self.console_idle();
 
         let text = line.to_uppercase();
-        let ready = self.console.pending.is_empty()
+        let in_glitch_in = self.console.glitch_in_until.is_some_and(|until| Instant::now() < until);
+        let ready = !in_glitch_in
+            && self.console.pending.is_empty()
             && self
                 .console
                 .last_step
@@ -333,11 +336,14 @@ impl App {
             return;
         }
         let step = Duration::from_millis(step_delay_ms(self.console.pending.len()));
-        let wait = self
+        let mut wait = self
             .console
             .last_step
             .map(|t| step.saturating_sub(t.elapsed()))
             .unwrap_or(Duration::ZERO);
+        if let Some(until) = self.console.glitch_in_until {
+            wait = wait.max(until.saturating_duration_since(Instant::now()));
+        }
         self.console.pace = self
             .handle
             .insert_source(Timer::from_duration(wait), |_, _, app| {
@@ -450,12 +456,29 @@ impl App {
         let inner = (widest as f32).min(room).max(1.0) as usize;
         let pad = glitch::pad_for(inner);
         let line_h = (height * (1.0 + LINE_GAP)).ceil() as usize;
-        let mut lines = set.lines.max(1);
-        if set.max_height > 0.0 {
-            lines = lines.min(((ph * set.max_height) / line_h as f32).floor().max(1.0) as usize);
-        }
+        let reserved_top = monitor_reserved(monitor.as_deref())[1];
+        let lines = compute_lines(
+            ph,
+            scale,
+            self.cfg.bottom_ratio,
+            self.cfg.title_ratio,
+            self.live.notify_scale,
+            reserved_top,
+            line_h,
+            set.lines,
+            set.max_height,
+        );
         let layout = Layout { height, inner, pad, line_h, lines };
         let (w, h) = ((inner + 2 * pad) as u32, (line_h * layout.lines) as u32);
+
+        // Drop any retiring console overlay on this output so rapid workspace bounces never overlap.
+        self.leaving.retain(|o| {
+            let drop = o.is_console && o.output == output;
+            if drop {
+                o.viewport.destroy();
+            }
+            !drop
+        });
 
         let surface = self.compositor.create_surface(&self.qh);
         let level = if set.below { Layer::Bottom } else { Layer::Overlay };
@@ -474,7 +497,9 @@ impl App {
         viewport.set_destination(logical(w as f32).max(1), logical(h as f32).max(1));
         layer.commit();
 
-        let fade_ticks = ((self.live.fade_ms / TICK_MS) as u32).max(1);
+        let tms = self.tick_ms();
+        let fade_ms = (self.live.fade_ms as f32 / self.live.speed.clamp(0.25, 4.0)).round() as u64;
+        let fade_ticks = ((fade_ms / tms) as u32).max(1);
         let blank = vec![0; (w * h * 4) as usize];
         let c = &mut self.console;
         c.vm = Some(vm);
@@ -482,6 +507,7 @@ impl App {
         c.pending.clear();
         c.ending = false;
         c.last_step = None;
+        c.glitch_in_until = None;
         c.colors = Some(colors);
         c.layout = Some(layout);
         c.content = None;
@@ -497,6 +523,7 @@ impl App {
             show_ticks: HOLD,
             fade_ticks,
             configured: false,
+            is_console: true,
             timer: None,
             source: None,
         });
@@ -569,11 +596,12 @@ impl App {
         self.console.timer = self
             .handle
             .insert_source(Timer::immediate(), |_, _, app| {
+                let tms = app.tick_ms();
                 let App { console, cfg, pool, .. } = app;
                 let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
                 match console.overlay.as_mut() {
                     Some(o) if o.tick <= burst_ticks => {
-                        let delay = paint_step(o, cfg, pool).unwrap_or(Duration::from_millis(TICK_MS));
+                        let delay = paint_step(o, cfg, tms, pool).unwrap_or(Duration::from_millis(tms));
                         if o.tick > burst_ticks {
                             console.timer = None;
                             TimeoutAction::Drop
@@ -606,6 +634,7 @@ impl App {
 
     /// The block glitches out (the whole of it, burst backwards) and fades.
     fn console_close(&mut self) {
+        let burst_ticks = self.cfg.frames as u32 * self.cfg.hold_ticks;
         let c = &mut self.console;
         for t in [c.timer.take(), c.pace.take(), c.idle.take(), c.end.take()].into_iter().flatten() {
             self.handle.remove(t);
@@ -613,6 +642,7 @@ impl App {
         c.pending.clear();
         c.ending = false;
         c.last_step = None;
+        c.glitch_in_until = None;
         c.hidden = false;
         c.backlog.clear();
         c.vm = None;
@@ -627,14 +657,22 @@ impl App {
                     .collect();
             }
         }
+        // Static hold parked o.tick at burst_ticks + HOLD; reset it to the start
+        // of the glitch-out/fade phase so leave() plays the reversed burst.
         o.show_ticks = 0;
+        o.tick = burst_ticks;
         self.leave(o);
     }
 
     pub fn console_configured(&mut self, layer: &LayerSurface) -> bool {
+        let tms = self.tick_ms();
         let Some(o) = self.console.overlay.as_mut().filter(|o| o.layer == *layer) else { return false };
         if !o.configured {
             o.configured = true;
+            if self.console.glitch_in_until.is_some() {
+                let burst_ms = self.cfg.frames as u64 * self.cfg.hold_ticks as u64 * tms;
+                self.console.glitch_in_until = Some(Instant::now() + Duration::from_millis(burst_ms));
+            }
             self.console_animate();
         }
         true
@@ -656,6 +694,7 @@ impl App {
         c.pending.clear();
         c.ending = false;
         c.last_step = None;
+        c.glitch_in_until = None;
         c.hidden = false;
         c.backlog.clear();
         true
@@ -741,6 +780,7 @@ impl App {
     /// The whole block's burst instead of the newest line's, from the start.
     fn console_glitch_in(&mut self) {
         let bursts = self.live.bursts;
+        let burst_ms = self.cfg.frames as u64 * self.cfg.hold_ticks as u64 * self.tick_ms();
         let App { console: c, cfg, .. } = self;
         let (Some(content), Some(colors), Some(l), Some(o)) = (c.content.as_ref(), c.colors.as_ref(), c.layout.as_ref(), c.overlay.as_mut()) else { return };
         if bursts {
@@ -751,10 +791,40 @@ impl App {
                 .collect();
         }
         o.tick = 0;
+        c.glitch_in_until = Some(Instant::now() + Duration::from_millis(burst_ms));
         if o.configured {
             self.console_animate();
         }
     }
+}
+
+/// Number of console lines that fit cleanly between the top notification slot
+/// (below the bar's exclusive zone) and the bottom title slot. When
+/// `requested_lines` is 0, fills the entire available band; otherwise caps at
+/// the available band so the block never overlaps the top notification.
+pub(crate) fn compute_lines(
+    ph: f32,
+    scale: f32,
+    bottom_ratio: f32,
+    title_ratio: f32,
+    notify_scale: f32,
+    reserved_top_logical: i32,
+    line_h: usize,
+    requested_lines: usize,
+    max_height: f32,
+) -> usize {
+    let title_h = ph * title_ratio;
+    let bottom_clear = ph * bottom_ratio + title_h * (1.0 + ABOVE_TITLE);
+    let top_title_h = (ph * title_ratio * notify_scale).round().max(1.0);
+    let top_bar_phys = reserved_top_logical.max(0) as f32 * scale;
+    let top_clear = top_bar_phys + ph * bottom_ratio + top_title_h * (1.0 + ABOVE_TITLE);
+    let avail_h = (ph - bottom_clear - top_clear).max(line_h as f32);
+    let fit_lines = (avail_h / line_h as f32).floor().max(1.0) as usize;
+    let mut lines = if requested_lines == 0 { fit_lines } else { requested_lines.min(fit_lines) };
+    if max_height > 0.0 {
+        lines = lines.min(((ph * max_height) / line_h as f32).floor().max(1.0) as usize);
+    }
+    lines.max(1)
 }
 
 /// Delay before showing the next staged line: leisurely for a couple of lines,
@@ -871,5 +941,32 @@ mod tests {
         expected_neg.composite(&row, -1, 2);
         let got_neg = blit_argb(&base.to_argb(), base.w, base.h, &row, -1, 2);
         assert_eq!(got_neg, expected_neg.to_argb());
+    }
+
+    #[test]
+    fn compute_lines_fills_between_top_and_bottom() {
+        use super::{compute_lines, ABOVE_TITLE};
+        // 1920x1200 @ 1.5x with a 36 logical px top bar (54 phys px).
+        let ph: f32 = 1200.0;
+        let scale: f32 = 1.5;
+        let bottom_ratio: f32 = 0.01;
+        let title_ratio: f32 = 172.0 / 1800.0;
+        let notify_scale: f32 = 1.0;
+        let title_h = ph * title_ratio;
+        let line_h = ((title_h * 0.3).round() * 1.3).ceil() as usize; // 45 px
+
+        let auto = compute_lines(ph, scale, bottom_ratio, title_ratio, notify_scale, 36, line_h, 0, 0.0);
+        // Must fit cleanly between bottom_clear and top_clear with zero overlap.
+        let bottom_clear = ph * bottom_ratio + title_h * (1.0 + ABOVE_TITLE);
+        let top_clear = 36.0 * scale + ph * bottom_ratio + title_h.round() * (1.0 + ABOVE_TITLE);
+        assert!((auto * line_h) as f32 <= ph - bottom_clear - top_clear);
+        assert!(((auto + 1) * line_h) as f32 > ph - bottom_clear - top_clear);
+        assert!(auto >= 17 && auto <= 20, "expected ~18-19 lines on 1200p, got {auto}");
+
+        // Explicit cap below auto is honored; explicit count above auto is clamped to auto.
+        assert_eq!(compute_lines(ph, scale, bottom_ratio, title_ratio, notify_scale, 36, line_h, 6, 0.0), 6);
+        assert_eq!(compute_lines(ph, scale, bottom_ratio, title_ratio, notify_scale, 36, line_h, 80, 0.0), auto);
+        // max_height caps further when tighter than the available band.
+        assert_eq!(compute_lines(ph, scale, bottom_ratio, title_ratio, notify_scale, 36, line_h, 0, 0.15), 4);
     }
 }

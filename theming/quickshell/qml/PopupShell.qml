@@ -78,7 +78,6 @@ PanelWindow {
         closeFrames: popupWin.theme ? popupWin.theme.launcherCloseFrames : 5
         strength: popupWin.glitchStrength
         autoOpen: true
-        openDelayMs: 20
         onOpened: popupWin.ready()
         onClosed: popupWin.closed()
 

@@ -33,13 +33,15 @@
   gl = config.hydrix.glitch;
 
   fontFamily = gfx.font.familyOverrides.launcher or gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or 1.0)));
+  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or 1.0) * 1.2));
   launcherOpacity = ui.opacity.overlayOverrides.launcher or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
 
   configJson = pkgs.writeText "quickshell-launcher-config.json" (builtins.toJSON {
     inherit fontFamily fontSizePx;
+    panelOpacity = launcherOpacity;
     panelRadius = ui.panelRadius;
+    borderWidth = ui.border;
     shadowEnabled = shadowOn;
     launcher = {
       width = ui.launcher.width;
@@ -55,6 +57,7 @@
       bursts = cfg.glitch.bursts;
       frames = cfg.glitch.openFrames;
       frameMs = cfg.glitch.frameMs;
+      speed = gl.speed or 1.0;
       strength = cfg.glitch.strength;
     };
   });
@@ -63,9 +66,10 @@
     mkdir -p "$out"
     cp ${./qml}/Theme.qml "$out/"
     cp ${./qml}/PanelGlitch.qml "$out/"
+    cp ${./qml}/PopupShell.qml "$out/"
     cp ${./qml}/launcher.qml "$out/"
     ${lib.optionalString (overrideDir != null) ''
-      for f in Theme.qml PanelGlitch.qml launcher.qml; do
+      for f in Theme.qml PanelGlitch.qml PopupShell.qml launcher.qml; do
         [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
       done
     ''}

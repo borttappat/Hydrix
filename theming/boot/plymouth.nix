@@ -39,7 +39,7 @@ let
   # with hydrix-glitch frames; no Pillow or script patching needed).
   glitchCfg = config.hydrix.glitch;
   glitchOn = glitchCfg.enable && glitchCfg.bursts && glitchCfg.splash.enable;
-  glitchHold = lib.max 1 (glitchCfg.frameMs / 20);
+  glitchHold = lib.max 1 (builtins.floor ((glitchCfg.frameMs / glitchCfg.speed) / 20.0 + 0.5));
   glitchMinTicks = glitchCfg.gap.minMs / 20;
   glitchSpanTicks = (lib.max 0 (glitchCfg.gap.maxMs - glitchCfg.gap.minMs)) / 20;
 

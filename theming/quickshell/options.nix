@@ -135,7 +135,7 @@ in {
         };
         frameMs = lib.mkOption {
           type = lib.types.ints.positive;
-          default = gl.frameMs or 40;
+          default = gl.frameMs or 30;
           defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
           description = "Milliseconds per glitch frame.";
         };
@@ -185,7 +185,7 @@ in {
         };
         frameMs = lib.mkOption {
           type = lib.types.ints.positive;
-          default = gl.frameMs or 40;
+          default = gl.frameMs or 30;
           defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
           description = "Milliseconds per glitch frame.";
         };
@@ -246,7 +246,7 @@ in {
         };
         frameMs = lib.mkOption {
           type = lib.types.ints.positive;
-          default = gl.frameMs or 40;
+          default = gl.frameMs or 30;
           defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
           description = "Milliseconds per glitch frame.";
         };
@@ -311,7 +311,7 @@ in {
         };
         frameMs = lib.mkOption {
           type = lib.types.ints.positive;
-          default = gl.frameMs or 40;
+          default = gl.frameMs or 30;
           defaultText = lib.literalExpression "config.hydrix.glitch.frameMs";
           description = "Milliseconds per glitch frame.";
         };

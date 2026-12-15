@@ -22,7 +22,7 @@ Item {
 
     property int openFrames: theme ? theme.launcherOpenFrames : 6
     property int closeFrames: theme ? theme.launcherCloseFrames : 5
-    property int frameMs: theme ? theme.glitchFrameMs : 40
+    property int frameMs: theme ? theme.glitchFrameMs : 30
     property real strength: theme ? theme.launcherStrength : 0.5
     property real unit: 52
     property real tear: 0.12
@@ -30,14 +30,15 @@ Item {
     property real vsplit: 0.08
     property real scanlines: 0.45
     property bool autoOpen: true
-    property int openDelayMs: 20
+    property int openDelayMs: 15
 
     signal opened()
     signal closed()
 
     readonly property var curve: [1.0, 0.45, 0.85, 0.3, 0.12]
-    readonly property int tickMs: 20
-    readonly property int holdTicks: Math.max(1, Math.round(frameMs / tickMs))
+    readonly property int holdTicks: frameMs >= 16 ? Math.max(2, Math.round(frameMs / 16)) : 1
+    readonly property int tickMs: Math.max(8, Math.round(frameMs / holdTicks))
+    readonly property int effectiveOpenDelayMs: Math.max(8, Math.round(openDelayMs / Math.max(0.25, theme ? theme.glitchSpeed : 1.0)))
 
     readonly property int padX: Math.round(Math.max(width, implicitWidth) * (tear + splitShare)) + 2
     readonly property int padY: Math.ceil(Math.max(1, unit) * vsplit) + 2
@@ -195,14 +196,14 @@ Item {
 
     Timer {
         id: openDelayTimer
-        interval: pg.openDelayMs
+        interval: pg.effectiveOpenDelayMs
         repeat: false
         onTriggered: {
             if (pg.width > 0 && pg.height > 0) {
                 pg.playOpen();
             } else {
                 // Retry once more if layout has not settled yet.
-                interval = 20;
+                interval = pg.effectiveOpenDelayMs;
                 restart();
             }
         }

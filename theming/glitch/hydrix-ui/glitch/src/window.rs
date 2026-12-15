@@ -85,7 +85,7 @@ use smithay_client_toolkit::{
 use wayland_client::{protocol::wl_shm, Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
-use crate::{App, TICK_MS};
+use crate::App;
 
 pub mod export {
     #![allow(dead_code, non_camel_case_types, unused_unsafe, unused_variables)]
@@ -684,15 +684,17 @@ impl App {
     /// Hyprland's window move animation at the fill's pace: at start, after
     /// every config reload (which resets it) and when the local file changes it.
     pub fn windows_animation(&mut self) {
+        let speed = self.live.speed.clamp(0.25, 4.0);
         let ms = self.windows.set.move_ms;
         if self.cfg.windows.fill && ms > 0 {
-            hypr::set_animation("windowsMove", ms as f32 / 100.0, "default");
+            let eff = (ms as f32 / speed).round().max(10.0);
+            hypr::set_animation("windowsMove", eff / 100.0, "default");
         }
         // An opening window fades in over the first half of its burst around
         // its panel, as the menu; under its whole capture it stays nearly
         // transparent until the burst ends.
         if self.cfg.windows.open {
-            let ms = self.windows.set.open_frames as u64 * self.cfg.hold_ticks as u64 * TICK_MS;
+            let ms = self.windows.set.open_frames as u64 * self.cfg.hold_ticks as u64 * self.tick_ms();
             let (ms, bezier) = if self.cfg.windows.open_panel { (ms / 2, FADE_IN_BEZIER) } else { (ms, GLITCH_IN_BEZIER) };
             hypr::set_animation("fadeIn", ms as f32 / 100.0, bezier);
         }
@@ -1018,7 +1020,7 @@ impl App {
             .handle
             .insert_source(Timer::immediate(), move |_, _, app| {
                 if app.window_step(addr) {
-                    TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                    TimeoutAction::ToDuration(Duration::from_millis(app.tick_ms()))
                 } else {
                     if let Some(Win { stage: Stage::Playing { timer, .. }, .. }) = app.win_mut(addr) {
                         *timer = None;

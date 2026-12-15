@@ -177,31 +177,33 @@
       hydrixGlitchIn = [1 0 1 0];
       hydrixFadeIn = [0 0 1 1];
     };
-    animations = lib.optionals (glitchWindows && glitch.windows.open) [
+    animations = lib.optionals (glitchWindows && glitch.windows.open) (let
+      effFrameMs = lib.max 10 (builtins.floor (glitch.frameMs / glitch.speed + 0.5));
+    in [
       {
         leaf = "windowsIn";
-        speed = glitch.frames * glitch.frameMs / 100.0;
+        speed = glitch.frames * effFrameMs / 100.0;
         style = "popin 100%";
       }
       {
         leaf = "windowsOut";
-        speed = glitch.frames * glitch.frameMs / 100.0;
+        speed = glitch.frames * effFrameMs / 100.0;
         style = "popin 100%";
       }
       (
         if glitch.windows.openStyle == "panel"
         then {
           leaf = "fadeIn";
-          speed = glitch.windows.openFrames * glitch.frameMs / 200.0;
+          speed = glitch.windows.openFrames * effFrameMs / 200.0;
           curve = "hydrixFadeIn";
         }
         else {
           leaf = "fadeIn";
-          speed = glitch.windows.openFrames * glitch.frameMs / 100.0;
+          speed = glitch.windows.openFrames * effFrameMs / 100.0;
           curve = "hydrixGlitchIn";
         }
       )
-    ];
+    ]);
 
     settings = {
       misc = {

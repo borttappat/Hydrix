@@ -26,8 +26,9 @@
     # bursts = false;                      # DEFAULT: true - false: same surfaces and fades, drawn clean
 
     # One burst for every surface.
+    # speed = lib.mkDefault 1.0;           # DEFAULT: 1.0 - global animation speed multiplier across all surfaces (higher = faster)
     # frames = lib.mkDefault 6;            # DEFAULT: 6
-    # frameMs = lib.mkDefault 40;          # DEFAULT: 40 (the splash rounds to 20 ms ticks)
+    # frameMs = lib.mkDefault 30;          # DEFAULT: 30 (scaled by 1 / speed; the splash rounds to 20 ms ticks)
     # gap.minMs = lib.mkDefault 500;       # DEFAULT: 500 - pause between a title's bursts
     # gap.maxMs = lib.mkDefault 2000;      # DEFAULT: 2000
 
@@ -61,7 +62,7 @@
 
     console = {
       # enable = false;                    # a starting VM's console lines, on its workspace only
-      # lines = lib.mkDefault 6;           # DEFAULT: 6
+      # lines = lib.mkDefault 16;          # DEFAULT: null - fill between top and bottom notifications
       # scale = lib.mkDefault 0.3;         # DEFAULT: 0.3 - text size, relative to workspace names
       # chars = lib.mkDefault 72;          # DEFAULT: 72 - per line, longer ones are cut
       # maxHeight = 0.15;                  # DEFAULT: null - share of the screen height, fewer lines if needed
@@ -85,6 +86,11 @@
       # unit = lib.mkDefault 60;           # DEFAULT: 60 - largest grain, logical px; large windows keep it
       # density = lib.mkDefault 1.0;       # DEFAULT: 1.0 - blocks per area, times the launcher's
       # moveMs = lib.mkDefault 150;        # DEFAULT: 150 - Hyprland's windowsMove with fill; 0: config's own
+      # hyprimate = {
+      #   enable = false;                # DEFAULT: follows glitch.enable on Hyprland (replaces windows.open)
+      #   openMs = lib.mkDefault 375;    # DEFAULT: 375 - hyprimate window open duration, ms
+      #   closeMs = lib.mkDefault 260;   # DEFAULT: 260 - hyprimate window close duration, ms
+      # };
     };
 
     launcher = {

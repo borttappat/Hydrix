@@ -133,7 +133,9 @@ struct Config {
     right_ratio: f32,  // gap right of the text / output height
     kerning_em: f32,
     frames: usize,
+    frame_ms: u64,   // declared ms per glitch frame at speed = 1.0
     hold_ticks: u32, // ticks per glitch frame
+    speed: f32,      // global glitch speed multiplier (higher = faster)
     show_ms: u64,
     fade_ms: u64,
     glitch_out: bool, // everything glitches out while it fades
@@ -154,6 +156,7 @@ struct Config {
 #[derive(Clone, Copy)]
 pub struct Live {
     pub bursts: bool,
+    pub speed: f32,
     show_ms: u64,
     fade_ms: u64,
     notify_scale: f32,
@@ -165,12 +168,18 @@ impl Live {
         let ms = |key, declared: u64| l.num_or(key, declared as f32, 0.0, 60000.0) as u64;
         Live {
             bursts: l.flag_or("bursts", cfg.bursts),
+            speed: l.num_or("speed", cfg.speed, 0.25, 4.0),
             show_ms: ms("indicator.show_ms", cfg.show_ms),
             fade_ms: ms("indicator.fade_ms", cfg.fade_ms),
             notify_scale: l.num_or("notifications.scale", cfg.notify_scale, notify::SIZE_MIN, notify::SIZE_MAX),
             notify_show_ms: ms("notifications.show_ms", cfg.notify_show_ms),
         }
     }
+}
+
+pub fn calc_tick_ms(frame_ms: u64, hold_ticks: u32, speed: f32) -> u64 {
+    let eff = (frame_ms as f32 / speed.clamp(0.25, 4.0)).round().max(10.0);
+    (eff / hold_ticks.max(1) as f32).round().max(5.0) as u64
 }
 
 /// Source inputs kept on a title/notification overlay so a wal change can
@@ -194,6 +203,7 @@ struct Overlay {
     show_ticks: u32,
     fade_ticks: u32,
     configured: bool,
+    is_console: bool,
     timer: Option<RegistrationToken>,
     source: Option<OverlaySource>,
 }
@@ -516,16 +526,23 @@ fn daemon(args: &[String]) -> i32 {
 }
 
 impl App {
+    pub fn tick_ms(&self) -> u64 {
+        calc_tick_ms(self.cfg.frame_ms, self.cfg.hold_ticks, self.live.speed)
+    }
+
     /// glitch.conf again, if it changed: the live settings, and a new move
     /// time goes to Hyprland.
     pub fn refresh_local(&mut self) {
         if !self.local.refresh() {
             return;
         }
+        let prev_speed = self.live.speed;
         self.live = Live::new(&self.cfg, &self.local);
         let before = (self.windows.set.move_ms, self.windows.set.open_frames);
         self.windows.set = self.cfg.windows.with_local(&self.local);
-        if (self.windows.set.move_ms, self.windows.set.open_frames) != before {
+        if (self.windows.set.move_ms, self.windows.set.open_frames) != before
+            || (self.live.speed - prev_speed).abs() > f32::EPSILON
+        {
             self.windows_animation();
         }
     }
@@ -609,15 +626,17 @@ impl App {
             return;
         }
         let burst_ticks = self.cfg.frames as u32 * self.cfg.hold_ticks;
-        o.tick = o.tick.max(burst_ticks + o.show_ticks);
+        let fade_ticks = effective_fade_ticks(o.fade_ticks, burst_ticks, self.cfg.glitch_out);
+        o.tick = leave_start_tick(o.tick, burst_ticks, o.show_ticks, fade_ticks);
         self.leaving.push(o);
         if self.leaving_timer.is_none() {
             self.leaving_timer = self
                 .handle
                 .insert_source(Timer::immediate(), |_, _, app| {
+                    let tms = app.tick_ms();
                     let App { leaving, cfg, pool, .. } = app;
                     leaving.retain_mut(|o| {
-                        let more = paint(o, cfg, pool);
+                        let more = paint(o, cfg, tms, pool);
                         if !more {
                             o.viewport.destroy();
                         }
@@ -627,7 +646,7 @@ impl App {
                         app.leaving_timer = None;
                         TimeoutAction::Drop
                     } else {
-                        TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                        TimeoutAction::ToDuration(Duration::from_millis(tms))
                     }
                 })
                 .ok();
@@ -637,9 +656,11 @@ impl App {
     fn show(&mut self, slot: Slot, item: Item, monitor: Option<&str>) {
         self.refresh_local();
         let live = self.live;
+        let tms = self.tick_ms();
         let (size, show_ms) = if item.notification { (live.notify_scale, live.notify_show_ms) } else { (1.0, live.show_ms) };
-        let show_ticks = (show_ms / TICK_MS) as u32;
-        let fade_ticks = ((live.fade_ms / TICK_MS) as u32).max(1);
+        let show_ticks = (show_ms / tms) as u32;
+        let fade_ms = (live.fade_ms as f32 / live.speed.clamp(0.25, 4.0)).round() as u64;
+        let fade_ticks = ((fade_ms / tms) as u32).max(1);
         let text = item.text.trim().to_uppercase();
         let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor) else {
             self.hide(slot);
@@ -723,6 +744,7 @@ impl App {
             show_ticks,
             fade_ticks,
             configured: false,
+            is_console: false,
             timer: watchdog,
             source,
         });
@@ -851,9 +873,10 @@ impl App {
     }
 
     fn step(&mut self, slot: Slot) -> Option<Duration> {
+        let tms = self.tick_ms();
         let App { overlays, cfg, pool, .. } = self;
         let o = overlays[slot as usize].as_mut()?;
-        paint_step(o, cfg, pool)
+        paint_step(o, cfg, tms, pool)
     }
 
     fn start_animation(&mut self, slot: Slot) {
@@ -913,7 +936,7 @@ fn commit_frame(o: &Overlay, pool: &mut SlotPool, src: &[u8], alpha: f32) {
 /// Returns the delay until the next step, or None once its sequence is over.
 /// With --glitch-out the fade plays the burst backwards (faintest frame first,
 /// the strongest as it vanishes), lasting at least the burst.
-fn paint_step(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> Option<Duration> {
+fn paint_step(o: &mut Overlay, cfg: &Config, tick_ms: u64, pool: &mut SlotPool) -> Option<Duration> {
     let burst_ticks = cfg.frames as u32 * cfg.hold_ticks;
     let mut fade_ticks = o.fade_ticks;
     if cfg.glitch_out {
@@ -948,11 +971,11 @@ fn paint_step(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> Option<Dura
     };
 
     commit_frame(o, pool, src, alpha);
-    Some(Duration::from_millis(TICK_MS * delay_ticks as u64))
+    Some(Duration::from_millis(tick_ms * delay_ticks as u64))
 }
 
-fn paint(o: &mut Overlay, cfg: &Config, pool: &mut SlotPool) -> bool {
-    paint_step(o, cfg, pool).is_some()
+fn paint(o: &mut Overlay, cfg: &Config, tick_ms: u64, pool: &mut SlotPool) -> bool {
+    paint_step(o, cfg, tick_ms, pool).is_some()
 }
 
 /// `say`: hands the text to the running service, every line for `slot`
@@ -1049,7 +1072,9 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         right_ratio: 0.03,
         kerning_em: 0.035,
         frames: 6,
+        frame_ms: 30,
         hold_ticks: 2,
+        speed: 1.0,
         show_ms: 1000,
         fade_ms: 400,
         glitch_out: false,
@@ -1061,7 +1086,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         notifications: false,
         notify_scale: 1.0,
         notify_show_ms: 2000,
-        console: console::Settings { enable: false, lines: 6, scale: 0.3, chars: 72, below: false, max_height: 0.0, max_width: 0.0 },
+        console: console::Settings { enable: false, lines: 0, scale: 0.3, chars: 72, below: false, max_height: 0.0, max_width: 0.0 },
         windows: window::Settings {
             open: false,
             open_panel: true,
@@ -1090,7 +1115,13 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--right-ratio" => cfg.right_ratio = num(val()?)?,
             "--kerning-em" => cfg.kerning_em = num(val()?)?,
             "--frames" => cfg.frames = num(val()?)?.max(1.0) as usize,
-            "--frame-ticks" => cfg.hold_ticks = num(val()?)?.max(1.0) as u32,
+            "--frame-ms" => cfg.frame_ms = num(val()?)?.clamp(10.0, 1000.0) as u64,
+            "--speed" => cfg.speed = num(val()?)?.clamp(0.25, 4.0),
+            "--frame-ticks" => {
+                let h = num(val()?)?.max(1.0) as u32;
+                cfg.hold_ticks = h;
+                cfg.frame_ms = h as u64 * TICK_MS;
+            }
             "--show-ms" => cfg.show_ms = num(val()?)? as u64,
             "--fade-ms" => cfg.fade_ms = num(val()?)? as u64,
             "--debounce-ms" => cfg.debounce_ms = num(val()?)? as u64,
@@ -1099,7 +1130,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--border-cmd" => cfg.border_cmd = Some(PathBuf::from(val()?)),
             "--notifications" => cfg.notifications = true,
             "--console" => cfg.console.enable = true,
-            "--console-lines" => cfg.console.lines = num(val()?)?.clamp(1.0, 20.0) as usize,
+            "--console-lines" => cfg.console.lines = num(val()?)?.clamp(0.0, 100.0) as usize,
             "--console-scale" => cfg.console.scale = num(val()?)?.clamp(0.1, 1.0),
             "--console-chars" => cfg.console.chars = num(val()?)?.clamp(8.0, 200.0) as usize,
             "--console-below" => cfg.console.below = true,
@@ -1225,3 +1256,44 @@ delegate_layer!(App);
 delegate_registry!(App);
 delegate_noop!(App: WpViewporter);
 delegate_noop!(App: WpViewport);
+
+fn effective_fade_ticks(fade_ticks: u32, burst_ticks: u32, glitch_out: bool) -> u32 {
+    if glitch_out {
+        fade_ticks.max(burst_ticks)
+    } else {
+        fade_ticks
+    }
+}
+
+/// Tick at which a retiring overlay enters its fade / glitch-out sequence.
+/// Preserves mid-fade progress, but snaps both mid-burst ticks and ticks that
+/// were parked past a shortened `show_ticks` (like the boot console's `HOLD`)
+/// back to the start of the fade so the glitch-out always plays.
+fn leave_start_tick(tick: u32, burst_ticks: u32, show_ticks: u32, fade_ticks: u32) -> u32 {
+    let fade_start = burst_ticks + show_ticks;
+    if tick < fade_start || tick >= fade_start + fade_ticks {
+        fade_start
+    } else {
+        tick
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{effective_fade_ticks, leave_start_tick};
+
+    #[test]
+    fn leave_after_hold_replays_full_glitch_out() {
+        let burst_ticks = 12;
+        let fade_ticks = effective_fade_ticks(10, burst_ticks, true);
+        assert_eq!(fade_ticks, 12);
+        // Console sat in static hold (o.tick == burst_ticks + HOLD), then console_close
+        // cleared show_ticks to 0: leave_start_tick must snap back to burst_ticks.
+        let parked = burst_ticks + (u32::MAX / 4);
+        assert_eq!(leave_start_tick(parked, burst_ticks, 0, fade_ticks), burst_ticks);
+        // Mid-burst retirement jumps straight to fade_start.
+        assert_eq!(leave_start_tick(4, burst_ticks, 0, fade_ticks), burst_ticks);
+        // Already mid-fade continues smoothly.
+        assert_eq!(leave_start_tick(burst_ticks + 5, burst_ticks, 0, fade_ticks), burst_ticks + 5);
+    }
+}

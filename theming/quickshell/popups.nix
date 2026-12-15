@@ -54,7 +54,8 @@
       enable = cfg.glitch.enable;
       bursts = cfg.glitch.bursts;
       frames = gl.frames or 6;
-      frameMs = gl.frameMs or 40;
+      frameMs = gl.frameMs or 30;
+      speed = gl.speed or 1.0;
       strength = gl.launcher.strength or 0.5;
     };
   });

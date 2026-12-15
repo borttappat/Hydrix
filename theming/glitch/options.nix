@@ -66,15 +66,26 @@ in {
     };
 
     # One burst, shared by every surface.
+    speed = lib.mkOption {
+      type = lib.types.numbers.between 0.25 4.0;
+      default = 1.0;
+      description = ''
+        Global glitch animation speed multiplier across every glitch surface
+        (windows, QuickShell popups/launcher/notifications/bar/dashboard,
+        workspace indicator, boot console, splash, login and lock). Higher is
+        faster (e.g. 1.25 is 25% faster, 0.5 is half speed). Also tunable live
+        via `hydrix-glitch set speed <N>` in glitch.conf.
+      '';
+    };
     frames = lib.mkOption {
       type = lib.types.ints.between 1 30;
       default = 6;
       description = "Frames in one glitch burst.";
     };
     frameMs = lib.mkOption {
-      type = lib.types.ints.between 20 1000;
-      default = 40;
-      description = "How long each burst frame shows (the splash rounds to its 20 ms ticks).";
+      type = lib.types.ints.between 10 1000;
+      default = 30;
+      description = "How long each burst frame shows at speed = 1.0 (scaled by 1 / speed; the splash rounds to its 20 ms ticks).";
     };
     gap = {
       minMs = ms 500 "Shortest pause between the repeating bursts of a title (splash, login, lock).";
@@ -161,9 +172,14 @@ in {
         '';
       };
       lines = lib.mkOption {
-        type = lib.types.ints.between 1 20;
-        default = 6;
-        description = "Lines the block shows (`console.lines` in glitch.conf changes it at runtime).";
+        type = lib.types.nullOr (lib.types.ints.between 1 100);
+        default = null;
+        example = 16;
+        description = ''
+          Lines the block shows (`console.lines` in glitch.conf changes it at runtime; 0: auto).
+          null: fill the vertical area between the top notification and bottom title on the
+          active monitor. An explicit count is still capped so it never overlaps the top slot.
+        '';
       };
       scale = lib.mkOption {
         type = lib.types.numbers.between 0.1 1.0;

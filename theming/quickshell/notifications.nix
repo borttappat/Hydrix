@@ -78,6 +78,7 @@
       bursts = cfg.glitch.bursts;
       frames = cfg.glitch.frames;
       frameMs = cfg.glitch.frameMs;
+      speed = gl.speed or 1.0;
       strength = cfg.glitch.strength;
     };
   });

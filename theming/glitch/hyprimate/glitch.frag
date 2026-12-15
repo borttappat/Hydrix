@@ -10,7 +10,6 @@ layout(location = 0) out vec4 color;
 const float SLICE_PX = 16.0;   // stylized horizontal slice offset on outer edge/outlines
 const float CHROMA_PX = 4.5;   // subtle old-school RGB channel split at strength=1.0
 const float SCANLINES = 0.28;  // classic 2-of-4 CRT scanline darkening at full strength
-const float TICK_HZ = 20.0;    // deliberate 50 ms old-school glitch pulse cadence
 
 uint mixu(uint x) {
     x ^= x >> 16u;
@@ -71,17 +70,20 @@ void main() {
     vec2 q = hypr_window_uv() * size;
 
     float k_base = clamp(strength, 0.0, 1.0);
-    float k = (opening ? pulse_env(t) : pulse_env(1.0 - t)) * k_base;
-    float win_alpha = opening ? 1.0 : (1.0 - smoothstep(0.25, 1.0, t));
+    // Engage the full double-pulse glitch immediately on both open and close.
+    float k = pulse_env(t) * k_base;
+    // Close: dissolve the window body first while keeping glitch echoes crisp until t=1.
+    float body_alpha = opening ? 1.0 : (1.0 - smoothstep(0.25, 0.80, t));
+    float effect_alpha = opening ? 1.0 : (1.0 - smoothstep(0.55, 1.0, t));
 
     if (k < 0.005) {
-        color = sample_px(q) * win_alpha;
+        color = sample_px(q) * body_alpha;
         return;
     }
 
     float u = clamp(size.y * 0.06, 10.0, unit);
     float sp = spread * 2.0; // 1.0 at default spread=0.5
-    int tick = int(floor(hypr_elapsed * TICK_HZ));
+    int tick = int(floor(hypr_elapsed * tick_hz));
     uint utick = uint(tick);
 
     // Distance from any edge and specifically from left/right borders.
@@ -122,17 +124,19 @@ void main() {
         body.b = min(mix(body.b, sb_c.b, 0.55), body.a);
     }
 
-    // Muted translucent outlined echo layers around the outer edges: finish quicker than
-    // the rest of the burst so the outline locks straight into the border by t ~ 0.55.
-    float out_t = opening ? (1.0 - smoothstep(0.0, 0.55, t)) : smoothstep(0.40, 1.0, t);
-    float out_k = out_t * k_base;
-    float ox = min((10.0 * sp + 4.0) * out_k, size.x * 0.026);
-    float oy = min((5.0 * sp + 2.0) * out_k, size.y * 0.013);
-    float ghost = clamp(out_k * 1.5, 0.0, 1.0);
+    // Muted translucent outlined echo layers around the outer edges: on open they
+    // lock straight into the border by t ~ 0.55; on close they burst outward immediately
+    // and linger briefly as the window body dissolves underneath.
+    float out_t = opening ? (1.0 - smoothstep(0.0, 0.55, t)) : (1.0 - smoothstep(0.15, 0.95, t));
+    float spread_t = opening ? out_t : mix(0.35, 1.0, smoothstep(0.0, 0.45, t));
+    float ox = min((10.0 * sp + 4.0) * spread_t * k_base, size.x * 0.026);
+    float oy = min((5.0 * sp + 2.0) * spread_t * k_base, size.y * 0.013);
+    float ghost = clamp(out_t * k_base * 1.5, 0.0, 1.0) * effect_alpha;
     float line_w = max(border_px, 1.5);
     float edge_only = 1.0 - smoothstep(0.05, 0.2, body.a);
 
-    vec4 out_c = body;
+    vec4 body_draw = body * body_alpha;
+    vec4 out_c = body_draw;
     if (ghost > 0.005) {
         float da = rect_sdf(p_frame, size, vec2(-ox * 0.85, oy * 0.75), vec2(ox * 0.55, oy * 0.55));
         float db = rect_sdf(p_frame, size, vec2(ox * 0.85, -oy * 0.75), vec2(ox * 0.35, oy * 0.35));
@@ -144,7 +148,7 @@ void main() {
         vec4 halo = vec4(0.0);
         halo = over(halo, vec4(ca, 1.0) * clamp(stroke_a * 0.38 + fill_a, 0.0, 0.44) * ghost);
         halo = over(halo, vec4(cb, 1.0) * clamp(stroke_b * 0.32 + fill_b, 0.0, 0.38) * ghost);
-        out_c = over(halo, body);
+        out_c = over(halo, body_draw);
 
         // Matching muted inset translucent outline echo for edge-flush tiled windows.
         if (rim > 0.02) {
@@ -173,7 +177,7 @@ void main() {
             float by = rnd(bid, 12u) * (1.0 - bh);
             if (local.x >= bx && local.x <= bx + bw && local.y >= by && local.y <= by + bh) {
                 vec3 bc = rnd(bid, 13u) < 0.5 ? ca : cb;
-                out_c = over(out_c, vec4(bc, 1.0) * clamp(k * 0.90, 0.0, 0.45));
+                out_c = over(out_c, vec4(bc, 1.0) * clamp(k * 0.90, 0.0, 0.45) * effect_alpha);
             }
         }
     }
@@ -181,5 +185,5 @@ void main() {
     // Subtle 2-of-4 CRT scanlines near the edges, fading cleanly with k.
     if (mod(floor(q.y), 4.0) < 2.0) out_c *= 1.0 - SCANLINES * clamp(k * 1.3, 0.0, 1.0) * mix(rim, 1.0, 0.25);
 
-    color = out_c * win_alpha;
+    color = out_c;
 }

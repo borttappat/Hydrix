@@ -116,7 +116,10 @@ struct Config {
     terminal: String,
     frames: usize,       // opening glitch frames
     close_frames: usize, // closing glitch frames, 0: close at once
-    hold_ticks: u32,     // ticks (20 ms) each glitch frame shows
+    frame_ms: u64,       // declared ms per glitch frame at speed = 1.0
+    hold_ticks: u32,     // ticks each glitch frame shows
+    speed: f32,          // global glitch speed multiplier
+    tick_ms: u64,        // effective tick interval in ms
     strength: f32,       // glitch strength, times the splash's curve
     bursts: bool,        // off: frames are the clean panel
     defaults: [Rgb; 3],  // background, foreground, accent without wal
@@ -338,7 +341,7 @@ impl App {
         self.animating = true;
         let _ = self.handle.insert_source(Timer::immediate(), |_, _, app| {
             if app.step() {
-                TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))
+                TimeoutAction::ToDuration(Duration::from_millis(app.cfg.tick_ms))
             } else {
                 app.animating = false;
                 TimeoutAction::Drop
@@ -634,7 +637,10 @@ fn parse_args() -> Result<Config, String> {
         terminal: "alacritty".into(),
         frames: 6,
         close_frames: 5,
+        frame_ms: 30,
         hold_ticks: 2,
+        speed: 1.0,
+        tick_ms: 15,
         strength: 0.75,
         bursts: true,
         defaults: [[0.05, 0.05, 0.05], [0.85, 0.87, 0.91], [0.48, 0.64, 0.97]],
@@ -661,7 +667,13 @@ fn parse_args() -> Result<Config, String> {
             "--password" => cfg.password = true,
             "--terminal" => cfg.terminal = val()?,
             "--frames" => cfg.frames = num(val()?)?.max(1.0) as usize,
-            "--frame-ticks" => cfg.hold_ticks = num(val()?)?.max(1.0) as u32,
+            "--frame-ms" => cfg.frame_ms = num(val()?)?.clamp(10.0, 1000.0) as u64,
+            "--speed" => cfg.speed = num(val()?)?.clamp(0.25, 4.0),
+            "--frame-ticks" => {
+                let h = num(val()?)?.max(1.0) as u32;
+                cfg.hold_ticks = h;
+                cfg.frame_ms = h as u64 * TICK_MS;
+            }
             "--close-frames" => cfg.close_frames = num(val()?)?.max(0.0) as usize,
             "--strength" => cfg.strength = num(val()?)?.clamp(0.0, 2.0),
             "--bursts" => {
@@ -684,6 +696,9 @@ fn parse_args() -> Result<Config, String> {
     cfg.mode = mode.ok_or("no mode: dmenu, drun or run")?;
     let local = Local::load();
     cfg.bursts = local.flag_or("bursts", cfg.bursts);
+    cfg.speed = local.num_or("speed", cfg.speed, 0.25, 4.0);
+    let eff_frame = (cfg.frame_ms as f32 / cfg.speed).round().max(10.0);
+    cfg.tick_ms = (eff_frame / cfg.hold_ticks.max(1) as f32).round().max(5.0) as u64;
     cfg.strength = local.num_or("launcher.strength", cfg.strength, 0.0, 2.0);
     cfg.frames = local.num_or("launcher.open_frames", cfg.frames as f32, 1.0, 30.0) as usize;
     cfg.close_frames = local.num_or("launcher.close_frames", cfg.close_frames as f32, 0.0, 30.0) as usize;

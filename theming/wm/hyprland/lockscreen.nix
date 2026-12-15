@@ -88,7 +88,7 @@
   # Each widget draws its next gap itself, uniformly from interval +- jitter,
   # after a first burst at its phase.
   glitchKeysEvery = intervalMs: jitterMs: phaseMs: ''
-    glitch_frame_ms = ${toString glitch.frameMs}
+    glitch_frame_ms = ${toString (lib.max 10 (builtins.floor (glitch.frameMs / glitch.speed + 0.5)))}
     glitch_gap_min_ms = ${toString (lib.max 0 (intervalMs - jitterMs))}
     glitch_gap_max_ms = ${toString (intervalMs + jitterMs)}
     glitch_phase_ms = ${toString phaseMs}

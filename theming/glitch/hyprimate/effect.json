@@ -11,7 +11,8 @@
     "color_a": {"type": "vec3", "default": [0.0, 1.0, 1.0], "min": 0.0, "max": 1.0},
     "color_b": {"type": "vec3", "default": [1.0, 0.0, 1.0], "min": 0.0, "max": 1.0},
     "sample_border": {"type": "bool", "default": false},
-    "border_px": {"type": "float", "default": 2.0, "min": 0.0, "max": 20.0}
+    "border_px": {"type": "float", "default": 2.0, "min": 0.0, "max": 20.0},
+    "tick_hz": {"type": "float", "default": 25.0, "min": 4.0, "max": 120.0}
   },
   "fragment": "glitch.frag"
 }
