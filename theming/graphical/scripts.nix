@@ -575,9 +575,9 @@
         fi
     fi
 
-    # Note: wal-sync removed from init-wal-cache — the push model (vsock port 14503)
-    # handles live color updates. wal-sync would overwrite pushed colors with stale
-    # 9p data. init-wal-cache just generates initial wal cache from VM's colorscheme.
+    # init-wal-cache only generates the initial wal cache from the VM's own
+    # colorscheme. Live host colors come from host/vm-theme-sync.nix (microVMs,
+    # which disables this service) or wal-sync (libvirt VMs).
 
     # Skip wal cache regeneration if it's recent or a runtime scheme is active
     # (walrgb/apply-colorscheme, kept until restore-colorscheme), and the
@@ -960,8 +960,8 @@ in {
 
       # VM color inheritance is handled entirely by:
       # 1. Build-time: /etc/hydrix-alacritty-colors.toml (full VM colorscheme)
-      # 2. Runtime: vm-colorscheme vsock service writes colors-runtime.toml (bg override)
-      # No user-side services needed — the system service writes the TOML directly.
+      # 2. Runtime: host/vm-theme-sync.nix's vm-colorscheme-refresh service
+      #    writes colors-runtime.toml from the host's wal cache (microVMs).
 
       # VM: watch wal colors and update Firefox via pywalfox in the user session.
       # Runs in proper user context (full env) — the sudo'd vsock handler lacks it.

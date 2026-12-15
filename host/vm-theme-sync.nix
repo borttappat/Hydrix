@@ -50,9 +50,7 @@
 # WHAT THIS MODULE DISABLES (and why)
 # ═══════════════════════════════════════════════════════════════════════
 #
-# Old pipeline (replaced):
-#   vm-colorscheme (vsock:14503)  — received BG hex, ran pywal to regen
-#   wal-sync timer                — polled host colors every 10s
+# VM user service (disabled):
 #   init-wal-cache                — ran wal -q --theme on login, destroyed
 #                                   our symlink and regenerated with nord
 #
@@ -651,11 +649,7 @@ in {
         ''))
       ];
 
-      # 10. Disable conflicting services
-      systemd.services.vm-colorscheme.enable = lib.mkForce false;
-      systemd.user.timers.wal-sync.enable = lib.mkForce false;
-
-      # Disable init-wal-cache — it rm -rf's ~/.cache/wal and regenerates
+      # 10. Disable init-wal-cache — it rm -rf's ~/.cache/wal and regenerates
       # from the VM's own colorscheme, overwriting the host colors we copied in
       home-manager.users.${username} = {...}: {
         systemd.user.services.init-wal-cache = lib.mkForce {
@@ -680,15 +674,7 @@ in {
       else {}
     )
 
-    # =========================================================================
-    # VM-SIDE: useHostWal = false (keep existing behavior)
-    # =========================================================================
-    (lib.mkIf (!isHost && !cfg.useHostWal) {
-      # No virtiofs share, no symlink
-      # Existing init-wal-cache handles wal generation from /etc/hydrix-colorscheme.json
-      # Disable the old vsock BG-hex handler too (module handles its own colors)
-      systemd.services.vm-colorscheme.enable = lib.mkForce false;
-      systemd.user.timers.wal-sync.enable = lib.mkForce false;
-    })
+    # VM-SIDE with useHostWal = false adds nothing: no share, no refresh
+    # server, and init-wal-cache builds the cache from the VM's own colorscheme.
   ]);
 }

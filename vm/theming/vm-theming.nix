@@ -1,16 +1,13 @@
-# VM Theming Module - Colorscheme integration for microVMs
+# VM Theming Module - Colorscheme integration for libvirt VMs
 #
-# This module provides colorscheme sync scripts for VMs that use waypipe forwarding.
-# It's separate from the full graphical module since microVMs don't need a WM.
+# Imported by vm/libvirt/vm-base.nix only. MicroVMs get host colors from
+# host/vm-theme-sync.nix (virtiofs share + vsock REFRESH) instead.
 #
 # Provides:
-# - wal-sync: Sync colors from host (via 9p mount)
+# - wal-sync: Sync colors from host (9p mount of ~/.config/hydrix, polled every 10s)
 # - set-colorscheme-mode: Set inheritance mode (full/dynamic/none)
 # - get-colorscheme-mode: Show current mode
 # - refresh-colors: Apply current colors to running apps
-#
-# The host pushes colors via vsock (vm-colorscheme service in microvm-profile-base.nix),
-# but these scripts provide manual control and fallback mechanisms.
 #
 {
   config,
@@ -198,7 +195,7 @@ in {
       pkgs.xsetroot
     ];
 
-    # Poll for host color changes (fallback if vsock push doesn't work)
+    # Poll for host color changes (libvirt VMs have no push channel)
     systemd.user.services.wal-sync = {
       description = "Sync colors from host";
       wantedBy = ["default.target"];
@@ -213,7 +210,7 @@ in {
       wantedBy = ["timers.target"];
       timerConfig = {
         OnBootSec = "5s";
-        OnUnitActiveSec = "10s"; # Poll every 10s as fallback
+        OnUnitActiveSec = "10s";
         Unit = "wal-sync.service";
       };
     };
