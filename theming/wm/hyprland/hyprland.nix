@@ -740,8 +740,10 @@ in
             | while read -r _sig _pid; do
             # A running Hyprland of another version (the rebuild that moves to Lua and 0.57,
             # or back) would load a config in a language it does not read: it keeps its
-            # config until the next login. The version is in its binary's store path.
-            _ver=$(readlink "/proc/$_pid/exe" 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
+            # config until the next login. The version is in its binary's store path; a
+            # Hyprland with file capabilities is not dumpable, so /proc/<pid>/exe is unreadable
+            # and argv[0] (the store path it was started from) is read instead.
+            _ver=$({ readlink "/proc/$_pid/exe" || head -zn1 "/proc/$_pid/cmdline"; } 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
             if [ "$_ver" != "${lib.versions.majorMinor hyprlandPkg.version}" ]; then
               echo "Hyprland ''${_ver:-?} is running, ${hyprlandPkg.version} was built: log in again for the new config"
               continue

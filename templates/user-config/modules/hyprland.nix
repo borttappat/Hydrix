@@ -731,7 +731,7 @@ in {
           ${hyprlandPkg}/bin/hyprctl instances -j 2>/dev/null \
             | ${pkgs.jq}/bin/jq -r '.[] | "\(.instance) \(.pid)"' 2>/dev/null \
             | while read -r _sig _pid; do
-            _ver=$(readlink "/proc/$_pid/exe" 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
+            _ver=$({ readlink "/proc/$_pid/exe" || head -zn1 "/proc/$_pid/cmdline"; } 2>/dev/null | ${pkgs.gnused}/bin/sed -nE 's#^/nix/store/[^-]+-hyprland-([0-9]+\.[0-9]+).*#\1#p')
             [ "$_ver" = "${lib.versions.majorMinor hyprlandPkg.version}" ] || continue
             ${pkgs.procps}/bin/pkill -x hypridle 2>/dev/null || true
             for _ in 1 2 3 4 5; do
