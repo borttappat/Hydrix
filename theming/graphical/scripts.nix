@@ -74,6 +74,152 @@
       '';
   };
 
+  # Resolve the declared colorscheme's colocated wallpaper image (if any).
+  # Shared by hydrix-wallpaper-daemon and hydrix-wallpaper-set's non-systemd fallback.
+  resolveDefaultWallpaper = ''
+    resolve_default_wallpaper() {
+      local scheme_name scheme_json wp_field wp_path
+      [ -f /etc/hydrix-colorscheme ] || return 1
+      scheme_name=$(${pkgs.coreutils}/bin/cat /etc/hydrix-colorscheme)
+      scheme_json="${colorschemesPackage}/colorschemes/$scheme_name.json"
+      [ -f "$scheme_json" ] || return 1
+      wp_field=$(${jq} -r '.wallpaper // empty' "$scheme_json" 2>/dev/null || true)
+      [ -n "$wp_field" ] || return 1
+      wp_path="''${scheme_json%/*}/$wp_field"
+      [ -f "$wp_path" ] || return 1
+      printf '%s\n' "$wp_path"
+    }
+  '';
+
+  # Long-running swaybg launcher managed by systemd (hydrix-wallpaper.service).
+  # Reads persistent state from ~/.local/state/hydrix/wallpaper:
+  #   - "black"           -> solid black (#000000)
+  #   - "default"         -> declared colorscheme's colocated wallpaper
+  #   - "/abs/path/img"   -> that image (falls back if deleted/missing)
+  # When no state file exists yet, migrates from ~/.cache/wal/wal if it points
+  # to an existing file, otherwise falls back to the declared colorscheme image.
+  wallpaperDaemon = pkgs.writeShellScript "hydrix-wallpaper-daemon" ''
+    set -eu
+
+    STATE_FILE="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/wallpaper"
+
+    # Wait briefly for WAYLAND_DISPLAY if hyprland-session.target raced set-environment.
+    if [ -z "''${WAYLAND_DISPLAY:-}" ]; then
+      _i=0
+      while [ "$_i" -lt 20 ]; do
+        _line=$(${pkgs.systemd}/bin/systemctl --user show-environment 2>/dev/null \
+          | ${pkgs.gnugrep}/bin/grep -m1 '^WAYLAND_DISPLAY=' || true)
+        if [ -n "$_line" ]; then
+          export WAYLAND_DISPLAY="''${_line#WAYLAND_DISPLAY=}"
+          break
+        fi
+        ${pkgs.coreutils}/bin/sleep 0.1
+        _i=$((_i + 1))
+      done
+    fi
+    if [ -z "''${WAYLAND_DISPLAY:-}" ]; then
+      echo "hydrix-wallpaper: WAYLAND_DISPLAY is not set" >&2
+      exit 1
+    fi
+
+    ${resolveDefaultWallpaper}
+
+    MODE=""
+    TARGET=""
+
+    if [ -f "$STATE_FILE" ]; then
+      SAVED=$(${pkgs.coreutils}/bin/head -n 1 "$STATE_FILE" 2>/dev/null || true)
+      case "$SAVED" in
+        black)
+          MODE="black"
+          ;;
+        default)
+          if TARGET=$(resolve_default_wallpaper); then
+            MODE="image"
+          else
+            MODE="black"
+          fi
+          ;;
+        *)
+          if [ -n "$SAVED" ] && [ -f "$SAVED" ]; then
+            MODE="image"
+            TARGET="$SAVED"
+          fi
+          ;;
+      esac
+    fi
+
+    if [ -z "$MODE" ]; then
+      WAL_IMG=$(${pkgs.coreutils}/bin/cat "$HOME/.cache/wal/wal" 2>/dev/null || true)
+      if [ -n "$WAL_IMG" ] && [ -f "$WAL_IMG" ]; then
+        MODE="image"
+        TARGET="$WAL_IMG"
+      elif TARGET=$(resolve_default_wallpaper); then
+        MODE="image"
+      else
+        MODE="black"
+      fi
+    fi
+
+    # Clean up any legacy swaybg spawned outside this systemd service.
+    ${pkgs.procps}/bin/pkill -x swaybg 2>/dev/null || true
+
+    if [ "$MODE" = "black" ]; then
+      exec ${pkgs.swaybg}/bin/swaybg -c 000000 -m solid_color
+    else
+      exec ${pkgs.swaybg}/bin/swaybg -i "$TARGET" -m fill
+    fi
+  '';
+
+  # Persist the requested wallpaper choice ("black", "default", or an image path)
+  # and apply it by restarting hydrix-wallpaper.service when in a Hyprland session.
+  setWallpaperScript = pkgs.writeShellScript "hydrix-wallpaper-set" ''
+    set -eu
+
+    TARGET="''${1:?usage: hydrix-wallpaper-set <path|black|default>}"
+    STATE_DIR="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix"
+    STATE_FILE="$STATE_DIR/wallpaper"
+
+    ${resolveDefaultWallpaper}
+
+    case "$TARGET" in
+      black|default)
+        VALUE="$TARGET"
+        ;;
+      *)
+        if [ ! -f "$TARGET" ]; then
+          echo "File not found: $TARGET" >&2
+          exit 1
+        fi
+        VALUE=$(${pkgs.coreutils}/bin/realpath -- "$TARGET")
+        ;;
+    esac
+
+    ${pkgs.coreutils}/bin/mkdir -p "$STATE_DIR"
+    printf '%s\n' "$VALUE" > "$STATE_FILE.tmp"
+    ${pkgs.coreutils}/bin/mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+
+    if ${pkgs.systemd}/bin/systemctl --user is-active --quiet hyprland-session.target 2>/dev/null; then
+      ${pkgs.systemd}/bin/systemctl --user restart hydrix-wallpaper.service && exit 0
+    fi
+
+    # Fallback when running in a Wayland session outside hyprland-session.target.
+    if [ -n "''${WAYLAND_DISPLAY:-}" ]; then
+      ${pkgs.procps}/bin/pkill -x swaybg 2>/dev/null || true
+      if [ "$VALUE" = "black" ]; then
+        ${pkgs.swaybg}/bin/swaybg -c 000000 -m solid_color >/dev/null 2>&1 &
+      elif [ "$VALUE" = "default" ]; then
+        if _img=$(resolve_default_wallpaper); then
+          ${pkgs.swaybg}/bin/swaybg -i "$_img" -m fill >/dev/null 2>&1 &
+        else
+          ${pkgs.swaybg}/bin/swaybg -c 000000 -m solid_color >/dev/null 2>&1 &
+        fi
+      else
+        ${pkgs.swaybg}/bin/swaybg -i "$VALUE" -m fill >/dev/null 2>&1 &
+      fi
+    fi
+  '';
+
   # Shared script to refresh all color-aware applications
   # Called by walrgb, randomwalrgb, apply-colorscheme, restore-colorscheme
   refreshColorsScript = pkgs.writeShellScriptBin "refresh-colors" ''
@@ -149,6 +295,9 @@
     fi
     if command -v hydrix-glitch >/dev/null 2>&1; then
         hydrix-glitch reload-colors 2>/dev/null || true
+    fi
+    if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then
+        hydrix-hyprimate-sync 2>/dev/null || true
     fi
 
     # === GTK (for virt-manager, nautilus, etc) ===
@@ -334,25 +483,22 @@
     ${refreshColorsScript}/bin/refresh-colors
 
     ${lib.optionalString isHost ''
-      # Restore the wallpaper declared by the colorscheme itself (colocated
-      # image, "wallpaper" field resolved relative to the JSON's own directory)
+      # Restore and persist the wallpaper declared by the colorscheme itself
+      # (colocated image, "wallpaper" field resolved relative to the JSON's own directory)
       WALLPAPER_FIELD=$(${jq} -r '.wallpaper // empty' "$SCHEME_JSON_USED" 2>/dev/null || true)
+      WALLPAPER_PATH=""
       if [ -n "$WALLPAPER_FIELD" ]; then
           WALLPAPER_PATH="$(dirname "$SCHEME_JSON_USED")/$WALLPAPER_FIELD"
-          if [ -f "$WALLPAPER_PATH" ]; then
-              echo "Restoring wallpaper: $WALLPAPER_PATH"
-              pkill swaybg 2>/dev/null || true
-              ${pkgs.swaybg}/bin/swaybg -i "$WALLPAPER_PATH" -m fill &
-              if command -v generate-lockscreen >/dev/null 2>&1; then
-                  generate-lockscreen "$WALLPAPER_PATH" &
-              fi
-          fi
       fi
-
-      # Wallpaper state is now deliberately settled; nothing should auto-set it again
-      WALLPAPER_INIT_MARKER="$HOME/.cache/hydrix/wallpaper-initialized"
-      mkdir -p "$(dirname "$WALLPAPER_INIT_MARKER")"
-      touch "$WALLPAPER_INIT_MARKER"
+      if [ -n "$WALLPAPER_PATH" ] && [ -f "$WALLPAPER_PATH" ]; then
+          echo "Restoring wallpaper: $WALLPAPER_PATH"
+          ${setWallpaperScript} default
+          if command -v generate-lockscreen >/dev/null 2>&1; then
+              generate-lockscreen "$WALLPAPER_PATH" &
+          fi
+      else
+          ${setWallpaperScript} default
+      fi
     ''}
 
     echo "Default colorscheme restored"
@@ -396,11 +542,6 @@
     mkdir -p "$(dirname "$WAL_ACTIVE")"
     touch "$WAL_ACTIVE"
 
-    # Mark wallpaper as user-set (prevents init-wal-cache from overwriting on rebuilds)
-    WALLPAPER_INIT_MARKER="$HOME/.cache/hydrix/wallpaper-initialized"
-    mkdir -p "$(dirname "$WALLPAPER_INIT_MARKER")"
-    touch "$WALLPAPER_INIT_MARKER"
-
     # RGB Control (ASUS / OpenRGB) - suppress verbose output
     HEX_CODE=$(sed -n '2p' ~/.cache/wal/colors | sed 's/#//')
 
@@ -422,9 +563,15 @@
       fi
     fi
 
-    # Set wallpaper
-    pkill swaybg 2>/dev/null || true
-    ${pkgs.swaybg}/bin/swaybg -i "$FILE_PATH" -m fill &
+    # Set and persist wallpaper
+    if [ -f "$FILE_PATH" ]; then
+      ${setWallpaperScript} "$FILE_PATH"
+    else
+      SELECTED_WALLPAPER=$(cat "$HOME/.cache/wal/wal" 2>/dev/null || true)
+      if [ -n "$SELECTED_WALLPAPER" ] && [ -f "$SELECTED_WALLPAPER" ]; then
+        ${setWallpaperScript} "$SELECTED_WALLPAPER"
+      fi
+    fi
 
     # Run nixwal to update nix-specific cache
     ${nixWalScript}/bin/nixwal
@@ -464,11 +611,6 @@
     mkdir -p "$(dirname "$WAL_ACTIVE")"
     touch "$WAL_ACTIVE"
 
-    # Mark wallpaper as user-set (prevents init-wal-cache from overwriting on rebuilds)
-    WALLPAPER_INIT_MARKER="$HOME/.cache/hydrix/wallpaper-initialized"
-    mkdir -p "$(dirname "$WALLPAPER_INIT_MARKER")"
-    touch "$WALLPAPER_INIT_MARKER"
-
     # RGB Control (ASUS / OpenRGB) - suppress verbose output
     HEX_CODE=$(sed -n '2p' ~/.cache/wal/colors | sed 's/#//')
 
@@ -490,11 +632,10 @@
       fi
     fi
 
-    # Set wallpaper (pywal saves the selected wallpaper path in ~/.cache/wal/wal)
+    # Set and persist wallpaper (pywal saves the selected wallpaper path in ~/.cache/wal/wal)
     SELECTED_WALLPAPER=$(cat "$HOME/.cache/wal/wal" 2>/dev/null)
     if [ -n "$SELECTED_WALLPAPER" ] && [ -f "$SELECTED_WALLPAPER" ]; then
-      pkill swaybg 2>/dev/null || true
-      ${pkgs.swaybg}/bin/swaybg -i "$SELECTED_WALLPAPER" -m fill &
+      ${setWallpaperScript} "$SELECTED_WALLPAPER"
     fi
 
     # Run nixwal to update nix-specific cache
@@ -516,9 +657,15 @@
   # Wallpaper-only scripts (no colorscheme regeneration)
   wallpaperScript = pkgs.writeShellScriptBin "wallpaper" ''
     #!/usr/bin/env bash
-    if [ -z "$1" ]; then
-      echo "Usage: wallpaper /path/to/image.jpg"
+    if [ -z "''${1:-}" ]; then
+      echo "Usage: wallpaper /path/to/image.jpg | --default"
       exit 1
+    fi
+
+    if [ "$1" = "--default" ]; then
+      ${setWallpaperScript} default
+      echo "Default wallpaper set"
+      exit 0
     fi
 
     if [ ! -f "$1" ]; then
@@ -526,24 +673,13 @@
       exit 1
     fi
 
-    # Mark wallpaper as user-set (prevents restore-wallpaper from overwriting)
-    WALLPAPER_INIT_MARKER="$HOME/.cache/hydrix/wallpaper-initialized"
-    mkdir -p "$(dirname "$WALLPAPER_INIT_MARKER")"
-    touch "$WALLPAPER_INIT_MARKER"
-
-    pkill swaybg 2>/dev/null || true
-    ${pkgs.swaybg}/bin/swaybg -i "$1" -m fill &
+    ${setWallpaperScript} "$1"
     echo "Wallpaper set"
   '';
 
   wallpaperBlackScript = pkgs.writeShellScriptBin "wallpaper-black" ''
     #!/usr/bin/env bash
-    BLACK="$HOME/hydrix-config/wallpapers/Black.jpg"
-    if [ ! -f "$BLACK" ]; then
-      BLACK="$HOME/wallpapers/Black.jpg"
-    fi
-    pkill swaybg 2>/dev/null || true
-    ${pkgs.swaybg}/bin/swaybg -i "$BLACK" -m fill &
+    ${setWallpaperScript} black
   '';
 
   # Initialize wal cache from configured colorscheme
@@ -610,8 +746,7 @@
 
         ${lib.optionalString isHost ''
       # Refresh all color-aware apps with the new wal cache
-      # (wallpaper itself is never touched here -- see restore-colorscheme
-      # and the restore-wallpaper systemd unit for the only places that do)
+      # (wallpaper itself is managed by hydrix-wallpaper.service)
       if command -v refresh-colors >/dev/null 2>&1; then
           echo "Refreshing app colors..."
           refresh-colors 2>/dev/null || true
@@ -936,26 +1071,28 @@ in {
         };
       };
 
-      # One-time wallpaper restore on first graphical login (host only). Reuses
-      # restore-colorscheme so there's a single implementation of "apply the
-      # declared colorscheme's wallpaper" — the ConditionPathExists guard makes
-      # this a permanent no-op after the first successful run, independent of
-      # how often the unit itself gets restarted by home-manager.
-      systemd.user.services.restore-wallpaper = lib.mkIf isHost {
+      # Persistent desktop wallpaper daemon (host Hyprland sessions).
+      # Starts swaybg on every Hyprland login/restart from ~/.local/state/hydrix/wallpaper
+      # (falling back to ~/.cache/wal/wal or the declared colorscheme's wallpaper) and is
+      # restarted by wallpaper/walrgb/wallpaper-black/restore-colorscheme on changes.
+      systemd.user.services.hydrix-wallpaper = lib.mkIf (isHost && config.hydrix.hyprland.enable) {
         Unit = {
-          Description = "One-time wallpaper restore on first login";
-          ConditionPathExists = "!%h/.cache/hydrix/wallpaper-initialized";
-          After = ["graphical-session-pre.target"];
-          PartOf = ["graphical-session.target"];
+          Description = "Hydrix desktop wallpaper (swaybg)";
+          After = ["hyprland-session.target"];
+          PartOf = ["hyprland-session.target"];
+          # Allow rapid wallpaper changes (picker try/random) and retries across restarts.
+          StartLimitIntervalSec = 0;
         };
         Service = {
-          Type = "oneshot";
-          ExecStart = "${restoreSchemeScript}/bin/restore-colorscheme";
+          Type = "simple";
+          ExecStart = "${wallpaperDaemon}";
+          Restart = "on-failure";
+          RestartSec = 2;
           Environment = [
             "HOME=/home/${username}"
           ];
         };
-        Install.WantedBy = ["graphical-session.target"];
+        Install.WantedBy = ["hyprland-session.target"];
       };
 
       # VM color inheritance is handled entirely by:

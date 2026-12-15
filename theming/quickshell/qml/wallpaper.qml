@@ -92,7 +92,9 @@ ShellRoot {
                 shellRoot.savedWalPath = (lines[1] || "").trim();
                 const runningWp = (lines[2] || "").trim();
                 shellRoot.savedWallpaper = runningWp !== "" ? runningWp : shellRoot.savedWalPath;
-                shellRoot.currentWallpaper = shellRoot.savedWallpaper;
+                shellRoot.currentWallpaper = (shellRoot.savedWallpaper === "__BLACK__" || shellRoot.savedWallpaper === "__DEFAULT__")
+                    ? ""
+                    : shellRoot.savedWallpaper;
                 shellRoot.scanWallpapers();
             }
         }
@@ -214,6 +216,8 @@ ShellRoot {
             let postCmd = '';
             if (savedWallpaper === "__BLACK__") {
                 postCmd = ' && wallpaper-black';
+            } else if (savedWallpaper === "__DEFAULT__") {
+                if (savedWalActive) postCmd = ' && wallpaper --default';
             } else if (savedWallpaper !== "" && (!savedWalActive || savedWallpaper !== savedWalPath)) {
                 postCmd = ' && wallpaper "$2"';
             }
@@ -225,6 +229,8 @@ ShellRoot {
         } else if (triedWallpaper) {
             if (savedWallpaper === "__BLACK__") {
                 Quickshell.execDetached(["sh", "-c", "setsid -f wallpaper-black >/dev/null 2>&1"]);
+            } else if (savedWallpaper === "__DEFAULT__") {
+                Quickshell.execDetached(["sh", "-c", "setsid -f wallpaper --default >/dev/null 2>&1"]);
             } else if (savedWallpaper !== "") {
                 Quickshell.execDetached(["sh", "-c", 'setsid -f wallpaper "$1" >/dev/null 2>&1', "--", savedWallpaper]);
             }
@@ -245,26 +251,40 @@ ShellRoot {
             '[ -e "$HOME/.cache/wal/.active" ] && echo 1 || echo 0',
             'cat "$HOME/.cache/wal/wal" 2>/dev/null || echo ""',
             'cur_wp=""',
-            'for p in /proc/[0-9]*/cmdline; do',
-            '  [ -r "$p" ] || continue',
-            '  idx=0; found=0; next=0; cand=""',
-            '  while IFS= read -r arg; do',
-            '    if [ "$idx" = 0 ]; then',
-            '      case "$arg" in',
-            '        swaybg|*/swaybg) found=1 ;;',
-            '        *) break ;;',
-            '      esac',
-            '    elif [ "$next" = 1 ]; then',
-            '      cand="$arg"; break',
-            '    elif [ "$arg" = "-i" ]; then',
-            '      next=1',
-            '    fi',
-            '    idx=$((idx + 1))',
-            '  done <<EOF',
+            'state_file="${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/wallpaper"',
+            'if [ -f "$state_file" ]; then',
+            '  s=$(head -n 1 "$state_file" 2>/dev/null || true)',
+            '  case "$s" in',
+            '    black) cur_wp="__BLACK__" ;;',
+            '    default) cur_wp="__DEFAULT__" ;;',
+            '    *) [ -n "$s" ] && [ -f "$s" ] && cur_wp="$s" ;;',
+            '  esac',
+            'fi',
+            'if [ -z "$cur_wp" ]; then',
+            '  for p in /proc/[0-9]*/cmdline; do',
+            '    [ -r "$p" ] || continue',
+            '    idx=0; found=0; next_i=0; has_c=0; cand=""',
+            '    while IFS= read -r arg; do',
+            '      if [ "$idx" = 0 ]; then',
+            '        case "$arg" in',
+            '          swaybg|*/swaybg) found=1 ;;',
+            '          *) break ;;',
+            '        esac',
+            '      elif [ "$next_i" = 1 ]; then',
+            '        cand="$arg"; break',
+            '      elif [ "$arg" = "-i" ]; then',
+            '        next_i=1',
+            '      elif [ "$arg" = "-c" ]; then',
+            '        has_c=1',
+            '      fi',
+            '      idx=$((idx + 1))',
+            '    done <<EOF',
             '$(tr "\\0" "\\n" < "$p" 2>/dev/null)',
             'EOF',
-            '  if [ -n "$cand" ]; then cur_wp="$cand"; break; fi',
-            'done',
+            '    if [ -n "$cand" ]; then cur_wp="$cand"; break; fi',
+            '    if [ "$found" = 1 ] && [ "$has_c" = 1 ]; then cur_wp="__BLACK__"; break; fi',
+            '  done',
+            'fi',
             'printf "%s\\n" "$cur_wp"'
         ].join("\n");
         stateProc.command = ["sh", "-c", stateScript];
