@@ -1,21 +1,21 @@
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Layouts
 import Quickshell
-import Quickshell.Wayland
 import Quickshell.Io
 
-// QuickShell launcher & dmenu matching hydrix-launcher (Hydrix hydrix-ui/launcher):
+// QuickShell launcher & dmenu using the unified PopupShell + PanelGlitch chrome:
 //   - XDG desktop-entry scanning + ~/.cache/hydrix-launcher/drun usage sorting
 //   - Exact label-only substring + fuzzy scorer
-//   - Matching hydrix-launcher layout metrics (no input underline, sharp caret,
-//     accent-filled selection row)
+//   - PopupShell floating chrome: color4 accent border, translucent color0 fill,
+//     drop shadow, header + item count, bordered search bar, accent-bordered
+//     selection rows with left indicator bar, and keybind hint footer
 //   - Whole-panel tapered open/close glitch + fade animation (clean fade when bursts off)
 //
 // Controlled via env vars set by hydrix-qs-launcher / hydrix-qs-launcher-preview:
 //   HYDRIX_QS_LAUNCHER_MODE      "drun" | "run" | "dmenu"
 //   HYDRIX_QS_LAUNCHER_ITEMS     path to pre-built items file
 //   HYDRIX_QS_LAUNCHER_OUT       path to write chosen line before quitting
-//   HYDRIX_QS_LAUNCHER_PROMPT    optional input placeholder
+//   HYDRIX_QS_LAUNCHER_PROMPT    optional header/prompt label
 //   HYDRIX_QS_LAUNCHER_LINES     optional fixed visible rows (dmenu --lines)
 //   HYDRIX_QS_LAUNCHER_WIDTH     optional width override (dmenu --width)
 //   HYDRIX_QS_LAUNCHER_PASSWORD  "1" for masked input (dmenu --password)
@@ -54,36 +54,64 @@ ShellRoot {
         font.pixelSize: themeObj.fontSizePx
     }
 
-    // Exact layout metrics from Hydrix hydrix-ui/launcher/src/main.rs
-    readonly property int outerPad: 8
-    readonly property int inputPadX: 8
-    readonly property int inputPadY: 4
-    readonly property int inputGap: 4
-    readonly property int innerPad: 4
-    readonly property int entryPadX: 8
-    readonly property int entryPadY: 6
-
     readonly property int lineH: Math.max(themeObj.fontSizePx + 2, Math.ceil(fontMetrics.height))
-    readonly property int inputH: lineH + 2 * inputPadY
-    readonly property int rowH: lineH + 2 * entryPadY
-    readonly property int panelW: Math.max(4 * rowH, widthOverride > 0 ? widthOverride : themeObj.launcherWidth)
-    readonly property int panelChrome: 2 * outerPad + inputH + inputGap
+    readonly property int inputH: lineH + 12
+    readonly property int rowH: lineH + 12
+    readonly property int rowSpacing: 4
+    readonly property int hintH: Math.max(12, Math.ceil(fontMetrics.height) - 2)
+    // PopupShell vertical chrome: 2*14 margins + header + 2*1px dividers + 4*10px spacings + hint + 2*borderWidth
+    readonly property int shellChrome: 28 + lineH + 2 + 40 + hintH + 2 * themeObj.borderWidth
+    readonly property int listChrome: shellChrome + inputH + 8
+
+    readonly property int panelW: Math.max(180, widthOverride > 0 ? widthOverride : themeObj.launcherWidth)
+    readonly property int panelH: {
+        if (passwordMode) return shellChrome + inputH;
+        if (linesOverride > 0) {
+            return listChrome + linesOverride * rowH + Math.max(0, linesOverride - 1) * rowSpacing;
+        }
+        return Math.max(themeObj.launcherHeight, listChrome + rowH);
+    }
     readonly property int visibleRows: {
         if (passwordMode) return 0;
         if (linesOverride > 0) return linesOverride;
-        const h = Math.max(themeObj.launcherHeight, panelChrome + 2 * innerPad + rowH);
-        return Math.max(1, Math.floor((h - panelChrome - 2 * innerPad) / rowH));
-    }
-    readonly property int panelH: {
-        if (passwordMode) return 2 * outerPad + inputH;
-        if (linesOverride > 0) return panelChrome + 2 * innerPad + linesOverride * rowH;
-        return Math.max(themeObj.launcherHeight, panelChrome + 2 * innerPad + rowH);
+        const avail = Math.max(rowH, panelH - listChrome);
+        return Math.max(1, Math.floor((avail + rowSpacing) / (rowH + rowSpacing)));
     }
 
-    // Transparent margin around the panel so glitch tears and ghosts never clip.
-    readonly property real glitchUnit: rowH * 2
-    readonly property int winPadX: Math.max(16, Math.round(panelW * (0.12 + 0.025)) + 6)
-    readonly property int winPadY: Math.max(16, Math.ceil(glitchUnit * 0.35) + 6)
+    readonly property string headerTitle: {
+        if (promptText !== "") {
+            const cleaned = promptText.replace(/[:>\s]+$/, "").trim();
+            if (cleaned !== "") return cleaned.toUpperCase();
+        }
+        if (passwordMode) return "PASSWORD";
+        if (mode === "drun") return "APPS";
+        if (mode === "run") return "RUN";
+        return "MENU";
+    }
+
+    readonly property string headerSubtitle: {
+        if (passwordMode) return panelW >= 320 ? "masked input" : "";
+        if (panelW < 300) return "";
+        const n = filteredEntries.length;
+        if (mode === "drun") return n + (n === 1 ? " app" : " apps");
+        if (mode === "run") return n + (n === 1 ? " command" : " commands");
+        return n + (n === 1 ? " item" : " items");
+    }
+
+    readonly property string inputPlaceholder: {
+        if (passwordMode) return "enter passphrase...";
+        if (mode === "drun") return "search applications...";
+        if (mode === "run") return "type command...";
+        return "filter...";
+    }
+
+    readonly property string footerHint: {
+        if (passwordMode) return "enter confirm  esc cancel";
+        if (panelW < 300) return "enter pick  esc close";
+        if (mode === "drun") return "type filter  down/up nav  enter launch  esc close";
+        if (mode === "run") return "type command  down/up nav  enter run  esc close";
+        return "type filter  down/up nav  enter select  esc close";
+    }
 
     // Pre-populated items file (sync load so frame 0 renders with items already present).
     FileView {
@@ -295,13 +323,11 @@ ShellRoot {
     }
 
     function beginClose(val, itemId) {
-        if (closing) return;
+        if (closing || popup.closing) return;
         closing = true;
         pendingOut = val;
         pendingId = itemId || "";
-        // Hand keyboard back immediately while closing animation plays (matches main.rs:413).
-        win.WlrLayershell.keyboardFocus = WlrKeyboardFocus.None;
-        panelGlitch.playClose();
+        popup.requestClose();
     }
 
     function finalizeClose() {
@@ -359,108 +385,67 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        if (!themeObj.configLoaded) themeObj.glitchDeclaredEnable = true;
+        themeObj.panelOpacity = themeObj.launcherOpacity;
         if (itemsPath !== "") {
             const t = itemsFile.text();
             if (t) parseItemsFile(t);
         } else if (mode === "drun") {
             runFallbackDrunScan();
         }
+        Qt.callLater(() => inputField.forceActiveFocus());
     }
 
-    PanelWindow {
-        id: win
-        visible: true
+    PopupShell {
+        id: popup
+        theme: themeObj
+        ipcTarget: "launcher"
+        layerNamespace: "quickshell-launcher"
+        title: shellRoot.headerTitle
+        subtitle: shellRoot.headerSubtitle
+        panelW: shellRoot.panelW
+        panelH: shellRoot.panelH
+        hintText: shellRoot.footerHint
+        onReady: inputField.forceActiveFocus()
+        onClosingStarted: shellRoot.closing = true
+        onClosed: shellRoot.finalizeClose()
 
-        implicitWidth: shellRoot.panelW + 2 * shellRoot.winPadX
-        implicitHeight: shellRoot.panelH + 2 * shellRoot.winPadY
-        exclusionMode: ExclusionMode.Ignore
-        exclusiveZone: 0
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "quickshell-launcher"
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-        color: "transparent"
+        bodyContent: ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
 
-        PanelGlitch {
-            id: panelGlitch
-            x: shellRoot.winPadX
-            y: shellRoot.winPadY
-            width: shellRoot.panelW
-            height: shellRoot.panelH
-            theme: themeObj
-            unit: shellRoot.glitchUnit
-            openFrames: themeObj.launcherOpenFrames
-            closeFrames: themeObj.launcherCloseFrames
-            strength: themeObj.launcherStrength
-            autoOpen: true
-            openDelayMs: 20
-            onClosed: shellRoot.finalizeClose()
+            // Bordered tinted search / password bar matching vault, files, help & todo.
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: shellRoot.inputH
+                radius: themeObj.panelRadius
+                color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.1)
+                border.width: 1
+                border.color: themeObj.color4
 
-            Item {
-                anchors.fill: parent
-
-                readonly property color panelFill: Qt.rgba(themeObj.color0.r, themeObj.color0.g, themeObj.color0.b, themeObj.launcherOpacity)
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: themeObj.panelRadius
-                    color: parent.panelFill
-                    visible: !themeObj.shadowEnabled
-                }
-
-                Loader {
-                    active: themeObj.shadowEnabled
-                    anchors.fill: parent
-                    sourceComponent: Item {
-                        anchors.fill: parent
-                        Rectangle {
-                            id: lSrc
-                            anchors.fill: parent
-                            radius: themeObj.panelRadius
-                            color: Qt.rgba(themeObj.color0.r, themeObj.color0.g, themeObj.color0.b, themeObj.launcherOpacity)
-                            layer.enabled: true
-                            visible: false
-                        }
-                        MultiEffect {
-                            anchors.fill: lSrc
-                            source: lSrc
-                            shadowEnabled: true
-                            shadowColor: Qt.rgba(0, 0, 0, 0.9)
-                            shadowBlur: 0.35
-                            shadowHorizontalOffset: 0
-                            shadowVerticalOffset: 1
-                        }
-                    }
-                }
-
-                // #input: transparent, prompt as 0.5-opacity placeholder, crisp 1px caret, no underline.
                 Item {
-                    id: inputBox
-                    x: shellRoot.outerPad
-                    y: shellRoot.outerPad
-                    width: parent.width - 2 * shellRoot.outerPad
-                    height: shellRoot.inputH
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    height: shellRoot.lineH
 
                     Text {
-                        visible: inputField.text === "" && shellRoot.promptText !== ""
-                        x: shellRoot.inputPadX
-                        y: shellRoot.inputPadY
-                        width: parent.width - 2 * shellRoot.inputPadX
-                        height: shellRoot.lineH
+                        visible: inputField.text === "" && shellRoot.inputPlaceholder !== ""
+                        anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
-                        text: shellRoot.promptText
+                        text: shellRoot.inputPlaceholder
                         font.family: themeObj.fontFamily
                         font.pixelSize: themeObj.fontSizePx
                         color: themeObj.foreground
-                        opacity: 0.5
+                        opacity: 0.45
                         elide: Text.ElideRight
                     }
 
                     TextInput {
                         id: inputField
-                        x: shellRoot.inputPadX
-                        y: shellRoot.inputPadY
-                        width: parent.width - 2 * shellRoot.inputPadX
-                        height: shellRoot.lineH
+                        anchors.fill: parent
                         verticalAlignment: TextInput.AlignVCenter
                         focus: true
                         readOnly: shellRoot.closing
@@ -522,16 +507,20 @@ ShellRoot {
                         }
                     }
                 }
+            }
 
-                // #entry rows: selected row filled with color4, text in color0.
+            // Selectable entry list matching vault, todo, help, power & bluetooth.
+            Item {
+                visible: !shellRoot.passwordMode
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
                 ListView {
                     id: listView
-                    visible: !shellRoot.passwordMode && shellRoot.visibleRows > 0
-                    x: shellRoot.outerPad + shellRoot.innerPad
-                    y: inputBox.y + inputBox.height + shellRoot.inputGap + shellRoot.innerPad
-                    width: parent.width - 2 * (shellRoot.outerPad + shellRoot.innerPad)
-                    height: Math.max(0, shellRoot.visibleRows * shellRoot.rowH)
+                    anchors.fill: parent
+                    visible: shellRoot.filteredEntries.length > 0
                     clip: true
+                    spacing: shellRoot.rowSpacing
                     model: shellRoot.filteredEntries
                     currentIndex: shellRoot.currentIndex
                     highlightMoveDuration: 0
@@ -546,22 +535,40 @@ ShellRoot {
                         width: listView.width
                         height: shellRoot.rowH
                         radius: themeObj.panelRadius
-                        color: isSel ? themeObj.color4 : "transparent"
+                        color: isSel
+                            ? Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.16)
+                            : (rowMouse.containsMouse
+                                ? Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.1)
+                                : "transparent")
+                        border.width: isSel ? 1 : 0
+                        border.color: Qt.rgba(themeObj.color4.r, themeObj.color4.g, themeObj.color4.b, 0.5)
+
+                        Rectangle {
+                            visible: rowRect.isSel
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            radius: 1
+                            color: themeObj.color4
+                        }
 
                         Text {
-                            x: shellRoot.entryPadX
-                            y: shellRoot.entryPadY
-                            width: parent.width - 2 * shellRoot.entryPadX
-                            height: shellRoot.lineH
-                            verticalAlignment: Text.AlignVCenter
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             text: rowRect.modelData.label
                             font.family: themeObj.fontFamily
                             font.pixelSize: themeObj.fontSizePx
-                            color: rowRect.isSel ? themeObj.color0 : themeObj.foreground
+                            font.bold: rowRect.isSel
+                            color: themeObj.foreground
                             elide: Text.ElideRight
                         }
 
                         MouseArea {
+                            id: rowMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -573,6 +580,26 @@ ShellRoot {
                             }
                         }
                     }
+                }
+
+                Text {
+                    visible: shellRoot.filteredEntries.length === 0
+                    anchors.centerIn: parent
+                    width: parent.width - 24
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: {
+                        const typed = shellRoot.query.trim();
+                        if (typed !== "") {
+                            return shellRoot.mode !== "drun"
+                                ? ("Press Enter to use \"" + typed + "\"")
+                                : "No matching applications";
+                        }
+                        return "No items";
+                    }
+                    font.family: themeObj.fontFamily
+                    font.pixelSize: themeObj.fontSizePx
+                    color: themeObj.color8
                 }
             }
         }
