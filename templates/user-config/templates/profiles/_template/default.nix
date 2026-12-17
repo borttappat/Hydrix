@@ -90,6 +90,12 @@ let meta = import ./meta.nix; in
   #   vpn-assign __NAME__ blocked  # kill switch
 
   # =========================================================================
+  # SSH SERVER (optional, off by default)
+  # =========================================================================
+
+  # services.openssh.enable = true;
+
+  # =========================================================================
   # EXTRA PACKAGES (optional, prefer packages.nix for larger sets)
   # =========================================================================
 

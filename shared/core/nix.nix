@@ -87,7 +87,8 @@
   ];
   systemd.services.nix-daemon.serviceConfig.LimitNOFILE = lib.mkDefault 524288;
 
-  services.openssh.enable = lib.mkDefault true;
+  # Off everywhere by default; a machine or VM profile enables it on its own.
+  services.openssh.enable = lib.mkDefault false;
 
   # Firmware
   hardware.enableAllFirmware = lib.mkDefault true;

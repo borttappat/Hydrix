@@ -373,7 +373,9 @@
   #   ];
   # };
 
-  services.openssh.enable = true;
+  # SSH server: off by default. Enable it here for this machine, or in a VM profile's
+  # default.nix for that VM.
+  # services.openssh.enable = true;
 
   # Uncomment to enable libvirt/QEMU/virt-manager (pentest VMs, Windows VMs, etc.)
   # hydrix.libvirt.enable = true;

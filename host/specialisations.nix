@@ -93,10 +93,6 @@ in {
       # DNS through router
       networking.nameservers = [ netCfg.routerIp ];
 
-      # Administrative firewall: SSH + Tailscale (Tailscale manages its own rules).
-      # No VM bridge interfaces are trusted — VMs cannot reach the host over IP.
-      networking.firewall.allowedTCPPorts = [ 22 ];
-
       # Packages configured in user's hydrix-config/specialisations/administrative.nix
     };
 
@@ -153,7 +149,6 @@ in {
       # Simple firewall
       networking.firewall = lib.mkOverride 10 {
         enable = true;
-        allowedTCPPorts = [ 22 ];
       };
 
       # Packages configured in user's hydrix-config/specialisations/fallback.nix
