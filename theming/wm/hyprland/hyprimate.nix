@@ -75,6 +75,47 @@
     meta.description = "GPU window and workspace animations for Hyprland";
     meta.license = lib.licenses.asl20;
   };
+
+  # Hyprland loads config plugins before monitors finish connecting and allocating
+  # their render workbuffers. When hyprimate initializes in that early window, its
+  # CAnimationCloseRenderer rejects every window close with "shader close snapshot
+  # association denied" for the rest of the session until the plugin is unloaded
+  # and reloaded. Rearm it once per Hyprland instance after monitors settle.
+  rearmScript = pkgs.writeShellApplication {
+    name = "hydrix-hyprimate-rearm";
+    runtimeInputs = with pkgs; [coreutils jq hyprland];
+    text = ''
+      sig="''${HYPRLAND_INSTANCE_SIGNATURE:-}"
+      if [ -z "$sig" ]; then
+        sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' 2>/dev/null || true)
+      fi
+      [ -n "$sig" ] || exit 0
+      export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+
+      rt="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+      marker="$rt/hypr/$sig/.hyprimate-rearmed"
+      [ ! -e "$marker" ] || exit 0
+
+      for _ in $(seq 1 40); do
+        n=$(hyprctl monitors -j 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
+        [ "''${n:-0}" -gt 0 ] && break
+        sleep 0.25
+      done
+      # Let secondary monitors finish destroyMonitorResources / workbuffer allocation.
+      sleep 2
+
+      so="${package}/lib/hyprimate.so"
+      res=$(hyprctl plugin unload "$so" 2>/dev/null || true)
+      if [ "$res" = "ok" ]; then
+        hyprctl plugin load "$so" >/dev/null 2>&1 || true
+        if [ -x /run/current-system/sw/bin/hydrix-hyprimate-sync ]; then
+          /run/current-system/sw/bin/hydrix-hyprimate-sync || true
+        fi
+        hyprctl reload >/dev/null 2>&1 || true
+      fi
+      : > "$marker"
+    '';
+  };
 in {
   options.hydrix.hyprland.hyprimate = {
     enable = lib.mkEnableOption "the hyprimate animation plugin (Hyprland 0.57+, Lua config)";
@@ -99,6 +140,21 @@ in {
           movement.enabled = lib.mkDefault false;
         };
         workspace.enabled = lib.mkDefault false;
+      };
+    };
+
+    home-manager.users.${config.hydrix.username} = {
+      systemd.user.services.hydrix-hyprimate-rearm = {
+        Unit = {
+          Description = "Rearm hyprimate once per Hyprland session after monitors settle";
+          After = ["hyprland-session.target"];
+          PartOf = ["hyprland-session.target"];
+        };
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${rearmScript}/bin/hydrix-hyprimate-rearm";
+        };
+        Install.WantedBy = ["hyprland-session.target"];
       };
     };
   };

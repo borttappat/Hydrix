@@ -13,6 +13,9 @@
   w = cfg.windows;
   on = cfg.enable && config.hydrix.hyprland.enable && w.hyprimate.enable;
   borderPx = 1.0 * (config.hydrix.graphical.ui.border or 2);
+  focusCfg = config.hydrix.vmThemeSync.focusDaemon or {};
+  colorKeyA = focusCfg.baseColor or "color4";
+  colorKeyB = focusCfg.hostColor or "color3";
   declaredBursts =
     if cfg.bursts
     then "on"
@@ -111,8 +114,8 @@
       hex_a="#7aa2f7"
       hex_b="#ebcb8b"
       if [ -r "$wal" ]; then
-        a=$(jq -r '.colors.color4 // empty' "$wal" 2>/dev/null || true)
-        b=$(jq -r '.colors.color3 // .colors.color2 // empty' "$wal" 2>/dev/null || true)
+        a=$(jq -r --arg k "${colorKeyA}" '.colors[$k] // .colors.color4 // empty' "$wal" 2>/dev/null || true)
+        b=$(jq -r --arg k "${colorKeyB}" '.colors[$k] // .colors.color3 // .colors.color2 // empty' "$wal" 2>/dev/null || true)
         [ -n "$a" ] && hex_a="$a"
         [ -n "$b" ] && hex_b="$b"
       fi
@@ -240,12 +243,17 @@ in {
       package.loaded["hyprimate-runtime"] = nil
       pcall(require, "hyprimate-runtime")
     '';
-    home-manager.users.${config.hydrix.username} = {
+    environment.systemPackages = [syncScript];
+    home-manager.users.${config.hydrix.username} = {lib, ...}: {
+      home.activation.hydrixHyprimateSync = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        run ${syncScript}/bin/hydrix-hyprimate-sync || true
+      '';
       systemd.user.services.hydrix-hyprimate-sync = {
         Unit = {
           Description = "Sync hydrix glitch.conf and wal colors into hyprimate";
           After = ["hyprland-session.target"];
           PartOf = ["hyprland-session.target"];
+          StartLimitIntervalSec = 0;
         };
         Service = {
           Type = "oneshot";
@@ -261,8 +269,6 @@ in {
         Path.PathChanged = [
           "%h/.config/hydrix/glitch.conf"
           "%h/.cache/wal/colors.json"
-          "%h/.cache/hydrix/boot-theme.trigger"
-          "%h/.config/hypr/colors.lua"
         ];
         Install.WantedBy = ["hyprland-session.target"];
       };

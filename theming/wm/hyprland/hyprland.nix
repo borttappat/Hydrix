@@ -275,6 +275,7 @@
     # Window colours are setprop overrides, which a reload keeps: recolour them first so the
     # old palette is never drawn after the reload.
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
+    if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then hydrix-hyprimate-sync || true; fi
     ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true
   '';
 
@@ -623,7 +624,7 @@
             esac
             _recompute
           done < <(${pkgs.socat}/bin/socat -u "UNIX-CONNECT:$SOCKET" - 2>/dev/null \
-            | ${pkgs.gnugrep}/bin/grep --line-buffered -E '^(activewindow|workspace|focusedmon|configreloaded|openwindow|closewindow)>>')
+            | ${pkgs.gnugrep}/bin/grep --line-buffered -E '^(activewindow|workspace|focusedmon|configreloaded|openwindow|closewindow|windowtitlev2)>>')
           sleep 1
         done ;;
     esac
