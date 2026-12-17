@@ -251,6 +251,13 @@
     WAL="$HOME/.cache/wal/colors.sh"
     HYPR_OUT="$HOME/.config/hypr/colors.lua"
 
+    # Files below that hyprland.lua sources; a reload is only needed when one changes.
+    _sum_sourced() {
+      ${pkgs.coreutils}/bin/cat "$HYPR_OUT" "$HOME/.config/hypr/vm-labels.lua" \
+        2>/dev/null | ${pkgs.coreutils}/bin/cksum
+    }
+    _sum_before=$(_sum_sourced)
+
     if [ -f "$WAL" ]; then
       . "$WAL"
     else
@@ -275,8 +282,15 @@
     # Window colours are setprop overrides, which a reload keeps: recolour them first so the
     # old palette is never drawn after the reload.
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
+    # hyprimate-sync applies its values live (hyprctl eval), no reload needed for them.
     if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then hydrix-hyprimate-sync || true; fi
-    ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true
+    # Reload only when a file hyprland.lua sources changed: every reload re-lays out the
+    # monitors and makes plugins rebuild their state, a visible hitch for nothing when
+    # the colours are the same (every login, re-applying the current scheme).
+    _sum_after=$(_sum_sourced)
+    if [ "$_sum_before" != "$_sum_after" ]; then
+      ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true
+    fi
   '';
 
   hydrixBrightnessHypr = pkgs.writeShellScriptBin "hydrix-brightness-hypr" ''
