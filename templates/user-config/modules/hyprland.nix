@@ -521,7 +521,6 @@ in {
         "systemctl --user set-environment WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
         "systemctl --user start hyprland-session.target"
         "sh -c 'wal -Rnq; hypr-apply-colors'"
-        "sh -c 'sleep 2 && hypr-apply-colors'"
         "${startHypridle}"
       ];
 
