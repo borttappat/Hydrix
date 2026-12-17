@@ -27,6 +27,10 @@ in {
     ./packages
   ];
 
+  # Zero freed memory at once, so nothing freed lingers in RAM. Costs about 12s per boot
+  # (all guest RAM is zeroed at startup), so only this VM has it (modules/vm-hardening.nix).
+  boot.kernelParams = ["init_on_free=1"];
+
   # =========================================================================
   # VM IDENTITY & COLORS
   # =========================================================================

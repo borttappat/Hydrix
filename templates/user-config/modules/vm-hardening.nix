@@ -55,8 +55,9 @@
     boot.kernelParams = [
       # Separate slab caches per type, so an overflow in one cannot reach another
       "slab_nomerge"
-      # Zero memory on free as well as on allocation (the stock kernel already zeroes on alloc)
-      "init_on_free=1"
+      # Not init_on_free=1 (zero memory on free too; the stock kernel already zeroes on
+      # alloc): it zeroes all guest RAM at boot, about 12s for 8 GB. A profile that wants
+      # it adds boot.kernelParams = ["init_on_free=1"]; (lurking does).
       # Randomise the page allocator's free lists
       "page_alloc.shuffle=1"
       # No legacy vsyscall page at a fixed address
