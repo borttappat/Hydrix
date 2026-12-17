@@ -89,22 +89,26 @@ in {
       "net.ipv4.ip_forward" = lib.mkDefault 0;
     };
 
-    # Explicit DROP for all VM bridge interfaces in the INPUT chain.
-    # Belt-and-suspenders beyond the empty allowedTCPPorts — ensures no VM can
-    # initiate a connection to the host regardless of other firewall settings.
-    #
-    # Note: ct state established,related accept fires BEFORE these rules, so
-    # responses to host-initiated connections (e.g. gateway responses in admin
-    # mode) are still accepted.
-    networking.firewall.extraInputRules = let
-      allBridges =
+    # No VM can open a connection to the host over a VM bridge. A chain of its
+    # own ahead of the NixOS firewall, so a port opened there (allowedTCPPorts,
+    # openFirewall) never reaches the bridges. Replies to host-initiated
+    # connections (the gateway in administrative mode) pass.
+    networking.nftables.tables.hydrix-vm-isolation = let
+      allBridges = lib.unique (
         netCfg.bridges
-        ++ lib.unique (lib.attrValues netCfg.infraTapBridges)
+        ++ lib.attrValues netCfg.infraTapBridges
         ++ map (n: "br-${n.name}") netCfg.extraNetworks
-        ++ lib.optionals ethernetWanEnabled [ "br-wan" ];
-    in lib.concatMapStringsSep "\n"
-      (br: ''iifname "${br}" drop'')
-      allBridges;
+        ++ lib.optionals ethernetWanEnabled [ "br-wan" ]);
+    in {
+      family = "inet";
+      content = ''
+        chain input {
+          type filter hook input priority filter - 1; policy accept;
+          ct state established,related accept
+          iifname { ${lib.concatMapStringsSep ", " (br: ''"${br}"'') allBridges} } drop
+        }
+      '';
+    };
 
   };
 }
