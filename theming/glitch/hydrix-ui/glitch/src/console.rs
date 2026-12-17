@@ -58,6 +58,10 @@ const MAX_BYTES: usize = 512; // the CLI's cut; the daemon cuts to `chars`
 const LINE_GAP: f32 = 0.3; // between lines, as a share of the text height
 const ABOVE_TITLE: f32 = 0.15; // gap to the title, as a share of its height
 const DIM_OLDEST: f32 = 0.4; // the oldest line's opacity, the newest is 1
+// Lines every VM boot prints that say nothing about this boot: the kernel probes PCI config
+// access before reading the ACPI table that describes the microvm machine's PCIe region, then
+// finds it there. Dropped from the overlay only; the journal keeps them.
+const KNOWN_NOISE: &[&str] = &["PCI: Fatal: No config space access function found"];
 const HOLD: u32 = u32::MAX / 4; // ticks: clean until the next line or the end
 
 #[derive(Clone, Copy)]
@@ -180,15 +184,16 @@ pub fn sanitize(raw: &[u8], max: usize) -> String {
 }
 
 /// A sanitized line worth showing: the kernel's `[    1.234567] ` timestamp
-/// cut off, and None for an empty line or one that is mostly hex (the kernel
-/// decompressor's `input_len: 0x...`, the memory map's `[mem 0x...-0x...]`).
+/// cut off, and None for an empty line, a `KNOWN_NOISE` line or one that is mostly
+/// hex (the kernel decompressor's `input_len: 0x...`, the memory map's
+/// `[mem 0x...-0x...]`).
 pub fn readable(line: &str) -> Option<String> {
     let line = match line.strip_prefix('[').and_then(|r| r.split_once(']')) {
         Some((stamp, rest)) if !stamp.trim().is_empty() && stamp.trim().bytes().all(|b| b.is_ascii_digit() || b == b'.') => rest.trim_start(),
         _ => line,
     };
     let total = line.bytes().filter(|b| !b.is_ascii_whitespace()).count();
-    if total == 0 {
+    if total == 0 || KNOWN_NOISE.contains(&line) {
         return None;
     }
     // Characters in 0x-numbers and long bare hex runs.
@@ -910,6 +915,9 @@ mod tests {
         let osc = sanitize(b"\x1b]11;rgb:0505/0505/0505\x1b\\\x1b[?6c\x1b[8;58;127t[  OK  ] Started Foo.", 200);
         assert_eq!(readable(&osc).as_deref(), Some("[ OK ] Started Foo."));
         assert_eq!(readable(&sanitize(b"\x1b[58;1R\x1b[58;127R", 200)), None);
+        let pci = sanitize(b"\x1bc\x1b[?7l\x1b[2J[    0.539306] PCI: Fatal: No config space access function found", 200);
+        assert_eq!(readable(&pci), None);
+        assert!(readable("PCI: Fatal: something else").is_some());
     }
 
     #[test]

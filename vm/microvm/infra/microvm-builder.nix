@@ -340,6 +340,7 @@ in {
       "console=tty1"
       "console=ttyS0,115200n8"
       "random.trust_cpu=on"
+      "edd=off" # no BIOS disk probe, the disks are virtio
     ];
 
     boot.kernelModules = [

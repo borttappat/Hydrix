@@ -102,7 +102,8 @@ in {
       "virtio_scsi"
       "squashfs"
     ];
-    boot.kernelParams = ["8250.nr_uarts=1" "console=tty1" "console=ttyS0,115200n8"];
+    # edd=off: no BIOS disk probe, the disks are virtio
+    boot.kernelParams = ["8250.nr_uarts=1" "console=tty1" "console=ttyS0,115200n8" "edd=off"];
 
     networking = {
       useDHCP = true;

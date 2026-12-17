@@ -216,11 +216,22 @@ in {
       graphics.enable = false;
 
       # Force headless mode - override any VGA/display settings
+      # The serial console is added here instead of by microvm.nix (qemu.serialConsole),
+      # which also puts earlyprintk on the kernel command line: the kernel then prints its
+      # whole early log (decompressor, memory map, KASLR) to the console before the log
+      # level applies. The console still goes to the microvm@ unit's journal.
+      qemu.serialConsole = false;
       qemu.extraArgs = [
+        # qboot, QEMU's minimal firmware for the microvm machine, instead of its default
+        # SeaBIOS build, which prints a banner and "Booting from ROM" on the console.
+        "-bios"
+        "qboot.rom"
         "-vga"
         "none"
         "-display"
         "none"
+        "-serial"
+        "chardev:stdio"
       ];
 
       # ===== Shared Filesystems =====
@@ -467,9 +478,17 @@ in {
       "vmw_vsock_virtio_transport" # vsock for waypipe/host communication
     ];
 
-    # Entropy settings
+    # The console reaches only the host journal (and the boot overlay that shows it): no login
+    # there, so no shell starting on it. Linger starts the user manager without one.
+    systemd.services."serial-getty@ttyS0".enable = false;
+    systemd.services."getty@tty1".enable = false;
+
     boot.kernelParams =
       [
+        "console=ttyS0"
+        # No BIOS disk probe: the VM's disks are virtio, and it prints on every boot
+        "edd=off"
+        # Entropy settings
         "random.trust_cpu=on"
         "rng_core.default_quality=1000"
       ]
