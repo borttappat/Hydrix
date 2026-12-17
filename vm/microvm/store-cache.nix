@@ -45,6 +45,8 @@ in {
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          # Its summary line shows with the boot messages on the console.
+          StandardOutput = "journal+console";
         };
         script =
           ''
@@ -60,13 +62,21 @@ in {
             then ''
               mkdir -p -m 0755 ${rw}/var/nix /sysroot/nix/var/nix
               if [ -d ${rw}/store ]; then
-                for e in ${rw}/store/* ${rw}/store/.[!.]*; do
-                  [ -e "$e" ] || [ -L "$e" ] || continue
-                  n=''${e##*/}
-                  if [ -c "$e" ] || [ -e "${ro}/$n" ] || [ -L "${ro}/$n" ]; then
+                # One listing of the shared store (a single readdir over virtiofs) instead of
+                # a lookup per cached path.
+                shopt -s nullglob dotglob
+                declare -A shared=()
+                for e in ${ro}/*; do shared[''${e##*/}]=1; done
+                kept=0 dropped=0
+                for e in ${rw}/store/*; do
+                  if [ -n "''${shared[''${e##*/}]-}" ] || [ -c "$e" ]; then
                     rm -rf -- "$e"
+                    dropped=$((dropped + 1))
+                  else
+                    kept=$((kept + 1))
                   fi
                 done
+                echo "Writable store layer: $kept cached paths kept, $dropped dropped (shared or whiteout), ''${SECONDS}s"
               fi
               mount --bind ${rw}/var/nix /sysroot/nix/var/nix
             ''
@@ -103,6 +113,35 @@ in {
         script = ''
           ${config.nix.package}/bin/nix-store --verify || true
         '';
+      };
+
+      # Nix collects at min-free only while building or substituting, so evaluations (a
+      # source copy per changed flake, a .drv per derivation) can fill the volume unseen.
+      # A full volume leaves the database unopenable and Nix unusable. This checks the free
+      # space every 15 minutes and collects only below min-free, up to max-free: no regular
+      # collection walks the shared store.
+      systemd.services.hydrix-store-cache-gc = lib.mkIf config.nix.enable {
+        description = "Collect the store cache when its volume runs low";
+        after = ["hydrix-store-cache-verify.service"];
+        serviceConfig.Type = "oneshot";
+        path = [config.nix.package];
+        script = let
+          minFree = toString config.nix.settings.min-free;
+          maxFree = toString config.nix.settings.max-free;
+        in ''
+          free=$(df --output=avail -B1 ${config.microvm.writableStoreOverlay} | tail -n 1)
+          if [ "$free" -lt ${minFree} ]; then
+            echo "Store cache: $((free / 1048576)) MiB free, below min-free; collecting"
+            nix-store --gc --max-freed $((${maxFree} - free))
+          fi
+        '';
+      };
+      systemd.timers.hydrix-store-cache-gc = lib.mkIf config.nix.enable {
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnBootSec = "5min";
+          OnUnitActiveSec = "15min";
+        };
       };
     })
   ]);
