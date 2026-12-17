@@ -53,7 +53,9 @@ in {
         serviceConfig = {
           Type = "oneshot";
           User = username;
-          ExecStart = "${pkgs.findutils}/bin/find /home/${username} -name '*.hm-backup' -type f -delete";
+          # -xdev: home-manager only writes in the home filesystem itself; repos and
+          # other shares mounted inside it (VM repo views) are left alone.
+          ExecStart = "${pkgs.findutils}/bin/find /home/${username} -xdev -name '*.hm-backup' -type f -delete";
         };
       };
     })
