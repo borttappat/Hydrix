@@ -104,14 +104,20 @@
       # Let secondary monitors finish destroyMonitorResources / workbuffer allocation.
       sleep 2
 
+      # Unloading makes Hyprland re-read hyprland.lua while plugin.hyprimate.* is
+      # unknown, which would flash the red config error bar; hyprland.lua suppresses
+      # errors while this file exists. Loading re-reads hyprland.lua again (and with it
+      # hyprimate-runtime.lua), so dropping the file first restores normal error
+      # reporting and the plugin's settings without a separate reload.
+      quiet="$rt/hypr/$sig/.hyprimate-rearming"
+      trap 'rm -f "$quiet"' EXIT
+      : > "$quiet"
+
       so="${package}/lib/hyprimate.so"
       res=$(hyprctl plugin unload "$so" 2>/dev/null || true)
+      rm -f "$quiet"
       if [ "$res" = "ok" ]; then
         hyprctl plugin load "$so" >/dev/null 2>&1 || true
-        if [ -x /run/current-system/sw/bin/hydrix-hyprimate-sync ]; then
-          /run/current-system/sw/bin/hydrix-hyprimate-sync || true
-        fi
-        hyprctl reload >/dev/null 2>&1 || true
       fi
       : > "$marker"
     '';
@@ -141,6 +147,17 @@ in {
         };
         workspace.enabled = lib.mkDefault false;
       };
+      # Hide the config error bar while hydrix-hyprimate-rearm has the plugin unloaded.
+      raw = ''
+        do
+          local rt, sig = os.getenv("XDG_RUNTIME_DIR"), os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+          local f = rt and sig and io.open(rt .. "/hypr/" .. sig .. "/.hyprimate-rearming")
+          if f then
+            f:close()
+            hl.config({ debug = { suppress_errors = true } })
+          end
+        end
+      '';
     };
 
     home-manager.users.${config.hydrix.username} = {
