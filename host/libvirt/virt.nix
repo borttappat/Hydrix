@@ -810,14 +810,9 @@ in
     # Networking for VMs
     networking = {
       firewall = {
-        allowedTCPPorts = [
-          16509 16514  # libvirt (secure)
-          5900 5901 5902 5903  # VNC
-          3389  # RDP
-        ] ++ lib.optionals config.virtualisation.enableLookingGlass [
+        allowedTCPPorts = lib.optionals config.virtualisation.enableLookingGlass [
           9999  # Looking Glass SPICE
         ];
-        allowedUDPPorts = [ 8472 ];
         checkReversePath = "loose";
         # No trustedInterfaces — virbr0 gets only the ports its dnsmasq needs.
         # Hydrix bridges are covered by the explicit DROP in host/networking.nix.
