@@ -33,7 +33,7 @@ QtObject {
     property string monitors: "internal"
 
     property int borderWidth: 2
-    property int fontSizePx: 14
+    property int fontSizePx: 11
     property bool configLoaded: false
 
     // Bar config (populated from config.json when running the bar)

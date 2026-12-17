@@ -164,9 +164,9 @@ Item {
                 visible: (store.vmStatus.running && store.vmStatus.running.length > 0) || (store.gcStatus.count > 0)
 
                 // Fixed column widths so CPU, RAM and uptime line up across rows.
-                TextMetrics { id: usageCpuWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "100%" }
-                TextMetrics { id: usageMemWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "10.0G" }
-                TextMetrics { id: usageUpWidth; font.family: theme.fontFamily; font.pointSize: theme.fontSize; text: "10h59m" }
+                TextMetrics { id: usageCpuWidth; font.family: theme.fontFamily; font.pixelSize: theme.fontSizePx; text: "100%" }
+                TextMetrics { id: usageMemWidth; font.family: theme.fontFamily; font.pixelSize: theme.fontSizePx; text: "10.0G" }
+                TextMetrics { id: usageUpWidth; font.family: theme.fontFamily; font.pixelSize: theme.fontSizePx; text: "10h59m" }
 
                 RowGlitch {
                     theme: root.theme
@@ -178,7 +178,7 @@ Item {
                         width: parent.width
                         text: "+" + store.gcStatus.count + " orphaned (shard gc)"
                         font.family: theme.fontFamily
-                        font.pointSize: theme.fontSize
+                        font.pixelSize: theme.fontSizePx
                         color: theme.color1
                     }
                 }
@@ -207,7 +207,7 @@ Item {
                                 Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     font.bold: true
                                     color: theme.foreground
                                     Layout.fillWidth: true
@@ -217,7 +217,7 @@ Item {
                                     readonly property var use: store.vmUsage[modelData.name] || ({})
                                     text: use.cpu || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: use.hot ? theme.color1 : theme.color8
                                     horizontalAlignment: Text.AlignRight
                                     Layout.minimumWidth: usageCpuWidth.width
@@ -225,7 +225,7 @@ Item {
                                 Text {
                                     text: (store.vmUsage[modelData.name] || {}).mem || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     horizontalAlignment: Text.AlignRight
                                     Layout.minimumWidth: usageMemWidth.width
@@ -233,7 +233,7 @@ Item {
                                 Text {
                                     text: (store.vmUsage[modelData.name] || {}).up || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     horizontalAlignment: Text.AlignRight
                                     Layout.minimumWidth: usageUpWidth.width
@@ -267,7 +267,7 @@ Item {
                                 Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
@@ -291,7 +291,7 @@ Item {
                     visible: store.wgNodes.length === 0 && !store.routerStats.corp
                     text: "none active"
                     font.family: theme.fontFamily
-                    font.pointSize: theme.fontSize
+                    font.pixelSize: theme.fontSizePx
                     color: theme.color8
                 }
 
@@ -311,7 +311,7 @@ Item {
                         Text {
                             text: "corp"
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             font.bold: true
                             color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.foreground : theme.color1
                         }
@@ -324,7 +324,7 @@ Item {
                                 return (c.networks && c.networks.length > 0) ? c.networks.join(", ") : "no nets";
                             }
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             color: (store.routerStats.corp && store.routerStats.corp.up) ? theme.color6 : theme.color1
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
@@ -379,7 +379,7 @@ Item {
                                     Text {
                                         text: modelData.vm
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         font.bold: true
                                         color: nodeMouse.containsMouse ? theme.color4 : (modelData.vpn === "off" ? theme.color8 : theme.foreground)
                                         Layout.fillWidth: true
@@ -390,7 +390,7 @@ Item {
                                             ? modelData.location
                                             : (modelData.vpn === "blocked" ? "blocked" : "vpn off, direct")
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         color: nodeWrap.stateCol
                                     }
                                 }
@@ -400,7 +400,7 @@ Item {
                                     text: (modelData.location === modelData.endpoint ? "" : (modelData.endpoint + "   "))
                                         + modelData.age + "   rx " + modelData.rx + "  tx " + modelData.tx
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     elide: Text.ElideRight
                                 }
@@ -424,7 +424,7 @@ Item {
                     visible: (store.routerStats.pending || 0) > 0
                     text: "+" + store.routerStats.pending + " unsaved"
                     font.family: theme.fontFamily
-                    font.pointSize: theme.fontSize
+                    font.pixelSize: theme.fontSizePx
                     color: theme.color1
                 }
 
@@ -444,7 +444,7 @@ Item {
                         Text {
                             text: "down"
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             color: theme.color8
                             Layout.minimumWidth: 70
                             horizontalAlignment: Text.AlignRight
@@ -452,7 +452,7 @@ Item {
                         Text {
                             text: "up"
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             color: theme.color8
                             Layout.minimumWidth: 70
                             horizontalAlignment: Text.AlignRight
@@ -475,7 +475,7 @@ Item {
                         Text {
                             text: (store.netStats.wan && store.netStats.wan.iface) || ""
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             font.bold: true
                             color: theme.foreground
                             Layout.fillWidth: true
@@ -484,7 +484,7 @@ Item {
                         Text {
                             text: (store.netStats.wan && store.netStats.wan.down) || ""
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             color: theme.color8
                             Layout.minimumWidth: 70
                             horizontalAlignment: Text.AlignRight
@@ -492,7 +492,7 @@ Item {
                         Text {
                             text: (store.netStats.wan && store.netStats.wan.up) || ""
                             font.family: theme.fontFamily
-                            font.pointSize: theme.fontSize
+                            font.pixelSize: theme.fontSizePx
                             color: theme.color8
                             Layout.minimumWidth: 70
                             horizontalAlignment: Text.AlignRight
@@ -519,7 +519,7 @@ Item {
                             Text {
                                 text: modelData.vm
                                 font.family: theme.fontFamily
-                                font.pointSize: theme.fontSize
+                                font.pixelSize: theme.fontSizePx
                                 color: theme.foreground
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
@@ -527,7 +527,7 @@ Item {
                             Text {
                                 text: modelData.down
                                 font.family: theme.fontFamily
-                                font.pointSize: theme.fontSize
+                                font.pixelSize: theme.fontSizePx
                                 color: theme.color8
                                 Layout.minimumWidth: 70
                                 horizontalAlignment: Text.AlignRight
@@ -535,7 +535,7 @@ Item {
                             Text {
                                 text: modelData.up
                                 font.family: theme.fontFamily
-                                font.pointSize: theme.fontSize
+                                font.pixelSize: theme.fontSizePx
                                 color: theme.color8
                                 Layout.minimumWidth: 70
                                 horizontalAlignment: Text.AlignRight
@@ -617,7 +617,7 @@ Item {
                                     Text {
                                         text: modelData.name
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         font.bold: modelData.state !== "missing"
                                         color: modelData.state === "clean" ? theme.foreground : theme.gitColor(modelData.state)
                                         Layout.fillWidth: true
@@ -626,7 +626,7 @@ Item {
                                     Text {
                                         text: modelData.branch || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         color: theme.color8
                                     }
                                 }
@@ -635,7 +635,7 @@ Item {
                                     width: parent.width
                                     text: modelData.summary || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: modelData.state === "conflict" ? theme.color1 : theme.color8
                                     wrapMode: Text.WordWrap
                                 }
@@ -665,7 +665,7 @@ Item {
                     visible: store.todos.length === 0
                     text: "nothing to do"
                     font.family: theme.fontFamily
-                    font.pointSize: theme.fontSize
+                    font.pixelSize: theme.fontSizePx
                     color: theme.color8
                 }
 
@@ -701,14 +701,14 @@ Item {
                                 Text {
                                     text: modelData.done ? "[x]" : "[ ]"
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: modelData.done ? theme.color8 : theme.color4
                                     Layout.alignment: Qt.AlignTop
                                 }
                                 Text {
                                     text: modelData.text || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     font.strikeout: Boolean(modelData.done)
                                     color: todoMouse.containsMouse
                                         ? theme.color4
@@ -740,7 +740,7 @@ Item {
                     visible: Boolean(store.phone.connected && (store.phone.total || 0) === 0)
                     text: "no notifications"
                     font.family: theme.fontFamily
-                    font.pointSize: theme.fontSize
+                    font.pixelSize: theme.fontSizePx
                     color: theme.color8
                 }
 
@@ -772,7 +772,7 @@ Item {
                                     Text {
                                         text: modelData.app || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         font.bold: true
                                         color: theme.color4
                                         Layout.fillWidth: true
@@ -781,7 +781,7 @@ Item {
                                     Text {
                                         text: modelData.when || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         color: theme.color8
                                     }
                                 }
@@ -791,7 +791,7 @@ Item {
                                     width: parent.width
                                     text: modelData.title || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.foreground
                                     wrapMode: Text.WordWrap
                                 }
@@ -801,7 +801,7 @@ Item {
                                     width: parent.width
                                     text: modelData.text || ""
                                     font.family: theme.fontFamily
-                                    font.pointSize: theme.fontSize
+                                    font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     wrapMode: Text.WordWrap
                                 }
@@ -849,7 +849,7 @@ Item {
                                     Text {
                                         text: modelData.name || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         font.bold: true
                                         color: theme.foreground
                                         Layout.fillWidth: true
@@ -858,13 +858,13 @@ Item {
                                     Text {
                                         text: modelData.desc || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         color: theme.wxColor(modelData.class)
                                     }
                                     Text {
                                         text: modelData.temp || ""
                                         font.family: theme.fontFamily
-                                        font.pointSize: theme.fontSize
+                                        font.pixelSize: theme.fontSizePx
                                         font.bold: true
                                         color: theme.foreground
                                     }
@@ -892,7 +892,7 @@ Item {
                                                 width: parent.width
                                                 text: dayCol.modelData.day || ""
                                                 font.family: theme.fontFamily
-                                                font.pointSize: theme.fontSize
+                                                font.pixelSize: theme.fontSizePx
                                                 color: theme.color8
                                                 horizontalAlignment: dayCol.hAlign
                                             }
@@ -911,7 +911,7 @@ Item {
                                                     Text {
                                                         text: (dayCol.modelData.hi || "") + "/" + (dayCol.modelData.lo || "")
                                                         font.family: theme.fontFamily
-                                                        font.pointSize: theme.fontSize
+                                                        font.pixelSize: theme.fontSizePx
                                                         color: theme.wxColor(dayCol.modelData.class)
                                                     }
                                                 }

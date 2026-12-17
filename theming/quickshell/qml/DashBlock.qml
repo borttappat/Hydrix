@@ -74,9 +74,9 @@ Item {
             Text {
                 text: block.title
                 font.family: theme.fontFamily
-                font.pointSize: theme.fontSize
+                font.pixelSize: theme.fontSizePx
                 font.bold: true
-                font.letterSpacing: theme.fontSize * 0.06
+                font.letterSpacing: theme.fontSizePx * 0.06
                 color: theme.color4
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignLeft
@@ -86,7 +86,7 @@ Item {
                 visible: block.aside !== ""
                 text: block.aside
                 font.family: theme.fontFamily
-                font.pointSize: theme.fontSize
+                font.pixelSize: theme.fontSizePx
                 font.bold: true
                 color: theme.foreground
                 elide: Text.ElideRight

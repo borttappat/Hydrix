@@ -33,7 +33,7 @@
   gl = config.hydrix.glitch;
 
   fontFamily = gfx.font.familyOverrides.launcher or gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or 1.0) * 1.2));
+  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or gfx.font.relations.bar or 1.0)));
   launcherOpacity = ui.opacity.overlayOverrides.launcher or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
 

@@ -33,7 +33,7 @@ QtObject {
     property string monitors: "internal"
 
     property int borderWidth: 2
-    property int fontSizePx: 14
+    property int fontSizePx: 11
     property bool configLoaded: false
 
     // Bar config (populated from config.json when running the bar)
@@ -74,12 +74,15 @@ QtObject {
     property int launcherCloseFrames: 5
     property real launcherStrength: 0.5
 
-    // Glitch settings (declared defaults from config.json, bursts overridable via glitch.conf)
+    // Glitch settings (declared defaults from config.json, bursts/speed overridable via glitch.conf)
     property bool glitchDeclaredEnable: false
     property bool glitchDeclaredBursts: true
     property bool glitchBurstsRuntime: true
     property int glitchFrames: 6
-    property int glitchFrameMs: 40
+    property int glitchFrameMsDeclared: 30
+    property real glitchSpeedDeclared: 1.0
+    property real glitchSpeed: 1.0
+    readonly property int glitchFrameMs: Math.max(10, Math.round(glitchFrameMsDeclared / Math.max(0.25, glitchSpeed)))
     property real glitchStrength: 1.0
 
     readonly property bool glitchActive: glitchDeclaredEnable && glitchBurstsRuntime && glitchFrames > 0
@@ -183,7 +186,11 @@ QtObject {
                     glitchBurstsRuntime = c.glitch.bursts;
                 }
                 if (c.glitch.frames !== undefined) glitchFrames = c.glitch.frames;
-                if (c.glitch.frameMs !== undefined) glitchFrameMs = c.glitch.frameMs;
+                if (c.glitch.frameMs !== undefined) glitchFrameMsDeclared = c.glitch.frameMs;
+                if (c.glitch.speed !== undefined) {
+                    glitchSpeedDeclared = Math.max(0.25, Math.min(4.0, c.glitch.speed));
+                    glitchSpeed = glitchSpeedDeclared;
+                }
                 if (c.glitch.strength !== undefined) glitchStrength = c.glitch.strength;
             }
         } catch (e) {
@@ -218,6 +225,7 @@ QtObject {
     // Parses ~/.config/hydrix/glitch.conf (same key = value format as hydrix-ui/ui/src/local.rs).
     function parseGlitchConf(raw) {
         let bursts = glitchDeclaredBursts;
+        let speed = glitchSpeedDeclared;
         let lOpen = launcherOpenFramesDeclared;
         let lClose = launcherCloseFramesDeclared;
         let lStr = launcherStrengthDeclared;
@@ -232,6 +240,9 @@ QtObject {
                 if (k === "bursts") {
                     if (v === "on" || v === "true" || v === "yes" || v === "1") bursts = true;
                     else if (v === "off" || v === "false" || v === "no" || v === "0") bursts = false;
+                } else if (k === "speed") {
+                    const f = parseFloat(v);
+                    if (!isNaN(f)) speed = Math.max(0.25, Math.min(4.0, f));
                 } else if (k === "launcher.open_frames") {
                     const n = parseInt(v, 10);
                     if (!isNaN(n)) lOpen = Math.max(1, Math.min(30, n));
@@ -245,6 +256,7 @@ QtObject {
             }
         }
         glitchBurstsRuntime = bursts;
+        glitchSpeed = speed;
         launcherOpenFrames = lOpen;
         launcherCloseFrames = lClose;
         launcherStrength = lStr;
@@ -308,6 +320,7 @@ QtObject {
         onFileChanged: reload()
         onLoadFailed: {
             theme.glitchBurstsRuntime = theme.glitchDeclaredBursts;
+            theme.glitchSpeed = theme.glitchSpeedDeclared;
             theme.launcherOpenFrames = theme.launcherOpenFramesDeclared;
             theme.launcherCloseFrames = theme.launcherCloseFramesDeclared;
             theme.launcherStrength = theme.launcherStrengthDeclared;

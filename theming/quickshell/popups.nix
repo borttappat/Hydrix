@@ -29,7 +29,7 @@
   configDir = config.hydrix.paths.configDir or "/home/${username}/hydrix-config";
 
   fontFamily = gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.notifications or 1.0) * 4 / 3));
+  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.popups or gfx.font.relations.bar or 1.0)));
   panelOpacity = ui.opacity.overlayOverrides.notifications or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
   hasAudioCli = config.hydrix ? audio && config.hydrix.audio ? cli;

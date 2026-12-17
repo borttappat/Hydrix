@@ -52,9 +52,11 @@
     relation =
       config.hydrix.graphical.font.relations.quickshell
       or config.hydrix.graphical.font.relations.eww
+      or config.hydrix.graphical.font.relations.bar
       or 1.0;
   in
     builtins.floor (base * relation);
+  fontSizePx = lib.max 11 fontSize;
 
   blockPad = ui.padding or 8;
   panelOpacity =
@@ -725,7 +727,7 @@
   # ── QuickShell config + QML bundle ─────────────────────────────────────────
 
   configJson = pkgs.writeText "quickshell-dashboard-config.json" (builtins.toJSON {
-    inherit fontFamily fontSize gaps gapsIn gapsMid panelOpacity graphHeight;
+    inherit fontFamily fontSize fontSizePx gaps gapsIn gapsMid panelOpacity graphHeight;
     panelRadius = ui.panelRadius;
     blockPadV = blockPad + 6;
     blockPadH = blockPad + 10;
