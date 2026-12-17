@@ -32,6 +32,35 @@
   declaredColors = with ply.colors;
     lib.concatStringsSep "," [accent highlight warn accentBright highlight];
 
+  bgCfg = ply.backgroundLogo;
+  bgGlitchOn = bgCfg.file != null && bgCfg.glitch.enable;
+  bgSeparateFill = bgGlitchOn && bgCfg.progress.enable && bgCfg.color != bgCfg.progress.fillColor;
+
+  glitchBgStem = dir: stem: walDir: ''
+    if [ -f "${dir}/${stem}.png" ]; then
+      read -r bg_w bg_h < <(${pkgs.imagemagick}/bin/magick identify -format '%w %h\n' "${dir}/${stem}.png")
+      ${pkgs.imagemagick}/bin/magick "${dir}/${stem}.png" \
+        -alpha on \( +clone -alpha extract \) -channel RGB -compose Multiply -composite +channel \
+        -depth 8 bgra:- \
+      | ${pkg}/bin/hydrix-glitch frames-raw ${lib.escapeShellArgs [
+          "--frames"
+          (toString cfg.frames)
+          "--bursts"
+          "on"
+          "--unit"
+          (toString bgCfg.glitch.unit)
+          "--colors"
+          declaredColors
+          "--wal-dir"
+          walDir
+        ]} "$bg_w" "$bg_h" "${dir}/${stem}"
+      # hydrix-glitch writes uncompressed stored PNGs; recompress so initrd / ESP stay small.
+      for f in "${dir}"/${stem}.png "${dir}"/${stem}-glitch-*.png; do
+        ${pkgs.imagemagick}/bin/magick "$f" -strip "PNG32:$f.tmp" && mv "$f.tmp" "$f"
+      done
+    fi
+  '';
+
   glitchCmd = dir: walDir: ''
     ${pkg}/bin/hydrix-glitch frames ${lib.escapeShellArgs [
       "--font"
@@ -49,6 +78,8 @@
       "--wal-dir"
       walDir
     ]} "${dir}/title" ${lib.escapeShellArg ply.title}
+    ${lib.optionalString bgGlitchOn (glitchBgStem dir "bg-logo" walDir)}
+    ${lib.optionalString bgSeparateFill (glitchBgStem dir "bg-logo-fill" walDir)}
   '';
 
   patched = pkgs.runCommand "hydrix-plymouth-glitch" {} ''
@@ -56,7 +87,17 @@
     chmod -R u+w $out
     ${glitchCmd "$out" "/nonexistent"}
   '';
-  themeFiles = ["title.png"] ++ map (i: "title-glitch-${toString i}.png") (lib.range 1 cfg.frames);
+  themeFiles =
+    ["title.png"]
+    ++ map (i: "title-glitch-${toString i}.png") (lib.range 1 cfg.frames)
+    ++ lib.optionals bgGlitchOn (
+      ["bg-logo.png"]
+      ++ map (i: "bg-logo-glitch-${toString i}.png") (lib.range 1 cfg.frames)
+    )
+    ++ lib.optionals bgSeparateFill (
+      ["bg-logo-fill.png"]
+      ++ map (i: "bg-logo-fill-glitch-${toString i}.png") (lib.range 1 cfg.frames)
+    );
 
   # runtime-colors.nix's own paths and condition.
   followWal = ply.followWal && config.boot.loader.grub.enable;

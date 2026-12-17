@@ -14,6 +14,30 @@
     # titleScale = lib.mkDefault 1.0;  # DEFAULT: 1.0 - title size relative to the GRUB title
     # barToBottom = lib.mkDefault false;  # DEFAULT: false - progress bar runs down to the bottom screen edge
 
+    # Optional background logo (Braille/ASCII art text file or image):
+    # backgroundLogo = {
+    #   file = ../assets/logo.txt;           # DEFAULT: null
+    #   position = lib.mkDefault "right";    # DEFAULT: "right" (clear of logs) or "center"
+    #   overflowRight = lib.mkDefault 0.0;   # DEFAULT: 0.0 - fraction cropped off the right edge
+    #   scale = lib.mkDefault 0.72;          # DEFAULT: 0.72 - height fraction of screen
+    #   opacity = lib.mkDefault 0.22;        # DEFAULT: 0.22 - unfilled logo opacity
+    #   color = lib.mkDefault "accent";      # DEFAULT: "accent" - unfilled color slot
+    #   progress = {
+    #     enable = lib.mkDefault true;       # DEFAULT: true - fill logo gradually as loading indicator
+    #     replaceBar = lib.mkDefault true;   # DEFAULT: true - hide the vertical edge progress bar
+    #     direction = lib.mkDefault "bottom-up"; # DEFAULT: "bottom-up" or "top-down"
+    #     fillColor = lib.mkDefault "accent";    # DEFAULT: "accent" - matches title (follows followWal)
+    #     fillOpacity = lib.mkDefault 1.0;       # DEFAULT: 1.0
+    #   };
+    #   glitch = {
+    #     enable = lib.mkDefault true;       # DEFAULT: true - bursts via hydrix-glitch frames-raw
+    #     syncWithTitle = lib.mkDefault false; # DEFAULT: false - independent slower timer
+    #     gap.minMs = lib.mkDefault 2000;
+    #     gap.maxMs = lib.mkDefault 5000;
+    #     unit = lib.mkDefault 90;
+    #   };
+    # };
+
     # title = "HYDRIX";
     # colors = {
     #   bg           = "#000000";

@@ -43,6 +43,31 @@ let
   glitchMinTicks = glitchCfg.gap.minMs / 20;
   glitchSpanTicks = (lib.max 0 (glitchCfg.gap.maxMs - glitchCfg.gap.minMs)) / 20;
 
+  # Optional background logo (Braille/ASCII art or image), z-index 0, with
+  # optional progress-fill mode and glitch bursts.
+  bgCfg = cfg.backgroundLogo;
+  bgProg = bgCfg.progress;
+  bgLogoOn = bgCfg.file != null;
+  bgGlitchOn = bgLogoOn && glitchOn && bgCfg.glitch.enable;
+  bgGlitchSync = bgGlitchOn && bgCfg.glitch.syncWithTitle;
+  bgGlitchIndep = bgGlitchOn && !bgCfg.glitch.syncWithTitle;
+  bgProgressOn = bgLogoOn && bgProg.enable;
+  bgReplaceBar = bgProgressOn && bgProg.replaceBar;
+  bgSeparateFill = bgProgressOn && bgCfg.color != bgProg.fillColor;
+  bgGlitchMinTicks = bgCfg.glitch.gap.minMs / 20;
+  bgGlitchSpanTicks = (lib.max 0 (bgCfg.glitch.gap.maxMs - bgCfg.glitch.gap.minMs)) / 20;
+  colorEnvMap = {
+    accent = "ACCENT";
+    accentBright = "ACCENT_BRIGHT";
+    fg = "FG";
+    ok = "OK";
+    warn = "WARN";
+    highlight = "HIGHLIGHT";
+    dim = "DIM";
+  };
+  bgColorEnv = colorEnvMap.${bgCfg.color};
+  bgFillColorEnv = colorEnvMap.${bgProg.fillColor};
+
   # Plymouth's DRM renderer reports a HiDPI-scaled *logical* resolution
   # (observed: 1440x900 on a panel whose EDID-native/preferred mode is
   # unambiguously 2880x1800 — confirmed via edid-decode, and unaffected by
@@ -104,7 +129,99 @@ fun glitch_load() {
 }
 glitch_load();
 glitch_pad = (glitch_img[0].GetWidth() - title_orig_w) / 2;
+''}${lib.optionalString bgLogoOn ''
+
+# ── Background logo (hydrix.plymouth.backgroundLogo) ─────────────────
+${lib.optionalString bgReplaceBar "bar_sprite.SetOpacity(0);\n"}bg_image = Image("bg-logo.png");
+bg_orig_w = bg_image.GetWidth();
+bg_orig_h = bg_image.GetHeight();
+bg_sprite = Sprite();
+bg_sprite.SetOpacity(${toString bgCfg.opacity});
+${lib.optionalString bgProgressOn ''
+bg_fill_sprite = Sprite();
+bg_fill_sprite.SetOpacity(0);
+${lib.optionalString bgSeparateFill ''bg_fill_image = Image("bg-logo-fill.png");''}
+''}${lib.optionalString bgGlitchOn ''
+fun bg_glitch_load() {
+  for (i = 0; i < glitch_frames; i++) {
+    global.bg_glitch_img[i] = Image("bg-logo-glitch-" + (i + 1) + ".png");
+    ${lib.optionalString bgSeparateFill ''global.bg_fill_glitch_img[i] = Image("bg-logo-fill-glitch-" + (i + 1) + ".png");''}
+  }
+}
+bg_glitch_load();
+bg_glitch_pad = (bg_glitch_img[0].GetWidth() - bg_orig_w) / 2;
+''}${lib.optionalString bgProgressOn ''
+global.bg_progress = 0;
+global.bg_last_fill_h = -1;
+global.bg_glitch_step = -1;
+bg_base_opacity = ${toString bgCfg.opacity};
+bg_fill_opacity = ${toString bgProg.fillOpacity};
+
+fun bg_draw() {
+${if bgGlitchOn then ''
+  if (global.bg_glitch_step >= 0) {
+    base_img = bg_glitch_scaled[global.bg_glitch_step];
+    fill_img = bg_fill_glitch_scaled[global.bg_glitch_step];
+    draw_x = bg_glitch_x;
+    draw_w = bg_glitch_w[global.bg_glitch_step];
+  } else {
+    base_img = bg_scaled;
+    fill_img = bg_fill_scaled;
+    draw_x = bg_x;
+    draw_w = bg_w;
+  }
+'' else ''
+  base_img = bg_scaled;
+  fill_img = bg_fill_scaled;
+  draw_x = bg_x;
+  draw_w = bg_w;
 ''}
+  fill_h = Math.Int(global.bg_progress * bg_h);
+  if (fill_h < 0) fill_h = 0;
+  if (fill_h > bg_h) fill_h = bg_h;
+  unfill_h = bg_h - fill_h;
+${if bgProg.direction == "top-down" then ''
+  if (fill_h > 0) {
+    bg_fill_sprite.SetImage(fill_img.Crop(0, 0, draw_w, fill_h));
+    bg_fill_sprite.SetPosition(draw_x, bg_y, 0);
+    bg_fill_sprite.SetOpacity(bg_fill_opacity);
+  } else {
+    bg_fill_sprite.SetOpacity(0);
+  }
+  if (unfill_h > 0) {
+    bg_sprite.SetImage(base_img.Crop(0, fill_h, draw_w, unfill_h));
+    bg_sprite.SetPosition(draw_x, bg_y + fill_h, 0);
+    bg_sprite.SetOpacity(bg_base_opacity);
+  } else {
+    bg_sprite.SetOpacity(0);
+  }
+'' else ''
+  if (unfill_h > 0) {
+    bg_sprite.SetImage(base_img.Crop(0, 0, draw_w, unfill_h));
+    bg_sprite.SetPosition(draw_x, bg_y, 0);
+    bg_sprite.SetOpacity(bg_base_opacity);
+  } else {
+    bg_sprite.SetOpacity(0);
+  }
+  if (fill_h > 0) {
+    bg_fill_sprite.SetImage(fill_img.Crop(0, unfill_h, draw_w, fill_h));
+    bg_fill_sprite.SetPosition(draw_x, bg_y + unfill_h, 0);
+    bg_fill_sprite.SetOpacity(bg_fill_opacity);
+  } else {
+    bg_fill_sprite.SetOpacity(0);
+  }
+''}}
+
+fun bg_update_progress(p) {
+  if (p < 0) p = 0;
+  if (p > 1) p = 1;
+  new_fill_h = Math.Int(p * bg_h);
+  if (new_fill_h == global.bg_last_fill_h) return;
+  global.bg_progress = p;
+  global.bg_last_fill_h = new_fill_h;
+  bg_draw();
+}
+''}''}
 
 fun layout_chrome() {
   global.margin_px = Math.Int(screen_h * msg_margin);
@@ -135,6 +252,64 @@ ${if glitchOn then ''
   title_sprite.SetPosition(title_x, screen_h - margin_px - title_h, 10);
 ''}
   bar_sprite.SetPosition(bar_x, bar_top, 10);
+${lib.optionalString bgLogoOn ''
+
+${if bgCfg.position == "right" then
+    if bgCfg.overflowRight > 0 then ''
+  global.bg_h = Math.Int(screen_h * ${toString bgCfg.scale});
+  global.bg_w = Math.Int(bg_orig_w * bg_h / bg_orig_h);
+  bg_max_w = Math.Int((bar_x - gap_px - margin_px) * 0.45 / ${toString (1.0 - bgCfg.overflowRight)});
+  if (bg_w > bg_max_w) {
+    global.bg_w = bg_max_w;
+    global.bg_h = Math.Int(bg_orig_h * bg_w / bg_orig_w);
+  }
+  global.bg_x = Math.Int(screen_w - bg_w * ${toString (1.0 - bgCfg.overflowRight)});
+  global.bg_y = Math.Int((screen_h - bg_h) / 2);
+'' else ''
+  bg_avail_h = screen_h - 2 * margin_px - title_h - gap_px;
+  global.bg_h = Math.Int(screen_h * ${toString bgCfg.scale});
+  if (bg_h > bg_avail_h) global.bg_h = bg_avail_h;
+  global.bg_w = Math.Int(bg_orig_w * bg_h / bg_orig_h);
+  bg_max_w = Math.Int((bar_x - gap_px - margin_px) * 0.45);
+  if (bg_w > bg_max_w) {
+    global.bg_w = bg_max_w;
+    global.bg_h = Math.Int(bg_orig_h * bg_w / bg_orig_w);
+  }
+  if (bg_w <= title_w)
+    global.bg_x = title_x + Math.Int((title_w - bg_w) / 2);
+  else
+    global.bg_x = bar_x - gap_px - bg_w;
+  global.bg_y = margin_px + Math.Int((bg_avail_h - bg_h) / 2);
+'' else ''
+  global.bg_h = Math.Int(screen_h * ${toString bgCfg.scale});
+  global.bg_w = Math.Int(bg_orig_w * bg_h / bg_orig_h);
+  if (bg_w > screen_w - 2 * margin_px) {
+    global.bg_w = screen_w - 2 * margin_px;
+    global.bg_h = Math.Int(bg_orig_h * bg_w / bg_orig_w);
+  }
+  global.bg_x = Math.Int((screen_w - bg_w) / 2);
+  global.bg_y = Math.Int((screen_h - bg_h) / 2);
+''}  global.bg_scaled = bg_image.Scale(bg_w, bg_h);
+${lib.optionalString bgProgressOn (
+    if bgSeparateFill then "  global.bg_fill_scaled = bg_fill_image.Scale(bg_w, bg_h);\n"
+    else "  global.bg_fill_scaled = bg_scaled;\n"
+  )}${lib.optionalString bgGlitchOn ''
+  global.bg_glitch_x = bg_x - Math.Int(bg_glitch_pad * bg_h / bg_orig_h);
+  for (i = 0; i < glitch_frames; i++) {
+    global.bg_glitch_w[i] = Math.Int(bg_glitch_img[i].GetWidth() * bg_h / bg_orig_h);
+    global.bg_glitch_scaled[i] = bg_glitch_img[i].Scale(bg_glitch_w[i], bg_h);
+${lib.optionalString bgProgressOn (
+    if bgSeparateFill then "    global.bg_fill_glitch_scaled[i] = bg_fill_glitch_img[i].Scale(bg_glitch_w[i], bg_h);\n"
+    else "    global.bg_fill_glitch_scaled[i] = bg_glitch_scaled[i];\n"
+  )}  }
+  global.bg_glitch_step = -1;
+''}${if bgProgressOn then ''
+  global.bg_last_fill_h = -1;
+  bg_draw();
+'' else ''
+  bg_sprite.SetImage(bg_scaled);
+  bg_sprite.SetPosition(bg_x, bg_y, 0);
+''}''}
 
   global.msg_area_top = margin_px;
   global.msg_rows = Math.Int((screen_h - 2 * margin_px) / msg_line_height);
@@ -170,10 +345,13 @@ fun boot_progress_cb(time, progress) {
     display_progress = progress;
     frozen_progress = progress;
   }
+${if bgReplaceBar then ''
+  bg_update_progress(display_progress);
+'' else ''
   bar_h = Math.Int(display_progress * bar_max_height);
   if (bar_h < 1) bar_h = 1;
   bar_sprite.SetImage(bar_image.Scale(bar_thick, bar_h));
-}
+${lib.optionalString bgProgressOn "  bg_update_progress(display_progress);\n"}''}}
 Plymouth.SetBootProgressFunction(boot_progress_cb);
 
 ${lib.optionalString glitchOn ''
@@ -190,7 +368,13 @@ global.glitch_tick = 0;
 fun glitch_show(step) {
   title_sprite.SetImage(glitch_scaled[step]);
   title_sprite.SetPosition(glitch_x, title_y, 10);
-}
+${lib.optionalString bgGlitchSync (if bgProgressOn then ''
+  global.bg_glitch_step = step;
+  bg_draw();
+'' else ''
+  bg_sprite.SetImage(bg_glitch_scaled[step]);
+  bg_sprite.SetPosition(bg_glitch_x, bg_y, 0);
+'')}}
 
 fun glitch_cb() {
   if (global.glitch_step < 0) {
@@ -214,7 +398,56 @@ fun glitch_cb() {
   glitch_reset_wait();
   title_sprite.SetImage(title_scaled);
   title_sprite.SetPosition(title_x, title_y, 10);
+${lib.optionalString bgGlitchSync (if bgProgressOn then ''
+  global.bg_glitch_step = -1;
+  bg_draw();
+'' else ''
+  bg_sprite.SetImage(bg_scaled);
+  bg_sprite.SetPosition(bg_x, bg_y, 0);
+'')}}
+
+''}${lib.optionalString bgGlitchIndep ''
+# ── Background logo glitch bursts (independent timer) ────────────────
+fun bg_glitch_reset_wait() {
+  global.bg_glitch_wait = ${toString bgGlitchMinTicks} + Math.Int(Math.Random() * ${toString bgGlitchSpanTicks});
 }
+bg_glitch_reset_wait();
+global.bg_glitch_tick = 0;
+
+fun bg_glitch_show(step) {
+${if bgProgressOn then ''
+  bg_draw();
+'' else ''
+  bg_sprite.SetImage(bg_glitch_scaled[step]);
+  bg_sprite.SetPosition(bg_glitch_x, bg_y, 0);
+''}}
+
+fun bg_glitch_cb() {
+  if (global.bg_glitch_step < 0) {
+    if (global.awaiting_password) return;
+    global.bg_glitch_wait = global.bg_glitch_wait - 1;
+    if (global.bg_glitch_wait > 0) return;
+    global.bg_glitch_step = 0;
+    global.bg_glitch_tick = 0;
+    bg_glitch_show(0);
+    return;
+  }
+  global.bg_glitch_tick = global.bg_glitch_tick + 1;
+  if (global.bg_glitch_tick < ${toString glitchHold}) return;
+  global.bg_glitch_tick = 0;
+  global.bg_glitch_step = global.bg_glitch_step + 1;
+  if (global.bg_glitch_step < glitch_frames) {
+    bg_glitch_show(global.bg_glitch_step);
+    return;
+  }
+  global.bg_glitch_step = -1;
+  bg_glitch_reset_wait();
+${if bgProgressOn then ''
+  bg_draw();
+'' else ''
+  bg_sprite.SetImage(bg_scaled);
+  bg_sprite.SetPosition(bg_x, bg_y, 0);
+''}}
 
 ''}# ── Adaptive resize ──────────────────────────────────────────────────
 # Also drives the running-job ticker animation (ticker_cb, below).
@@ -223,7 +456,7 @@ fun glitch_cb() {
 # hardware). Cheap no-op when it doesn't.
 fun resize_cb() {
   ticker_cb();
-${lib.optionalString glitchOn "  glitch_cb();\n"}
+${lib.optionalString glitchOn "  glitch_cb();\n"}${lib.optionalString bgGlitchIndep "  bg_glitch_cb();\n"}
 
   new_w = Window.GetWidth();
   new_h = Window.GetHeight();
@@ -384,8 +617,13 @@ fun put(spr, text, c) {
 # an exact per-character width).
 fun layout_width() {
   global.msg_x0 = margin_px;
+${if bgLogoOn && bgCfg.position == "right" then ''
+  bg_right_bound = title_x;
+  if (bg_x < bg_right_bound) bg_right_bound = bg_x;
+  global.msg_chars = Math.Int((bg_right_bound - gap_px - margin_px) / (tag_w / 9));
+'' else ''
   global.msg_chars = Math.Int((title_x - gap_px - margin_px) / (tag_w / 9));
-}
+''}}
 layout_width();
 
 # Shortens a parsed line to avail characters after the tag column: the
@@ -574,7 +812,7 @@ Plymouth.SetDisplayPasswordFunction(password_cb);
 
 fun display_normal_cb() {
   global.awaiting_password = 0;
-  global.bar_sprite.SetOpacity(1);
+  global.bar_sprite.SetOpacity(${if bgReplaceBar then "0" else "1"});
   ${if cfg.showMessages then ''
   for (i = 0; i < max_messages; i++)
     render_line(msg_lines[i], "");
@@ -618,6 +856,23 @@ Plymouth.SetDisplayNormalFunction(display_normal_cb);
     magick -size 3x400 -define gradient:direction=south \
       gradient:"$ACCENT"-"$ACCENT_BRIGHT" \
       "$dir/progress.png"
+${lib.optionalString bgLogoOn ''
+
+    # ── Background logo (Braille/ASCII art or image, tinted in selected color slot)
+    ${pkgs.python3}/bin/python3 ${./render-plymouth-logo.py} \
+      ${lib.escapeShellArg "${bgCfg.file}"} \
+      "''${${bgColorEnv}}" \
+      ${lib.escapeShellArg fontRegular} \
+      ${pkgs.imagemagick}/bin/magick \
+      "$dir/bg-logo.png"
+${lib.optionalString bgSeparateFill ''
+    ${pkgs.python3}/bin/python3 ${./render-plymouth-logo.py} \
+      ${lib.escapeShellArg "${bgCfg.file}"} \
+      "''${${bgFillColorEnv}}" \
+      ${lib.escapeShellArg fontRegular} \
+      ${pkgs.imagemagick}/bin/magick \
+      "$dir/bg-logo-fill.png"
+''}''}
 
     sed -e "s/@BG_RGB@/$(rgb "$BG")/g" \
         -e "s/@FG_RGB@/$(rgb "$FG")/g" \
@@ -634,7 +889,9 @@ Plymouth.SetDisplayNormalFunction(display_normal_cb);
   # replace them: in the initrd, an extra cpio loaded by GRUB after the main
   # one; in stage 2, whatever /etc/hydrix-plymouth points at (config below).
   themeDir = "/etc/hydrix-plymouth";
-  themeFiles = [ "hydrix.script" "title.png" "progress.png" ];
+  themeFiles = [ "hydrix.script" "title.png" "progress.png" ]
+    ++ lib.optional bgLogoOn "bg-logo.png"
+    ++ lib.optional bgSeparateFill "bg-logo-fill.png";
 
   declaredFiles = pkgs.runCommand "hydrix-plymouth-files" {
     BG = cfg.colors.bg;
@@ -1033,6 +1290,126 @@ in {
         on the ESP (theming/boot/runtime-colors.nix). Colors pinned explicitly
         in hydrix.plymouth.colors stay pinned; error is never wal-derived.
       '';
+    };
+
+    backgroundLogo = {
+      file = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = ''
+          Optional background logo behind boot messages (z-index 0).
+          Accepts a UTF-8 Braille/ASCII art text file (Braille U+2800..U+28FF is
+          rasterized as a crisp dot-matrix; other text uses the boot font) or an
+          image file. When hydrix.glitch.splash is enabled, the logo also plays
+          glitch bursts via hydrix-glitch frames-raw.
+        '';
+      };
+
+      scale = lib.mkOption {
+        type = lib.types.numbers.between 0.1 1.0;
+        default = 0.72;
+        description = "Height of the background logo as a fraction of screen height.";
+      };
+
+      position = lib.mkOption {
+        type = lib.types.enum [ "center" "right" ];
+        default = "right";
+        description = ''
+          Placement of the background logo:
+            - "right": right side above the corner title, clear of scrolling boot messages
+              (messages truncate before the logo's left edge).
+            - "center": centered behind the whole screen.
+        '';
+      };
+
+      overflowRight = lib.mkOption {
+        type = lib.types.numbers.between 0.0 0.75;
+        default = 0.0;
+        description = ''
+          With position = "right": fraction of the logo's width allowed to extend past
+          the right screen edge (e.g. 0.3 crops the rightmost 30% off-screen).
+        '';
+      };
+
+      opacity = lib.mkOption {
+        type = lib.types.numbers.between 0.0 1.0;
+        default = 0.22;
+        description = "Opacity of the unfilled background logo.";
+      };
+
+      color = lib.mkOption {
+        type = lib.types.enum [ "accent" "accentBright" "fg" "ok" "warn" "highlight" "dim" ];
+        default = "accent";
+        description = "Color slot from hydrix.plymouth.colors used for the unfilled logo (follows followWal).";
+      };
+
+      progress = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Gradually fill the logo as boot/shutdown progresses, transitioning from
+            color/opacity into fillColor/fillOpacity.
+          '';
+        };
+
+        replaceBar = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Hide the vertical edge progress bar when progress.enable is true.";
+        };
+
+        direction = lib.mkOption {
+          type = lib.types.enum [ "bottom-up" "top-down" ];
+          default = "bottom-up";
+          description = "Direction the logo fills in as progress advances (bottom-up lights roots first).";
+        };
+
+        fillColor = lib.mkOption {
+          type = lib.types.enum [ "accent" "accentBright" "fg" "ok" "warn" "highlight" "dim" ];
+          default = "accent";
+          description = "Color slot from hydrix.plymouth.colors for the filled portion (default: accent, matching the HYDRIX title).";
+        };
+
+        fillOpacity = lib.mkOption {
+          type = lib.types.numbers.between 0.0 1.0;
+          default = 1.0;
+          description = "Opacity of the filled portion of the logo (default: 1.0, matching the HYDRIX title).";
+        };
+      };
+
+      glitch = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Play glitch bursts on the background logo when hydrix.glitch.splash is enabled.";
+        };
+
+        syncWithTitle = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "Play background bursts in sync with the corner title instead of on an independent timer.";
+        };
+
+        gap = {
+          minMs = lib.mkOption {
+            type = lib.types.ints.unsigned;
+            default = 2000;
+            description = "Shortest pause (ms) between independent background logo glitch bursts.";
+          };
+          maxMs = lib.mkOption {
+            type = lib.types.ints.unsigned;
+            default = 5000;
+            description = "Longest pause (ms) between independent background logo glitch bursts.";
+          };
+        };
+
+        unit = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 90;
+          description = "Glitch grain size (px) passed to hydrix-glitch frames-raw --unit.";
+        };
+      };
     };
 
     renderer = lib.mkOption {
