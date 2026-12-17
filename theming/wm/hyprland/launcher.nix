@@ -25,14 +25,57 @@
   appsLauncher = pkgs.writeShellScriptBin "hydrix-apps" ''
     set -euo pipefail
 
-    # A VM's display label (PENTEST) for notification headlines, else its name.
-    vm_label_of() {
-        ${pkgs.jq}/bin/jq -r --arg v "$1" 'first(.[] | select(.vmName == $v) | .label) // $v' \
-            /etc/hydrix/vm-registry.json 2>/dev/null || echo "$1"
-    }
-
     readonly MICROVM_SCRIPT="shard"
     readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
+    readonly ENGAGEMENTS_FILE="''${HOME}/.local/share/hydrix/engagements.json"
+
+    # A VM's display label for notification headlines: <profile>-<engagement> for a
+    # bound task slot, else its registry label (e.g. HÄX), else its name.
+    vm_label_of() {
+        local vm="$1" key="" slot="" label="" eng="" cand
+        if [[ -f "$VM_REGISTRY" ]]; then
+            IFS='|' read -r key slot label < <(${pkgs.jq}/bin/jq -r --arg v "$vm" \
+                '[to_entries[] | select(.value.vmName == $v)][0] // empty | "\(.key)|\(.value.taskSlot // "")|\(.value.label // "")"' \
+                "$VM_REGISTRY" 2>/dev/null) || true
+        fi
+        if [[ -n "$key" && -n "$slot" && -f "$ENGAGEMENTS_FILE" ]]; then
+            eng=$(${pkgs.jq}/bin/jq -r --arg v "$vm" '.slots[$v] // empty' "$ENGAGEMENTS_FILE" 2>/dev/null || true)
+            if [[ "$eng" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
+                cand="''${key%-"$slot"}-$eng"
+                if ! ${pkgs.jq}/bin/jq -e --arg k "$cand" 'has($k)' "$VM_REGISTRY" >/dev/null 2>&1; then
+                    printf '%s\n' "$cand"
+                    return
+                fi
+            fi
+        fi
+        printf '%s\n' "''${label:-$vm}"
+    }
+
+    # Display name for launcher menus and prompts: "microvm-<label>" where <label> is
+    # the registry key or <profile>-<engagement> for a bound task slot (never exposes
+    # the -[machine-name] suffix).
+    vm_display_name() {
+        local vm="$1" key="" slot="" eng="" cand
+        if [[ -f "$VM_REGISTRY" ]]; then
+            IFS='|' read -r key slot < <(${pkgs.jq}/bin/jq -r --arg v "$vm" \
+                '[to_entries[] | select(.value.vmName == $v)][0] // empty | "\(.key)|\(.value.taskSlot // "")"' \
+                "$VM_REGISTRY" 2>/dev/null) || true
+        fi
+        if [[ -n "$key" ]]; then
+            if [[ -n "$slot" && -f "$ENGAGEMENTS_FILE" ]]; then
+                eng=$(${pkgs.jq}/bin/jq -r --arg v "$vm" '.slots[$v] // empty' "$ENGAGEMENTS_FILE" 2>/dev/null || true)
+                if [[ "$eng" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
+                    cand="''${key%-"$slot"}-$eng"
+                    if ! ${pkgs.jq}/bin/jq -e --arg k "$cand" 'has($k)' "$VM_REGISTRY" >/dev/null 2>&1; then
+                        key="$cand"
+                    fi
+                fi
+            fi
+            printf 'microvm-%s\n' "$key"
+            return
+        fi
+        printf '%s\n' "$vm"
+    }
 
     # ── Workspace Detection ────────────────────────────────────────────────
 
@@ -157,18 +200,21 @@
         [[ -f "$luks_path" ]] || return 0
         [[ -b "/dev/mapper/''${mapper_name}" ]] && return 0
 
+        local display_name
+        display_name=$(vm_display_name "$vm_name")
+
         # --lines 1 with an empty list sizes the menu to just the input row.
         local password
-        password=$(${menu} dmenu --password --prompt "Unlock ''${vm_name}" \
+        password=$(${menu} dmenu --password --prompt "Unlock ''${display_name}" \
             --lines 1 < /dev/null) || true
 
         if [[ -z "$password" ]]; then
-            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "Unlock cancelled: $(vm_label_of "$vm_name")" "''${vm_name} stays stopped"
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "Unlock cancelled: $(vm_label_of "$vm_name")" "''${display_name} stays stopped"
             return 1
         fi
 
         if ! printf '%s' "$password" | sudo ${pkgs.cryptsetup}/bin/cryptsetup luksOpen --key-file=- "$luks_path" "$mapper_name"; then
-            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 -u critical "Unlock failed: $(vm_label_of "$vm_name")" "Wrong passphrase for ''${vm_name}?"
+            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 -u critical "Unlock failed: $(vm_label_of "$vm_name")" "Wrong passphrase for ''${display_name}?"
             return 1
         fi
 
@@ -180,29 +226,37 @@
     show_vm_prompt() {
         local vm_type="$1"
 
-        local display_list=""
+        local vm_list=""
         local microvm_base="microvm-''${vm_type}"
 
         if [[ -d "/var/lib/microvms/''${microvm_base}" ]]; then
-            display_list+="''${microvm_base}"$'\n'
+            vm_list+="''${microvm_base}"$'\n'
         fi
 
         for d in /var/lib/microvms/microvm-''${vm_type}-*/; do
             [[ -d "$d" ]] || continue
             local vname
             vname=$(${pkgs.coreutils}/bin/basename "$d")
-            display_list+="''${vname}"$'\n'
+            vm_list+="''${vname}"$'\n'
         done
 
         if [[ -f "$VM_REGISTRY" ]]; then
             local registered_vm
             registered_vm=$(${pkgs.jq}/bin/jq -r --arg p "$vm_type" '.[$p].vmName // empty' "$VM_REGISTRY" 2>/dev/null)
             if [[ -n "$registered_vm" && "$registered_vm" != "null" ]]; then
-                if ! echo "$display_list" | ${pkgs.gnugrep}/bin/grep -q "^''${registered_vm}$"; then
-                    display_list+="''${registered_vm}"$'\n'
+                if ! echo "$vm_list" | ${pkgs.gnugrep}/bin/grep -qxF "$registered_vm"; then
+                    vm_list+="''${registered_vm}"$'\n'
                 fi
             fi
         fi
+
+        local vm_map="" display_list="" vname dname
+        while IFS= read -r vname; do
+            [[ -n "$vname" ]] || continue
+            dname=$(vm_display_name "$vname")
+            vm_map+="''${dname}"$'\t'"''${vname}"$'\n'
+            display_list+="''${dname}"$'\n'
+        done <<< "$vm_list"
 
         if [[ -z "$display_list" ]]; then
             ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "No ''${vm_type} VMs available" "None declared or built"
@@ -214,11 +268,15 @@
         local entry_count
         entry_count=$(echo -n "$display_list" | ${pkgs.gnugrep}/bin/grep -c .)
 
-        local selection
-        selection=$(echo -n "$display_list" \
+        local picked selection
+        picked=$(echo -n "$display_list" \
             | ${menu} dmenu --prompt "Start ''${vm_type} VM" --lines "$entry_count") || true
 
-        [[ -z "$selection" || "$selection" == "cancel" ]] && return
+        [[ -z "$picked" || "$picked" == "cancel" ]] && return
+
+        selection=$(printf '%s' "$vm_map" \
+            | ${pkgs.gawk}/bin/awk -F'\t' -v n="$picked" '$1==n{print $2; exit}')
+        [[ -n "$selection" ]] || selection="$picked"
 
         unlock_encrypted_volume "$selection" || return
 
@@ -228,7 +286,7 @@
           category=hydrix-log
         fi
         ${pkgs.libnotify}/bin/notify-send -a launcher -t 2000 --category="$category" \
-          "Starting $(vm_label_of "$selection") VM" "shard start ''${selection}" 2>/dev/null || true
+          "Starting $(vm_label_of "$selection") VM" "shard start ''${picked}" 2>/dev/null || true
         "$MICROVM_SCRIPT" start "$selection" &
         disown 2>/dev/null || true
     }
@@ -248,18 +306,32 @@
         if [[ "$vm_count" -eq 1 ]]; then
             selected=$(echo "$running_vms" | head -1)
         else
-            selected=$(echo "$running_vms" \
+            local vm_map="" display_list="" vname dname picked
+            while IFS= read -r vname; do
+                [[ -n "$vname" ]] || continue
+                dname=$(vm_display_name "$vname")
+                vm_map+="''${dname}"$'\t'"''${vname}"$'\n'
+                display_list+="''${dname}"$'\n'
+            done <<< "$running_vms"
+
+            picked=$(echo -n "$display_list" \
                 | ${menu} dmenu --prompt "Select VM" --lines "$vm_count") || true
 
-            [[ -z "$selected" ]] && return
+            [[ -z "$picked" ]] && return
+            selected=$(printf '%s' "$vm_map" \
+                | ${pkgs.gawk}/bin/awk -F'\t' -v n="$picked" '$1==n{print $2; exit}')
+            [[ -n "$selected" ]] || selected="$picked"
         fi
+
+        local display_name
+        display_name=$(vm_display_name "$selected")
 
         # List VM apps from .desktop entries (host-accessible via /nix/store) --
         # see list_vm_apps for why, not a raw bin/ listing.
         local app_list selected_name selected_app
         if app_list=$(vm_app_list "$selected"); then
             selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 \
-                | ${menu} dmenu --prompt "''${selected}") || true
+                | ${menu} dmenu --prompt "''${display_name}") || true
             selected_app=$(echo "$app_list" \
                 | ${pkgs.gawk}/bin/awk -F'\t' -v n="$selected_name" '$1==n{print $2; exit}')
 
@@ -274,7 +346,7 @@
         else
             # Fallback: VM runner not found, notify user
             ${pkgs.libnotify}/bin/notify-send -a launcher -t 4000 "No app list: $(vm_label_of "$selected")" \
-                "Could not read ''${selected}'s app list. Is the VM built?"
+                "Could not read ''${display_name}'s app list. Is the VM built?"
         fi
     }
 
@@ -322,13 +394,54 @@
   vmLaunch = pkgs.writeShellScriptBin "vm-launch" ''
     set -euo pipefail
 
-    # A VM's display label (PENTEST) for notification headlines, else its name.
+    readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
+    readonly ENGAGEMENTS_FILE="''${HOME}/.local/share/hydrix/engagements.json"
+
+    # A VM's display label for notification headlines: <profile>-<engagement> for a
+    # bound task slot, else its registry label, else its name.
     vm_label_of() {
-        ${pkgs.jq}/bin/jq -r --arg v "$1" 'first(.[] | select(.vmName == $v) | .label) // $v' \
-            /etc/hydrix/vm-registry.json 2>/dev/null || echo "$1"
+        local vm="$1" key="" slot="" label="" eng="" cand
+        if [[ -f "$VM_REGISTRY" ]]; then
+            IFS='|' read -r key slot label < <(${pkgs.jq}/bin/jq -r --arg v "$vm" \
+                '[to_entries[] | select(.value.vmName == $v)][0] // empty | "\(.key)|\(.value.taskSlot // "")|\(.value.label // "")"' \
+                "$VM_REGISTRY" 2>/dev/null) || true
+        fi
+        if [[ -n "$key" && -n "$slot" && -f "$ENGAGEMENTS_FILE" ]]; then
+            eng=$(${pkgs.jq}/bin/jq -r --arg v "$vm" '.slots[$v] // empty' "$ENGAGEMENTS_FILE" 2>/dev/null || true)
+            if [[ "$eng" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
+                cand="''${key%-"$slot"}-$eng"
+                if ! ${pkgs.jq}/bin/jq -e --arg k "$cand" 'has($k)' "$VM_REGISTRY" >/dev/null 2>&1; then
+                    printf '%s\n' "$cand"
+                    return
+                fi
+            fi
+        fi
+        printf '%s\n' "''${label:-$vm}"
     }
 
-    readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
+    # Display name for launcher menus and prompts: "microvm-<label>" without -[machine-name].
+    vm_display_name() {
+        local vm="$1" key="" slot="" eng="" cand
+        if [[ -f "$VM_REGISTRY" ]]; then
+            IFS='|' read -r key slot < <(${pkgs.jq}/bin/jq -r --arg v "$vm" \
+                '[to_entries[] | select(.value.vmName == $v)][0] // empty | "\(.key)|\(.value.taskSlot // "")"' \
+                "$VM_REGISTRY" 2>/dev/null) || true
+        fi
+        if [[ -n "$key" ]]; then
+            if [[ -n "$slot" && -f "$ENGAGEMENTS_FILE" ]]; then
+                eng=$(${pkgs.jq}/bin/jq -r --arg v "$vm" '.slots[$v] // empty' "$ENGAGEMENTS_FILE" 2>/dev/null || true)
+                if [[ "$eng" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
+                    cand="''${key%-"$slot"}-$eng"
+                    if ! ${pkgs.jq}/bin/jq -e --arg k "$cand" 'has($k)' "$VM_REGISTRY" >/dev/null 2>&1; then
+                        key="$cand"
+                    fi
+                fi
+            fi
+            printf 'microvm-%s\n' "$key"
+            return
+        fi
+        printf '%s\n' "$vm"
+    }
 
     menu_pick() {
         ${menu} dmenu --prompt "$1" || true
@@ -431,13 +544,27 @@
         if [[ "$vm_count" -eq 1 ]]; then
             selected_vm=$(echo "$running_vms" | head -1)
         else
-            selected_vm=$(echo "$running_vms" | menu_pick "VM")
-            [[ -z "$selected_vm" ]] && exit 0
+            local vm_map="" display_list="" vname dname picked
+            while IFS= read -r vname; do
+                [[ -n "$vname" ]] || continue
+                dname=$(vm_display_name "$vname")
+                vm_map+="''${dname}"$'\t'"''${vname}"$'\n'
+                display_list+="''${dname}"$'\n'
+            done <<< "$running_vms"
+
+            picked=$(echo -n "$display_list" | menu_pick "VM")
+            [[ -z "$picked" ]] && exit 0
+            selected_vm=$(printf '%s' "$vm_map" \
+                | ${pkgs.gawk}/bin/awk -F'\t' -v n="$picked" '$1==n{print $2; exit}')
+            [[ -n "$selected_vm" ]] || selected_vm="$picked"
         fi
+
+        local display_name
+        display_name=$(vm_display_name "$selected_vm")
 
         local app_list selected_name
         if app_list=$(vm_app_list "$selected_vm"); then
-            selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 | menu_pick "''${selected_vm}")
+            selected_name=$(echo "$app_list" | ${pkgs.coreutils}/bin/cut -f1 | menu_pick "''${display_name}")
             [[ -z "$selected_name" ]] && exit 0
             selected_app=$(echo "$app_list" \
                 | ${pkgs.gawk}/bin/awk -F'\t' -v n="$selected_name" '$1==n{print $2; exit}')
@@ -449,7 +576,7 @@
             disown 2>/dev/null || true
         else
             ${pkgs.libnotify}/bin/notify-send -a vm-launch -t 4000 "No app list: $(vm_label_of "$selected_vm")" \
-                "Could not read ''${selected_vm}'s app list. Is the VM built?"
+                "Could not read ''${display_name}'s app list. Is the VM built?"
         fi
     }
 

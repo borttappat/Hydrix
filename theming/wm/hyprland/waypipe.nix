@@ -668,26 +668,40 @@
       'to_entries[] | select((.value | type == "string") and (.value as $v | $vms | index($v) != null)) | .value' \
       "$ACTIVE_VMS_FILE" 2>/dev/null | head -1 || true)
 
-    # ── Build display list (★ for active) ─────────────────────────────────
+    # ── Build display list (★ for active), using clean names + engagement labels ─
     DISPLAY_LIST=""
+    VM_MAP=""
     while IFS= read -r vm; do
       [[ -z "$vm" ]] && continue
-      if [[ "$vm" == "$CURRENT" ]]; then
-        DISPLAY_LIST+="★ $vm"$'\n'
+      key=$(${pkgs.jq}/bin/jq -r --arg v "$vm" \
+        'first(to_entries[] | select(.value.vmName == $v) | .key) // empty' \
+        "$VM_REGISTRY" 2>/dev/null || true)
+      if [[ -n "$key" ]]; then
+        lbl=$(${vmLabel}/bin/hydrix-vm-label "$key" 2>/dev/null || echo "$key")
+        dname="microvm-''${lbl}"
       else
-        DISPLAY_LIST+="  $vm"$'\n'
+        dname="$vm"
+      fi
+      VM_MAP+="''${dname}"$'\t'"''${vm}"$'\n'
+      if [[ "$vm" == "$CURRENT" ]]; then
+        DISPLAY_LIST+="★ $dname"$'\n'
+      else
+        DISPLAY_LIST+="  $dname"$'\n'
       fi
     done <<< "$RUNNING"
 
     # ── Show the picker ────────────────────────────────────────────────────
     VM_COUNT=$(echo "$RUNNING" | ${pkgs.gnugrep}/bin/grep -c '.' || echo 1)
-    SELECTED=$(echo -n "$DISPLAY_LIST" \
+    PICKED=$(echo -n "$DISPLAY_LIST" \
       | ${menu} dmenu --prompt "WS$WS vm" --lines "$VM_COUNT" || true)
 
-    [[ -z "$SELECTED" ]] && exit 0
+    [[ -z "$PICKED" ]] && exit 0
 
-    # Strip marker prefix
-    SELECTED=$(echo "$SELECTED" | ${pkgs.gnused}/bin/sed 's/^★ //; s/^  //')
+    # Strip marker prefix and map display name back to real vmName
+    PICKED=$(echo "$PICKED" | ${pkgs.gnused}/bin/sed 's/^★ //; s/^  //')
+    SELECTED=$(printf '%s' "$VM_MAP" \
+      | ${pkgs.gawk}/bin/awk -F'\t' -v n="$PICKED" '$1==n{print $2; exit}')
+    [[ -n "$SELECTED" ]] || SELECTED="$PICKED"
 
     # ── Update active-vms.json ─────────────────────────────────────────────
     TMP=$(${pkgs.coreutils}/bin/mktemp)
@@ -696,14 +710,19 @@
       && mv "$TMP" "$ACTIVE_VMS_FILE"
 
     # ── Ensure waypipe-connect is running for the selected VM ─────────────
-    SEL_LABEL=$(${pkgs.jq}/bin/jq -r --arg v "$SELECTED" \
-      'first(.[] | select(.vmName == $v) | .label) // $v' "${VM_REGISTRY}" 2>/dev/null || echo "$SELECTED")
+    SEL_KEY=$(${pkgs.jq}/bin/jq -r --arg v "$SELECTED" \
+      'first(to_entries[] | select(.value.vmName == $v) | .key) // empty' "${VM_REGISTRY}" 2>/dev/null || true)
+    if [[ -n "$SEL_KEY" ]]; then
+      SEL_LABEL=$(${vmLabel}/bin/hydrix-vm-label "$SEL_KEY" 2>/dev/null || echo "$SEL_KEY")
+    else
+      SEL_LABEL="$SELECTED"
+    fi
     if ! pgrep -f "waypipe-connect ''${SELECTED}$" >/dev/null 2>&1; then
       setsid ${waypipeConnect}/bin/waypipe-connect "$SELECTED" \
         </dev/null >"/tmp/waypipe-connect-''${SELECTED}.log" 2>&1 &
-      notify "Switched to $SEL_LABEL" "$SELECTED is the workspace's VM now, connecting waypipe"
+      notify "Switched to $SEL_LABEL" "$PICKED is the workspace's VM now, connecting waypipe"
     else
-      notify "Switched to $SEL_LABEL" "$SELECTED is the workspace's VM now"
+      notify "Switched to $SEL_LABEL" "$PICKED is the workspace's VM now"
     fi
   '';
 
