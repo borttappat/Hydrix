@@ -122,13 +122,23 @@
         sleep 1
       done
 
+      # True only when the profile lock symlink points to a live PID; VM
+      # restarts / SIGKILL leave a stale lock symlink behind on disk.
+      ff_locked() {
+        [ -L "$FF_PROFILE/lock" ] || return 1
+        local target pid
+        target=$(${pkgs.coreutils}/bin/readlink "$FF_PROFILE/lock" 2>/dev/null || true)
+        pid="''${target##*:+}"
+        [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null
+      }
+
       # Scaling follows the compositor per monitor (Wayland preferred/fractional
       # buffer scale), so layout.css.devPixelsPerPx must stay unset: a fixed
       # value pins every window to one scale. Profiles from the launcher's
       # earlier pin-at-launch scaling carry the pref and a .dpi-scale marker;
       # strip both once, while Firefox is not running (it rewrites prefs.js
       # on exit, so editing it under a live instance would not stick).
-      if [ -f "$FF_DPI_MARKER" ] && [ ! -L "$FF_PROFILE/lock" ]; then
+      if [ -f "$FF_DPI_MARKER" ] && ! ff_locked; then
           for f in "$FF_USER_JS" "$FF_PROFILE/prefs.js"; do
               if [ -f "$f" ] && [ ! -L "$f" ] && [ -w "$f" ]; then
                   ${pkgs.gnused}/bin/sed -i '/layout\.css\.devPixelsPerPx/d' "$f"
@@ -145,7 +155,7 @@
       # extension from the policy, as on a fresh profile. Extension data
       # (storage, settings) is keyed by UUIDs in prefs.js and survives.
       FF_EXT_MARKER="$FF_PROFILE/.hydrix-extensions"
-      if [ -d "$FF_PROFILE" ] && [ ! -L "$FF_PROFILE/lock" ] \
+      if [ -d "$FF_PROFILE" ] && ! ff_locked \
           && [ "$(cat "$FF_EXT_MARKER" 2>/dev/null)" != "${extSettingsHash}" ]; then
           rm -rf "$FF_PROFILE/extensions" "$FF_PROFILE/extensions.json" \
               "$FF_PROFILE/addonStartup.json.lz4" "$FF_PROFILE/extension-preferences.json"
@@ -158,7 +168,7 @@
       # in the top-left corner before Hyprland's tiled configure resize arrives.
       # Seed or repair main-window geometry before starting.
       FF_XULSTORE="$FF_PROFILE/xulstore.json"
-      if [ -d "$FF_PROFILE" ] && [ ! -L "$FF_PROFILE/lock" ]; then
+      if [ -d "$FF_PROFILE" ] && ! ff_locked; then
           if [ ! -f "$FF_XULSTORE" ]; then
               printf '%s\n' '{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"0","screenY":"0","width":"1900","height":"1140","sizemode":"normal"}}}' > "$FF_XULSTORE"
           elif ${pkgs.jq}/bin/jq -e '
@@ -168,7 +178,7 @@
               or (($w.height // "0" | tonumber? // 0) < 600)
               or ($w.sizemode == "maximized")
           ' "$FF_XULSTORE" >/dev/null 2>&1; then
-              ${pkgs.jq}/bin/jq '
+              ${pkgs.jq}/bin/jq -c '
                 ."chrome://browser/content/browser.xhtml"."main-window" = (
                   (."chrome://browser/content/browser.xhtml"."main-window" // {})
                   | .screenX = (.screenX // "0")
@@ -233,9 +243,6 @@
     };
 
   firefoxWrapped = mkFirefoxWrapped config.hydrix.graphical.firefox.package;
-  # wrapFirefox keeps the real binaries (libxul.so, omni.ja, ...) in .unwrapped/lib/firefox;
-  # the wrapped derivation only holds bin/ wrappers and policies.
-  firefoxUnwrapped = config.hydrix.graphical.firefox.package.unwrapped or config.hydrix.graphical.firefox.package;
 
   # Helper script to add new Firefox extensions from AMO
   # Usage: firefox-extension-add <slug>
@@ -480,7 +487,12 @@ in {
         _ff_marker="$_ff_prof/.hydrix-font-hash"
         if [ -d "$_ff_prof" ]; then
           _prev=$(cat "$_ff_marker" 2>/dev/null || true)
-          if [ -n "$_prev" ] && [ "$_prev" != "${fontPrefHash}" ] && [ -L "$_ff_prof/lock" ]; then
+          _lock_pid=""
+          if [ -L "$_ff_prof/lock" ]; then
+            _lock_target=$(${pkgs.coreutils}/bin/readlink "$_ff_prof/lock" 2>/dev/null || true)
+            _lock_pid="''${_lock_target##*:+}"
+          fi
+          if [ -n "$_prev" ] && [ "$_prev" != "${fontPrefHash}" ] && [[ "$_lock_pid" =~ ^[0-9]+$ ]] && kill -0 "$_lock_pid" 2>/dev/null; then
             echo "Note: Firefox font settings changed (${fontName} ${toString fontSize}px); restart Firefox to apply."
             _uid=$(${pkgs.coreutils}/bin/id -u)
             if [ -S "/run/user/$_uid/bus" ] && [ -x "${pkgs.libnotify}/bin/notify-send" ]; then
@@ -736,66 +748,6 @@ in {
         mv "$FF_DIR/search.json.mozlz4" "$FF_DIR/search.json.mozlz4.backup-$(date +%s)"
       fi
     '';
-
-    # Pre-warm Firefox's largest read-only store files into guest RAM page cache
-    # at idle priority on VMs where Firefox is enabled (no-op on the host).
-    systemd.services.hydrix-firefox-prewarm = lib.mkIf (!isHost && ffCfg.prewarm.enable) (let
-      hasWaypipe = config.systemd.services ? waypipe-vsock;
-      anchor =
-        if hasWaypipe
-        then "waypipe-vsock.service"
-        else "multi-user.target";
-    in {
-      description = "Pre-warm Firefox binaries into guest page cache";
-      wantedBy = [anchor];
-      after = [anchor];
-      serviceConfig = {
-        Type = "oneshot";
-        Nice = 19;
-        IOSchedulingClass = "idle";
-      };
-      path = [pkgs.coreutils];
-      script = ''
-        ff_dir=""
-        for d in "${firefoxUnwrapped}/lib/firefox" "${firefoxUnwrapped}"/lib/firefox*; do
-          if [ -d "$d" ] && [ -r "$d/libxul.so" ]; then
-            ff_dir="$d"
-            break
-          fi
-        done
-        if [ -z "$ff_dir" ]; then
-          echo "hydrix-firefox-prewarm: libxul.so not found under ${firefoxUnwrapped}/lib" >&2
-          exit 0
-        fi
-        files=(
-          "$ff_dir/firefox"
-          "$ff_dir/firefox-bin"
-          "$ff_dir/libxul.so"
-          "$ff_dir/omni.ja"
-          "$ff_dir/browser/omni.ja"
-        )
-        passes=${
-          if ffCfg.prewarm.pinActive
-          then "2"
-          else "1"
-        }
-        count=0
-        bytes=0
-        for f in "''${files[@]}"; do
-          if [ -r "$f" ]; then
-            sz=$(stat -Lc %s "$f" 2>/dev/null || echo 0)
-            bytes=$((bytes + sz))
-            count=$((count + 1))
-          fi
-        done
-        for _ in $(seq 1 "$passes"); do
-          for f in "''${files[@]}"; do
-            [ -r "$f" ] && cat "$f" > /dev/null 2>&1 || true
-          done
-        done
-        echo "Pre-warmed $count file(s) ($((bytes / 1048576)) MiB) x $passes pass(es) from $ff_dir"
-      '';
-    });
 
     # programs.firefox.package above already gets this into
     # environment.systemPackages via the module's own cfg.package.override.

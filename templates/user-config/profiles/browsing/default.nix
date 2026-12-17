@@ -50,9 +50,6 @@ in {
     "darkreader"
     "styl-us"
   ];
-  # Pre-warm Firefox's read-only store files into guest RAM page cache at boot
-  # (resets on each reboot; pinActive keeps them across memoryReclaim passes).
-  # hydrix.graphical.firefox.prewarm = { enable = true; pinActive = true; };
 
   # MicroVM resources (must match CID in host scripts)
   # On lower-spec machines, or for single-tasked VMs like browsing, you can cap

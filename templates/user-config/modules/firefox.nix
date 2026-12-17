@@ -465,11 +465,6 @@ in
       # New tab page: null = Firefox activity stream, "about:blank" = blank
       # Custom URLs require the "New Tab Override" extension in your profile's extension list
       # hydrix.graphical.firefox.newTab = lib.mkDefault "about:blank";
-
-      # VM-only: pre-warm Firefox's read-only store files into guest RAM page cache at
-      # boot (no-op on the host; set here for all Firefox VMs, or per profile/tier/machine).
-      # pinActive keeps the ~320 MB cache across memoryReclaim passes until VM reboot.
-      # hydrix.graphical.firefox.prewarm = { enable = lib.mkDefault true; pinActive = lib.mkDefault true; };
     }
 
     (lib.mkIf config.programs.firefox.enable {
