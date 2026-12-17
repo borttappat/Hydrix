@@ -688,6 +688,9 @@ static void hkSendSelectionToDevice(void* thisptr, SP<IDataDevice> dev, SP<IData
         if (!allowed && !bridged) {
             s_statsData.blocked++;
             logEvent("data", srcGroup, dstGroup, getPid(cl), false);
+            // An empty selection, not silence: a reader waiting on this device
+            // (wl-paste's focus surface) gets its answer at once.
+            ((tSendSelData)s_hookDataSend->m_original)(thisptr, dev, nullptr);
             return;
         }
         if (bridged)
@@ -716,6 +719,7 @@ static void hkSendPrimarySelectionToDevice(void* thisptr, SP<CPrimarySelectionDe
         if (!allowed && !bridged) {
             s_statsPri.blocked++;
             logEvent("pri", srcGroup, dstGroup, getPid(cl), false);
+            ((tSendPriSel)s_hookPriSend->m_original)(thisptr, dev, nullptr);
             return;
         }
         if (bridged)
