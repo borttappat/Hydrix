@@ -39,22 +39,28 @@
 
   package = pkgs.hyprlandPlugins.mkHyprlandPlugin {
     pluginName = "hyprimate";
-    version = "0.1.0-unstable-2026-12-05";
+    version = "0.1.0-unstable-2026-12-17";
     src = pkgs.fetchFromGitHub {
       owner = "JustinBacher";
       repo = "hyprimate";
-      rev = "8420e1c5d7ecda69cc278f65fa42ea2856ca7475";
-      hash = "sha256-qVmv4RSa70Yje3VZGbVbphvhbn2hRtZuYb+adplv2/U=";
+      rev = "012201b842488e35f22d852d87f5307f7b71fb00";
+      hash = "sha256-Jw6y9h3DxXUmGB4xaomDq0zOlopEBkH/kUbO9B6k0Pw=";
     };
     # python3 assembles the WASM packages; ldd and nm run the plugin's import check.
     nativeBuildInputs = [pkgs.cmake pkgs.ninja pkgs.pkg-config pkgs.python3 pkgs.binutils (lib.getBin pkgs.glibc) wasiSdk];
     buildInputs = with pkgs.unstable; [libpng nlohmann_json libGL lua5_5] ++ [wasmtimeCapi];
     WASI_SDK_PATH = wasiSdk;
     cmakeBuildType = "RelWithDebInfo";
+    # As upstream's flake: Hyprland only, no build-time downloads (the WASI SDK and
+    # Wasmtime come from here; the optional GLES2 sidecar that would fetch glslang stays
+    # off), built-in Swarm sprites embedded in the plugin.
     cmakeFlags = [
       "-DBUILD_TESTING=OFF"
+      "-DCMAKE_INSTALL_LIBDIR=lib"
+      "-DHYPRIMATE_COMPOSITORS=hyprland"
+      "-DHYPRIMATE_FETCH_WASM_SDKS=OFF"
+      "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
       "-DWASMTIME_ROOT=${wasmtimeCapi}"
-      "-DHYPRIMATE_SPRITE_DIR=${placeholder "out"}/share/hyprimate/sprites"
     ];
     ninjaFlags = ["hyprimate"];
     # The import check reads the compositor ELF, which nixpkgs may wrap.
@@ -63,64 +69,15 @@
       [ -e ${pkgs.hyprland}/bin/.Hyprland-wrapped ] && hl=${pkgs.hyprland}/bin/.Hyprland-wrapped
       cmakeFlagsArray+=("-DHYPRLAND_EXECUTABLE=$hl")
     '';
-    # As upstream's flake: install only what the hyprimate target built, plus the bundled
-    # shader packages (bundled:<name> resolves under share/hyprimate/shaders).
+    # As upstream's flake: the install rules put the plugin in lib/hyprimate.so and the
+    # bundled shader packages (bundled:<name>) and sprites under share/hyprimate.
     installPhase = ''
       runHook preInstall
       cmake --install . --prefix $out
-      install -Dm755 hyprimate.so $out/lib/hyprimate.so
-      install -Dm644 -t $out/share/hyprimate/sprites ../src/window/swarm/sprites/{bird,cat,spider}.png
       runHook postInstall
     '';
     meta.description = "GPU window and workspace animations for Hyprland";
     meta.license = lib.licenses.asl20;
-  };
-
-  # Hyprland loads config plugins before monitors finish connecting and allocating
-  # their render workbuffers. When hyprimate initializes in that early window, its
-  # CAnimationCloseRenderer rejects every window close with "shader close snapshot
-  # association denied" for the rest of the session until the plugin is unloaded
-  # and reloaded. Rearm it once per Hyprland instance after monitors settle.
-  rearmScript = pkgs.writeShellApplication {
-    name = "hydrix-hyprimate-rearm";
-    runtimeInputs = with pkgs; [coreutils jq hyprland];
-    text = ''
-      sig="''${HYPRLAND_INSTANCE_SIGNATURE:-}"
-      if [ -z "$sig" ]; then
-        sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' 2>/dev/null || true)
-      fi
-      [ -n "$sig" ] || exit 0
-      export HYPRLAND_INSTANCE_SIGNATURE="$sig"
-
-      rt="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-      marker="$rt/hypr/$sig/.hyprimate-rearmed"
-      [ ! -e "$marker" ] || exit 0
-
-      for _ in $(seq 1 40); do
-        n=$(hyprctl monitors -j 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
-        [ "''${n:-0}" -gt 0 ] && break
-        sleep 0.25
-      done
-      # Let secondary monitors finish destroyMonitorResources / workbuffer allocation.
-      sleep 2
-
-      # Unloading makes Hyprland re-read hyprland.lua while plugin.hyprimate.* is
-      # unknown, which would flash the red config error bar; hyprland.lua suppresses
-      # errors while this file exists. Loading re-reads hyprland.lua again (and with it
-      # hyprimate-runtime.lua), so dropping the file first restores normal error
-      # reporting and the plugin's settings without a separate reload.
-      quiet="$rt/hypr/$sig/.hyprimate-rearming"
-      trap 'rm -f "$quiet"' EXIT
-      : > "$quiet"
-
-      so="${package}/lib/hyprimate.so"
-      res=$(hyprctl plugin unload "$so" 2>/dev/null || true)
-      rm -f "$quiet"
-      if [ "$res" = "ok" ]; then
-        hyprctl plugin load "$so" >/dev/null 2>&1 || true
-      fi
-      : > "$marker"
-    '';
   };
 in {
   options.hydrix.hyprland.hyprimate = {
@@ -138,7 +95,7 @@ in {
       plugins = ["${package}/lib/hyprimate.so"];
       # Hyprland's built-in wobble clashes with hyprimate (upstream refuses to run with it on).
       settings.decoration.wobble.enabled = lib.mkDefault false;
-      # plugin.hyprimate.* is the plugin's own config tree (docs/configuration.md upstream).
+      # plugin.hyprimate.* is the plugin's own config tree (config/settings.json upstream).
       settings.plugin.hyprimate = {
         window = {
           open.enabled = lib.mkDefault false;
@@ -146,32 +103,6 @@ in {
           movement.enabled = lib.mkDefault false;
         };
         workspace.enabled = lib.mkDefault false;
-      };
-      # Hide the config error bar while hydrix-hyprimate-rearm has the plugin unloaded.
-      raw = ''
-        do
-          local rt, sig = os.getenv("XDG_RUNTIME_DIR"), os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
-          local f = rt and sig and io.open(rt .. "/hypr/" .. sig .. "/.hyprimate-rearming")
-          if f then
-            f:close()
-            hl.config({ debug = { suppress_errors = true } })
-          end
-        end
-      '';
-    };
-
-    home-manager.users.${config.hydrix.username} = {
-      systemd.user.services.hydrix-hyprimate-rearm = {
-        Unit = {
-          Description = "Rearm hyprimate once per Hyprland session after monitors settle";
-          After = ["hyprland-session.target"];
-          PartOf = ["hyprland-session.target"];
-        };
-        Service = {
-          Type = "oneshot";
-          ExecStart = "${rearmScript}/bin/hydrix-hyprimate-rearm";
-        };
-        Install.WantedBy = ["hyprland-session.target"];
       };
     };
   };
