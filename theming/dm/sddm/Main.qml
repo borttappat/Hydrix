@@ -49,7 +49,6 @@ Rectangle {
     readonly property int gFrameMs: cfgN("glitchFrameMs", 40)
     readonly property int lockEvery: cfgN("lockIntervalMs", 3000)
     readonly property int lockJitter: cfgN("lockJitterMs", 1000)
-    function px(v) { return v / Screen.devicePixelRatio }
 
     readonly property var easeDefault: [0.0, 0.75, 0.15, 1.0, 1.0, 1.0]
     readonly property int animMs: 800
@@ -83,6 +82,7 @@ Rectangle {
         state_ = "fail"
         pwField.input.text = ""
         pwField.input.forceActiveFocus()
+        pwGlitch.burst()
         failTimer.restart()
     }
     property bool optionsOpen: false
@@ -176,21 +176,22 @@ Rectangle {
             id: gt
             property alias text: t.text
             property real textHeight: 100
-            width: t.implicitWidth
+            width: Math.max(1, t.implicitWidth - t.font.letterSpacing)
             height: textHeight
             frames: root.gFrames
             frameMs: root.gFrameMs
+            pixelScale: root.s
             split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
             scanColor: root.cBg
             FontMetrics { id: fm; font.family: root.gFont; font.weight: Font.Bold; font.pixelSize: 100 }
-            readonly property real pixelSize: textHeight * 100 / (fm.ascent + fm.descent)
+            readonly property real pixelSize: (fm.ascent + fm.descent) > 0 ? textHeight * 100 / (fm.ascent + fm.descent) : textHeight
             Text {
                 id: t
                 y: 0
                 color: root.gText
                 font.family: root.gFont
                 font.weight: Font.Bold
-                font.pixelSize: gt.pixelSize
+                font.pixelSize: Math.max(1, Math.round(gt.pixelSize))
                 font.letterSpacing: root.gKerning * gt.pixelSize
                 // the glyph box starts at the ascent line, like render_text
                 topPadding: 0
@@ -199,15 +200,25 @@ Rectangle {
             }
         }
 
-        // hyprlock's glitch stack (modules/hyprland.nix): field at 60 below
-        // centre, date and clock above it at equal gaps (y up in hyprlock).
-        readonly property real fieldY: -60 * root.s
-        readonly property real stackGap: 40 * root.s
+        // hyprlock's glitch stack (theming/wm/hyprland/lockscreen.nix): field at
+        // 60 below centre, date and clock above it at equal gaps (y up in
+        // hyprlock). Computed in physical px with integer halves to match
+        // lockscreen.nix to the pixel, then scaled uniformly by root.s.
+        readonly property real fieldYRaw: -60
+        readonly property real stackGapRaw: 40
+        readonly property real fieldBoxHRaw: root.cfgN("fieldHeight", 55) + 2 * root.cfgN("border", 2)
+        readonly property real clockHRaw: root.cfgN("clockHeight", 172)
+        readonly property real dateHRaw: root.cfgN("dateHeight", 57)
+        readonly property real dateYRaw: fieldYRaw + Math.floor(fieldBoxHRaw / 2) + stackGapRaw + Math.floor(dateHRaw / 2)
+        readonly property real clockYRaw: dateYRaw + Math.floor(dateHRaw / 2) + stackGapRaw + Math.floor(clockHRaw / 2)
+
+        readonly property real fieldY: fieldYRaw * root.s
+        readonly property real stackGap: stackGapRaw * root.s
         readonly property real fieldBoxH: root.fieldH + 2 * root.outline
-        readonly property real clockH: root.px(root.cfgN("clockHeight", 172))
-        readonly property real dateH: root.px(root.cfgN("dateHeight", 57))
-        readonly property real dateY: fieldY + fieldBoxH / 2 + stackGap + dateH / 2
-        readonly property real clockY: dateY + dateH / 2 + stackGap + clockH / 2
+        readonly property real clockH: clockHRaw * root.s
+        readonly property real dateH: dateHRaw * root.s
+        readonly property real dateY: dateYRaw * root.s
+        readonly property real clockY: clockYRaw * root.s
 
         GlitchText {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -251,12 +262,13 @@ Rectangle {
                 ti.text.length === 0 && ph.visible ? ph.implicitWidth + root.fieldH : 0)
             width: box.width + 2 * root.outline
             height: root.fieldH + 2 * root.outline
+            readonly property real outerRadius: root.rounding > 0 ? Math.min(root.rounding + root.outline, height / 2) : 0
             anchors.horizontalCenter: parent.horizontalCenter
 
             Rectangle {
                 anchors.fill: parent
                 color: "transparent"
-                radius: Math.min(root.rounding + root.outline, height / 2)
+                radius: f.outerRadius
                 border.width: root.outline
                 border.color: f.outerColor
                 Behavior on border.color { ColorAnimation { duration: root.animMs } }
@@ -324,14 +336,14 @@ Rectangle {
                 }
 
                 // hyprlock dots: size 0.25 of the field height (rounded to an
-                // even pixel count), spacing 0.2 of a dot, centered; the newest
+                // even pixel count), spacing 0.15 of a dot, centered; the newest
                 // dot fades in while the row slides to stay centered.
                 Item {
                     id: dotRow
                     anchors.fill: parent
                     visible: f.secret
                     readonly property real d: Math.round(root.fieldH / root.s * 0.25 * 0.5) * 2 * root.s
-                    readonly property real sp: Math.floor(d / root.s * 0.2) * root.s
+                    readonly property real sp: Math.floor(d / root.s * 0.15) * root.s
                     readonly property real pad: (box.height - d) / 2
                     readonly property real areaW: box.width - 2 * pad
                     readonly property int maxDots: Math.round(areaW / (d + sp))
@@ -360,6 +372,135 @@ Rectangle {
             }
         }
 
+        // hyprlock's password-field glitch (hyprlock-glitch-frames.patch,
+        // PasswordInputField.cpp): whole-box sideways jitter, two solid
+        // rounded-rect ghosts under the outer box, 0..3 accent blocks and
+        // black scanlines clipped to the outer box. Also fires on failed login.
+        component FieldGlitch: Item {
+            id: fg
+            default property alias content: slot.data
+            property int frames: root.gFrames
+            property int frameMs: root.gFrameMs
+            property int every: root.lockEvery
+            property int jitter: root.lockJitter
+            property int phase: root.lockEvery / 2
+            property color ghost1: root.cAccent
+            property color ghost2: root.cWrong
+            property color blockColor: root.cAccent
+            property real boxRadius: 0
+
+            readonly property var curve: [1.0, 0.45, 0.85, 0.3, 0.12]
+            property int step: -1
+            property real k: 0
+            property real shiftX: 0
+            property real ghostShift: 0
+            property var blocks: []
+
+            function strengthAt(i) {
+                var n = Math.max(frames, 2) - 1
+                return curve[Math.round(i * (curve.length - 1) / n)]
+            }
+            function draw(i) {
+                k = strengthAt(i)
+                var w = width, h = height
+                var innerW = Math.max(1, w - 2 * root.outline)
+                shiftX = Math.round((Math.random() * 2 - 1) * innerW * 0.04 * k)
+                ghostShift = Math.max(root.s, Math.round(innerW * 0.025 * k))
+                var bl = [], n = Math.round(Math.random() * 3 * k)
+                for (var j = 0; j < n; j++) {
+                    var bw = w * (0.1 + Math.random() * 0.3)
+                    var bh = Math.max(2 * root.s, Math.round(h * (0.08 + Math.random() * 0.12)))
+                    bl.push({ x: Math.random() * Math.max(0, w - bw), y: Math.random() * Math.max(0, h - bh), w: bw, h: bh })
+                }
+                blocks = bl
+                step = i
+            }
+            function burst() {
+                if (frames < 1) return
+                gapTimer.stop()
+                frameTimer.stop()
+                draw(0)
+                frameTimer.restart()
+            }
+            function nextGap() { return Math.max(frameMs * frames, every - jitter + Math.random() * 2 * jitter) }
+
+            Timer {
+                id: frameTimer
+                interval: fg.frameMs
+                repeat: true
+                onTriggered: {
+                    if (fg.step + 1 < fg.frames) { fg.draw(fg.step + 1); return }
+                    stop()
+                    fg.step = -1
+                    fg.shiftX = 0
+                    fg.blocks = []
+                    if (fg.every > 0 && fg.frames > 0 && fg.visible) {
+                        gapTimer.interval = fg.nextGap()
+                        gapTimer.restart()
+                    }
+                }
+            }
+            Timer {
+                id: gapTimer
+                running: fg.every > 0 && fg.frames > 0 && fg.visible
+                interval: fg.phase > 0 ? fg.phase : fg.nextGap()
+                onTriggered: fg.burst()
+            }
+
+            Repeater {
+                model: fg.step >= 0 ? [ { c: fg.ghost1, d: -1 }, { c: fg.ghost2, d: 1 } ] : []
+                Rectangle {
+                    required property var modelData
+                    x: fg.shiftX + modelData.d * fg.ghostShift
+                    y: 0
+                    width: fg.width
+                    height: fg.height
+                    radius: fg.boxRadius
+                    color: modelData.c
+                    opacity: 0.8
+                }
+            }
+
+            Item {
+                id: slot
+                x: fg.shiftX
+                width: fg.width
+                height: fg.height
+            }
+
+            Item {
+                visible: fg.step >= 0
+                x: fg.shiftX
+                width: fg.width
+                height: fg.height
+                clip: true
+
+                Repeater {
+                    model: fg.blocks
+                    Rectangle {
+                        required property var modelData
+                        x: modelData.x
+                        y: modelData.y
+                        width: modelData.w
+                        height: modelData.h
+                        color: fg.blockColor
+                    }
+                }
+
+                Repeater {
+                    model: fg.step >= 0 && root.s > 0 ? Math.ceil(fg.height / (4 * root.s)) : 0
+                    Rectangle {
+                        required property int index
+                        y: index * 4 * root.s
+                        width: fg.width
+                        height: Math.min(2 * root.s, fg.height - y)
+                        color: "black"
+                        opacity: 0.45 * fg.k
+                    }
+                }
+            }
+        }
+
         // password at the stack's field position, user above it
         Field {
             id: userField
@@ -370,18 +511,18 @@ Rectangle {
             onSubmit: pwField.input.forceActiveFocus()
             onNext: pwField.input.forceActiveFocus()
         }
-        Glitch {
+        FieldGlitch {
             id: pwGlitch
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: -content.fieldY
             width: pwField.width
             height: pwField.height
+            boxRadius: pwField.outerRadius
             frames: root.gFrames
             frameMs: root.gFrameMs
             every: root.lockEvery; jitter: root.lockJitter; phase: root.lockEvery / 2
-            split: root.cAccent; split2: root.cWrong; block: root.cAccent; block2: root.cAccent
-            scanColor: root.cBg
+            ghost1: root.cAccent; ghost2: root.cWrong; blockColor: root.cAccent
         Field {
             id: pwField
             secret: true
@@ -449,6 +590,7 @@ Rectangle {
             shown: false
             frames: root.gFrames
             frameMs: root.gFrameMs
+            pixelScale: root.s
             split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
             scanColor: root.cBg
 
@@ -516,7 +658,8 @@ Rectangle {
             height: hintText.implicitHeight
             frames: root.gFrames
             frameMs: root.gFrameMs
-            every: 6000; jitter: 2000; phase: 2250
+            pixelScale: root.s
+            every: root.lockEvery; jitter: root.lockJitter; phase: root.lockEvery * 3 / 4
             split: root.gSplit; split2: root.gSplit2; block: root.gBlock; block2: root.gBlock2
             scanColor: root.cBg
             Text {

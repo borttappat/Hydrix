@@ -22,6 +22,7 @@ Item {
     property int phase: 0
     property real strength: 1.0
     property real unit: height
+    property real pixelScale: 1.0
     property color split: "#00FA7D"
     property color split2: "#02D66C"
     property color block: "#08B860"
@@ -142,12 +143,11 @@ Item {
         height: body.height
     }
 
-    // The burst frame: ghosts under the content, the content torn in bands,
-    // blocks on top, then rows 0-1 of every 4 dimmed by 0.45k, like glitch.rs.
+    // Ghosts composited under the content before tearing, so bands tear both
+    // together like glitch.rs.
     Item {
-        id: fx
-        visible: g.step >= 0
-        x: -g.pad
+        id: withGhosts
+        visible: false
         width: g.width + 2 * g.pad
         height: g.height
 
@@ -166,6 +166,32 @@ Item {
             }
         }
 
+        ShaderEffect {
+            property variant source: src
+            x: g.pad
+            width: g.width
+            height: g.height
+        }
+    }
+
+    ShaderEffectSource {
+        id: compSrc
+        sourceItem: withGhosts
+        live: g.step >= 0
+        visible: false
+        width: withGhosts.width
+        height: withGhosts.height
+    }
+
+    // The burst frame: ghosts + content torn together in bands, blocks on top,
+    // then rows 0-1 of every 4 dimmed by 0.45k, like glitch.rs.
+    Item {
+        id: fx
+        visible: g.step >= 0
+        x: -g.pad
+        width: g.width + 2 * g.pad
+        height: g.height
+
         Repeater {
             model: g.bands
             Item {
@@ -175,10 +201,10 @@ Item {
                 height: modelData.h
                 clip: true
                 ShaderEffect {
-                    property variant source: src
-                    x: g.pad + modelData.dx
+                    property variant source: compSrc
+                    x: modelData.dx
                     y: -modelData.y
-                    width: g.width
+                    width: fx.width
                     height: g.height
                 }
             }
@@ -197,12 +223,12 @@ Item {
         }
 
         Repeater {
-            model: Math.ceil(fx.height / 4)
+            model: g.step >= 0 && g.pixelScale > 0 ? Math.ceil(fx.height / (4 * g.pixelScale)) : 0
             Rectangle {
                 required property int index
-                y: index * 4
+                y: index * 4 * g.pixelScale
                 width: fx.width
-                height: Math.min(2, fx.height - y)
+                height: Math.min(2 * g.pixelScale, fx.height - y)
                 color: g.scanColor
                 opacity: g.scanlines * g.k
             }

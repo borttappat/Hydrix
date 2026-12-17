@@ -375,7 +375,7 @@
       valign = bottom
       position = -${toString (builtins.floor (t.rightRatio * t.refHeight + 0.5))}, ${toString (builtins.floor (t.bottomRatio * t.refHeight + 0.5))}
       glitch_frames = ${toString glitch.frames}
-      glitch_frame_ms = ${toString glitch.frameMs}
+      glitch_frame_ms = ${toString (lib.max 10 (builtins.floor (glitch.frameMs / glitch.speed + 0.5)))}
       glitch_gap_min_ms = ${toString glitch.gap.minMs}
       glitch_gap_max_ms = ${toString glitch.gap.maxMs}
     }

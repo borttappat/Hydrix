@@ -521,17 +521,25 @@ in {
         right = rightRatio;
         bottom = ply.messageMargin;
       };
-      # The lockscreen's look: the title's font and size, its declared colors.
+      # The lockscreen's look: the title's font, size, interval/jitter, and declared colors.
       hydrix.sddm.glitch = derived {
         frames =
           if cfg.bursts
           then cfg.frames
           else 0;
         frameMs = effFrameMs;
+        intervalMs = cfg.lock.intervalMs;
+        jitterMs = cfg.lock.jitterMs;
         font = family;
         kerningEm = 6.0 / titleSize;
-        clockHeight = titleSize;
-        dateHeight = builtins.floor (titleSize / 3);
+        clockHeight =
+          if cfg.lock.clockHeight != null
+          then cfg.lock.clockHeight
+          else titleSize;
+        dateHeight =
+          if cfg.lock.dateHeight != null
+          then cfg.lock.dateHeight
+          else builtins.floor (titleSize / 3);
         colors = with ply.colors; {
           text = accent;
           split = highlight;

@@ -2,9 +2,8 @@
 #
 # Theme sources live in ./sddm (Main.qml, Glitch.qml, metadata.desktop);
 # theme.conf is generated here from the same values hyprlock uses:
-#   - text/font/blur              hydrix.graphical.lockscreen.*
+#   - text/font/blur/rounding     hydrix.graphical.lockscreen.*
 #   - outline width               hydrix.graphical.ui.border
-#   - rounding                    hydrix.graphical.ui.cornerRadius (x2, min 2)
 #   - colors                      colorscheme slots matching colors-lock.conf
 #                                 (color0 bg, color7 fg, color4 accent, color1 wrong)
 #   - clock, date, field bursts   hydrix.sddm.glitch (set by hydrix.glitch)
@@ -62,11 +61,7 @@
 
     fieldWidth=${toString cfg.fieldWidth}
     fieldHeight=${toString cfg.fieldHeight}
-    rounding=${toString (
-      if (ui.cornerRadius or 0) > 0
-      then ui.cornerRadius * 2
-      else 2
-    )}
+    rounding=${toString lk.rounding}
     border=${toString ui.border}
 
     text=${q lk.text}
@@ -119,14 +114,15 @@
   '';
 
   # Runs the built theme in a window (Main.qml divides out the window's
-  # pixel ratio itself, so sizes match the real greeter).
+  # pixel ratio itself, so sizes match the real greeter; QT_SCALE_FACTOR=1
+  # prevents double-scaling on top of Hyprland's Wayland output scale).
   preview = pkgs.writeShellScriptBin "hydrix-sddm-preview" ''
     dir=$(${pkgs.coreutils}/bin/mktemp -d)
     trap 'rm -rf "$dir"' EXIT
     cp -r ${theme}/share/sddm/themes/hydrix/. "$dir"
     chmod -R u+w "$dir"
     echo "preview=true" >> "$dir/theme.conf"
-    ${greeter} --test-mode --theme "$dir"
+    QT_SCALE_FACTOR=1 ${greeter} --test-mode --theme "$dir"
   '';
 
   hyprlandSession =
@@ -162,17 +158,11 @@ in {
 
     scale = lib.mkOption {
       type = lib.types.either lib.types.int lib.types.float;
-      default = let
-        s = gfx.scaling.hyprInternalScale;
-      in
-        if s == null
-        then 1.0
-        else s;
-      defaultText = lib.literalExpression "config.hydrix.graphical.scaling.hyprInternalScale (or 1.0)";
+      default = 1.0;
       description = ''
-        Physical pixels per logical pixel, the output scale Hyprland runs at,
-        so the greeter matches hyprlock and the bar; the greeter itself
-        (Weston kiosk) runs unscaled.
+        Size multiplier for the greeter widgets in physical pixels. Defaults to
+        1.0 so every widget matches hyprlock 1:1 (hyprlock draws at the output's
+        native physical resolution, and the Weston kiosk greeter runs unscaled).
       '';
     };
 

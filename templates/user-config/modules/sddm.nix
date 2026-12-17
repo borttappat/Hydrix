@@ -15,7 +15,7 @@
     # followWal = lib.mkDefault true;  # DEFAULT: false - follow runtime wal colors, restore-colorscheme reverts
 
     # background = ./wallpapers/login.png;  # DEFAULT: hydrix.grub.theme.background, null = solid bg color
-    # scale = 1.5;                          # DEFAULT: hydrix.graphical.scaling.hyprInternalScale (or 1.0)
+    # scale = 1.0;                          # DEFAULT: 1.0 (physical px, matches hyprlock 1:1)
     # fieldWidth = 300;                     # DEFAULT: 300, mirrors hyprlock's input field
     # fieldHeight = 55;                     # DEFAULT: 55
 
