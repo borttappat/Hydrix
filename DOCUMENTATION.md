@@ -736,6 +736,26 @@ In **Administrative** mode:
 - Host gains internet via the router VM (`192.168.100.253` as default gateway)
 - All VM isolation properties remain unchanged; VMs still cannot reach the host on any other bridge
 
+**Host firewall** (`host/networking.nix`): `table inet hydrix-vm-isolation` drops every new connection
+arriving on a VM bridge (`br-mgmt` included) in an input chain at `priority filter - 1`, ahead of the
+NixOS firewall. A port opened there (`allowedTCPPorts`, a service's `openFirewall`) therefore never
+reaches the bridges: the router on `br-mgmt` cannot open SSH or anything else on the host, and no VM
+can ping it. Replies to connections the host made (the gateway in Administrative mode) pass.
+
+**SSH** is off everywhere by default (`shared/core/nix.nix`: `services.openssh.enable = mkDefault false`):
+host, profile VMs, task VMs and infra VMs, and no specialisation opens port 22. Enable it where it is
+wanted, in a machine config or a profile's `default.nix`. To keep the host's sshd off until asked
+for and reachable over one interface only:
+
+```nix
+services.openssh = { enable = true; openFirewall = false; };
+systemd.services.sshd.wantedBy = lib.mkForce [];   # installed, started by hand: systemctl start sshd
+networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
+```
+
+`hydrix.libvirt.enable` opens no ports either (Looking Glass's 9999 only with
+`virtualisation.enableLookingGlass`); remote libvirt, VNC or RDP access needs its own firewall rule.
+
 ### Memory Wipe (`hydrix.memoryWipe`)
 
 On by default for hosts (`host/memory-wipe.nix`), against reading RAM after power-off (cold boot):
@@ -955,7 +975,13 @@ only rebuilds the runner):
 | `yama.ptrace_scope=2`, `io_uring_disabled=2` | Only root attaches to processes; no io_uring. pentest and dev loosen both to 1 |
 | `sysrq=0`, `dev.tty.ldisc_autoload=0`, `vm.unprivileged_userfaultfd=0`, `fs.protected_*`, `fs.suid_dumpable=0` | Smaller attack surface for an unprivileged guest user |
 | `security.protectKernelImage` | No kexec, no hibernation |
-| `slab_nomerge init_on_free=1 page_alloc.shuffle=1 vsyscall=none debugfs=off` | Boot parameters for features the stock kernel ships but leaves off |
+| `slab_nomerge page_alloc.shuffle=1 vsyscall=none debugfs=off` | Boot parameters for features the stock kernel ships but leaves off |
+
+`init_on_free=1` (zero each page as it is freed) is not in the list: it zeroes all guest RAM at
+boot, about 12 s for an 8 GB VM, measured with everything else equal. The stock kernel already zeroes
+on allocation, so no allocation sees old data either way; what `init_on_free` adds is that freed
+secrets do not linger in RAM. A profile that wants that adds `boot.kernelParams = [ "init_on_free=1" ];`
+(the lurking template does).
 
 Sysctls apply on a live switch (`shard -r`), boot parameters and the module lock on the next
 boot (`shard -R`). Values are `lib.mkDefault`, so a profile loosens one with a plain
@@ -4420,12 +4446,24 @@ Garbage collection of the tier store: [Generations](#generations-shard--g).
   overlay is mounted, entries in the writable layer for paths the shared store has are
   removed, so nothing shadows the system across boots (garbage-collection whiteouts included);
   after boot `nix-store --verify` drops database entries whose path vanished. The initrd comes
-  from the host, so guest root cannot skip this.
+  from the host, so guest root cannot skip this. That step reads the shared store's listing
+  once and prints one line on the console: `Writable store layer: N cached paths kept, M
+  dropped (shared or whiteout), Ts`.
 - `"ephemeral"` (default without persistence, e.g. lurking): the writable layer is emptied at
   each boot.
 
 The volume size is `persistence.storeOverlaySize` (pentest and task slots: 50 GB,
-thin-provisioned). Garbage collection inside the VM is manual (`nix-collect-garbage`).
+thin-provisioned). Nix collects at `min-free` only while it builds or substitutes, and
+evaluations add to the store without either (a source copy per changed flake, a `.drv` per
+derivation), so a VM that evaluates often, such as one editing a flake, can fill the volume.
+A full volume leaves Nix's database unopenable: the nix-daemon drops every connection and
+home-manager activation fails at boot. With `"persistent"`, `hydrix-store-cache-gc.timer` checks
+the volume's free space 5 minutes after boot and every 15 minutes after that, and only below
+`nix.settings.min-free` runs `nix-store --gc`, freeing up to `max-free` (profile VMs: 20% and
+50% of the volume, capped at 2 and 6 GB). No regular collection walks the shared store.
+`nix-collect-garbage` still works by hand. A volume that is already full needs a reset: stop the
+VM, move `/var/lib/microvms/<vm>/nix-overlay.qcow2` aside, start it (an empty volume is
+created).
 
 ### Filesystem Shares
 
@@ -4806,6 +4844,35 @@ Check what a VM has: `nix eval .#nixosConfigurations.<vm>.config.hydrix.microvm.
 (and `.storeCache`). Changes need a VM restart: `shard -bR <vm>`. The service is
 `alacritty-daemon` in the VM (`systemctl status alacritty-daemon`), see
 [waypipe - VM-Side Services](#waypipe---vm-side-services) and [Store Cache](#store-cache-storecache).
+
+### VM Boot and Console
+
+A profile or task VM's serial console goes to its `microvm@<vm>` journal on the host, and from
+there to the boot overlay ([Glitch](#glitch), `console.*`). `microvm-profile-base.nix` keeps it to
+lines worth reading and the boot free of waits:
+
+- **Firmware:** `-bios qboot.rom`, QEMU's minimal firmware for the `microvm` machine type, instead
+  of its default SeaBIOS build, which prints a banner and `Booting from ROM...`.
+- **Kernel:** `qemu.serialConsole = false` with the serial port added in `qemu.extraArgs`, plus
+  `console=ttyS0` on the command line. microvm.nix's own serial console also adds `earlyprintk`,
+  which prints the kernel's whole early log (decompressor, memory map, KASLR) before `loglevel=4`
+  applies. `edd=off` skips the BIOS disk probe and its `Probing EDD (edd=off to disable)` line (the
+  disks are virtio); infra VMs set it too.
+- **No console login:** `serial-getty@ttyS0` and `getty@tty1` are off. Nothing can type into
+  that console (profile VMs have no `console.sock`, so `shard -c` is for infra VMs), so an
+  autologin shell there only printed its prompt and made fish wait 10 s for a terminal reply.
+  Linger starts the user manager without a login.
+- **Known noise:** the kernel prints `PCI: Fatal: No config space access function found` on the
+  microvm machine (it probes PCI config access before reading the ACPI table for the PCIe
+  region, and finds it there). The overlay drops that exact line (`KNOWN_NOISE` in
+  `theming/glitch/hydrix-ui/glitch/src/console.rs`); the journal keeps it.
+
+Timing a boot: `journalctl -u microvm@<vm> -o short-unix`, from `Starting MicroVM` to
+`Welcome to NixOS` (stage 2) and `Started waypipe Wayland compositor proxy`. An 8 GB profile VM
+reaches stage 2 in about 8 s and waypipe in about 11 s; `init_on_free=1` adds about 12 s
+([Guest Kernel Hardening](#guest-kernel-hardening-modulesvm-hardeningnix)). The
+`hm-backup-cleanup` unit before home-manager searches only the home filesystem (`find -xdev`),
+not the repo views mounted inside it.
 
 ### Abbreviations & Aliases
 
