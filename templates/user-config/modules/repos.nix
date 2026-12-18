@@ -21,6 +21,8 @@
   hydrix.repos = {
     enable = lib.mkDefault true;
     # owner = "youruser";                  # GitHub user/organisation for default URLs
+    # Extra paths mounted read-only inside "rw" VM views (on top of [".git" "secrets"]):
+    # readOnlyPaths = [ ".git" ".claude" "secrets" ];
     entries = {
       # This repo: pushed by the git VM (`shard git push hydrix-config`), edited from the dev
       # VM. Already cloned by the installer; with owner set, ensure-repos gives it its origin

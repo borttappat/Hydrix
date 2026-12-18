@@ -1,15 +1,17 @@
 # Dev Profile Packages
 #
 # Development toolkit - languages, build tools, devops.
-# Core VM packages are in shared/vm-packages.nix.
+# Core VM packages are in modules/vm-packages.nix.
 #
 { config, lib, pkgs, ... }:
 
 {
   environment.systemPackages = with pkgs; [
-    # Version control
+    # Version control & Nix authoring
     git
     gh
+    nix-prefetch
+    nix-prefetch-github
 
     # Languages
     python3

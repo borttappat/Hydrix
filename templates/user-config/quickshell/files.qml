@@ -8,7 +8,7 @@ import Quickshell.Io
 //   - VM tab: lists relative paths under the active workspace VM's $HOME via
 //     vm-files-agent (vsock:14506 LIST, filenames only) and opens selections
 //     directly inside the VM via `hypr-ws-app hydrix-file-open` (PDFs/docs in
-//     zathura, text in floating $EDITOR, images/media in feh/mpv).
+//     zathura, text in floating $EDITOR, images/media in imv/mpv).
 //   - Host tab: live search across host $HOME with identical opening & shortcuts.
 ShellRoot {
     id: shellRoot

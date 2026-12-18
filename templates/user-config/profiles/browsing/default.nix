@@ -15,8 +15,6 @@ in {
   imports = [
     # Core VM packages (editors, shell, utils)
     ../../modules/vm-packages.nix
-    # Guest kernel hardening on the stock kernel (sysctls, boot parameters, module lock)
-    ../../modules/vm-hardening.nix
     # Profile-specific packages
     ./packages.nix
     # Custom packages (added via vm-sync pull)
@@ -28,7 +26,7 @@ in {
   # =========================================================================
 
   # Custom hostname (default: browsing-vm)
-  # WARNING: changing after first boot orphans the persistent volume.
+  # Safe to change at any time: volumes, MAC, and LUKS key off storeName, not hostname.
   # hydrix.vm.hostname = "my-browsing";
 
   # Colorscheme for this VM (see colorschemes/ in Hydrix repo)

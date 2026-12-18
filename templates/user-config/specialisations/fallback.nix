@@ -10,6 +10,8 @@
 # in your machine config.
 #
 # NOTE: Switching to/from fallback requires a REBOOT (kernel parameter changes).
+# Fallback boots plain (no Plymouth splash, no wal boot overlays; see Hydrix
+# host/specialisations.nix) so recovery stays minimal and reliable.
 #
 { config, lib, pkgs, ... }:
 

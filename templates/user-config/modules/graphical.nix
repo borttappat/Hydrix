@@ -33,36 +33,17 @@
     ui.opacity.inactive = lib.mkDefault 0.95;
     # ui.opacity.exclude          = lib.mkDefault [ "Alacritty" "imv" "firefox" "Firefox" "mpv" "vlc" ];
 
-    # ─── Keyboard remapping ────────────────────────────────────────────
-    # keyboard.xmodmap = lib.mkDefault ''
-    #   clear lock
-    #   clear control
-    #   keycode 66 = Control_L
-    #   add control = Control_L Control_R
-    # '';
-
     # ─── Blue light filter ─────────────────────────────────────────────
-    # bluelight.enable       = lib.mkDefault true;
-    # bluelight.defaultTemp  = lib.mkDefault 4500;
-    # bluelight.minTemp      = lib.mkDefault 2500;
-    # bluelight.maxTemp      = lib.mkDefault 6500;
-    # bluelight.step         = lib.mkDefault 200;
-    # bluelight.autoRestart  = lib.mkDefault false;
-    # bluelight.schedule.dayTemp    = lib.mkDefault 6500;
-    # bluelight.schedule.nightTemp  = lib.mkDefault 3500;
-    # bluelight.schedule.dayStart   = lib.mkDefault 7;
-    # bluelight.schedule.nightStart = lib.mkDefault 20;
+    # Wayland color temperature is configured via services.wlsunset in modules/hyprland.nix.
 
     # ─── Lockscreen ────────────────────────────────────────────────────
     # lockscreen.idleTimeout = lib.mkDefault 600;  # seconds; null = disable auto-lock
     # lockscreen.font        = lib.mkDefault "CozetteVector";
-    # lockscreen.fontSize    = lib.mkDefault 143;
     # lockscreen.clockSize   = lib.mkDefault 104;
     # lockscreen.text        = lib.mkDefault "Locked";        # set to whatever you like
     # lockscreen.wrongText   = lib.mkDefault "Wrong password"; # set to whatever you like
-    # lockscreen.verifyText  = lib.mkDefault "Verifying...";
     # lockscreen.blur        = lib.mkDefault true;
-    # lockscreen.rounding    = lib.mkDefault 3;     # DEFAULT: eww panelRadius * scale, physical px
+    # lockscreen.rounding    = lib.mkDefault 3;     # DEFAULT: panelRadius * scale, physical px
     lockscreen.dim.timeout = lib.mkDefault 120; # locked: dim the panel after 2 min idle; any input restores
     # lockscreen.dim.brightness = lib.mkDefault 10; # percent
     # lockscreen.battery.enable = lib.mkDefault true; # hidden without a battery
@@ -76,7 +57,7 @@
     # pywal.precache.directories = lib.mkDefault [ "/home/<user>/wallpapers" "/home/<user>/hydrix-config/wallpapers" ];
   };
 
-  hydrix.colorscheme = lib.mkDefault "hydrix";
+  # Default colorscheme is set in modules/user.nix (populated by the installer).
 
   # ─── VM color inheritance ─────────────────────────────────────────────
   # hydrix.colorschemeInheritance = lib.mkDefault "dynamic";

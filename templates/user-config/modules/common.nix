@@ -9,12 +9,10 @@
 { config, lib, pkgs, ... }:
 
 {
-  imports = [ ./ca-distrust.nix ];
-
   hydrix = {
-    # ─── Window manager stack ───────────────────────────────────────────
+    # ─── Window manager stack (host only; microVMs forward apps via waypipe) ─
     # Start hyprland: hyprland-launch
-    hyprland.enable = lib.mkDefault true;
+    hyprland.enable = lib.mkIf config.hydrix.isHost (lib.mkDefault true);
   };
 
   # ─── Locale and timezone ─────────────────────────────────────────────
@@ -29,16 +27,19 @@
 
   # Wire the same keyboard layout into Hyprland.
   # Overriding hydrix.graphical.keyboard.xkbFile in machines/<serial>.nix takes
-  # precedence and is used for custom keymaps (e.g. the § → ~ remap).
+  # precedence and is used for custom keymaps (e.g. CapsLock → Ctrl).
   hydrix.graphical.keyboard.layout  = lib.mkDefault "@XKB_LAYOUT@";
   hydrix.graphical.keyboard.variant = lib.mkDefault "@XKB_VARIANT@";
 
-  # ─── Editor and pager defaults ───────────────────────────────────────
-  environment.variables = {
-    BAT_THEME = "ansi";
-    EDITOR    = "vim";
-    VISUAL    = "vim";
-  };
+  # ─── Passwordless sudo (host only, optional) ─────────────────────────
+  # Always guard with `lib.mkIf config.hydrix.isHost` so VMs keep their
+  # hydrix.vm.sudoPasswordFromHost prompt (otherwise NOPASSWD reaches VMs).
+  # security.sudo.extraRules = lib.mkIf config.hydrix.isHost [
+  #   {
+  #     users = [ config.hydrix.username ];
+  #     commands = [ { command = "ALL"; options = [ "NOPASSWD" ]; } ];
+  #   }
+  # ];
 
   # ─── Panel opacity (host and VMs) ────────────────────────────────────
   # Background opacity for alacritty, bar, launcher, dashboard, notifications; layer blur
@@ -47,10 +48,13 @@
   # hydrix.graphical.ui.opacity.overlay          = lib.mkDefault 0.85;
   # hydrix.graphical.ui.opacity.overlayOverrides = lib.mkDefault { };  # e.g. { alacritty = 0.95; }
 
-  # ─── HiDPI / display scaling ─────────────────────────────────────────
+  # ─── Editor, pager, and HiDPI defaults ───────────────────────────────
   # 1.0 = no scaling (1080p/standard). For HiDPI: try GDK_SCALE = "1.5" + XCURSOR_SIZE = "32".
   # Override per-machine in machines/<serial>.nix to set different values per display.
-  environment.variables =  {
+  environment.variables = {
+    BAT_THEME       = "ansi";
+    EDITOR          = "vim";
+    VISUAL          = "vim";
     GDK_SCALE       = "1.0";
     GDK_DPI_SCALE   = "1.0";
     QT_SCALE_FACTOR = "1.0";
@@ -75,17 +79,6 @@
   #     openrgb --device 0 --mode static --color "$HEX_CODE" 2>/dev/null || true
   #   fi
   # '';
-
-  # ─── Ranger file manager extensions ─────────────────────────────────
-  # Extra key mappings (merged with framework defaults)
-  # hydrix.graphical.ranger.extraMappings = {
-  #   gw = "cd ~/work";
-  # };
-
-  # Extra rifle opener rules (appended after framework rules)
-  # hydrix.graphical.ranger.extraRifle = [
-  #   { condition = "ext md, has glow, X, flag f"; command = "glow -- \"$@\""; }
-  # ];
 
   # ─── Packages on every machine ──────────────────────────────────────
   # environment.systemPackages = with pkgs; [ git neovim ripgrep ];

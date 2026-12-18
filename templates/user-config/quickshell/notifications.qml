@@ -316,7 +316,6 @@ ShellRoot {
                 unit: 44
                 tear: 0.08
                 autoOpen: true
-                openDelayMs: 20
                 onClosed: Qt.quit()
 
                 NotifyPanel {
@@ -574,7 +573,6 @@ ShellRoot {
                 unit: 44
                 tear: 0.08
                 autoOpen: true
-                openDelayMs: 25
                 onClosed: Qt.quit()
 
                 NotifyPanel {

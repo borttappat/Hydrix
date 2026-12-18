@@ -17,10 +17,6 @@ in {
   imports = [
     # Core VM packages (editors, shell, utils)
     ../../modules/vm-packages.nix
-    # Guest kernel hardening on the stock kernel (sysctls, boot parameters, module lock)
-    ../../modules/vm-hardening.nix
-    # Tor hardening (bridges, no-swap, Firefox hardening)
-    ../../modules/tor-hardening.nix
     # Profile-specific packages
     ./packages.nix
     # Custom packages (added via vm-sync pull)
@@ -55,6 +51,24 @@ in {
     "vimium-ff"
     "detach-tab"
   ];
+  # Theme DuckDuckGo with wal colors on a fresh ephemeral profile.
+  hydrix.graphical.firefox.walDuckduckgo.enable = true;
+
+  # Clean ephemeral new-tab page: no search widget, shortcuts, or weather.
+  programs.firefox.policies.Preferences = {
+    "browser.newtabpage.activity-stream.showSearch" = {
+      Value = false;
+      Status = "locked";
+    };
+    "browser.newtabpage.activity-stream.feeds.topsites" = {
+      Value = false;
+      Status = "locked";
+    };
+    "browser.newtabpage.activity-stream.showWeather" = {
+      Value = false;
+      Status = "locked";
+    };
+  };
 
   # Inherit host colors for consistent look
   hydrix.vmColors.enable = true;

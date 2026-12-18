@@ -62,11 +62,8 @@
   #   imports = [ ../specialisations/leisure.nix ];
   # };
 
-  # Prevent hibernation exposing decrypted LUKS contents in a hibernation image.
-  systemd.sleep.settings.Sleep = {
-    AllowHibernation = "no";
-    AllowSuspendThenHibernate = "no";
-  };
+  # Prevent hibernation exposing decrypted LUKS contents (already set by Hydrix
+  # host-base.nix via lib.mkDefault; override here if you explicitly want it).
 
   # Hydrix zeroes freed memory (init_on_free=1) and wipes free RAM at shutdown on hosts.
   # hydrix.memoryWipe.enable = false;
@@ -335,10 +332,6 @@
       # lockscreen.idleTimeout = 600;   # DEFAULT: 600 seconds
       # lockscreen.text      = "Locked";
       # lockscreen.wrongText = "Wrong password";
-
-      # ─── Blue light filter ─────────────────────────────────────────────
-      # bluelight.enable      = true;   # DEFAULT: true
-      # bluelight.defaultTemp = 4500;   # DEFAULT: 4500K
 
       # ─── Firefox ───────────────────────────────────────────────────────
       # firefox.verticalTabs = true;         # DEFAULT: false - vertical tab sidebar

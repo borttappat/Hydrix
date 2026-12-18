@@ -52,8 +52,7 @@
     gawk
     busybox
 
-    # Media
-    imv
+    # Media (imv and pywal are already installed by Hydrix theming/graphical/packages.nix)
     zathura
     mpv
 
@@ -76,8 +75,5 @@
 
     # Nix tools
     nh
-
-    # GUI apps (waypipe forwarded)
-    pywal
   ];
 }

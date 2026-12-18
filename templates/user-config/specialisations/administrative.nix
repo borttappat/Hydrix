@@ -6,7 +6,9 @@
 #   - Libvirtd, firewall, virtualisation packages
 #   - Mode identification
 #
-# Add your extra administrative packages and settings here.
+# Add your extra administrative packages and settings here (shared across all
+# machines). Machine-only administrative additions go directly inside
+# `specialisation.administrative.configuration` in machines/<serial>.nix.
 # This file is imported INSIDE specialisation.administrative.configuration
 # in your machine config.
 #
@@ -18,6 +20,7 @@
   hydrix.graphical.firefox.extensions = [
     "ublock-origin" "pywalfox" "vimium-ff" "detach-tab"
   ];
+  programs.nix-index.enable = true;
 
   # Tailscale on the host (needs host internet, so administrative only):
   # hydrix.services.tailscale.enable = true;

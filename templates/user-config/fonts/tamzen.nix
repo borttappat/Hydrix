@@ -23,11 +23,6 @@ in {
       familyOverrides = lib.mkDefault {};
     };
 
-    hydrix.graphical.ui = {
-      # Extra bottom padding so the underline is more visible
-      barPadding = lib.mkDefault 1;
-    };
-
     # Bitmap fonts don't work for lockscreen (ImageMagick)
     hydrix.graphical.lockscreen.font = lib.mkDefault "CozetteVector";
   };

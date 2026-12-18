@@ -38,6 +38,12 @@ in {
       ...
     } @ hmArgs: {
       programs.fish = {
+        loginShellInit = lib.optionalString isHost ''
+          if test "$XDG_VTNR" = "1"
+            exec hyprland-launch
+          end
+        '';
+
         interactiveShellInit = ''
           # Fish syntax colors
           set -g fish_color_autosuggestion 555 brblack
@@ -145,8 +151,13 @@ in {
             ip = "ip -color";
             cf = "clear && fastfetch";
 
-            # MicroVM CLI
+            # MicroVM & Hydrix CLIs
             s = "shard";
+            sb = "shard builder";
+            sbu = "shard builder update";
+            hs = "hydrix-switch";
+            hm = "hydrix-mode";
+            hf = "focus";
 
             # Config files
             f = "vim ~/.config/fish/config.fish";
@@ -170,7 +181,6 @@ in {
           }
           // lib.optionalAttrs isHost {
             suspend = "systemctl suspend";
-            x = "startx";
             w = "hyprland-launch";
             rb = "rebuild";
             machine = "vim ${config.hydrix.paths.configDir}/machines/${config.hydrix.hostname}.nix";
@@ -248,33 +258,8 @@ in {
                 echo "'$argv[1]' is not a valid file"
               end
             '';
-          }
-          // lib.optionalAttrs isHost {
-            # Start X session
-            x = "startx";
-            # Start Hyprland
-            w = "hyprland-launch";
           };
       };
-
-      xdg.configFile = let
-        fishFileNames =
-          ["fish/config.fish"]
-          ++ map (n: "fish/functions/${n}.fish")
-          (builtins.attrNames hmArgs.config.programs.fish.functions);
-      in
-        lib.genAttrs fishFileNames (_: {enable = lib.mkForce false;});
-
-      home.activation.fishConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        ${lib.concatStringsSep "\n" (map (name: ''
-            _dest="$HOME/.config/${name}"
-            mkdir -p "$(dirname "$_dest")"
-            [ -L "$_dest" ] && rm -f "$_dest"
-            cat ${hmArgs.config.xdg.configFile.${name}.source} > "$_dest"
-          '') (["fish/config.fish"]
-            ++ map (n: "fish/functions/${n}.fish")
-            (builtins.attrNames hmArgs.config.programs.fish.functions)))}
-      '';
     };
   };
 }

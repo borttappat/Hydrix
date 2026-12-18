@@ -1,6 +1,7 @@
 # Hydrix greetd login manager, the backup to SDDM (modules/sddm.nix).
 # Option declarations + implementation live in the framework
-# (theming/dm/greetd.nix); this file just sets values.
+# (theming/dm/greetd.nix); this file sets shared defaults (override per
+# machine in machines/<serial>.nix).
 #
 # The two are mutually exclusive: to switch, set greetd.enable = true and
 # sddm.enable = false.
@@ -14,6 +15,7 @@
   config,
   lib,
   pkgs,
+  hydrix,
   ...
 }: {
   hydrix.greetd = {

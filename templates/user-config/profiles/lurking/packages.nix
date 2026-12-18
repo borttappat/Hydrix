@@ -2,7 +2,7 @@
 #
 # Tor-focused browsing toolkit for darknet access.
 # Minimal footprint, maximum privacy.
-# Core VM packages are in shared/vm-packages.nix.
+# Core VM packages are in modules/vm-packages.nix.
 #
 { config, lib, pkgs, ... }:
 

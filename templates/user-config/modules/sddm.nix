@@ -8,13 +8,17 @@
 # greetd (modules/greetd.nix) is the backup login manager. The two are
 # mutually exclusive: to switch, set sddm.enable = false and
 # greetd.enable = true.
-{lib, ...}: {
+{
+  lib,
+  hydrix,
+  ...
+}: {
   hydrix.sddm = {
     enable = lib.mkDefault true;
     # preview = lib.mkDefault false;  # DEFAULT: false - adds hydrix-sddm-preview (windowed test mode, Esc quits)
     # followWal = lib.mkDefault true;  # DEFAULT: false - follow runtime wal colors, restore-colorscheme reverts
 
-    # background = ./wallpapers/login.png;  # DEFAULT: hydrix.grub.theme.background, null = solid bg color
+    # background = lib.mkDefault "${hydrix}/theming/wallpapers/Hydrix.png";  # DEFAULT: hydrix.grub.theme.background, null = solid bg color
     # scale = 1.0;                          # DEFAULT: 1.0 (physical px, matches hyprlock 1:1)
     # fieldWidth = 300;                     # DEFAULT: 300, mirrors hyprlock's input field
     # fieldHeight = 55;                     # DEFAULT: 55

@@ -21,5 +21,11 @@
     # };
 
     # comms.encryption = lib.mkDefault true;
+
+    # Per-VM sudo password (profile & task VMs):
+    #   byName.<vm>.sudoPassword = "$y$..."  (mkpasswd -m yescrypt, wins over everything)
+    #   byName.<vm>.sudoPassword = "followHost"  (follows host user's /etc/shadow hash)
+    # Precedence: byName.<vm>.sudoPassword > profile's hydrix.user.hashedPassword >
+    # hydrix.microvmHost.sudoPasswordDefault (set in machines/<serial>.nix).
   };
 }

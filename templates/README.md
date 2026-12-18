@@ -29,32 +29,36 @@ Templates are **one-time provisioning**. After the initial install, `~/hydrix-co
 
 ```
 templates/user-config/               # Becomes ~/hydrix-config/
-├── flake.nix                        # Main flake (imports Hydrix, discovers all VMs)
+├── flake.nix                        # Main flake (calls hydrix.lib.mkFlake)
 ├── .gitignore                       # Nix build output symlink (result)
 ├── machines/
 │   └── installer.nix                # Machine config template (copied, @PLACEHOLDERS@ filled)
 ├── modules/                         # Shared settings (all machines + VMs)
-│   ├── user.nix                     # Identity: username, colorscheme, WM, services
-│   ├── common.nix                   # Locale, timezone, keyboard
+│   ├── user.nix                     # Identity: username, hostname, colorscheme, git identity
+│   ├── common.nix                   # WM toggle (host only), locale, timezone, keyboard, opacity
 │   ├── graphical.nix                # UI prefs: gaps, bar, opacity, lockscreen
-│   ├── fonts.nix                    # Font package + per-app profiles
+│   ├── quickshell.nix               # QuickShell bar, launcher, dashboard, popups, notifications
+│   ├── glitch.nix                   # Glitch aesthetic overlay (optional, off by default)
+│   ├── fonts.nix                    # Font packages + per-app profiles
 │   ├── fish.nix                     # Shell aliases, abbreviations, functions
 │   ├── alacritty.nix                # Terminal cursor, keyboard overrides
 │   ├── notifications.nix            # Notification popup size, sound, timeouts
 │   ├── ranger.nix                   # File manager keybindings, rifle rules
 │   ├── starship.nix                 # Prompt (TOML inlined as Nix string)
 │   ├── vim.nix                      # Editor (vimrc inlined as Nix string)
-│   ├── firefox.nix                  # Host Firefox toggle, user-agent spoofing
-│   ├── obsidian.nix                 # Host Obsidian toggle, vault CSS deployment
-│   ├── hyprland.nix                 # Hyprland keybindings and extra rules
-│   ├── helix.nix                    # Helix editor config
-│   ├── eww.nix                      # eww widget daemon (exit-nodes, vm-status overlay)
-│   ├── tor-hardening.nix            # Tor anonymity module (import in lurking profile)
+│   ├── firefox.nix                  # Firefox policies, extensions, wal theme overrides
+│   ├── hyprland.nix                 # Hyprland appearance, keybindings, rules, wlsunset
+│   ├── helix.nix                    # Helix editor config (wal theme wired by Hydrix)
+│   ├── zathura.nix                  # PDF viewer settings
+│   ├── greetd.nix / sddm.nix        # Display manager preferences
+│   ├── grub-theme.nix / plymouth.nix # Boot theme & splash styling
+│   ├── tier-kernels.nix             # Per-tier guest kernel tuning (optional)
 │   ├── repos.nix                    # Git repos, declared once (host clones, git VM, VM views)
 │   ├── vms.nix                      # Per-VM settings shared by every machine (byName)
 │   ├── host-packages.nix            # Host-only packages beyond framework defaults
 │   ├── shell-packages.nix           # Shell packages present on host and all VMs
 │   └── vm-packages.nix              # Packages present in all profile VMs
+├── quickshell/                      # Editable QuickShell QML sources (bar, dashboard, popups)
 ├── profiles/                        # Graphical VM overrides
 │   ├── browsing/
 │   │   ├── meta.nix                 # CID 103, br-browse, ws 3, label BROWSING
@@ -70,11 +74,11 @@ templates/user-config/               # Becomes ~/hydrix-config/
 │   │   └── default.nix              # DNS servers, extra packages, firewall overrides
 │   ├── router-stable/               # Break-glass fallback router
 │   ├── builder/                     # Lockdown-mode nix builder
-│   ├── files/                       # Encrypted inter-VM file transfer
+│   ├── files/                       # Encrypted inter-VM file transfer (hydrix.filesRelay)
 │   ├── gitsync/                     # Lockdown-mode git push/pull
-│   ├── hostsync/                    # Secure host file inbox
+│   ├── hostsync/                    # Secure host file inbox (hydrix.hostsyncAgent)
 │   ├── vault/                       # Offline KeePassXC password database (hydrix.vault.agent)
-│   └── usb-sandbox/                 # Safe USB device handling
+│   └── usb-sandbox/                 # Safe USB device handling (hydrix.usbSandbox)
 ├── tasks/                           # Task slots, generated from one block
 │   ├── default.nix                  # count, baseCid, base profile, secrets, shared module
 │   └── slots.nix                    # expands default.nix: CID, bridge, subnet per slot
@@ -90,7 +94,9 @@ templates/user-config/               # Becomes ~/hydrix-config/
 │   ├── default.nix                  # Font profile map (family → profile name)
 │   ├── iosevka.nix                  # Iosevka per-app size relations
 │   ├── tamzen.nix                   # Tamzen per-app size relations
-│   └── cozette.nix                  # Cozette per-app size relations
+│   ├── cozette.nix                  # Cozette per-app size relations
+│   ├── miracode.nix                 # Miracode per-app size relations
+│   └── monocraft.nix                # Monocraft per-app size relations
 ├── vpn/
 │   └── mullvad.nix                  # Per-bridge Mullvad exit node mapping
 ├── custom/                          # Your own modules (created empty)
@@ -109,7 +115,7 @@ templates/user-config/               # Becomes ~/hydrix-config/
 
 ### modules/user.nix - Shared Identity
 
-**Installer populates**: username, colorscheme, WM choice, services.  
+**Installer populates**: username, colorscheme.
 **Applies to**: all machines via `lib.mkDefault` - override per-machine with plain assignment.
 
 ```nix
@@ -117,22 +123,20 @@ templates/user-config/               # Becomes ~/hydrix-config/
   hydrix.username    = lib.mkDefault "@USERNAME@";
   hydrix.hostname    = lib.mkDefault "hydrix";
   hydrix.colorscheme = lib.mkDefault "@COLORSCHEME@";
-
-  hydrix.hyprland.enable = lib.mkDefault true;
-
-  hydrix.services.tailscale.enable = lib.mkDefault false;
 }
 ```
 
 All values use `lib.mkDefault`, so a machine config can do `hydrix.username = "other"` without `lib.mkForce`.
 
-### modules/common.nix - Shared Locale
+### modules/common.nix - Shared Locale & WM Toggle
 
-**Installer populates**: timezone, locale, keyboard layout from the running system.  
-**Applies to**: all machines and all VMs (VMs inherit host locale via `hostConfig`).
+**Installer populates**: timezone, locale, keyboard layout from the running system.
+**Applies to**: all machines and all VMs (VMs inherit host locale via `hostConfig`; host-only settings like `hydrix.hyprland.enable` are guarded with `lib.mkIf config.hydrix.isHost`).
 
 ```nix
 {
+  hydrix.hyprland.enable = lib.mkIf config.hydrix.isHost (lib.mkDefault true);
+
   time.timeZone            = lib.mkDefault "@TIMEZONE@";
   i18n.defaultLocale       = lib.mkDefault "@LOCALE@";
   console.keyMap           = lib.mkDefault "@CONSOLE_KEYMAP@";
@@ -209,13 +213,12 @@ Extends the framework's fish config with user-specific abbreviations, functions,
 }
 ```
 
-### modules/tor-hardening.nix - Tor Anonymity
+### Tor Anonymity (framework, `vm/tor-hardening.nix`)
 
-Not imported by default. Import it in the lurking VM profile for Tor hardening:
+Available in every profile VM without an extra import. Enable it in `profiles/lurking/default.nix` (or any profile):
 
 ```nix
 # profiles/lurking/default.nix
-imports = [ ../../modules/tor-hardening.nix ];
 hydrix.tor.hardening = {
   enable = true;
   level = "moderate";

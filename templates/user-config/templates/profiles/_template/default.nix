@@ -11,15 +11,11 @@ let meta = import ./meta.nix; in
   imports = [
     # Core VM packages (editors, shell, utils), shared across all VMs
     ../../modules/vm-packages.nix
-    # Guest kernel hardening on the stock kernel (sysctls, boot parameters, module lock)
-    ../../modules/vm-hardening.nix
-    # Trimmed guest kernel, off until enabled below (hydrix.vmKernel)
-    ../../modules/vm-kernel.nix
     # Profile-specific packages
     ./packages.nix
     # Custom packages: every *.nix file in ./packages (vm-sync pull, or copied in by hand)
     ./packages
-    # Note: waypipe-vm.nix is auto-included by the Hydrix framework (vm-base.nix)
+    # Note: waypipe-vm.nix is auto-included by the Hydrix framework (microvm-profile-base.nix)
     # for all profile VMs. No explicit import needed here.
   ];
 

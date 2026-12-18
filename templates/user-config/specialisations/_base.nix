@@ -11,4 +11,8 @@
   imports = [
     ../modules/host-packages.nix
   ];
+
+  # nix-index-database ships a ~50MB index for command-not-found; keep it off in
+  # offline lockdown (administrative.nix turns it on).
+  programs.nix-index.enable = lib.mkOverride 900 false;
 }

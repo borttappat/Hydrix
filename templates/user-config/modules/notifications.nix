@@ -7,8 +7,9 @@
 # offset (5px default) past a tiled window's edge on both axes. $mod+Shift+N
 # opens the panel (history, do not disturb).
 {lib, ...}: {
-  # Show popups (off = notifications only land in the panel)
-  hydrix.graphical.ui.notifications.popups = lib.mkDefault true;
+  # Show swaync popups (only active when hydrix.glitch.notifications is off;
+  # off = notifications only land in the panel)
+  hydrix.graphical.ui.notifications.popups = lib.mkDefault false;
 
   # Popup width (pixels)
   hydrix.graphical.ui.notifications.width = lib.mkDefault 300;

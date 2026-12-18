@@ -2,7 +2,7 @@
 #
 # Minimal package set for web browsing and general leisure.
 # Browser (firefox) is provided by the Hydrix graphical module.
-# Core VM packages are in shared/vm-packages.nix.
+# Core VM packages are in modules/vm-packages.nix.
 #
 { config, lib, pkgs, ... }:
 

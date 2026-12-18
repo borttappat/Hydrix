@@ -1,5 +1,5 @@
 # Hostsync infra VM - secure host file inbox
-# CID 214, subnet 192.168.109.x - reserved, never use for profile VMs
+# CID 214, subnet 192.168.214.x - reserved, never use for profile VMs
 #
 # Receives encrypted files from the files VM via bridge delivery,
 # decrypts them into a virtiofs-shared directory (~/vm-inbox on host).

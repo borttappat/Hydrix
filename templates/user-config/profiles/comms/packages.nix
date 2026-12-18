@@ -1,7 +1,7 @@
 # Comms Profile Packages
 #
 # Minimal communication toolkit.
-# Core VM packages are in shared/vm-packages.nix.
+# Core VM packages are in modules/vm-packages.nix.
 #
 { config, lib, pkgs, ... }:
 

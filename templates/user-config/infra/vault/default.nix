@@ -30,8 +30,8 @@ in {
   microvm.mem = lib.mkForce 512;
 
   # Vault data dir: virtiofs share of ~/vault/ on the host.
-  # ~/vault/ already exists (git repo), gitsync mounts the same path.
-  # A new machine gets the database by syncing ~/vault (plans/vault-rework.md, Step 5).
+  # ~/vault/ is a git repo; gitsync mounts the same path so a new machine
+  # gets the database via `ensure-repos` / `shard git pull vault`.
   microvm.shares = [{
     tag        = "vault-data";
     source     = "/home/${hostUsername}/vault";

@@ -3,7 +3,7 @@
 # Imported via specialisations/_base.nix so these are available in
 # lockdown, administrative, and fallback modes.
 #
-# VM packages go in shared/vm-packages.nix instead.
+# VM packages go in modules/vm-packages.nix instead.
 # Profile-specific packages go in profiles/<type>/packages.nix
 #
 { config, lib, pkgs, ... }:
@@ -49,6 +49,7 @@ in {
     p7zip
 
     # System utilities
+    cryptsetup  # LUKS unlock for encrypted microVM volumes (needed in lockdown too)
     killall
     pciutils
     usbutils
@@ -67,16 +68,13 @@ in {
     gsettings-desktop-schemas
   ];
 
-
   services.dbus.enable = true;
 
   # Doc outputs and info pages (python, qemu, pipewire, nix, ...); man pages stay.
   documentation.doc.enable = lib.mkDefault false;
   documentation.info.enable = lib.mkDefault false;
 
-  # GTK dark theme
-  environment.etc."gtk-3.0/settings.ini".text = ''
-    [Settings]
-    gtk-application-prefer-dark-theme=1
-  '';
+  # Home Manager's qt.enable pulls Qt5 (qt5ct/qt5-base) alongside Qt6 QuickShell;
+  # uncomment if you don't run Qt5 apps on the host.
+  # home-manager.users.${cfg.username}.qt.enable = false;
 }

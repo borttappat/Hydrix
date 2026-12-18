@@ -5,6 +5,8 @@
 {
   hydrix.plymouth = {
     enable = lib.mkDefault true;
+    # Reuse the trimmed Iosevka package from modules/fonts.nix instead of pulling full pkgs.iosevka.
+    fontPackage = lib.mkDefault config.hydrix.graphical.font.packageMap."Iosevka";
     showMessages = lib.mkDefault true;  # Show systemd boot messages scrolling during boot
     # followWal = lib.mkDefault true;  # DEFAULT: false - follow runtime wal colors, restore-colorscheme reverts
     # showShutdownMessages = lib.mkDefault true;  # DEFAULT: follows showMessages
