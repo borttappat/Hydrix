@@ -36,7 +36,7 @@ in {
       type = lib.types.str;
       default = "user";
       description = "Primary username for this system";
-      example = "traum";
+      example = "alice";
     };
 
     hostname = lib.mkOption {

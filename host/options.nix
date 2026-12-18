@@ -519,7 +519,7 @@ in {
           multiple Hydrix installs on the same EFI partition each get their own UEFI
           entry and EFI binary, and a second install cannot clobber the first.
         '';
-        example = "hydrix-mb-ux5406sa";
+        example = "hydrix-my-laptop";
       };
 
       # Note: LUKS password is prompted at install time and written to /tmp/luks-password
@@ -637,8 +637,8 @@ in {
           its argument: `BOOTING <LABEL> VM`, `<LABEL> VM BOOTED` (`, INIT WAYPIPE` when a
           tunnel follows), `<LABEL> WAYPIPE ACTIVE`, or a failure line. Only when shard runs without a
           terminal (a launcher such as the hydrix-apps VM menu, a script); in a terminal its own output
-          shows the stages. Run as the user calling shard, at most 2s each, failures ignored.
-          null: none.
+          shows the stages. The VM's registry key is in `HYDRIX_STATUS_VM`. Run as the user
+          calling shard, at most 2s each, failures ignored. null: none.
         '';
       };
 

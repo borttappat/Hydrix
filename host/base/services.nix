@@ -38,11 +38,11 @@ in {
   # udisksctl
   services.udisks2.enable = lib.mkDefault true; #added with udisks in packages.nix
 
-  # Lid and suspend/resume settings
+  # Lid and suspend/resume settings (mkOptionDefault so user modules/*.nix mkDefault wins)
   services.logind.settings.Login = {
-    HandleLidSwitch = lib.mkDefault "suspend"; # Suspend on lid close (default)
-    HandleLidSwitchExternalPower = lib.mkDefault "ignore"; # Ignore when on AC power
-    HandleLidSwitchDocked = lib.mkDefault "ignore"; # Ignore when docked/external display
+    HandleLidSwitch = lib.mkOptionDefault "suspend"; # Suspend on lid close (default)
+    HandleLidSwitchExternalPower = lib.mkOptionDefault "ignore"; # Ignore when on AC power
+    HandleLidSwitchDocked = lib.mkOptionDefault "ignore"; # Ignore when docked/external display
   };
 
   # Rsync (disabled - not needed on host)
@@ -74,8 +74,8 @@ in {
   # own address service too, not just resolvconf (rebuild also force-restarts
   # tailscaled post-activation as a backstop — see post_build in scripts/rebuild).
   systemd.services.tailscaled = lib.mkIf cfg.services.tailscale.enable {
-    after = [ "resolvconf.service" "network-addresses-br-mgmt.service" ];
-    restartTriggers = [ (toString config.networking.nameservers) ];
+    after = ["resolvconf.service" "network-addresses-br-mgmt.service"];
+    restartTriggers = [(toString config.networking.nameservers)];
   };
 
   # The ordering above only guards the moment of activation. Tailscale's DNS
@@ -86,7 +86,7 @@ in {
   # This watchdog checks real resolution and forces a fresh snapshot on failure.
   systemd.timers.tailscaled-dns-watchdog = lib.mkIf cfg.services.tailscale.enable {
     description = "Check tailscaled DNS forwarding and restart on failure";
-    wantedBy = [ "timers.target" ];
+    wantedBy = ["timers.target"];
     timerConfig = {
       OnBootSec = "2min";
       OnUnitActiveSec = "60s";
@@ -96,7 +96,7 @@ in {
   systemd.services.tailscaled-dns-watchdog = lib.mkIf cfg.services.tailscale.enable {
     description = "Tailscale DNS forwarding watchdog";
     serviceConfig.Type = "oneshot";
-    path = [ pkgs.getent ];
+    path = [pkgs.getent];
     script = ''
       if ! getent hosts google.com >/dev/null 2>&1; then
         echo "DNS resolution failing, restarting tailscaled to recompute upstream"

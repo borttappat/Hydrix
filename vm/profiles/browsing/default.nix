@@ -8,21 +8,14 @@
 # - hydrix.colorscheme = "hydrix";
 # - hydrix.graphical.enable = true; (for standalone mode)
 # - Additional packages
-#
 {
   config,
   lib,
-  pkgs,
   ...
 }: let
   meta = config.hydrix.microvm.defaultProfiles.browsing;
 in {
-  imports = [
-    ./packages.nix
-  ];
-
-  # VM identity
-  hydrix.vmType = "browsing";
+  hydrix.vmType = lib.mkDefault "browsing";
 
   # Default networking/identity from hydrix.microvm.defaultProfiles -- lets this VM
   # build and be reachable through the router with zero hydrix-config customization.
@@ -32,11 +25,4 @@ in {
   hydrix.microvm.bridge = lib.mkDefault meta.bridge;
   hydrix.microvm.tapId = lib.mkDefault meta.tapId;
   hydrix.networking.vmSubnet = lib.mkDefault meta.subnet;
-
-  # Sound (needed for waypipe audio forwarding)
-  services.pipewire = {
-    enable = lib.mkDefault true;
-    alsa.enable = lib.mkDefault true;
-    pulse.enable = lib.mkDefault true;
-  };
 }

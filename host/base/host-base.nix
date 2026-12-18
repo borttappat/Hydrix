@@ -20,6 +20,12 @@
   # nftables for the host (VMs keep iptables — files-agent uses extraCommands)
   networking.nftables.enable = true;
 
+  # Prevent hibernation exposing decrypted LUKS contents in a hibernation image.
+  systemd.sleep.settings.Sleep = {
+    AllowHibernation = lib.mkOptionDefault "no";
+    AllowSuspendThenHibernate = lib.mkOptionDefault "no";
+  };
+
   # Zram swap - host-only, sized against the host's own physical RAM.
   zramSwap = {
     enable = lib.mkDefault true;

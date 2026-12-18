@@ -585,7 +585,7 @@ def build_temp_config(
         if cfg.mode == "add":
             generate_machine_nix(temp_cfg, cfg, log)
         elif cfg.layout.startswith("dual-boot-"):
-            # Ensure setup-hydrix machines (e.g. mb-ux5406sa.nix) import grub-entries.nix for dual-boot
+            # Ensure setup-hydrix machines (e.g. <serial>.nix) import grub-entries.nix for dual-boot
             generate_grub_entries_nix(temp_cfg, cfg)
             machine_nix = temp_cfg / "machines" / f"{cfg.serial}.nix"
             if ensure_machine_import(machine_nix, f"./{cfg.serial}-grub-entries.nix"):

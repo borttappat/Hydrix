@@ -249,7 +249,7 @@ def build_hardware_nix(
 
 
 def ensure_machine_import(machine_nix: Path, rel_import: str) -> bool:
-    """Idempotently add `rel_import` (e.g. `./mb-ux5406sa-grub-entries.nix`) to imports = [ ... ];."""
+    """Idempotently add `rel_import` (e.g. `./<serial>-grub-entries.nix`) to imports = [ ... ];."""
     if not machine_nix.is_file():
         return False
     text = machine_nix.read_text(encoding="utf-8")

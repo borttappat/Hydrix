@@ -497,8 +497,7 @@ in {
                 # into paths to fetch (substitutes) and derivations to build; of those only the
                 # fixed-output ones (source fetches, with whatever they need) are built here.
                 # The host builds the rest several times faster than this VM, whose sandbox setup
-                # pays for every input path over virtiofs (hydrix-config
-                # investigations/builder-drv-overhead).
+                # pays for every input path over virtiofs.
                 read -r drv _ <<< "$rest"
                 if [[ ! "$drv" =~ ^/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+\.drv$ ]]; then
                   echo "ERROR usage: FETCHDRV </nix/store/...drv>"

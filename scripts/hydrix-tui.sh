@@ -39,7 +39,7 @@ else
     VM_TYPES=("browsing" "pentest" "dev" "comms" "lurking")
 fi
 
-# This machine's serial (e.g. "mb-ux5406sa"), used to tell this machine's profile/task/
+# This machine's serial (e.g. "my-laptop"), used to tell this machine's profile/task/
 # router VMs apart from another machine's declarations in the same flake. host-config.json
 # is written per-machine at build time; routerVmName is always "microvm-router-<serial>".
 detect_machine_serial() {
