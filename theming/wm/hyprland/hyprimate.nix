@@ -79,6 +79,55 @@
     meta.description = "GPU window and workspace animations for Hyprland";
     meta.license = lib.licenses.asl20;
   };
+
+  # Hyprland loads config plugins before monitors finish connecting and allocating
+  # their render workbuffers. When hyprimate initializes in that early window, its
+  # CAnimationCloseRenderer rejects every window close with "shader close snapshot
+  # association denied" for the rest of the session until the plugin is unloaded
+  # and reloaded. Upstream 012201b was expected to fix this but does not: every close
+  # still fails on that build until a reload. Rearm it once per Hyprland instance
+  # after monitors settle.
+  rearmScript = pkgs.writeShellApplication {
+    name = "hydrix-hyprimate-rearm";
+    runtimeInputs = with pkgs; [coreutils jq hyprland];
+    text = ''
+      sig="''${HYPRLAND_INSTANCE_SIGNATURE:-}"
+      if [ -z "$sig" ]; then
+        sig=$(hyprctl instances -j 2>/dev/null | jq -r '.[0].instance // empty' 2>/dev/null || true)
+      fi
+      [ -n "$sig" ] || exit 0
+      export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+
+      rt="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+      marker="$rt/hypr/$sig/.hyprimate-rearmed"
+      [ ! -e "$marker" ] || exit 0
+
+      for _ in $(seq 1 40); do
+        n=$(hyprctl monitors -j 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
+        [ "''${n:-0}" -gt 0 ] && break
+        sleep 0.25
+      done
+      # Let secondary monitors finish destroyMonitorResources / workbuffer allocation.
+      sleep 2
+
+      # Unloading makes Hyprland re-read hyprland.lua while plugin.hyprimate.* is
+      # unknown, which would flash the red config error bar; hyprland.lua suppresses
+      # errors while this file exists. Loading re-reads hyprland.lua again (and with it
+      # hyprimate-runtime.lua), so dropping the file first restores normal error
+      # reporting and the plugin's settings without a separate reload.
+      quiet="$rt/hypr/$sig/.hyprimate-rearming"
+      trap 'rm -f "$quiet"' EXIT
+      : > "$quiet"
+
+      so="${package}/lib/hyprimate.so"
+      res=$(hyprctl plugin unload "$so" 2>/dev/null || true)
+      rm -f "$quiet"
+      if [ "$res" = "ok" ]; then
+        hyprctl plugin load "$so" >/dev/null 2>&1 || true
+      fi
+      : > "$marker"
+    '';
+  };
 in {
   options.hydrix.hyprland.hyprimate = {
     enable = lib.mkEnableOption "the hyprimate animation plugin (Hyprland 0.57+, Lua config)";
@@ -103,6 +152,32 @@ in {
           movement.enabled = lib.mkDefault false;
         };
         workspace.enabled = lib.mkDefault false;
+      };
+      # Hide the config error bar while hydrix-hyprimate-rearm has the plugin unloaded.
+      raw = ''
+        do
+          local rt, sig = os.getenv("XDG_RUNTIME_DIR"), os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+          local f = rt and sig and io.open(rt .. "/hypr/" .. sig .. "/.hyprimate-rearming")
+          if f then
+            f:close()
+            hl.config({ debug = { suppress_errors = true } })
+          end
+        end
+      '';
+    };
+
+    home-manager.users.${config.hydrix.username} = {
+      systemd.user.services.hydrix-hyprimate-rearm = {
+        Unit = {
+          Description = "Rearm hyprimate once per Hyprland session after monitors settle";
+          After = ["hyprland-session.target"];
+          PartOf = ["hyprland-session.target"];
+        };
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${rearmScript}/bin/hydrix-hyprimate-rearm";
+        };
+        Install.WantedBy = ["hyprland-session.target"];
       };
     };
   };
