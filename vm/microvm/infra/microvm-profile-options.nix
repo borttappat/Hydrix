@@ -263,7 +263,8 @@
         description = ''
           Enable LUKS encryption for persistent volumes.
           When enabled, volumes are encrypted with a password prompted at start.
-          Use 'microvm create-encrypted <name>' to set up the encrypted volume.
+          Use 'shard encrypt-setup <name>' (or 'shard -b <name>' on first build)
+          to set up the encrypted volume.
         '';
       };
 
@@ -285,5 +286,9 @@
       default = null;
       description = "Static IP for this VM on its primary bridge. Null = DHCP.";
     };
+
+    xwayland.enable = lib.mkEnableOption ''
+      X11 compatibility via xwayland-satellite (--xwls in waypipe-vsock) for
+      X11-only apps such as Java AWT/Swing (Burp Suite, Ghidra) inside this VM'';
   };
 }

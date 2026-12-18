@@ -26,6 +26,8 @@
   notifyForwardPort = 14518;
   terminalDaemon = config.hydrix.microvm.terminalDaemon.enable or false;
   terminalSocket = "/run/user/1000/alacritty-daemon.sock";
+  xwaylandEnabled = config.hydrix.microvm.xwayland.enable or false;
+  xwaylandDisplayFile = "/run/user/1000/xwayland-display";
   # Mounts the tmpfs at /run/user/1000. Every service with a socket there starts after it: a
   # mount that comes later (logind does it at the first login) hides sockets made before it.
   runtimeDir = "user-runtime-dir@1000.service";
@@ -234,61 +236,63 @@ in {
   # last session ends (a logout on the serial console), taking the waypipe socket with it.
   users.users.${username}.linger = lib.mkDefault true;
 
-  environment.systemPackages = [
-    pkgs.waypipe
-    pkgs.socat
-    pkgs.wl-clipboard
-    pkgs.wayland-utils
-    (pkgs.writeShellScriptBin "clip-test" ''
-      export WAYLAND_DISPLAY="''${WAYLAND_DISPLAY:-waypipe-0}"
-      echo "=== VM Clipboard Event Monitor ==="
-      echo "Wayland display: $WAYLAND_DISPLAY"
-      echo ""
-      echo "--- Clipboard-related globals this session actually advertises ---"
-      ${pkgs.wayland-utils}/bin/wayland-info 2>&1 \
-        | ${pkgs.gnugrep}/bin/grep -iE "data.control|data_device|primary.selection|primary_selection" \
-        || echo "(none found -- wayland-info unavailable or waypipe isn't forwarding these globals)"
-      echo ""
-      echo "Note: the host runs this VM under a Wayland security context, so"
-      echo "data-control is normally absent and the watchers below exit at once."
-      echo "Note: only data-control-protocol changes (below) are passively"
-      echo "observable by a bystander process like this one. Regular Ctrl+C/"
-      echo "Ctrl+V (wl_data_device) is only ever pushed to whichever client"
-      echo "currently has keyboard focus -- a Wayland protocol limitation, not"
-      echo "something a watcher can see around. Use clip-monitor-host on the"
-      echo "HOST for full visibility into every clipboard interaction,"
-      echo "including the interactive protocol and every allow/block decision."
-      echo ""
-      echo "--- Watching data-control selection + primary selection ---"
-      echo "Press Ctrl+C to stop."
-      echo ""
-      watch_selection() {
-        ${pkgs.wl-clipboard}/bin/wl-paste --watch ${pkgs.bash}/bin/bash -c '
-          TS=$(date +%H:%M:%S.%3N)
-          TYPES=$(${pkgs.wl-clipboard}/bin/wl-paste --list-types 2>/dev/null | tr "\n" ", ")
-          CONTENT=$(${pkgs.wl-clipboard}/bin/wl-paste --no-newline 2>/dev/null | head -c 200)
-          LEN=''${#CONTENT}
-          echo "[$TS] SELECTION: ''${LEN}B types=[$TYPES] content=\"''${CONTENT:0:80}\"..."
-        '
-        echo "[selection watcher exited -- data-control (regular clipboard) unavailable in this session]"
-      }
-      watch_primary() {
-        ${pkgs.wl-clipboard}/bin/wl-paste --primary --watch ${pkgs.bash}/bin/bash -c '
-          TS=$(date +%H:%M:%S.%3N)
-          CONTENT=$(${pkgs.wl-clipboard}/bin/wl-paste --primary --no-newline 2>/dev/null | head -c 200)
-          LEN=''${#CONTENT}
-          echo "[$TS] PRIMARY: ''${LEN}B content=\"''${CONTENT:0:80}\"..."
-        '
-        echo "[primary watcher exited -- primary-selection data-control unavailable in this session]"
-      }
-      watch_selection &
-      SEL_PID=$!
-      watch_primary &
-      PRI_PID=$!
-      trap "kill $SEL_PID $PRI_PID 2>/dev/null; echo 'Stopped.'; exit 0" INT TERM
-      wait
-    '')
-  ];
+  environment.systemPackages =
+    [
+      pkgs.waypipe
+      pkgs.socat
+      pkgs.wl-clipboard
+      pkgs.wayland-utils
+      (pkgs.writeShellScriptBin "clip-test" ''
+        export WAYLAND_DISPLAY="''${WAYLAND_DISPLAY:-waypipe-0}"
+        echo "=== VM Clipboard Event Monitor ==="
+        echo "Wayland display: $WAYLAND_DISPLAY"
+        echo ""
+        echo "--- Clipboard-related globals this session actually advertises ---"
+        ${pkgs.wayland-utils}/bin/wayland-info 2>&1 \
+          | ${pkgs.gnugrep}/bin/grep -iE "data.control|data_device|primary.selection|primary_selection" \
+          || echo "(none found -- wayland-info unavailable or waypipe isn't forwarding these globals)"
+        echo ""
+        echo "Note: the host runs this VM under a Wayland security context, so"
+        echo "data-control is normally absent and the watchers below exit at once."
+        echo "Note: only data-control-protocol changes (below) are passively"
+        echo "observable by a bystander process like this one. Regular Ctrl+C/"
+        echo "Ctrl+V (wl_data_device) is only ever pushed to whichever client"
+        echo "currently has keyboard focus -- a Wayland protocol limitation, not"
+        echo "something a watcher can see around. Use clip-monitor-host on the"
+        echo "HOST for full visibility into every clipboard interaction,"
+        echo "including the interactive protocol and every allow/block decision."
+        echo ""
+        echo "--- Watching data-control selection + primary selection ---"
+        echo "Press Ctrl+C to stop."
+        echo ""
+        watch_selection() {
+          ${pkgs.wl-clipboard}/bin/wl-paste --watch ${pkgs.bash}/bin/bash -c '
+            TS=$(date +%H:%M:%S.%3N)
+            TYPES=$(${pkgs.wl-clipboard}/bin/wl-paste --list-types 2>/dev/null | tr "\n" ", ")
+            CONTENT=$(${pkgs.wl-clipboard}/bin/wl-paste --no-newline 2>/dev/null | head -c 200)
+            LEN=''${#CONTENT}
+            echo "[$TS] SELECTION: ''${LEN}B types=[$TYPES] content=\"''${CONTENT:0:80}\"..."
+          '
+          echo "[selection watcher exited -- data-control (regular clipboard) unavailable in this session]"
+        }
+        watch_primary() {
+          ${pkgs.wl-clipboard}/bin/wl-paste --primary --watch ${pkgs.bash}/bin/bash -c '
+            TS=$(date +%H:%M:%S.%3N)
+            CONTENT=$(${pkgs.wl-clipboard}/bin/wl-paste --primary --no-newline 2>/dev/null | head -c 200)
+            LEN=''${#CONTENT}
+            echo "[$TS] PRIMARY: ''${LEN}B content=\"''${CONTENT:0:80}\"..."
+          '
+          echo "[primary watcher exited -- primary-selection data-control unavailable in this session]"
+        }
+        watch_selection &
+        SEL_PID=$!
+        watch_primary &
+        PRI_PID=$!
+        trap "kill $SEL_PID $PRI_PID 2>/dev/null; echo 'Stopped.'; exit 0" INT TERM
+        wait
+      '')
+    ]
+    ++ lib.optionals xwaylandEnabled [pkgs.xwayland-satellite];
 
   # XDG desktop portal — resolves file picker D-Bus calls immediately.
   # Without this, apps timeout (5-25s) waiting for a portal before falling back.
@@ -345,6 +349,7 @@ in {
     description = "waypipe Wayland compositor proxy (vsock:${waypipePort})";
     wants = [runtimeDir];
     after = ["network.target" runtimeDir];
+    path = lib.optionals xwaylandEnabled [pkgs.xwayland-satellite];
     restartIfChanged = false;
     startLimitIntervalSec = 0;
 
@@ -360,17 +365,30 @@ in {
         export XDG_RUNTIME_DIR="/run/user/1000"
         # Connect to host waypipe client listening on vsock:${waypipePort}.
         # Per waypipe docs: from guest, use just port (not CID:port)
-        # "sleep infinity" keeps waypipe alive; apps connect via WAYLAND_DISPLAY=waypipe-0
         exec ${pkgs.waypipe}/bin/waypipe \
           --vsock --socket ${waypipePort} \
           --compress none \
           --threads 4 \
           --video h264,sw \
           --display waypipe-0 \
-          server -- sleep infinity
+          ${
+          if xwaylandEnabled
+          then ''            --xwls \
+                      server -- ${pkgs.writeShellScript "capture-xwayland-display" ''
+              echo "$DISPLAY" > ${xwaylandDisplayFile}
+              exec sleep infinity
+            ''}''
+          else "server -- sleep infinity"
+        }
       '';
     };
   };
+
+  programs.fish.interactiveShellInit = lib.mkIf xwaylandEnabled ''
+    if test -f ${xwaylandDisplayFile}
+      set -gx DISPLAY (cat ${xwaylandDisplayFile})
+    end
+  '';
 
   # ── pulse-vsock — on-demand, started by display-mode in waypipe mode ───────
   # Bridges host PipeWire audio to VMs via vsock:14505.
@@ -509,6 +527,11 @@ in {
           export XDG_DATA_DIRS="/etc/profiles/per-user/${username}/share:/run/current-system/sw/share:/nix/var/nix/profiles/default/share"
           export ELECTRON_OZONE_PLATFORM_HINT=auto
           ${lib.optionalString audioEnabled ''export PULSE_SERVER="unix:/run/user/1000/pulse/host-native"''}
+          ${lib.optionalString xwaylandEnabled ''
+            if [[ -f "${xwaylandDisplayFile}" ]]; then
+              export DISPLAY="$(cat ${xwaylandDisplayFile})"
+            fi
+          ''}
           ${lib.optionalString terminalDaemon ''
             # A new window of the resident alacritty (hydrix.microvm.terminalDaemon) opens at
             # once; arguments create-window does not accept fall through to a normal start.
