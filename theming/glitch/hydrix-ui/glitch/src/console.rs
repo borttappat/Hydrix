@@ -8,11 +8,12 @@
 //! and dim. The whole block glitches out once the stream ends (or goes quiet).
 //! One block at a time: lines from another VM replace it.
 //!
-//! A VM's block shows only on that VM's workspace (vm-registry.json). Lines that
-//! arrive while another workspace is focused are held; switching to the VM's
-//! workspace shows the block as it stands by then, glitching in whole; leaving
-//! it glitches the block out at once. A stream that ends while hidden is dropped. Keys without a workspace (the
-//! login summary's `host`) show wherever you are.
+//! A VM's block shows only on that VM's workspace (vm-registry.json), on the
+//! monitor showing it, focused or not. Lines that arrive while no monitor shows
+//! it are held; switching a monitor to the VM's workspace shows the block there
+//! as it stands by then, glitching in whole; once no monitor shows it the block
+//! glitches out at once. A stream that ends while hidden is dropped. Keys without
+//! a workspace (the login summary's `host`) show on the focused monitor.
 //!
 //! By default on the bottom layer, under windows: it shows on an empty or
 //! partly covered workspace without drawing over what you work in.
@@ -30,7 +31,7 @@ use std::{
 
 use hydrix_ui::{
     glitch::{self, Colors, Image, Spread},
-    hypr::{active_workspace, monitor_reserved},
+    hypr::{active_workspace, monitor_reserved, workspace_monitor},
     local::Local,
     output,
 };
@@ -46,7 +47,7 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{commit_frame, control_socket, focused_workspace, paint_step, valid_vm, vm_workspace, App, Overlay};
+use crate::{commit_frame, control_socket, paint_step, valid_vm, vm_workspace, App, Overlay};
 
 const NAMESPACE: &str = "hydrix-glitch-console";
 const IDLE_MS: u64 = 40_000; // a stream this quiet ends (the tunnel wait is up to 30 s)
@@ -121,8 +122,8 @@ pub struct Console {
     glitch_in_until: Option<Instant>, // hold incoming line pacing until whole-block burst finishes
     count: u64,
     ws: Option<i64>,           // the VM's workspace; None: shows on any
-    focused: Option<i64>,      // the focused workspace, as of the last switch
-    hidden: bool,              // the stream runs while another workspace is focused
+    monitor: Option<String>,   // the monitor showing `ws`, as of the last switch
+    hidden: bool,              // the stream runs while no monitor shows `ws`
     backlog: VecDeque<String>, // its lines meanwhile, newest last
 }
 
@@ -268,7 +269,7 @@ impl App {
         if self.console.vm.as_deref() != Some(vm.as_str()) {
             self.console_close();
             self.console.ws = vm_workspace(&self.cfg.vm_registry, &vm);
-            self.console.focused = focused_workspace();
+            self.console.monitor = self.console.ws.and_then(workspace_monitor);
             self.console.vm = Some(vm.clone());
         }
         if !self.console_here() || (self.console.hidden && self.debounce.is_some()) {
@@ -440,11 +441,15 @@ impl App {
         }
     }
 
-    /// A new block for `vm` on the focused monitor, sized for its lines.
+    /// A new block for `vm` on the monitor showing its workspace (the focused
+    /// one for keys without a workspace), sized for its lines.
     fn console_open(&mut self, vm: String) {
         self.console_close();
         let set = self.console_settings();
-        let monitor = active_workspace().map(|(_, m)| m);
+        let monitor = match self.console.ws {
+            Some(_) => self.console.monitor.clone(),
+            None => active_workspace().map(|(_, m)| m),
+        };
         let Some(output::Picked { output, phys_w, phys_h, scale }) = output::pick(&self.outputs, monitor.as_deref()) else { return };
         // "host": the login summary, in the host's colors.
         let colors = self.colors(Some(vm.as_str()).filter(|v| *v != "host"));
@@ -705,9 +710,9 @@ impl App {
         true
     }
 
-    /// Whether the stream's block belongs on the focused workspace.
+    /// Whether a monitor shows the stream's workspace.
     fn console_here(&self) -> bool {
-        self.console.ws.is_none_or(|ws| self.console.focused == Some(ws))
+        self.console.ws.is_none() || self.console.monitor.is_some()
     }
 
     /// Whether a stream is running, shown or held.
@@ -715,18 +720,24 @@ impl App {
         self.console.vm.is_some()
     }
 
-    /// On a workspace switch: a shown block hides as soon as you leave its VM's
-    /// workspace; a held one shows only with `show` (once switching settles).
-    pub fn console_follow_workspace(&mut self, name: &str, show: bool) {
-        self.console.focused = name.parse().ok();
+    /// On a workspace switch: a shown block hides as soon as no monitor shows
+    /// its VM's workspace, or another one does; a held one shows only with
+    /// `show` (once switching settles), on the monitor showing it.
+    pub fn console_follow_workspace(&mut self, show: bool) {
         if self.console.vm.is_none() {
             return;
         }
+        let Some(ws) = self.console.ws else { return };
+        self.console.monitor = workspace_monitor(ws);
         let here = self.console_here();
+        let moved = self.console.overlay.as_ref().is_some_and(|o| {
+            self.outputs.info(&o.output).and_then(|i| i.name) != self.console.monitor
+        });
+        if !self.console.hidden && (!here || moved) && self.console.overlay.is_some() {
+            self.console_hide();
+        }
         if self.console.hidden && here && show {
             self.console_unhide();
-        } else if !self.console.hidden && !here && self.console.overlay.is_some() {
-            self.console_hide();
         }
     }
 
@@ -739,12 +750,12 @@ impl App {
         }
         let c = &mut self.console;
         let backlog: VecDeque<String> = c.lines.iter().map(|l| l.text.clone()).chain(c.pending.drain(..)).collect();
-        let (vm, ws, focused) = (c.vm.clone(), c.ws, c.focused);
+        let (vm, ws, monitor) = (c.vm.clone(), c.ws, c.monitor.clone());
         self.console_close();
         let c = &mut self.console;
         c.vm = vm;
         c.ws = ws;
-        c.focused = focused;
+        c.monitor = monitor;
         c.hidden = true;
         c.backlog = backlog;
         self.console_idle();
@@ -755,11 +766,11 @@ impl App {
     fn console_unhide(&mut self) {
         let Some(vm) = self.console.vm.clone() else { return };
         let mut backlog = std::mem::take(&mut self.console.backlog);
-        let (ws, focused) = (self.console.ws, self.console.focused);
+        let (ws, monitor) = (self.console.ws, self.console.monitor.clone());
         self.console_open(vm);
         let c = &mut self.console;
         c.ws = ws;
-        c.focused = focused;
+        c.monitor = monitor;
         c.hidden = false;
         if c.layout.is_none() {
             return;

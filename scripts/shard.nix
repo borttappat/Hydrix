@@ -109,9 +109,21 @@
           [[ -n "$STATUS_COMMAND" ]] && ! [[ -t 1 || -t 2 ]]
       }
 
+      # A VM's registry key (task slots: pentest-taskN), from its vmName.
+      vm_registry_key() {
+          local key
+          key=$(jq -r --arg v "$1" 'first(to_entries[] | select(.value.vmName == $v) | .key) // empty' \
+              "$VM_REGISTRY" 2>/dev/null || true)
+          echo "''${key:-''${1#microvm-}}"
+      }
+
+      # $2: the VM the stage is about, passed as HYDRIX_STATUS_VM (its registry key), so
+      # the command can show it where that VM's workspace is.
       vm_status() {
           status_active || return 0
-          timeout 2 "$STATUS_COMMAND" "$1" </dev/null >/dev/null 2>&1 || true
+          local key=""
+          [[ -n "''${2:-}" ]] && key=$(vm_registry_key "$2")
+          HYDRIX_STATUS_VM="$key" timeout 2 "$STATUS_COMMAND" "$1" </dev/null >/dev/null 2>&1 || true
       }
 
       # A starting VM's console (its microvm@ unit's journal) goes line by line to
@@ -128,9 +140,7 @@
           [[ -n "$CONSOLE_COMMAND" ]] && status_active || return 0
           console_follow_stop
           # Registry key: the glitch takes that VM's border colors.
-          key=$(jq -r --arg v "$vm_name" 'first(to_entries[] | select(.value.vmName == $v) | .key) // empty' \
-              "$VM_REGISTRY" 2>/dev/null || true)
-          key="''${key:-''${vm_name#microvm-}}"
+          key=$(vm_registry_key "$vm_name")
           exec {CONSOLE_FD}> >(timeout 180 "$CONSOLE_COMMAND" "$key" >/dev/null 2>&1)
           timeout 180 journalctl "_SYSTEMD_UNIT=microvm@''${vm_name}.service" \
               --follow --since "@$(date +%s)" --output cat --all --no-pager 1>&"$CONSOLE_FD" 2>/dev/null &
@@ -1845,20 +1855,20 @@
               sleep 0.5
               if grep -q '^Tunnel live' "$logf" 2>/dev/null; then
                   console_note "WAYPIPE: TUNNEL LIVE"
-                  vm_status "''${label} WAYPIPE ACTIVE"
+                  vm_status "''${label} WAYPIPE ACTIVE" "$vm_name"
                   log_success "waypipe tunnel live"
                   return 0
               fi
               if [[ "$_retrying" -eq 0 ]] && grep -qE '^Tunnel (did not confirm|lost)' "$logf" 2>/dev/null; then
                   _retrying=1
                   console_note "WAYPIPE: NOT READY YET, RETRYING"
-                  vm_status "''${label} WAYPIPE RETRYING"
+                  vm_status "''${label} WAYPIPE RETRYING" "$vm_name"
                   log_warn "waypipe tunnel not ready yet, waypipe-connect retries (watching up to ''${watch_s}s):"
                   grep -E '^Tunnel |^  VM: ' "$logf" | tail -n 11 | sed 's/^/     /'
               fi
           done
           console_note "WAYPIPE: NOT LIVE AFTER ''${watch_s}S, A NOTIFICATION FOLLOWS WHEN IT CONNECTS"
-          vm_status "''${label} WAYPIPE NOT CONFIRMED"
+          vm_status "''${label} WAYPIPE NOT CONFIRMED" "$vm_name"
           log_warn "waypipe tunnel not live after ''${watch_s}s (waypipe-connect keeps retrying), see ''${logf}"
       }
 
@@ -1898,7 +1908,7 @@
           start=$(timer_start)
           local label
           label=$(vm_label "$vm_name")
-          vm_status "BOOTING ''${label} VM"
+          vm_status "BOOTING ''${label} VM" "$vm_name"
           is_headless "$vm_name" || console_follow_start "$vm_name"
 
           sudo systemctl start "microvm@''${vm_name}.service"
@@ -1906,7 +1916,7 @@
           local boot_time
           boot_time=$(timer_end "$start")
           log_time "Service started in ''${BOLD}''${boot_time}s''${NC}"
-          if is_headless "$vm_name"; then vm_status "''${label} VM STARTED"; fi
+          if is_headless "$vm_name"; then vm_status "''${label} VM STARTED" "$vm_name"; fi
 
           # Headless VMs (router, builder) - different ready check
           if is_headless "$vm_name"; then
@@ -1955,7 +1965,7 @@
 
           if [[ $dm_ready -eq 0 ]]; then
               console_follow_stop
-              vm_status "''${label} VM NOT RESPONDING"
+              vm_status "''${label} VM NOT RESPONDING" "$vm_name"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
               return 1
@@ -1982,14 +1992,14 @@
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
               if [[ -n "$vm_ws" ]]; then
-                  vm_status "''${label} VM BOOTED, INIT WAYPIPE"
+                  vm_status "''${label} VM BOOTED, INIT WAYPIPE" "$vm_name"
                   connect_waypipe_tunnel "$vm_name" "$cid"
                   _waypipe_started=1
               fi
           fi
 
           console_follow_stop
-          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
+          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED" "$vm_name"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
           if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then
@@ -2175,7 +2185,7 @@
           start=$(timer_start)
           local label
           label=$(vm_label "$vm_name")
-          vm_status "RESTARTING ''${label} VM"
+          vm_status "RESTARTING ''${label} VM" "$vm_name"
 
           local cid
           cid=$(get_cid "$vm_name")
@@ -2214,7 +2224,7 @@
 
           # Headless VMs (router, builder) - no display forwarding
           if is_headless "$vm_name"; then
-              vm_status "''${label} VM STARTED"
+              vm_status "''${label} VM STARTED" "$vm_name"
               local total_time
               total_time=$(timer_end "$start")
               log_success "Restarted in ''${BOLD}''${total_time}s''${NC}"
@@ -2239,7 +2249,7 @@
 
           if [[ $dm_ready -eq 0 ]]; then
               console_follow_stop
-              vm_status "''${label} VM NOT RESPONDING"
+              vm_status "''${label} VM NOT RESPONDING" "$vm_name"
               log_error "Timeout waiting for VM display service"
               log "Check logs with: shard logs ''${vm_name}"
               return 1
@@ -2262,14 +2272,14 @@
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
               if [[ -n "$vm_ws" ]]; then
-                  vm_status "''${label} VM BOOTED, INIT WAYPIPE"
+                  vm_status "''${label} VM BOOTED, INIT WAYPIPE" "$vm_name"
                   connect_waypipe_tunnel "$vm_name" "$cid"
                   _waypipe_started=1
               fi
           fi
 
           console_follow_stop
-          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED"; fi
+          if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED" "$vm_name"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
           if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then

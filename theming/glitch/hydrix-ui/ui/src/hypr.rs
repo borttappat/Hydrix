@@ -13,6 +13,13 @@ pub fn active_workspace() -> Option<(String, String)> {
     Some((v["name"].as_str()?.to_string(), v["monitor"].as_str()?.to_string()))
 }
 
+/// The monitor showing workspace `ws`, None while no monitor shows it.
+pub fn workspace_monitor(ws: i64) -> Option<String> {
+    let list = request("j/monitors")?;
+    let m = list.as_array()?.iter().find(|m| m["activeWorkspace"]["id"].as_i64() == Some(ws))?;
+    Some(m["name"].as_str()?.to_string())
+}
+
 /// Logical reserved edges `[left, top, right, bottom]` of `monitor` (else the
 /// focused monitor, else the first), as Hyprland reports them for layer-shell
 /// exclusive zones (e.g. top/bottom bars).

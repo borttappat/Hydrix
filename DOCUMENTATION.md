@@ -2723,8 +2723,8 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, rendered by `hydrix-glitch frames`), wal colors after each colorscheme change |
 | Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors; the clock, date, password field and Tab options burst live like the lockscreen (`hydrix.sddm.glitch`, wal colors through `theme.conf.user`) |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
-| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] TEXT`; shard's VM start stages (`microvmHost.statusCommand`) |
-| VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`) |
+| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] [--vm KEY] TEXT`; shard's VM start stages (`microvmHost.statusCommand`), on the monitor showing that VM's workspace when one does |
+| VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`). Only on the monitor showing the VM's workspace, focused or not; held while none does |
 | Login summary | `console.loginSummary` | Once per login, in the console block and the host's colors: the running VMs, then `CONNECTED TO WIFI - <SSID>` (the router's, over router-stats-server `POLL`; the host's NetworkManager without a router) or `NO WIFI CONNECTION ACTIVE` (user service `hydrix-glitch-login-summary`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | `hydrix-launcher` behind `hydrix-menu` when QuickShell launcher is off (otherwise QuickShell's own launcher uses the same glitch settings) |
@@ -2745,7 +2745,7 @@ notifications, windows; layer namespace `hydrix-glitch-indicator`) and the comma
 ```
 hydrix-glitch on | off | toggle | status   # bursts, until the next activation
 hydrix-glitch get KEY | set KEY VALUE      # a runtime setting (glitch.conf)
-hydrix-glitch say [--top] TEXT
+hydrix-glitch say [--top] [--vm KEY] TEXT   # --vm: where that VM's workspace shows
 hydrix-glitch console VM < LINES           # a VM's boot console, until stdin closes
 hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]
 ```
@@ -2995,7 +2995,7 @@ INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYP
 failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT CONFIRMED`); `<LABEL> WAYPIPE RETRYING` when a
 `waypipe-connect` cycle fails, after which shard keeps watching its retries for up to 90s. Only starts without
 a terminal call it (the hydrix-apps VM menu, scripts); in a terminal shard's own output shows the stages.
-It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
+The VM's registry key is in `HYDRIX_STATUS_VM` (`hydrix-glitch say --vm`). It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
 watches, `waypipe-connect` keeps its `<LABEL> connected` notification in the history only
 (`HYDRIX_NOTIFY_QUIET_UNTIL`); a tunnel that comes up after that (a later cycle, or `Tunnel live
 (late)`: the VM connecting to a listener whose confirm window had passed, as an app launch does)

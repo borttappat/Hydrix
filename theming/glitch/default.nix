@@ -75,9 +75,10 @@
       *) exec ${pkg}/bin/hydrix-glitch "$@" ;;
     esac
   '';
-  # One executable for hydrix.microvmHost.statusCommand.
+  # One executable for hydrix.microvmHost.statusCommand: a stage shows on the
+  # monitor showing that VM's workspace (HYDRIX_STATUS_VM), else the focused one.
   say = pkgs.writeShellScript "hydrix-glitch-say" ''
-    exec ${pkg}/bin/hydrix-glitch say "$@"
+    exec ${pkg}/bin/hydrix-glitch say ''${HYDRIX_STATUS_VM:+--vm "$HYDRIX_STATUS_VM"} "$@"
   '';
   # And one for hydrix.microvmHost.consoleCommand.
   consoleCmd = pkgs.writeShellScript "hydrix-glitch-console" ''

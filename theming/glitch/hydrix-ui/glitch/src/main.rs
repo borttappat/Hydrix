@@ -1,7 +1,7 @@
 //! hydrix-glitch: the glitch's desktop service and its command line.
 //!
 //!   hydrix-glitch daemon FLAGS       the service (hydrix-glitch.service)
-//!   hydrix-glitch say [--top] TEXT   show TEXT like a workspace name
+//!   hydrix-glitch say [--top] [--vm KEY] TEXT   show TEXT like a workspace name
 //!   hydrix-glitch console VM         stdin lines as a VM's boot console (console.rs)
 //!   hydrix-glitch notify ...         notification history, mute, size (notify.rs)
 //!   hydrix-glitch reload-colors      re-read wal/border colors on active surfaces
@@ -25,6 +25,8 @@
 //! right corner below the bar (VM notifications), each with its own queue, so
 //! both can show at once. A workspace switch takes over the bottom at once, its
 //! queue carries on after. Everything shows in capitals, cut to fit the screen.
+//! It shows on the focused monitor; with --vm on the monitor showing that VM's
+//! workspace, when one does (shard's VM start stages).
 //!
 //! With --notifications it is also the session's notification daemon (notify.rs):
 //! host notifications show bottom right, VM ones top right, all kept in a history
@@ -112,7 +114,7 @@ enum Msg {
     Layout,   // a window moved or floats now: where windows sit changed
     Reloaded, // Hyprland's config: animations back to configured, colors rechecked
     Recolor,  // wal or border colors changed: repaint active surfaces in place
-    Say(Slot, String),
+    Say(Slot, Option<String>, String), // place, VM it is about (placement only), text
     Notify(notify::Notification),
     Console(String, String), // VM, line
     ConsoleEnd(String),
@@ -209,12 +211,14 @@ struct Overlay {
 }
 
 /// One queued display: its text, whether it is a notification (its own size
-/// and time), and the VM it is about (its glitch takes that VM's border colors;
-/// None: the host's).
+/// and time), the VM it is about (its glitch takes that VM's border colors;
+/// None: the host's), and the workspace it belongs on (shown on the monitor
+/// showing it, else on the focused one).
 struct Item {
     text: String,
     notification: bool,
     vm: Option<String>,
+    ws: Option<i64>,
 }
 
 struct App {
@@ -247,10 +251,7 @@ fn main() {
     let rest = argv.get(2..).unwrap_or_default();
     let code = match argv.get(1).map(String::as_str) {
         Some("daemon") => daemon(rest),
-        Some("say") => match rest.first().map(String::as_str) {
-            Some("--top") => say("top", &rest[1..].join(" ")),
-            _ => say("bottom", &rest.join(" ")),
-        },
+        Some("say") => say_cli(rest),
         Some("frames") => frames::cli(rest),
         Some("frames-raw") => frames::cli_raw(rest),
         Some("notify") => notify::cli(rest),
@@ -281,7 +282,7 @@ fn usage() -> i32 {
     eprintln!(
         "usage: hydrix-glitch on | off | toggle | status\n\
          \x20      hydrix-glitch get KEY | set KEY VALUE\n\
-         \x20      hydrix-glitch say [--top] TEXT\n\
+         \x20      hydrix-glitch say [--top] [--vm KEY] TEXT\n\
          \x20      hydrix-glitch console VM < LINES\n\
          \x20      hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]\n\
          \x20      hydrix-glitch reload-colors\n\
@@ -383,9 +384,7 @@ fn daemon(args: &[String]) -> i32 {
         .insert_source(rx, |ev, _, app: &mut App| match ev {
             channel::Event::Msg(Msg::Switch) => {
                 if app.console_active() {
-                    if let Some((name, _)) = active_workspace() {
-                        app.console_follow_workspace(&name, false);
-                    }
+                    app.console_follow_workspace(false);
                 }
                 app.windows_switched();
                 app.schedule()
@@ -399,7 +398,10 @@ fn daemon(args: &[String]) -> i32 {
                 app.recolor();
             }
             channel::Event::Msg(Msg::Recolor) => app.recolor(),
-            channel::Event::Msg(Msg::Say(slot, text)) => app.say(slot, Item { text, notification: false, vm: None }),
+            channel::Event::Msg(Msg::Say(slot, vm, text)) => {
+                let ws = vm.and_then(|k| vm_workspace(&app.cfg.vm_registry, &k));
+                app.say(slot, Item { text, notification: false, vm: None, ws })
+            }
             channel::Event::Msg(Msg::Notify(n)) => app.notification(n),
             channel::Event::Msg(Msg::Console(vm, line)) => app.console_line(vm, line),
             channel::Event::Msg(Msg::ConsoleEnd(vm)) => app.console_end(vm),
@@ -458,13 +460,19 @@ fn daemon(args: &[String]) -> i32 {
                     }
                     continue;
                 }
+                // `vm KEY SLOT TEXT`: shown where that VM's workspace is.
+                let (vm, line) = match line.strip_prefix("vm ").and_then(|r| r.split_once(' ')) {
+                    Some((vm, rest)) if valid_vm(vm) => (Some(vm.to_string()), rest),
+                    Some(_) => continue,
+                    None => (None, line),
+                };
                 let (slot, rest) = match line.split_once(' ') {
                     Some(("top", rest)) => (Slot::Top, rest),
                     Some(("bottom", rest)) => (Slot::Bottom, rest),
                     _ => (Slot::Bottom, line),
                 };
                 let Some(text) = clean(rest) else { continue };
-                if say_tx.send(Msg::Say(slot, text)).is_err() {
+                if say_tx.send(Msg::Say(slot, vm, text)).is_err() {
                     return;
                 }
             }
@@ -507,7 +515,7 @@ fn daemon(args: &[String]) -> i32 {
             let text = app.cfg.startup_text.clone();
             let timer = Timer::from_duration(Duration::from_millis(STARTUP_DELAY_MS));
             let _ = event_loop.handle().insert_source(timer, move |_, _, app| {
-                let item = Item { text: text.clone(), notification: false, vm: None };
+                let item = Item { text: text.clone(), notification: false, vm: None, ws: None };
                 app.say(Slot::Bottom, item);
                 TimeoutAction::Drop
             });
@@ -558,9 +566,9 @@ impl App {
             .insert_source(timer, |_, _, app| {
                 app.debounce = None;
                 if let Some((name, monitor)) = active_workspace() {
-                    app.console_follow_workspace(&name, true);
+                    app.console_follow_workspace(true);
                     let (text, vm) = workspace_text(&app.cfg.vm_registry, &name);
-                    let item = Item { text, notification: false, vm };
+                    let item = Item { text, notification: false, vm, ws: None };
                     app.show(Slot::Bottom, item, Some(&monitor));
                 }
                 TimeoutAction::Drop
@@ -573,7 +581,8 @@ impl App {
     fn say(&mut self, slot: Slot, item: Item) {
         let idle = self.overlays[slot as usize].is_none() && (slot == Slot::Top || self.debounce.is_none());
         if idle {
-            self.show(slot, item, active_workspace().map(|(_, m)| m).as_deref());
+            let monitor = item.ws.and_then(hypr::workspace_monitor).or_else(|| active_workspace().map(|(_, m)| m));
+            self.show(slot, item, monitor.as_deref());
         } else if self.queues[slot as usize].len() < MAX_QUEUED {
             self.queues[slot as usize].push_back(item);
         }
@@ -594,7 +603,7 @@ impl App {
         let Some(text) = clean(&n.headline()) else { return };
         let slot = if n.from_vm() { Slot::Top } else { Slot::Bottom };
         let vm = n.category.strip_prefix("hydrix-vm-").map(str::to_string);
-        let item = Item { text, notification: true, vm };
+        let item = Item { text, notification: true, vm, ws: None };
         self.say(slot, item);
     }
 
@@ -978,14 +987,29 @@ fn paint(o: &mut Overlay, cfg: &Config, tick_ms: u64, pool: &mut SlotPool) -> bo
     paint_step(o, cfg, tick_ms, pool).is_some()
 }
 
+/// `say [--top] [--vm KEY] TEXT`.
+fn say_cli(mut rest: &[String]) -> i32 {
+    let (mut slot, mut vm) = ("bottom", None);
+    loop {
+        match rest {
+            [f, r @ ..] if f == "--top" => (slot, rest) = ("top", r),
+            [f, k, r @ ..] if f == "--vm" && valid_vm(k) => (vm, rest) = (Some(k.as_str()), r),
+            [f, ..] if f == "--vm" => return usage(),
+            _ => break,
+        }
+    }
+    say(slot, vm, &rest.join(" "))
+}
+
 /// `say`: hands the text to the running service, every line for `slot`
-/// ("top" or "bottom"). 0 on success.
-fn say(slot: &str, text: &str) -> i32 {
+/// ("top" or "bottom"), placed where `vm`'s workspace shows. 0 on success.
+fn say(slot: &str, vm: Option<&str>, text: &str) -> i32 {
     let Some(path) = control_socket() else {
         eprintln!("hydrix-glitch: XDG_RUNTIME_DIR is not set");
         return 1;
     };
-    let msg: String = text.lines().map(|l| format!("{slot} {l}\n")).collect();
+    let prefix = vm.map(|k| format!("vm {k} ")).unwrap_or_default();
+    let msg: String = text.lines().map(|l| format!("{prefix}{slot} {l}\n")).collect();
     match UnixStream::connect(&path).and_then(|mut s| s.write_all(msg.as_bytes())) {
         Ok(()) => 0,
         Err(e) => {
@@ -1026,11 +1050,6 @@ fn clean(line: &str) -> Option<String> {
 fn vm_workspace(registry: &PathBuf, key: &str) -> Option<i64> {
     let reg: serde_json::Value = serde_json::from_str(&fs::read_to_string(registry).ok()?).ok()?;
     reg[key]["workspace"].as_i64()
-}
-
-/// The focused workspace's number, None for a named one.
-fn focused_workspace() -> Option<i64> {
-    active_workspace()?.0.parse().ok()
 }
 
 /// "3 BROWSING" and its registry key for a VM's workspace, the plain name
