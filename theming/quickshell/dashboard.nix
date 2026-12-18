@@ -1,4 +1,4 @@
-# custom/quickshell-dashboard.nix: standalone QuickShell desktop dashboard
+# theming/quickshell/dashboard.nix: standalone QuickShell desktop dashboard
 # (left-half dashboard, todo CLI, lockscreen VMS/NETWORK blocks, bar-matched
 # per-row update glitches). Requires no eww package or modules/eww.nix import.
 #
@@ -7,7 +7,7 @@
 #   hydrix-qs-dashboard-preview            # floating window (g: test glitch, Esc: quit)
 #   hydrix-qs-dashboard-preview --swap     # live on WS1 (stops eww if running, restores on exit)
 #   hydrix-qs-dashboard-preview --no-glitch
-#   hydrix-qs-dashboard-preview --live ~/hydrix-config/custom/quickshell
+#   hydrix-qs-dashboard-preview --live ~/hydrix-config/quickshell
 #
 # Production:
 #   hydrix.quickshell.dashboard.enable = true;
@@ -833,7 +833,7 @@
         --swap       temporarily stop eww/quickshell service, show QuickShell
                      live on WS1, and restore the stopped service on exit (Ctrl+C)
         --no-glitch  run with row glitch effects disabled
-        --live DIR   load QML from DIR (e.g. ~/hydrix-config/custom/quickshell)
+        --live DIR   load QML from DIR (e.g. ~/hydrix-config/quickshell)
       EOF
       }
 
@@ -898,7 +898,7 @@
             cat <<'EOF'
       usage: hydrix-qs-todo [--no-glitch] [--live PATH]
         --no-glitch  run with open/close glitch bursts disabled (clean fade)
-        --live PATH  load QML from DIR or todo.qml (e.g. ~/hydrix-config/custom/quickshell)
+        --live PATH  load QML from DIR or todo.qml (e.g. ~/hydrix-config/quickshell)
       EOF
             exit 0 ;;
           *) echo "unknown arg: $1" >&2; exit 1 ;;
@@ -939,6 +939,11 @@ in {
           vms = "-25%";
           net = "25%";
         });
+
+      # Load the workspace gaps rule syncGaps writes, so a config reload keeps it.
+      hydrix.hyprland.config.preamble = lib.mkIf cfg.enable ''
+        pcall(require, "eww-dashboard")
+      '';
 
       home-manager.users.${username} = {
         home.packages =
