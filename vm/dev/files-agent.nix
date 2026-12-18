@@ -78,6 +78,7 @@
   '';
 in {
   options.hydrix.files.agent = {
+    enable = lib.mkEnableOption "per-VM files transfer agent (vsock 14506)";
     root = lib.mkOption {
       type = lib.types.str;
       default = userHome;
@@ -99,7 +100,7 @@ in {
     };
   };
 
-  config = lib.mkIf (vmType != "") {
+  config = lib.mkIf (cfg.enable && vmType != "") {
     systemd.tmpfiles.rules =
       lib.optional (cfg.root == userHome) "d ${userHome}/shared 0750 ${username} users -";
 

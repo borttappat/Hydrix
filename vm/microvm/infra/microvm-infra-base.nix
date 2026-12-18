@@ -22,6 +22,14 @@ in {
     ./vault-agent.nix
     # Git VM: push/pull hydrix.repos entries for the host (opt-in, infra/gitsync)
     ./gitsync-agent.nix
+    # Files relay VM: encrypted inter-VM transfer relay (opt-in, infra/files)
+    ./files-relay.nix
+    # Hostsync inbox VM: host-side file inbox (opt-in, infra/hostsync)
+    ./hostsync-agent.nix
+    # USB sandbox VM: ephemeral USB storage isolation (opt-in, infra/usb-sandbox)
+    ./usb-sandbox.nix
+    # Per-VM files transfer agent (opt-in on infra VMs via meta.filesAgent or agent modules)
+    ../../dev/files-agent.nix
     # The store share (a tier store with storeTier in meta.nix)
     ../store.nix
   ];
@@ -35,8 +43,8 @@ in {
       # Verified working (gitsync) after fixing the qemu.serialConsole
       # collision below.
       qemu.machine = "microvm";
-      vcpu = lib.mkDefault 1;
-      mem = lib.mkDefault 1024;
+      vcpu = lib.mkOptionDefault 1;
+      mem = lib.mkOptionDefault 1024;
 
       # Attach the virtio-balloon device (profile VMs already get this via
       # microvm-profile-base.nix; infra VMs never did, so QMP balloon requests

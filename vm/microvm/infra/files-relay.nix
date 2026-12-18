@@ -1,0 +1,230 @@
+# Filesharing Relay Infra VM (hydrix.files.relay)
+#
+# Streams ciphertext from the source VM's port 8888 straight to the destination's:
+# holds no key and stores nothing (tmpfs root, no volumes).
+# Imported by microvm-infra-base.nix; inactive unless hydrix.files.relay.enable = true.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  cfg = config.hydrix.files.relay;
+  meta = cfg.meta;
+
+  abbrev = n: builtins.substring 0 4 n;
+
+  profileIfaceMap =
+    if cfg.profilesDir == null || !builtins.pathExists cfg.profilesDir
+    then {}
+    else let
+      profileNames = builtins.attrNames (builtins.readDir cfg.profilesDir);
+      validProfiles =
+        builtins.filter (
+          n:
+            builtins.pathExists (cfg.profilesDir + "/${n}/meta.nix")
+            && (import (cfg.profilesDir + "/${n}/meta.nix")).filesAccess or true
+        )
+        profileNames;
+    in
+      builtins.listToAttrs (map (
+          name: let
+            pmeta = import (cfg.profilesDir + "/${name}/meta.nix");
+            cidN = lib.fixedWidthString 2 "0" (toString (pmeta.vsockCid - 100));
+          in
+            lib.nameValuePair name {
+              tap = "mv-files-${abbrev name}";
+              mac = "02:00:00:02:${cidN}:01";
+              subnet = pmeta.subnet;
+            }
+        )
+        validProfiles);
+
+  taskIfaceMap =
+    if cfg.tasksFile == null || !builtins.pathExists cfg.tasksFile
+    then {}
+    else
+      builtins.listToAttrs (map (t:
+        lib.nameValuePair t.name {
+          tap = "mv-files-${t.name}";
+          mac = "02:00:00:02:${toString (t.vsockCid - 100)}:01";
+          inherit (t) subnet;
+        })
+      (import cfg.tasksFile));
+
+  ifaceMap = profileIfaceMap // taskIfaceMap // cfg.extraInterfaces;
+
+  extraInterfaces =
+    lib.mapAttrsToList (_: i: {
+      type = "tap";
+      id = i.tap;
+      mac = i.mac;
+    })
+    ifaceMap;
+
+  xfer = config.hydrix.microvm.xfer;
+
+  filesAgentScript = pkgs.writeShellScript "microvm-files-agent" ''
+    set -euo pipefail
+    X() { ${xfer} --state /run/microvm-files-agent "$@"; }
+    read -r CMD A1 A2 _ || exit 0
+
+    case "$CMD" in
+      RELAY)
+        X relay --src="$A1:8888" --dst="$A2:8888"
+        ;;
+      ABORT)
+        X abort --root /run/microvm-files-agent
+        ;;
+      PING)
+        echo "PONG"
+        ;;
+      SHUTDOWN)
+        echo "OK"
+        exit 0
+        ;;
+      *)
+        echo "ERROR: unknown command: $CMD"
+        exit 1
+        ;;
+    esac
+  '';
+in {
+  options.hydrix.files.relay = {
+    enable = lib.mkEnableOption "Hydrix encrypted inter-VM files relay agent (vsock:14505)";
+
+    meta = lib.mkOption {
+      type = lib.types.attrs;
+      default = {};
+      description = "Metadata attrset from infra/files/meta.nix (vsockCid, tapId, tapMac, subnet).";
+    };
+
+    profilesDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Path to user profiles/ directory for auto-discovering participating profile bridges.";
+    };
+
+    tasksFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Optional path to tasks/slots.nix for auto-discovering task slot bridges.";
+    };
+
+    extraInterfaces = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          tap = lib.mkOption {type = lib.types.str;};
+          mac = lib.mkOption {type = lib.types.str;};
+          subnet = lib.mkOption {type = lib.types.str;};
+        };
+      });
+      default = {};
+      description = "Additional infra VM bridge interfaces participating in file transfer (e.g. usb-sandbox, hostsync).";
+    };
+
+    memory = lib.mkOption {
+      type = lib.types.int;
+      default = 512;
+      description = "Memory allocation in MB for the files relay VM.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    microvm.vsock.cid = meta.vsockCid;
+    microvm.interfaces =
+      [
+        {
+          type = "tap";
+          id = meta.tapId;
+          mac = meta.tapMac;
+        }
+      ]
+      ++ extraInterfaces;
+
+    microvm.mem = lib.mkDefault cfg.memory;
+    microvm.volumes = lib.mkForce [];
+
+    boot.kernelPackages = lib.mkDefault pkgs.linuxPackages_latest;
+    boot.kernelModules = ["vmw_vsock_virtio_transport"];
+
+    networking.useDHCP = lib.mkForce false;
+
+    systemd.network = {
+      enable = true;
+      networks =
+        {
+          "10-files-home" = {
+            matchConfig.MACAddress = meta.tapMac;
+            address = ["${meta.subnet}.10/24"];
+            linkConfig.RequiredForOnline = "no";
+          };
+        }
+        // lib.mapAttrs' (name: i:
+          lib.nameValuePair "20-files-${name}" {
+            matchConfig.MACAddress = i.mac;
+            address = ["${i.subnet}.2/24"];
+            linkConfig.RequiredForOnline = "no";
+          })
+        ifaceMap;
+    };
+
+    boot.kernel.sysctl."net.ipv4.ip_forward" = 0;
+
+    networking.nftables = {
+      enable = true;
+      tables."files-vm" = {
+        family = "inet";
+        content = ''
+          chain input {
+            type filter hook input priority filter; policy drop;
+            iif lo accept
+            ct state established,related accept
+            ct state invalid drop
+            ip protocol icmp accept
+          }
+          chain forward {
+            type filter hook forward priority filter; policy drop;
+          }
+        '';
+      };
+    };
+
+    systemd.services.microvm-files-agent = {
+      description = "Files VM vsock agent (port 14505)";
+      wantedBy = ["multi-user.target"];
+      after = ["local-fs.target"];
+      serviceConfig = {
+        Type = "simple";
+        Restart = "always";
+        RestartSec = "1s";
+        User = "files";
+        Group = "users";
+        RuntimeDirectory = "microvm-files-agent";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = ["AF_INET" "AF_VSOCK" "AF_UNIX"];
+        SystemCallFilter = ["@system-service" "~@privileged"];
+        ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14505,reuseaddr,fork EXEC:${filesAgentScript}";
+      };
+    };
+
+    environment.systemPackages = with pkgs; [
+      iproute2
+      htop
+    ];
+
+    users.users.files = {
+      isNormalUser = true;
+      extraGroups = [];
+      password = "files";
+      home = "/home/files";
+    };
+    services.getty.autologinUser = lib.mkDefault "files";
+  };
+}

@@ -496,7 +496,7 @@
 
       unitName = lib.mkOption {
         type = lib.types.str;
-        description = "Full microvm instance name, e.g. microvm-lurking-mb-ux5406sa (matches /var/lib/microvms/<name> and microvm@<name>.service).";
+        description = "Full microvm instance name, e.g. microvm-lurking-<serial> (matches /var/lib/microvms/<name> and microvm@<name>.service).";
       };
       cid = lib.mkOption {
         type = lib.types.int;
@@ -619,8 +619,32 @@ in {
   options.hydrix.vmElastic.vms = lib.mkOption {
     type = lib.types.attrsOf vmSubmodule;
     default = {};
-    description = "Per-VM elastic CPU/RAM scaling policies (balloon + cgroup CPUQuota). Mutually exclusive with hydrix.microvmHost.balloonTrim for the same VM - both manipulate the same balloon device.";
+    description = "Per-VM elastic CPU/RAM scaling policies (balloon + cgroup CPUQuota). Auto-derived from hydrix.networking.vmRegistry for profiles with elastic fields in meta.nix; override any field per machine with a plain assignment. Mutually exclusive with hydrix.microvmHost.balloonTrim for the same VM.";
   };
+
+  config.hydrix.vmElastic.vms =
+    lib.mapAttrs (name: r: {
+      enable = lib.mkDefault true;
+      unitName = lib.mkDefault r.vmName;
+      cid = lib.mkDefault r.cid;
+      titlePrefix = lib.mkDefault "[${name}]";
+      workspace = lib.mkDefault r.workspace;
+      memCeilingMb = lib.mkDefault r.memCeilingMb;
+      memLowFloorMb = lib.mkDefault r.memLowFloorMb;
+      memFloorMb = lib.mkDefault r.memFloorMb;
+      cpuCeilingPct = lib.mkDefault (r.vcpuCeiling * 100);
+      cpuLowFloorPct = lib.mkDefault r.cpuLowFloorPct;
+      cpuFloorPct = lib.mkDefault r.cpuFloorPct;
+    }) (lib.filterAttrs (_: r:
+      (r.workspace or null)
+      != null
+      && (r.memCeilingMb or null) != null
+      && (r.vcpuCeiling or null) != null
+      && (r.memLowFloorMb or null) != null
+      && (r.memFloorMb or null) != null
+      && (r.cpuLowFloorPct or null) != null
+      && (r.cpuFloorPct or null) != null)
+    config.hydrix.networking.vmRegistry);
 
   config.assertions = [
     {

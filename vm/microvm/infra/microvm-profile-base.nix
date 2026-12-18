@@ -79,14 +79,20 @@ in {
     # vm-dev, vm-sync scripts (shared with libvirt VMs)
     ../../dev/vm-dev.nix
 
-    # Auto-import packages from profiles/<vmType>/packages/
-    ../auto-include.nix
-
     # Files transfer agent (vsock 14506) for host-orchestrated encrypted file ops
     ../../dev/files-agent.nix
 
     # Live NixOS switch via vsock:14504 (shard switch)
     ./vm-switch.nix
+
+    # Guest kernel hardening (sysctls, boot params, module lock; hydrix.vmHardening)
+    ../vm-hardening.nix
+
+    # Optional trimmed guest kernel (hydrix.vmKernel, off by default)
+    ../vm-kernel.nix
+
+    # Optional Tor hardening (hydrix.tor.hardening, off by default)
+    ../../tor-hardening.nix
 
     # hydrix.microvm.* option declarations (also imported standalone by
     # hydrix.lib.mkVM for libvirt/disk-image builds, see that file's header).
@@ -104,6 +110,8 @@ in {
 
     # MicroVMs get full graphical theming by default (opt-out with graphical.enable = false)
     hydrix.graphical.enable = lib.mkDefault true;
+    # Profile VMs run the per-VM files transfer agent by default
+    hydrix.files.agent.enable = lib.mkDefault true;
 
     # ===== sudo password (Part B, vm/common/users-vm.nix) =====
     # Login is autologin; sudo needs the user's password, first match wins:
