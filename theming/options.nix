@@ -19,6 +19,13 @@ in {
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "font" "standaloneRelations"] "Unused option removed; use hydrix.graphical.font.relations or overrides.")
       (lib.mkRemovedOptionModule ["hydrix" "hyprland" "configFormat"] "Hyprland is Lua-only (0.57+).")
       (lib.mkRemovedOptionModule ["hydrix" "hyprland" "extraBinds"] "Hyprland is Lua-only; use hydrix.hyprland.config.binds or hydrix.hyprland.config.raw.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "bluelight"] "X11 blugon is gone; configure services.wlsunset in modules/hyprland.nix instead.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "keyboard" "xmodmap"] "X11 xmodmap is gone; use hydrix.graphical.keyboard.xkbFile / layout / xkbOptions.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "barPadding"] "Unused option removed; the QuickShell bar derives pill padding from hydrix.graphical.ui.gaps.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ranger" "extraMappings"] "Unused option removed; configure ranger directly in modules/ranger.nix.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ranger" "extraRifle"] "Unused option removed; configure ranger directly in modules/ranger.nix.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "lockscreen" "fontSize"] "Unused option removed; use hydrix.graphical.lockscreen.clockSize or hydrix.glitch.lock.{clockHeight,dateHeight}.")
+      (lib.mkRemovedOptionModule ["hydrix" "graphical" "lockscreen" "verifyText"] "Unused option removed; not read by hyprlock or SDDM.")
     ]
     ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" o] "X11 DPI scaling is gone; Hyprland uses scaling.hyprInternalScale.")
     ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"];
@@ -322,6 +329,156 @@ in {
       '';
     };
 
+    firefox.vimiumHints = let
+      strOpt = default:
+        lib.mkOption {
+          type = lib.types.str;
+          inherit default;
+        };
+    in {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Theme vimium-ff link hints from wal colors, reloaded live.";
+      };
+      colors = {
+        bg = strOpt "color0";
+        border = strOpt "color4";
+        text = strOpt "foreground";
+        match = strOpt "color4";
+        active = strOpt "foreground";
+      };
+      opacity = lib.mkOption {
+        type = lib.types.ints.between 0 100;
+        default = 100;
+        description = "Hint background opacity in percent. Text stays opaque.";
+      };
+      borderRadius = strOpt "3px";
+      borderWidth = strOpt "1px";
+      padding = strOpt "1px 3px";
+      fontSize = strOpt "11px";
+      fontFamily = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Hint font. Null keeps the page's system font.";
+      };
+      shadow = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+      };
+    };
+
+    firefox.vimiumUi = let
+      strOpt = default:
+        lib.mkOption {
+          type = lib.types.str;
+          inherit default;
+        };
+    in {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Theme the vimium-ff vomnibar, HUD and help dialog from wal colors, reloaded live.";
+      };
+      colors = {
+        bg = strOpt "background";
+        text = strOpt "foreground";
+        border = strOpt "color8";
+        inputBg = strOpt "color0";
+        selectedBg = strOpt "color3";
+        selectedText = strOpt "background";
+        url = strOpt "color4";
+        match = strOpt "color1";
+        muted = strOpt "color8";
+        key = strOpt "color3";
+      };
+    };
+
+    firefox.walMenus = let
+      strOpt = default:
+        lib.mkOption {
+          type = lib.types.str;
+          inherit default;
+        };
+    in {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Theme Firefox menus, panels, and first-paint chrome background from wal colors, reloaded live.";
+      };
+      colors = {
+        bg = strOpt "background";
+        text = strOpt "foreground";
+        border = strOpt "color8";
+        disabled = strOpt "color8";
+        hoverBg = strOpt "color3";
+        hoverText = strOpt "background";
+      };
+    };
+
+    firefox.defaultZoom = lib.mkOption {
+      type = lib.types.nullOr (lib.types.ints.between 30 500);
+      default = null;
+      example = 110;
+      description = ''
+        Default page zoom in percent (Settings > General > Default zoom), set at
+        every startup. Scales web content only, on top of the compositor scale;
+        per-site zoom still works. Null leaves Firefox's own setting alone.
+      '';
+    };
+
+    firefox.walDuckduckgo = let
+      strOpt = default:
+        lib.mkOption {
+          type = lib.types.str;
+          inherit default;
+        };
+    in {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Theme DuckDuckGo from wal colors through its own appearance settings
+          (first-party cookies), set at startup and whenever wal colors change.
+          Leave pywalfox's DuckDuckGo toggle off alongside this.
+        '';
+      };
+      colors = {
+        bg = strOpt "background";
+        header = strOpt "background";
+        title = strOpt "foreground";
+        text = strOpt "color15";
+        link = strOpt "color4";
+        visited = strOpt "color5";
+        hover = strOpt "background";
+      };
+      hoverMix = lib.mkOption {
+        type = lib.types.ints.between 0 100;
+        default = 10;
+        description = "Percent of foreground mixed into the hover/module background, so it stands out from the page.";
+      };
+    };
+
+    helix = {
+      enable = lib.mkEnableOption "Helix editor with Hydrix wal theme integration";
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.helix;
+        defaultText = lib.literalExpression "pkgs.helix";
+        description = "Helix package to install (e.g. pkgs.helix or pkgs.evil-helix).";
+      };
+      walTheme.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Generate base16_subtle.toml with a wal color0/color8 blended selection on hx launch and wal color changes.";
+      };
+      configText = lib.mkOption {
+        type = lib.types.nullOr lib.types.lines;
+        default = null;
+        description = "Writable ~/.config/helix/config.toml contents written on home-manager activation. Null leaves config.toml unmanaged.";
+      };
+    };
+
     zathura.recolor = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -467,34 +624,6 @@ in {
       '';
     };
 
-    ranger.extraMappings = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = {};
-      description = ''
-        Extra ranger key mappings merged on top of the framework defaults.
-        Use this to add or override individual bindings from hydrix-config.
-        Example: hydrix.graphical.ranger.extraMappings = { gm = "cd ~/Music"; };
-      '';
-    };
-
-    ranger.extraRifle = lib.mkOption {
-      type = lib.types.listOf (lib.types.submodule {
-        options = {
-          condition = lib.mkOption {type = lib.types.str;};
-          command = lib.mkOption {type = lib.types.str;};
-        };
-      });
-      default = [];
-      description = ''
-        Extra rifle file-handler rules appended after the framework defaults.
-        Use this to add handlers for file types not covered by the defaults.
-        Example:
-          hydrix.graphical.ranger.extraRifle = [
-            { condition = "ext epub, has foliate, X, flag f"; command = "foliate -- \"$@\""; }
-          ];
-      '';
-    };
-
     fish.viKeyBindings = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -633,21 +762,6 @@ in {
 
     # Keyboard
     keyboard = {
-      xmodmap = lib.mkOption {
-        type = lib.types.str;
-        default = "";
-        description = ''
-          Freeform Xmodmap content. When non-empty, deployed as ~/.Xmodmap.
-          Used for key remapping (e.g., CapsLock to Ctrl).
-        '';
-        example = ''
-          clear lock
-          clear control
-          keycode 66 = Control_L
-          add control = Control_L Control_R
-        '';
-      };
-
       layout = lib.mkOption {
         type = lib.types.str;
         default = "us";
@@ -714,12 +828,6 @@ in {
         type = lib.types.float;
         default = 2.0;
         description = "Multiplier applied to cornerRadius to get the bar pill radius when pillRadius is null";
-      };
-
-      barPadding = lib.mkOption {
-        type = lib.types.int;
-        default = 2;
-        description = "Bar internal padding";
       };
 
       barGaps = lib.mkOption {
@@ -1024,76 +1132,6 @@ in {
       };
     };
 
-    # Blue light filter (blugon)
-    bluelight = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Enable blue light filter (blugon) for reducing eye strain";
-      };
-
-      defaultTemp = lib.mkOption {
-        type = lib.types.int;
-        default = 4500;
-        description = ''
-          Default color temperature in Kelvin.
-          Lower = warmer (more red), higher = cooler (more blue).
-          Typical range: 2500K (very warm) to 6500K (daylight).
-        '';
-      };
-
-      minTemp = lib.mkOption {
-        type = lib.types.int;
-        default = 2500;
-        description = "Minimum temperature (warmest/most red).";
-      };
-
-      maxTemp = lib.mkOption {
-        type = lib.types.int;
-        default = 6500;
-        description = "Maximum temperature (coolest/most blue).";
-      };
-
-      step = lib.mkOption {
-        type = lib.types.int;
-        default = 200;
-        description = "Temperature adjustment step for keybindings/clicks.";
-      };
-
-      autoRestart = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Automatically restart blugon service on failure. When false, blugon only starts on boot.";
-      };
-
-      # Time-based schedule for auto mode
-      schedule = {
-        dayTemp = lib.mkOption {
-          type = lib.types.int;
-          default = 6500;
-          description = "Color temperature during daytime (cooler/bluer).";
-        };
-
-        nightTemp = lib.mkOption {
-          type = lib.types.int;
-          default = 3500;
-          description = "Color temperature at night (warmer/redder).";
-        };
-
-        dayStart = lib.mkOption {
-          type = lib.types.int;
-          default = 7;
-          description = "Hour when daytime begins (0-23).";
-        };
-
-        nightStart = lib.mkOption {
-          type = lib.types.int;
-          default = 20;
-          description = "Hour when nighttime begins (0-23).";
-        };
-      };
-    };
-
     # Scaling
     scaling = {
       hyprInternalOutput = lib.mkOption {
@@ -1130,12 +1168,6 @@ in {
         description = "Lockscreen font (defaults to CozetteVector for crisp text on blurred backgrounds)";
       };
 
-      fontSize = lib.mkOption {
-        type = lib.types.int;
-        default = 143;
-        description = "Lockscreen main text size";
-      };
-
       clockSize = lib.mkOption {
         type = lib.types.int;
         default = 104;
@@ -1152,12 +1184,6 @@ in {
         type = lib.types.str;
         default = "Wrong password";
         description = "Wrong password text";
-      };
-
-      verifyText = lib.mkOption {
-        type = lib.types.str;
-        default = "Verifying...";
-        description = "Verification text";
       };
 
       blur = lib.mkOption {
@@ -1311,6 +1337,12 @@ in {
         date, blocks, glitch title) and `run` (runs `package` with "$@" while
         rendering the images `widgets` reads).
       '';
+    };
+
+    hyprlockExtraConfig = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Extra hyprlock.conf sections (widgets), appended after the lockscreen's own.";
     };
 
     workspaceColors = lib.mkOption {

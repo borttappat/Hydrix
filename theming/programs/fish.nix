@@ -21,6 +21,7 @@ in {
     home-manager.users.${username} = {
       pkgs,
       config,
+      lib,
       ...
     }: let
       # fzf and zoxide's fish integrations, generated once at build time and sourced, instead of
@@ -153,6 +154,27 @@ in {
         enable = lib.mkDefault true;
         enableFishIntegration = lib.mkDefault false;
       };
+
+      # Plain writable config.fish and functions/*.fish (editable between rebuilds;
+      # rebuild restores them from the declared configuration).
+      xdg.configFile = let
+        fishFileNames =
+          ["fish/config.fish"]
+          ++ map (n: "fish/functions/${n}.fish")
+          (builtins.attrNames config.programs.fish.functions);
+      in
+        lib.genAttrs fishFileNames (_: {enable = lib.mkForce false;});
+
+      home.activation.fishConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
+        ${lib.concatStringsSep "\n" (map (name: ''
+            _dest="$HOME/.config/${name}"
+            mkdir -p "$(dirname "$_dest")"
+            [ -L "$_dest" ] && rm -f "$_dest"
+            cat ${config.xdg.configFile.${name}.source} > "$_dest"
+          '') (["fish/config.fish"]
+            ++ map (n: "fish/functions/${n}.fish")
+            (builtins.attrNames config.programs.fish.functions)))}
+      '';
     };
   };
 }

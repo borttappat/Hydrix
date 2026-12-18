@@ -1,4 +1,4 @@
-# custom/quickshell-notifications.nix: QuickShell floating notification center
+# theming/quickshell/notifications.nix: QuickShell floating notification center
 # (and optional standalone D-Bus notification daemon).
 #
 # By default (daemon = false), hydrix-glitch stays the live D-Bus notification
@@ -16,7 +16,7 @@
 #   hydrix-qs-notify-preview --history    # preview live hydrix-notify history.jsonl
 #   hydrix-qs-notify-preview --swap       # temporarily test standalone NotificationServer
 #   hydrix-qs-notify-preview --no-glitch
-#   hydrix-qs-notify-preview --live ~/hydrix-config/custom/quickshell/notifications.qml
+#   hydrix-qs-notify-preview --live ~/hydrix-config/quickshell/notifications.qml
 #
 # Enable:
 #   hydrix.quickshell.notifications.enable = true;
@@ -160,7 +160,7 @@
                      and restart swaync.service on exit (Ctrl+C)
         --popups     force top-right popups on (with --swap)
         --no-glitch  run with glitch effects disabled (clean fade)
-        --live PATH  load QML from DIR or notifications.qml (e.g. ~/hydrix-config/custom/quickshell)
+        --live PATH  load QML from DIR or notifications.qml (e.g. ~/hydrix-config/quickshell)
       EOF
       }
 

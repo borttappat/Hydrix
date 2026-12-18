@@ -1,4 +1,4 @@
-# custom/quickshell-popups.nix: Unified floating QuickShell popup suite
+# theming/quickshell/popups.nix: Unified floating QuickShell popup suite
 # sharing Theme.qml, PanelGlitch.qml, and PopupShell.qml.
 #
 # Provides toggle-on-repress floating overlays with launcher-matched open/close

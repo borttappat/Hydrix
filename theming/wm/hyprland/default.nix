@@ -15,20 +15,23 @@
 # level; without this, Hyprland's startup log briefly flashes on the VT before the
 # compositor takes over the display.
 #
-{ config, pkgs, lib, ... }:
-
-let
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}: let
   cfg = config.hydrix.graphical;
 
   kb = cfg.keyboard;
   term = config.hydrix.terminal;
-  menu = import ./menu.nix { inherit config lib pkgs; };
+  menu = import ./menu.nix {inherit config lib pkgs;};
 
   # Minimal session used when the real config is missing or keeps crashing Hyprland: a
   # terminal, a launcher and window management, nothing that could be the crash cause (no
   # plugins, no VM integration). waypipe-connect refuses VMs here, as hypr-clip-guard is absent.
-  render = import ./render.nix { inherit lib; };
-  bind = mods: key: dispatch: { inherit mods key dispatch; };
+  render = import ./render.nix {inherit lib;};
+  bind = mods: key: dispatch: {inherit mods key dispatch;};
   fallbackModel = {
     monitors =
       lib.optional ((cfg.scaling.hyprInternalScale or null) != null) {
@@ -36,7 +39,12 @@ let
         position = "0x0";
         scale = toString cfg.scaling.hyprInternalScale;
       }
-      ++ [ { output = ""; scale = "1"; } ];
+      ++ [
+        {
+          output = "";
+          scale = "1";
+        }
+      ];
     settings = {
       input = {
         kb_layout = kb.layout;
@@ -55,31 +63,47 @@ let
     ];
     binds =
       [
-        (bind [ "SUPER" ] "Return" { exec = term; })
-        (bind [ "SUPER" ] "D" { exec = "${menu}/bin/hydrix-menu drun"; })
-        (bind [ "SUPER" ] "Q" { "window.close" = { }; })
-        (bind [ "SUPER" ] "F" { "window.fullscreen" = { mode = "fullscreen"; }; })
-        (bind [ "SUPER" "SHIFT" ] "space" { "window.float" = { }; })
-        (bind [ "SUPER" "CTRL" "SHIFT" ] "E" { exit = { }; })
+        (bind ["SUPER"] "Return" {exec = term;})
+        (bind ["SUPER"] "D" {exec = "${menu}/bin/hydrix-menu drun";})
+        (bind ["SUPER"] "Q" {"window.close" = {};})
+        (bind ["SUPER"] "F" {"window.fullscreen" = {mode = "fullscreen";};})
+        (bind ["SUPER" "SHIFT"] "space" {"window.float" = {};})
+        (bind ["SUPER" "CTRL" "SHIFT"] "E" {exit = {};})
       ]
       ++ lib.concatMap (d: [
-        (bind [ "SUPER" ] d.k { focus.direction = d.d; })
-        (bind [ "SUPER" ] d.a { focus.direction = d.d; })
-        (bind [ "SUPER" "SHIFT" ] d.k { "window.move".direction = d.d; })
-        (bind [ "SUPER" "SHIFT" ] d.a { "window.move".direction = d.d; })
+        (bind ["SUPER"] d.k {focus.direction = d.d;})
+        (bind ["SUPER"] d.a {focus.direction = d.d;})
+        (bind ["SUPER" "SHIFT"] d.k {"window.move".direction = d.d;})
+        (bind ["SUPER" "SHIFT"] d.a {"window.move".direction = d.d;})
       ]) [
-        { k = "h"; a = "left"; d = "left"; }
-        { k = "j"; a = "down"; d = "down"; }
-        { k = "k"; a = "up"; d = "up"; }
-        { k = "l"; a = "right"; d = "right"; }
+        {
+          k = "h";
+          a = "left";
+          d = "left";
+        }
+        {
+          k = "j";
+          a = "down";
+          d = "down";
+        }
+        {
+          k = "k";
+          a = "up";
+          d = "up";
+        }
+        {
+          k = "l";
+          a = "right";
+          d = "right";
+        }
       ]
       ++ lib.concatMap (n: [
-        (bind [ "SUPER" ] (toString n) { focus.workspace = n; })
-        (bind [ "SUPER" "SHIFT" ] (toString n) { "window.move".workspace = n; })
+        (bind ["SUPER"] (toString n) {focus.workspace = n;})
+        (bind ["SUPER" "SHIFT"] (toString n) {"window.move".workspace = n;})
       ]) (lib.range 1 9)
       ++ [
-        ((bind [ "SUPER" ] "mouse:272" { "window.drag" = { }; }) // { mouse = true; })
-        ((bind [ "SUPER" ] "mouse:273" { "window.resize" = { }; }) // { mouse = true; })
+        ((bind ["SUPER"] "mouse:272" {"window.drag" = {};}) // {mouse = true;})
+        ((bind ["SUPER"] "mouse:273" {"window.resize" = {};}) // {mouse = true;})
       ];
   };
   fallbackConf = pkgs.writeText "hyprland-fallback.lua" (render.renderLua fallbackModel);
@@ -125,9 +149,8 @@ let
   hyprlandLaunch = pkgs.writeShellScriptBin "hyprland-launch" ''
     exec ${pkgs.systemd}/bin/systemd-cat -t hyprland ${hyprlandSupervise} "$@"
   '';
-
 in {
-  imports = [ ./hyprland.nix ./hyprimate.nix ./lockscreen.nix ./launcher.nix ./waypipe.nix ];
+  imports = [./hyprland.nix ./session.nix ./hyprimate.nix ./lockscreen.nix ./launcher.nix ./waypipe.nix];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so
@@ -162,22 +185,22 @@ in {
     # causes a duplicate xdg-desktop-portal-hyprland.service symlink → build failure.
     xdg.portal = {
       enable = lib.mkDefault true;
-      extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
-      config.hyprland.default = [ "hyprland" "gtk" ];
+      extraPortals = [pkgs.xdg-desktop-portal-gtk];
+      config.hyprland.default = ["hyprland" "gtk"];
     };
 
     # Required by home-manager's xdg.portal with useUserPackages enabled
-    environment.pathsToLink = [ "/share/applications" "/share/xdg-desktop-portal" ];
+    environment.pathsToLink = ["/share/applications" "/share/xdg-desktop-portal"];
 
     environment.systemPackages = with pkgs; [
-      hyprlandLaunch     # Session entry point: supervised Hyprland, log to the journal
-      hyprlock           # Screen locker
-      hyprpicker         # Color picker (Wayland-native)
-      wl-clipboard       # wl-copy / wl-paste
-      wlr-randr          # xrandr equivalent for wlroots
-      grim               # Screenshot
-      slurp              # Region select (for grim)
-      libnotify          # notify-send (daemon: swaync, theming/programs/swaync.nix)
+      hyprlandLaunch # Session entry point: supervised Hyprland, log to the journal
+      hyprlock # Screen locker
+      hyprpicker # Color picker (Wayland-native)
+      wl-clipboard # wl-copy / wl-paste
+      wlr-randr # xrandr equivalent for wlroots
+      grim # Screenshot
+      slurp # Region select (for grim)
+      libnotify # notify-send (daemon: swaync, theming/programs/swaync.nix)
 
       # Waypipe + socat for VM app forwarding
       waypipe
@@ -189,6 +212,5 @@ in {
 
     # PAM for hyprlock authentication
     security.pam.services.hyprlock.enable = lib.mkDefault true;
-
   };
 }

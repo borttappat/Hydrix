@@ -52,7 +52,7 @@
           installUrl =
             if ext.hash != null
             then "file://${pkgs.fetchurl {
-              inherit name;
+              name = "${name}.xpi";
               url = ext.url;
               hash = ext.hash;
             }}"
@@ -65,7 +65,7 @@
           };
         }
       )
-      extNames);
+      (builtins.filter (n: allExtensions ? ${n}) extNames));
 
   # Get font configuration from unified options
   fontCfg = config.hydrix.graphical.font;
@@ -242,7 +242,253 @@
       inherit (firefoxPkg) version pname;
     };
 
-  firefoxWrapped = mkFirefoxWrapped config.hydrix.graphical.firefox.package;
+  # Wal-themed Firefox chrome, vimium, DuckDuckGo cookies, and optional defaultZoom.
+  hints = ffCfg.vimiumHints;
+  ui = ffCfg.vimiumUi;
+  menus = ffCfg.walMenus;
+  ddg = ffCfg.walDuckduckgo;
+  zoom = ffCfg.defaultZoom;
+  chromeDir = "/home/${username}/.mozilla/firefox/default/chrome";
+  hintCssPath = "${chromeDir}/vimium-hints.css";
+  uiCssPath = "${chromeDir}/vimium-ui.css";
+  menuCssPath = "${chromeDir}/wal-menus.css";
+  bgCssPath = "${chromeDir}/wal-bg.css";
+  ddgJsonPath = "${chromeDir}/ddg-cookies.json";
+  hintSel = "#vimium-hint-marker-container div.internal-vimium-hint-marker";
+
+  walCssPaths =
+    lib.optional hints.enable hintCssPath
+    ++ lib.optional ui.enable uiCssPath
+    ++ lib.optionals menus.enable [menuCssPath bgCssPath];
+  walThemed = walCssPaths != [] || ddg.enable || zoom != null;
+
+  walCssReload = pkgs.writeText "firefox-wal-css-reload.js" ''
+    try {
+      const { classes: Cc, interfaces: Ci } = Components;
+      const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
+      const io = Cc["@mozilla.org/network/io-service;1"].getService(Ci.nsIIOService);
+      const sheets = ${builtins.toJSON walCssPaths}.map(path => ({ path, mtime: 0, uri: null }));
+      const zoom = ${builtins.toJSON (
+      if zoom == null
+      then null
+      else zoom / 100.0
+    )};
+      const ddg = { path: ${builtins.toJSON (
+      if ddg.enable
+      then ddgJsonPath
+      else null
+    )}, mtime: 0 };
+      const pollDdg = () => {
+        if (!ddg.path) return;
+        try {
+          const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+          f.initWithPath(ddg.path);
+          const mtime = f.exists() ? f.lastModifiedTime : 0;
+          if (!mtime || mtime === ddg.mtime) return;
+          ddg.mtime = mtime;
+          const fis = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream);
+          fis.init(f, -1, 0, 0);
+          const sis = Cc["@mozilla.org/scriptableinputstream;1"].createInstance(Ci.nsIScriptableInputStream);
+          sis.init(fis);
+          const cookies = JSON.parse(sis.read(sis.available()));
+          sis.close();
+          const cm = Cc["@mozilla.org/cookiemanager;1"].getService(Ci.nsICookieManager);
+          const expiry = Date.now() + 365 * 86400000;
+          for (const [name, value] of Object.entries(cookies)) {
+            try {
+              cm.add("duckduckgo.com", "/", name, value, true, false, false, expiry, {},
+                Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS, false);
+            } catch (e) {}
+          }
+        } catch (e) {}
+      };
+      const poll = () => {
+        pollDdg();
+        for (const s of sheets) {
+          try {
+            const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+            f.initWithPath(s.path);
+            const mtime = f.exists() ? f.lastModifiedTime : 0;
+            if (mtime === s.mtime) continue;
+            const old = s.uri;
+            s.uri = mtime ? io.newURI("file://" + s.path + "?" + mtime) : null;
+            s.mtime = mtime;
+            if (s.uri) sss.loadAndRegisterSheet(s.uri, sss.USER_SHEET);
+            if (old) sss.unregisterSheet(old, sss.USER_SHEET);
+          } catch (e) {}
+        }
+      };
+      const timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+      Cc["@mozilla.org/observer-service;1"].getService(Ci.nsIObserverService).addObserver({
+        observe() {
+          if (zoom !== null) {
+            try {
+              Cc["@mozilla.org/content-pref/service;1"].getService(Ci.nsIContentPrefService2)
+                .setGlobal("browser.content.full-zoom", zoom, null);
+            } catch (e) {}
+          }
+          poll();
+          timer.initWithCallback({ notify: poll }, 1000, Ci.nsITimer.TYPE_REPEATING_SLACK);
+        },
+      }, "final-ui-startup");
+    } catch (e) {}
+  '';
+
+  generateWalCss = pkgs.writeShellScript "firefox-wal-css" ''
+    set -eu
+    colors="$HOME/.cache/wal/colors.json"
+    [ -f "$colors" ] || exit 0
+    mkdir -p "${chromeDir}"
+    c() { ${pkgs.jq}/bin/jq -er --arg k "$1" '.colors[$k] // .special[$k]' "$colors"; }
+    ${lib.optionalString hints.enable ''
+      cat > "${hintCssPath}.tmp" <<EOF
+      ${hintSel} {
+        background: color-mix(in srgb, $(c ${hints.colors.bg}) ${toString hints.opacity}%, transparent) !important;
+        border: ${hints.borderWidth} solid $(c ${hints.colors.border}) !important;
+        border-radius: ${hints.borderRadius} !important;
+        padding: ${hints.padding} !important;
+        box-shadow: ${
+        if hints.shadow
+        then "0 1px 3px rgba(0, 0, 0, 0.4)"
+        else "none"
+      } !important;
+      }
+      ${hintSel} span {
+        color: $(c ${hints.colors.text}) !important;
+        font-size: ${hints.fontSize} !important;
+        ${lib.optionalString (hints.fontFamily != null) ''font-family: "${hints.fontFamily}", monospace !important;''}
+        text-shadow: none !important;
+      }
+      ${hintSel} > .matchingCharacter {
+        color: $(c ${hints.colors.match}) !important;
+      }
+      #vimium-hint-marker-container div.vimiumActiveHintMarker span {
+        color: $(c ${hints.colors.active}) !important;
+      }
+      EOF
+      mv "${hintCssPath}.tmp" "${hintCssPath}"
+    ''}
+    ${lib.optionalString ui.enable ''
+      cat > "${uiCssPath}.tmp" <<EOF
+      @-moz-document url-prefix("moz-extension://") {
+        #vomnibar, #hud-container {
+          background: $(c ${ui.colors.bg}) !important;
+          color: $(c ${ui.colors.text}) !important;
+          border: 1px solid $(c ${ui.colors.border}) !important;
+        }
+        #vomnibar-search-area {
+          border-bottom: 1px solid $(c ${ui.colors.border}) !important;
+        }
+        #vomnibar input {
+          background: $(c ${ui.colors.inputBg}) !important;
+          color: $(c ${ui.colors.text}) !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        #search-area, #hud, #hud-body {
+          background: transparent !important;
+          color: $(c ${ui.colors.text}) !important;
+          border: none !important;
+        }
+        #vomnibar input::selection {
+          background: $(c ${ui.colors.selectedBg}) !important;
+          color: $(c ${ui.colors.selectedText}) !important;
+        }
+        #vomnibar li {
+          border-bottom: 1px solid color-mix(in srgb, $(c ${ui.colors.border}) 40%, transparent) !important;
+        }
+        #vomnibar li :is(.title, em) { color: $(c ${ui.colors.text}) !important; }
+        #vomnibar li .url { color: $(c ${ui.colors.url}) !important; }
+        #vomnibar li :is(.source, .relevancy), span#hud-match-count {
+          color: $(c ${ui.colors.muted}) !important;
+        }
+        #vomnibar li .match { color: $(c ${ui.colors.match}) !important; }
+        #vomnibar li.selected { background: $(c ${ui.colors.selectedBg}) !important; }
+        #vomnibar li.selected :is(.title, em, .url, .source, .relevancy, .match) {
+          color: $(c ${ui.colors.selectedText}) !important;
+        }
+      }
+      @-moz-document regexp("moz-extension://[^/]+/pages/help_dialog_page.html.*") {
+        #container {
+          background: $(c ${ui.colors.bg}) !important;
+          border-color: $(c ${ui.colors.border}) !important;
+        }
+        #dialog, h1, h2, .help-description {
+          background: transparent !important;
+          color: $(c ${ui.colors.text}) !important;
+        }
+        a, h1 .vim { color: $(c ${ui.colors.url}) !important; }
+        a#close, .comma { color: $(c ${ui.colors.muted}) !important; }
+        a#close:hover { color: $(c ${ui.colors.text}) !important; }
+        div.divider { background-color: $(c ${ui.colors.border}) !important; }
+        .key {
+          background: $(c ${ui.colors.inputBg}) !important;
+          color: $(c ${ui.colors.key}) !important;
+          border-color: $(c ${ui.colors.border}) !important;
+        }
+      }
+      EOF
+      mv "${uiCssPath}.tmp" "${uiCssPath}"
+    ''}
+    ${lib.optionalString menus.enable ''
+      cat > "${menuCssPath}.tmp" <<EOF
+      @-moz-document url-prefix("chrome://") {
+        :is(menupopup, panel) {
+          --panel-background-color: $(c ${menus.colors.bg}) !important;
+          --panel-text-color: $(c ${menus.colors.text}) !important;
+          --panel-border-color: $(c ${menus.colors.border}) !important;
+          --panel-separator-color: $(c ${menus.colors.border}) !important;
+          --text-color-disabled: $(c ${menus.colors.disabled}) !important;
+        }
+        menupopup :is(menu, menuitem)[_moz-menuactive]:not([disabled]),
+        panel .subviewbutton:not([disabled]):hover {
+          color: $(c ${menus.colors.hoverText}) !important;
+          background-color: $(c ${menus.colors.hoverBg}) !important;
+        }
+      }
+      EOF
+      mv "${menuCssPath}.tmp" "${menuCssPath}"
+      cat > "${bgCssPath}.tmp" <<EOF
+      @-moz-document url-prefix("chrome://") {
+        :root, #main-window, #tabbrowser-tabbox, #tabbrowser-tabpanels, browser[type="content"] {
+          background-color: $(c ${menus.colors.bg}) !important;
+        }
+      }
+      @-moz-document url("about:blank"), url("about:newtab"), url("about:home") {
+        html, body {
+          background-color: $(c ${menus.colors.bg}) !important;
+        }
+      }
+      EOF
+      mv "${bgCssPath}.tmp" "${bgCssPath}"
+    ''}
+    ${lib.optionalString ddg.enable ''
+      ${pkgs.jq}/bin/jq -c --argjson p ${toString ddg.hoverMix} '
+        def key($k): (.colors[$k] // .special[$k]) | ltrimstr("#") | ascii_downcase;
+        def dec: explode | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1];
+        def hex: [(. / 16 | floor), (. % 16)] | map("0123456789abcdef"[.:. + 1]) | add;
+        def mix($a; $b): [0, 2, 4] | map(. as $i
+          | ($a[$i:$i + 2] | dec) as $x | ($b[$i:$i + 2] | dec) as $y
+          | ($x + ($y - $x) * $p / 100 | round) | hex) | add;
+        {
+          "ae": "d",
+          "7":  key("${ddg.colors.bg}"),
+          "j":  key("${ddg.colors.header}"),
+          "9":  key("${ddg.colors.title}"),
+          "8":  key("${ddg.colors.text}"),
+          "x":  key("${ddg.colors.link}"),
+          "aa": key("${ddg.colors.visited}"),
+          "21": mix(key("${ddg.colors.hover}"); key("foreground"))
+        }' "$colors" > "${ddgJsonPath}.tmp"
+      mv "${ddgJsonPath}.tmp" "${ddgJsonPath}"
+    ''}
+  '';
+
+  firefoxBasePkg =
+    if walThemed
+    then ffCfg.package.override {extraPrefsFiles = [walCssReload];}
+    else ffCfg.package;
+  firefoxWrapped = mkFirefoxWrapped firefoxBasePkg;
 
   # Helper script to add new Firefox extensions from AMO
   # Usage: firefox-extension-add <slug>
@@ -442,6 +688,22 @@ in {
             "browser.newtabpage.activity-stream.showSponsored" = lock-false;
             "browser.newtabpage.activity-stream.system.showSponsored" = lock-false;
             "browser.newtabpage.activity-stream.showSponsoredTopSites" = lock-false;
+            "sidebar.main.tools" = lib.mkDefault {
+              Value = "history";
+              Status = "user";
+            };
+            "sidebar.installed.extensions" = lib.mkDefault {
+              Value = lib.concatMapStringsSep "," (n: allExtensions.${n}.id) (builtins.filter (n: allExtensions ? ${n}) currentExtensions);
+              Status = "user";
+            };
+            "media.webspeech.synth.dont_notify_on_error" = lib.mkDefault {
+              Value = true;
+              Status = "user";
+            };
+            "browser.translations.automaticallyPopup" = lib.mkDefault {
+              Value = false;
+              Status = "user";
+            };
           }
           // lib.optionalAttrs (ffCfg.newTab != null) {
             # Disable activity-stream new tab page when newTab option is set
@@ -455,6 +717,35 @@ in {
               Status = "locked";
             };
             "sidebar.position_start" = lock-true;
+            "browser.proton.toolbar.version" = lib.mkDefault {
+              Value = 3;
+              Status = "user";
+            };
+            "browser.uiCustomization.state" = lib.mkDefault {
+              Status = "user";
+              Value = builtins.toJSON {
+                placements = {
+                  nav-bar = [
+                    "sidebar-button"
+                    "vertical-spacer"
+                    "urlbar-container"
+                    "back-button"
+                    "forward-button"
+                    "downloads-button"
+                  ];
+                  vertical-tabs = ["tabbrowser-tabs"];
+                  TabsToolbar = [];
+                  PersonalToolbar = ["personal-bookmarks"];
+                  toolbar-menubar = ["menubar-items"];
+                  widget-overflow-fixed-list = [];
+                  unified-extensions-area = [];
+                };
+                seen = [];
+                dirtyAreaCache = [];
+                currentVersion = 24;
+                newElementCount = 0;
+              };
+            };
           };
       };
     };
@@ -469,6 +760,20 @@ in {
       # Pywalfox native-messaging manifest — declarative so it always points at
       # the current pywalfox-native store path. force = true overwrites any
       # stale manifest left behind by the old imperative systemd installer.
+      systemd.user.services.firefox-wal-css = lib.mkIf walThemed {
+        Unit.Description = "Generate Firefox chrome/hint CSS from wal colors";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${generateWalCss}";
+        };
+        Install.WantedBy = ["default.target"];
+      };
+      systemd.user.paths.firefox-wal-css = lib.mkIf walThemed {
+        Unit.Description = "Regenerate Firefox wal CSS when wal colors change";
+        Path.PathChanged = "%h/.cache/wal/colors.json";
+        Install.WantedBy = ["default.target"];
+      };
+
       home.file.".mozilla/native-messaging-hosts/pywalfox.json" = {
         force = true;
         text = builtins.toJSON {

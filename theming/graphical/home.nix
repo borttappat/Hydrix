@@ -33,6 +33,7 @@ in {
     ../programs/zathura.nix
     ../programs/file-search.nix
     ../programs/firefox.nix
+    ../programs/helix.nix
     ../programs/gtk.nix
     ../programs/zellij.nix
   ];

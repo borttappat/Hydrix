@@ -7,7 +7,7 @@
 #   hydrix-qs-bar-preview --swap          # stops the live bar, shows the preview in its place, restores on Ctrl+C
 #   hydrix-qs-bar-preview --dualbar       # force dualbar layout in preview
 #   hydrix-qs-bar-preview --no-glitch
-#   hydrix-qs-bar-preview --live ~/hydrix-config/custom/quickshell/bar
+#   hydrix-qs-bar-preview --live ~/hydrix-config/quickshell/bar
 #
 {
   config,
@@ -68,6 +68,17 @@
     else "audio";
 
   # ── Standalone bar helper scripts ──────────────────────────────────────────
+
+  wsNameScript = pkgs.writeShellScriptBin "ws-name" ''
+    mkdir -p /tmp/ws-names
+    ws=$(${hyprlandPkg}/bin/hyprctl activeworkspace -j 2>/dev/null \
+      | ${pkgs.jq}/bin/jq -r '.id')
+    if [ -z "$*" ]; then
+      rm -f "/tmp/ws-names/$ws"
+    else
+      printf '%s' "''${*^^}" > "/tmp/ws-names/$ws"
+    fi
+  '';
 
   wsDescScript = pkgs.writeShellApplication {
     name = "hydrix-bar-ws-desc";
@@ -674,7 +685,7 @@
         --monobar    preview single top bar
         --dualbar    preview top + bottom bars
         --no-glitch  run with pill glitch effects disabled
-        --live PATH  load QML from DIR or bar.qml (e.g. ~/hydrix-config/custom/quickshell)
+        --live PATH  load QML from DIR or bar.qml (e.g. ~/hydrix-config/quickshell)
       EOF
       }
 
@@ -727,6 +738,7 @@ in {
         [
           pkgs.quickshell
           previewCmd
+          wsNameScript
         ]
         ++ lib.optionals cfg.enable [runDaemon];
 
