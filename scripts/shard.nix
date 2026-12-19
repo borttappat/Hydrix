@@ -256,36 +256,13 @@
       step() { echo -e "''${GREEN}''${BOLD}>''${NC} ''${BOLD}$*''${NC}"; }
       log_detail() { [[ "$SHARD_VERBOSE" == 1 ]] && log "$@"; return 0; }
 
-      # Detect current specialisation (lockdown, administrative, fallback)
-      detect_current_specialisation() {
-          # Method 1: Read from /run/current-system/configuration-name
-          if [[ -f /run/current-system/configuration-name ]]; then
-              local name
-              name=$(cat /run/current-system/configuration-name 2>/dev/null || true)
-              if [[ "$name" == "lockdown" || "$name" == "administrative" || "$name" == "fallback" ]]; then
-                  echo "$name"
-                  return
-              fi
+      # Return 0 when the host has no internet egress (microvm-hostroute stopped
+      # and not booted into standalone break-glass recovery).
+      host_is_isolated() {
+          if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE 2>/dev/null; then
+              return 1
           fi
-
-          # Method 2: Check /etc/HYDRIX_MODE
-          if [[ -f /etc/HYDRIX_MODE ]]; then
-              local mode
-              mode=$(grep "^MODE=" /etc/HYDRIX_MODE 2>/dev/null | cut -d= -f2 || true)
-              if [[ "$mode" == "lockdown" || "$mode" == "administrative" || "$mode" == "fallback" ]]; then
-                  echo "$mode"
-                  return
-              fi
-          fi
-
-          # Method 3: Infer from running services
-          if systemctl is-active --quiet "microvm@''${ROUTER_NAME}.service" 2>/dev/null; then
-              echo "administrative"
-              return
-          fi
-
-          # Default to lockdown (safest assumption)
-          echo "lockdown"
+          ! systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null
       }
 
       # Registry file: generated at activation from infra/*/meta.nix and profiles/*/meta.nix
@@ -570,10 +547,10 @@
                   2> "$eval_err") || eval_rc=$?
           cat "$eval_err" >&2
           if [[ $eval_rc -ne 0 ]]; then
-              # Offline (lockdown), evaluation can need a source the host never fetched (a
+              # When the host is isolated, evaluation can need a source the host never fetched (a
               # pin added since the last shard builder update, or one without a narHash):
               # the host builder fetches it, then this build runs once more.
-              if [[ "$(detect_current_specialisation)" == "lockdown" && -z "''${_HYDRIX_FETCH_RETRIED:-}" ]] \
+              if host_is_isolated && [[ -z "''${_HYDRIX_FETCH_RETRIED:-}" ]] \
                  && grep -qE 'unable to download|Could not resolve host' "$eval_err"; then
                   rm -f "$eval_err"
                   log_warn "Evaluating ''${vm_name} needs a source this offline host does not have"
@@ -843,9 +820,9 @@
           # cannot fetch whatever a garbage collection took (sources, build tools). Only its
           # very first build (no current yet) builds on the host.
           if [[ "''${_HYDRIX_BUILDER_FLOW:-}" != "1" ]] && \
-             [[ "$(detect_current_specialisation)" == "lockdown" ]] && \
+             host_is_isolated && \
              { ! is_builder "$vm_name" || [[ -e "/var/lib/microvms/''${vm_name}/current" ]]; }; then
-              log_detail "Lockdown mode, routing build through builder VM"
+              log_detail "Host isolated, routing build through builder VM"
               cmd_builder_build "$vm_name"
               return
           fi
@@ -863,10 +840,10 @@
           local start
           start=$(timer_start)
 
-          # Lockdown: the host has no network, so never ask a substituter (an unreachable
+          # Isolated host has no network, so never ask a substituter (an unreachable
           # one fails the build). Everything comes from the store or builds locally.
           local offline=()
-          [[ "$(detect_current_specialisation)" == "lockdown" ]] && offline=(--offline)
+          host_is_isolated && offline=(--offline)
 
           local out_link="/tmp/''${vm_name}"
           if ! nom build "''${offline[@]}" "''${FLAKE_DIR}#nixosConfigurations.''${vm_name}.$(vm_build_attr "$vm_name")" -o "$out_link"; then
@@ -892,12 +869,12 @@
               return 0
           fi
 
-          # A host-store runner links its system (share/microvm/system); a tier runner does not
-          # (microvm-profile-base.nix). One without it here means the flake already puts this VM
-          # on a store tier but the host registry, which decides the route above, does not know
-          # yet: its system was never built, and linking the runner would leave a VM that
-          # cannot boot.
-          if is_microvm_runner "$store_path" && [[ ! -e "$store_path/share/microvm/system" ]]; then
+          # A host-store runner links its system (share/microvm/system) OR packs a
+          # self-contained store disk (microvm-store-disk.* for storeOnDisk = true).
+          # A tier runner has neither: hitting that here means the flake moved this VM
+          # onto a store tier before the host registry was rebuilt.
+          if is_microvm_runner "$store_path" && [[ ! -e "$store_path/share/microvm/system" ]] \
+             && ! grep -q 'microvm-store-disk\.' "$store_path/bin/microvm-run" 2>/dev/null; then
               log_error "''${vm_name} now runs from a store tier, but the host registry does not list it yet"
               log "Run rebuild first (the registry comes from the host config), then: shard -b ''${vm_name}"
               log "Nothing was linked; ''${vm_name} keeps its previous build."
@@ -1384,8 +1361,10 @@
                   fi
                   [[ -n "$found" ]] || found="$n"
               done
-              [[ -z "$found" ]] || echo "$found"
-              return 0
+              if [[ -n "$found" ]]; then
+                  echo "$found"
+                  return 0
+              fi
           fi
           pid=$(systemctl show -p MainPID --value "microvm@''${vm_name}.service" 2>/dev/null || true)
           [[ -n "$pid" && "$pid" != 0 && -r "/proc/$pid/cmdline" ]] || return 0
@@ -3407,6 +3386,9 @@
               builder)
                   echo "microvm-builder"
                   ;;
+              hostroute)
+                  echo "microvm-hostroute"
+                  ;;
               gitsync)
                   echo "microvm-gitsync"
                   ;;
@@ -3478,6 +3460,50 @@
           esac
       }
 
+      # Return 0 if building host_drv offline would require fetching any FOD or
+      # substitutable upstream package (meaning microvm-builder must wake up).
+      # Return 1 when every missing derivation is pure local NixOS/HM assembly
+      # (no FODs, no upstream packages), so the host can build directly offline
+      # without stopping nix-daemon or booting microvm-builder (~20-30s saved).
+      host_drv_needs_builder() {
+          local drv="$1"
+          local dry_out
+          dry_out=$(nix build "''${drv}^*" --offline --dry-run 2>&1) || return 0
+          local missing_drvs
+          missing_drvs=$(printf '%s\n' "$dry_out" | grep -oE '/nix/store/[0-9a-z]{32}-[^[:space:]]+\.drv' | sort -u || true)
+          [[ -z "$missing_drvs" ]] && return 1
+
+          ${pkgs.python3}/bin/python3 - "$missing_drvs" <<'PYEOF'
+      import json, re, subprocess, sys
+      drvs = [d for d in sys.argv[1].splitlines() if d.strip()]
+      if not drvs:
+          sys.exit(1)
+      local_re = re.compile(
+          r'^(nixos-system-|system-path|system-units|user-units|etc|activate|dry-activate|'
+          r'pre-switch-checks|boot\.json|install-grub|initrd-|stage-1-|stage-2-|'
+          r'home-manager-|hm_|user-environment|dbus-1|X-Restart-Triggers|unit-|'
+          r'udev-rules|tmpfiles|hydrix-|manifest|closure-info|extra-utils|host-config|'
+          r'vm-registry|grub|plymouth|hyprland|quickshell|fish|alacritty|sddm|greetd)'
+      )
+      p = subprocess.run(["nix", "derivation", "show"] + drvs, capture_output=True, text=True)
+      if p.returncode != 0:
+          sys.exit(0)
+      data = json.loads(p.stdout)
+      entries = data.get("derivations", data)
+      for k, v in entries.items():
+          env = v.get("env", {})
+          if env.get("outputHash"):
+              sys.exit(0)
+          if env.get("allowSubstitutes") == "" or env.get("preferLocalBuild") == "1":
+              continue
+          name = k.split("-", 1)[1] if "-" in k else k
+          if local_re.match(name):
+              continue
+          sys.exit(0)
+      sys.exit(1)
+      PYEOF
+      }
+
       # Builder: full workflow (start -> build all targets in VM -> stop -> host builds)
       # Accepts multiple targets - eval cache stays warm across builds in one session:
       #   shard builder build browsing pentest dev
@@ -3488,24 +3514,47 @@
           local total_start
           total_start=$(timer_start)
 
-          # Step 0: evaluate the host here, while the host nix-daemon still runs (the builder
-          # stops it). The host reads its sources from its own disk, where the builder reads
-          # them over virtiofs at about half the speed; the builder then only builds the .drv.
-          # A source missing offline (a new input or pin not fetched yet) fails the evaluation:
-          # the builder then evaluates the flake itself, since it can fetch.
+          # Step 0: evaluate the host here, while host nix-daemon still runs.
+          # Pure eval unless HYDRIX_BUILD_TAG is set so Nix's eval cache works.
           local host_drv=""
           if [[ " ''${targets[*]} " == *" host "* ]] && ! is_running "$BUILDER_NAME"; then
-              local eval_offline=() eval_start
-              [[ "$(detect_current_specialisation)" == "lockdown" ]] && eval_offline=(--offline)
+              local eval_offline=() eval_impure=() eval_start
+              host_is_isolated && eval_offline=(--offline)
+              [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && eval_impure=(--impure)
               log "Evaluating host..."
               eval_start=$(timer_start)
-              if host_drv=$(nix eval --raw --impure "''${eval_offline[@]}" \
+              if host_drv=$(nix eval --raw "''${eval_impure[@]}" "''${eval_offline[@]}" \
                       "''${FLAKE_DIR}#nixosConfigurations.$(detect_host_config).config.system.build.toplevel.drvPath") \
                   && [[ "$host_drv" =~ ^/nix/store/[0-9a-z]{32}-nixos-system-[A-Za-z0-9._+-]+\.drv$ ]]; then
                   log_time "Host evaluated in ''${BOLD}$(timer_end "$eval_start")s''${NC}"
               else
                   host_drv=""
                   log_warn "Host evaluation failed, the builder evaluates the flake instead"
+              fi
+          fi
+
+          # Fast path: single host target with all upstream packages already cached locally.
+          # Build offline directly on the host without stopping nix-daemon or booting builder.
+          if [[ ''${#targets[@]} -eq 1 && "''${targets[0]}" == "host" && -n "$host_drv" ]] \
+             && ! is_running "$BUILDER_NAME" \
+             && ! host_drv_needs_builder "$host_drv"; then
+              log "All upstream inputs cached locally - skipping builder VM"
+              local host_start out_file
+              host_start=$(timer_start)
+              out_file=$(mktemp)
+              nix build "''${host_drv}^*" --offline --no-link --print-out-paths \
+                  --log-format internal-json -v 2>&1 > "$out_file" | nom --json
+              if [[ ''${PIPESTATUS[0]} -eq 0 ]]; then
+                  HOST_TOPLEVEL=$(head -n 1 "$out_file")
+                  rm -f "$out_file"
+                  log_time "Host build (offline local): ''${BOLD}$(timer_end "$host_start")s''${NC}"
+                  if [[ -n "$HOST_TOPLEVEL" ]] && nix-store --check-validity "$HOST_TOPLEVEL" 2>/dev/null; then
+                      log_success "Host toplevel: ''${HOST_TOPLEVEL}"
+                      return 0
+                  fi
+              else
+                  rm -f "$out_file"
+                  log_warn "Local offline build needed remote inputs - falling back to builder VM"
               fi
           fi
 
@@ -3550,7 +3599,6 @@
                   log_warn "Fetching for the host failed, the builder builds the host instead"
                   request="BUILD ''${host_drv}^*"
               elif [[ "$target" == "host" ]]; then
-                  [[ -n "''${HYDRIX_BUILD_TIME:-}" ]] && env_line+=" time=''${HYDRIX_BUILD_TIME/ /_}"
                   [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && env_line+=" tag=''${HYDRIX_BUILD_TAG}"
               fi
               request+=$'\n'"$env_line"
@@ -3580,19 +3628,16 @@
               $skip && continue
 
               if [[ "$target" == "host" ]]; then
-                  local current_spec
-                  current_spec=$(detect_current_specialisation)
-                  log "Host config (specialisation: ''${BOLD}''${current_spec}''${NC})..."
+                  log "Host config..."
                   local host_start
                   host_start=$(timer_start)
                   if $host_local; then
-                      # The builder fetched everything this needs: build it here, offline in
-                      # lockdown, so a path it missed fails at once instead of trying every
-                      # substituter.
+                      # The builder fetched everything this needs: build it here, offline when
+                      # isolated so a path it missed fails immediately.
                       log "Building host..."
                       local out_file offline=()
                       out_file=$(mktemp)
-                      [[ "$current_spec" == "lockdown" ]] && offline=(--offline)
+                      host_is_isolated && offline=(--offline)
                       nix build "''${host_drv}^*" "''${offline[@]}" --no-link --print-out-paths \
                           --log-format internal-json -v 2>&1 > "$out_file" | nom --json
                       if [[ ''${PIPESTATUS[0]} -ne 0 ]]; then
@@ -3605,26 +3650,18 @@
                       rm -f "$out_file"
                       log_time "Host build: ''${BOLD}$(timer_end "$host_start")s''${NC}"
                   fi
-                  # The builder evaluated with this build's time and tag and reported the
-                  # toplevel: nothing left to evaluate here, cmd_builder_switch switches to it.
                   if [[ -n "$HOST_TOPLEVEL" ]] && nix-store --check-validity "$HOST_TOPLEVEL" 2>/dev/null; then
                       log_success "Host toplevel: ''${HOST_TOPLEVEL}"
                       echo ""
                       log "To apply:"
-                      if [[ "$current_spec" == "lockdown" ]]; then
-                          echo "  rebuild"
-                      else
-                          echo "  rebuild ''${current_spec}"
-                      fi
+                      echo "  rebuild"
                       continue
                   fi
                   HOST_TOPLEVEL=""
-                  # A builder without "DONE <path>" (not rebuilt since): evaluate here.
-                  # --offline: lockdown has no network, so a path the builder did not produce
-                  # fails at once instead of retrying every substituter.
-                  local offline=()
-                  [[ "$current_spec" == "lockdown" ]] && offline=(--offline)
-                  if sudo --preserve-env=HYDRIX_BUILD_TIME,HYDRIX_BUILD_TAG nixos-rebuild build --flake "''${FLAKE_DIR}#$(detect_host_config)" --impure "''${offline[@]}"; then
+                  local offline=() impure=()
+                  host_is_isolated && offline=(--offline)
+                  [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && impure=(--impure)
+                  if sudo --preserve-env=HYDRIX_BUILD_TAG nixos-rebuild build --flake "''${FLAKE_DIR}#$(detect_host_config)" "''${impure[@]}" "''${offline[@]}"; then
                       log_time "Host build: ''${BOLD}$(timer_end "$host_start")s''${NC}"
                   else
                       log_error "Host build failed"
@@ -3632,13 +3669,8 @@
                       continue
                   fi
                   echo ""
-                  # Everything is in the store now, so rebuild applies it without network.
                   log "To apply:"
-                  if [[ "$current_spec" == "lockdown" ]]; then
-                      echo "  rebuild"
-                  else
-                      echo "  rebuild ''${current_spec}"
-                  fi
+                  echo "  rebuild"
               else
                   local vm_name
                   vm_name=$(resolve_vm_name "$target")
@@ -3802,48 +3834,30 @@
           cmd_stop "$BUILDER_NAME"
       }
 
-      # Builder: switch (build + apply with specialisation preservation)
-      # Usage: shard builder switch [specialisation]
-      # If specialisation is provided, uses that. Otherwise preserves current.
+      # Builder: switch (build + apply host configuration)
+      # Usage: shard builder switch [custom-specialisation]
       cmd_builder_switch() {
           local target_spec="''${1:-}"
-
-          # Detect current specialisation
-          local current_spec
-          current_spec=$(detect_current_specialisation)
-
-          # Use provided spec or default to current
-          if [[ -z "$target_spec" ]]; then
-              target_spec="$current_spec"
-          fi
-
-          log "Current specialisation: ''${BOLD}''${current_spec}''${NC}"
-          if [[ "$target_spec" != "$current_spec" ]]; then
-              log "Target specialisation: ''${BOLD}''${target_spec}''${NC}"
-              log "''${YELLOW}Note: Switching specialisations in lockdown mode may have limited effect''${NC}"
-              log "''${YELLOW}      Consider rebooting and selecting '$target_spec' from boot menu''${NC}"
-          fi
 
           local total_start
           total_start=$(timer_start)
 
-          # Step 1: Build via builder workflow
+          # Step 1: Build via builder workflow (or local cache fast path)
           log "Building host configuration..."
           if ! cmd_builder_build host; then
               log_error "Build failed, not switching"
               return 1
           fi
 
-          # Step 2: Switch with specialisation
+          # Step 2: Switch to the built host configuration
           log "Applying configuration..."
           local host_config
           host_config=$(detect_host_config)
-          local switch_cmd="sudo --preserve-env=HYDRIX_BUILD_TIME,HYDRIX_BUILD_TAG nixos-rebuild switch --flake ''${FLAKE_DIR}#''${host_config} --impure"
-          # The builder's toplevel is final (built with this build's time and tag): switch to
-          # it by path instead of evaluating the flake once more. --no-reexec: without a flake,
-          # nixos-rebuild would first build its own newest version from <nixpkgs/nixos>.
+          local impure_flag=""
+          [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && impure_flag=" --impure"
+          local switch_cmd="sudo --preserve-env=HYDRIX_BUILD_TAG nixos-rebuild switch --flake ''${FLAKE_DIR}#''${host_config}''${impure_flag}"
           [[ -n "$HOST_TOPLEVEL" ]] && switch_cmd="sudo nixos-rebuild switch --no-reexec --store-path ''${HOST_TOPLEVEL}"
-          if [[ "$target_spec" != "lockdown" ]]; then
+          if [[ -n "$target_spec" ]]; then
               switch_cmd="$switch_cmd --specialisation ''${target_spec}"
           fi
 
@@ -3851,13 +3865,11 @@
           local switch_rc=0
           eval "$switch_cmd" 2>&1 | filter_activation || switch_rc=$?
           if [[ $switch_rc -eq 0 ]]; then
-              # Re-attach TAPs to bridges (activation may have recreated bridges)
               restore_network
               local total_time
               total_time=$(timer_end "$total_start")
               echo ""
               log_success "Switch complete in ''${BOLD}''${total_time}s''${NC}"
-              log "Now running: ''${BOLD}''${target_spec}''${NC} specialisation"
           else
               log_error "Switch failed"
               log "System is unchanged - previous configuration still active"
@@ -3873,17 +3885,17 @@
       # Builder: help
       cmd_builder_help() {
           cat <<EOF
-      ''${BOLD}shard builder''${NC} - Streamlined lockdown mode builds
+      ''${BOLD}shard builder''${NC} - Streamlined isolated-host builds
 
       ''${BOLD}USAGE''${NC}
           shard builder <command> [target]
 
       ''${BOLD}COMMANDS''${NC}
           build <target>     Full workflow: start → build in VM → stop → build on host
-          switch [spec]      Build + apply host config (default: preserve current spec)
+          switch [spec]      Build + apply host config (optional custom specialisation)
           fetch <target>     Prefetch deps in builder (don't stop, don't build on host)
-          update [input...]  Update flake inputs through the builder (lockdown: no host
-                             network); writes flake.lock after checking it
+          update [input...]  Update flake inputs through the builder (isolated host: no
+                             host network); writes flake.lock after checking it
           start              Start builder VM (stops host nix-daemon)
           stop               Stop builder VM (restarts host nix-daemon)
           status             Show builder and nix-daemon status
@@ -3896,6 +3908,7 @@
           comms              → microvm-comms
           lurking            → microvm-lurking
           router             → microvm-router
+          hostroute          → microvm-hostroute
           builder            → microvm-builder
           host               → Host system (nixos-rebuild)
           micro*             → Direct microVM name
@@ -3909,9 +3922,8 @@
           # Build host config
           shard builder build host
 
-          # Build AND apply host config (preserves current specialisation)
+          # Build AND apply host config (skips builder VM when all inputs are cached)
           shard builder switch
-          shard builder switch administrative  # Build for specific specialisation
 
           # Prefetch multiple targets, then stop
           shard builder fetch browsing
@@ -4378,63 +4390,33 @@
       }
 
       # ===== Network Restoration =====
-      # Re-attach TAPs to bridges after switch-to-configuration
-      # Bridges may be recreated during activation, detaching TAP interfaces
+      # Re-attach TAPs to bridges after switch-to-configuration.
+      # Never adds an IP to br-mgmt (hostroute owns br-mgmt egress).
       restore_network() {
           log "Restoring network..."
 
-          # Ensure bridges are up
           for br in $(ip -o link show type bridge 2>/dev/null | awk -F'[ :]+' '{print $2}'); do
               sudo ip link set "$br" up 2>/dev/null || true
           done
 
-          # Re-attach router TAPs
-          declare -A router_taps=(
-              ["mv-router-mgmt"]="br-mgmt"
-              ["mv-router-pent"]="br-pentest"
-              ["mv-router-comm"]="br-comms"
-              ["mv-router-lurk"]="br-lurking"
-              ["mv-router-brow"]="br-browse"
-              ["mv-router-dev"]="br-dev"
-          )
-          for tap in "''${!router_taps[@]}"; do
-              local bridge="''${router_taps[$tap]}"
-              if ip link show "$tap" &>/dev/null && ip link show "$bridge" &>/dev/null; then
+          for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-[a-z0-9-]+(?=[@:])' | sort -u); do
+              local bridge
+              bridge=$(microvm-tap-lookup "$tap" 2>/dev/null || true)
+              if [[ -n "''${bridge:-}" ]] && ip link show "$bridge" &>/dev/null; then
                   sudo ip link set "$tap" master "$bridge" 2>/dev/null || true
                   sudo ip link set "$tap" up 2>/dev/null || true
               fi
           done
 
-          # Re-attach VM TAPs
-          for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-(?!router)[a-z-]+(?=[@:])' | sort -u); do
-              local bridge="br-browse"
-              case "$tap" in
-                  mv-browse*)  bridge="br-browse" ;;
-                  mv-pentest*) bridge="br-pentest" ;;
-                  mv-hack*)    bridge="br-pentest" ;;
-                  mv-dev*)     bridge="br-dev" ;;
-                  mv-lurk*)    bridge="br-lurking" ;;
-                  mv-comms*)   bridge="br-comms" ;;
-                  mv-build*)   bridge="br-builder" ;;
-                  mv-gitsyn*)  bridge="br-builder" ;;
-              esac
-              if ip link show "$bridge" &>/dev/null; then
-                  sudo ip link set "$tap" master "$bridge" 2>/dev/null || true
-                  sudo ip link set "$tap" up 2>/dev/null || true
-              fi
-          done
-
-          # Task slot TAPs: mv-taskN belongs on its own br-taskN
-          for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-task[0-9]+(?=[@:])' | sort -u); do
-              local bridge="br-''${tap#mv-}"
-              if ip link show "$bridge" &>/dev/null; then
-                  sudo ip link set "$tap" master "$bridge" 2>/dev/null || true
-                  sudo ip link set "$tap" up 2>/dev/null || true
-              fi
-          done
-
-          # Restore host IP on management bridge
-          sudo ip addr add 192.168.100.1/24 dev br-mgmt 2>/dev/null || true
+          local host_br="br-host" host_ip="192.168.99.1" host_prefix="24"
+          if [[ -f /etc/hydrix/host-config.json ]]; then
+              host_br=$(jq -r '.hostBridge // "br-host"' /etc/hydrix/host-config.json 2>/dev/null)
+              host_ip=$(jq -r '.hostBridgeIp // "192.168.99.1"' /etc/hydrix/host-config.json 2>/dev/null)
+              host_prefix=$(jq -r '.hostPrefix // 24' /etc/hydrix/host-config.json 2>/dev/null)
+          fi
+          if ip link show "$host_br" &>/dev/null; then
+              sudo ip addr add "''${host_ip}/''${host_prefix}" dev "$host_br" 2>/dev/null || true
+          fi
       }
 
       # ===== Git-Sync Commands =====
@@ -4995,10 +4977,10 @@
           -l | logs <name>             View microVM logs (follow)
           list                         List all declared microVMs
 
-        ''${BOLD}Builder (lockdown mode):''${NC}
+        ''${BOLD}Builder (isolated host):''${NC}
           builder <cmd>           Streamlined build workflow (see: shard builder help)
 
-        ''${BOLD}Git-Sync (lockdown mode):''${NC}
+        ''${BOLD}Git-Sync (isolated host):''${NC}
           git <cmd>               Git operations via git-sync VM (see: shard git help)
 
         ''${BOLD}File transfer:''${NC}
@@ -5040,8 +5022,9 @@
           comms                    Communications, persistent
           lurking                  Darknet/Tor, ephemeral (maximum privacy)
           router                   WiFi passthrough router
-          builder                  Builder for lockdown mode (populates host store)
-          gitsync                  Git-sync for lockdown mode (push/pull repos)
+          hostroute                Rootless host network gate (toggled via 'hostnet on|off')
+          builder                  Builder for isolated host (populates host store)
+          gitsync                  Git-sync for isolated host (push/pull repos)
           files                    Encrypted file transfer hub (see: shard files)
           task1 .. taskN           Task slots from tasks/default.nix, or use the bound
                                    engagement name (see: shard pentest)
@@ -5086,7 +5069,7 @@
 
           # Builder workflow (streamlined)
           shard builder build browsing pentest dev  # All in one session: eval cache warm after first
-          shard builder switch             # Build AND apply host config (preserves specialisation)
+          shard builder switch             # Build AND apply host config (skips builder if cached)
           shard builder fetch pentest      # Just prefetch deps
           shard builder stop               # Stop when done
 
@@ -5494,7 +5477,7 @@
     complete -c shard -n __shard_use_subcommand -a status -d 'Show VM status'
     complete -c shard -n __shard_use_subcommand -a list -d 'List all declared microVMs'
     complete -c shard -n __shard_use_subcommand -a logs -d 'Follow VM logs'
-    complete -c shard -n __shard_use_subcommand -a builder -d 'Lockdown-mode build workflow'
+    complete -c shard -n __shard_use_subcommand -a builder -d 'Isolated-host build workflow'
     complete -c shard -n __shard_use_subcommand -a git -d 'Git ops via gitsync VM'
     complete -c shard -n __shard_use_subcommand -a files -d 'Encrypted inter-VM file transfer'
     complete -c shard -n __shard_use_subcommand -a pentest -d 'Bind engagements to task slots'

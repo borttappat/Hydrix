@@ -432,6 +432,41 @@
     })
   machineNames);
 
+  # ── Standalone break-glass recovery systems (per machine) ────────────────
+  breakglassModule = root + "/modules/breakglass.nix";
+  breakglassConfigs = builtins.listToAttrs (map (machineName: let
+    hwFile = machinesDir + "/${machineName}-hardware.nix";
+  in {
+    name = "breakglass-${machineName}";
+    value = hydrixLib.mkBreakglass {
+      inherit system;
+      specialArgs =
+        extraSpecialArgs
+        // {
+          inherit (callerInputs) self hydrix;
+          inherit machineName;
+        };
+      extraInputs = hostExtraInputs;
+      modules =
+        [{hydrix.username = hostUsername;}]
+        ++ lib.optional (builtins.pathExists hwFile) hwFile
+        ++ lib.optional (builtins.pathExists commonModule) commonModule
+        ++ lib.optional (builtins.pathExists breakglassModule) breakglassModule;
+    };
+  })
+  machineNames);
+
+  # ── Hostroute gateway VM (rootless host <-> router middle layer) ─────────
+  hostrouteConfigs = builtins.listToAttrs (map (v: {
+    name = v.vmName;
+    value = hydrixLib.mkMicrovmHostroute {
+      inherit system;
+      name = v.vmName;
+      cid = v.meta.vsockCid;
+      modules = [(infraDir + "/${v.key}/default.nix")];
+    };
+  }) (builtins.filter (v: v.key == "hostroute") (ofKind "infra")));
+
   # ── Builder VMs (host builder + tier builders) ────────────────────────────
   builderConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
@@ -493,7 +528,7 @@
 
   baseOutputs =
     {
-      nixosConfigurations = machineConfigs // vmConfigs // infraVMConfigs // routerConfigs // builderConfigs;
+      nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // hostrouteConfigs // builderConfigs;
     }
     // lib.optionalAttrs (generatedPackages != {}) {
       packages.${system} = generatedPackages;

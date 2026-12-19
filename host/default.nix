@@ -13,7 +13,8 @@
     ./libvirt       # libvirtd, QEMU, virt-manager (standalone VMs)
     ./services.nix
     ./scripts.nix
-    ./specialisations.nix
+    ./hostnet.nix
+    ./boot-breakglass.nix
     ./disko.nix
     ./hardware/intel.nix
     ./hardware/amd.nix

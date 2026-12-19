@@ -14,8 +14,8 @@
 # Run `firefox-extension-add <slug>` to add custom extensions to extensionRegistry below.
 {lib, ...}: {
   hydrix.graphical.firefox = {
-    # Install Firefox on the host (always on in graphical VMs)
-    hostEnable = lib.mkDefault false;
+    # Install Firefox on the host (offline while microvm-hostroute is stopped)
+    hostEnable = lib.mkDefault true;
 
     # Default extension set for the host; profiles override in profiles/<name>/default.nix
     extensions = lib.mkDefault [

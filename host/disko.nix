@@ -193,7 +193,7 @@ in {
         # rebuild and adds them to the GRUB menu automatically. The installer's
         # static EFI scan only handles previous NixOS/Hydrix installs (via
         # grub-entries.nix/configfile); os-prober covers everything else.
-        useOSProber = true;
+        useOSProber = cfg.boot.osProber;
         # Chain-boot entries use insmod cryptodisk + cryptomount -u <UUID>
         # directly, so no global LUKS scan at GRUB startup is needed.
         # (enableCryptodisk = true would prompt for all LUKS devices before

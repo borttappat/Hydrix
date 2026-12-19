@@ -187,14 +187,38 @@ in {
     networking = {
       bridges = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = ["br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"];
+        default = ["br-host" "br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"];
         description = "Network bridges to create";
+      };
+
+      hostBridge = lib.mkOption {
+        type = lib.types.str;
+        default = "br-host";
+        description = "Host-only bridge connecting the host to hostroute-vm (never shared with router-vm).";
+      };
+
+      hostBridgeIp = lib.mkOption {
+        type = lib.types.str;
+        default = "192.168.99.1";
+        description = "Static host IP on br-host (routed via hostroute-vm when it is running).";
+      };
+
+      hostGatewayIp = lib.mkOption {
+        type = lib.types.str;
+        default = "192.168.99.253";
+        description = "Downstream IP of hostroute-vm on br-host (host default gateway and DNS).";
+      };
+
+      hostrouteUpstreamIp = lib.mkOption {
+        type = lib.types.str;
+        default = "192.168.100.2";
+        description = "Upstream IP of hostroute-vm on br-mgmt (routes to router-vm at routerIp).";
       };
 
       hostIp = lib.mkOption {
         type = lib.types.str;
         default = "192.168.100.1";
-        description = "Host IP on management bridge";
+        description = "Management bridge subnet anchor (br-mgmt, 192.168.100.0/24, connecting hostroute to router).";
       };
 
       routerIp = lib.mkOption {

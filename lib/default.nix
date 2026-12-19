@@ -283,6 +283,49 @@
       };
 
     # =========================================================================
+    # mkBreakglass - Standalone minimal TTY recovery system (pinned, off rebuild)
+    # =========================================================================
+    mkBreakglass = {
+      system ? "x86_64-linux",
+      modules ? [],
+      specialArgs ? {},
+      extraInputs ? {},
+    }:
+      mkSystem {
+        inherit system specialArgs extraInputs;
+        core = false;
+        modules = _:
+          [
+            ../host/breakglass.nix
+            {hydrix.vmType = "host";}
+          ]
+          ++ modules;
+      };
+
+    # =========================================================================
+    # mkMicrovmHostroute - Rootless, ephemeral host-to-router gateway VM
+    # =========================================================================
+    mkMicrovmHostroute = {
+      system ? "x86_64-linux",
+      name ? "microvm-hostroute",
+      cid ? 218,
+      modules ? [],
+      extraInputs ? {},
+    }:
+      mkInfraSystem {
+        inherit system extraInputs;
+        modules =
+          [
+            ../vm/microvm/infra/microvm-hostroute.nix
+            {
+              networking.hostName = name;
+              microvm.vsock.cid = cid;
+            }
+          ]
+          ++ modules;
+      };
+
+    # =========================================================================
     # mkMicrovmBuilder - Create the MicroVM builder for lockdown mode
     # =========================================================================
     # hostUsername: Username on the host machine (for mounting ~/hydrix-config)

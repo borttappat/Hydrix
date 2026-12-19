@@ -8,8 +8,11 @@ let
   netCfg = cfg.networking;
   routerCfg = cfg.router;
 
-  # Generate bridge config from built-in list
-  bridgeConfigs = lib.genAttrs netCfg.bridges (br: { interfaces = []; });
+  # Generate bridge config from built-in list, plus the host bridge when it is
+  # renamed away from the default list (hydrix.networking.hostBridge)
+  bridgeConfigs = lib.genAttrs
+    (lib.unique (netCfg.bridges ++ lib.optional cfg.hostroute.enable netCfg.hostBridge))
+    (br: { interfaces = []; });
 
   # Extra bridges from user-defined profiles (those with a new subnet + routerTap)
   extraBridgeConfigs = lib.genAttrs
@@ -42,16 +45,34 @@ in {
     # Create bridges (built-in + user-defined extra networks + infra VMs + WAN if ethernet mode)
     networking.bridges = bridgeConfigs // extraBridgeConfigs // infraBridgeConfigs // wanBridgeConfig;
 
-    # Host IP on br-mgmt is set in the administrative specialisation only.
-    # Ensure all VM bridges are up with no DHCP — derived from the same set
-    # used to create the bridges so new profiles are covered automatically.
+    # Host IP, gateway and DNS live on br-host (routed through microvm-hostroute).
+    # The host NEVER holds an IP on br-mgmt (router-vm's management bridge): when
+    # microvm-hostroute is DOWN, br-host has zero peers and no L2/L3 path exists
+    # between host and router. Starting hostroute (`hostnet on`) brings up host
+    # internet without reconfiguring host networking or switching specialisations.
     networking.interfaces = lib.mapAttrs (_: _: { useDHCP = false; })
       (bridgeConfigs // extraBridgeConfigs // infraBridgeConfigs // wanBridgeConfig)
+      // lib.optionalAttrs cfg.hostroute.enable {
+        "${netCfg.hostBridge}" = {
+          useDHCP = false;
+          ipv4.addresses = [{
+            address = netCfg.hostBridgeIp;
+            prefixLength = 24;
+          }];
+        };
+      }
       # Explicitly declare the WAN physical device so network-setup brings it up
       # and NixOS's scripted networking properly enslaves it to br-wan.
       // lib.optionalAttrs (ethernetWanEnabled && routerCfg.wan.device != null) {
         "${routerCfg.wan.device}".useDHCP = false;
       };
+
+    networking.defaultGateway = lib.mkIf cfg.hostroute.enable {
+      address = netCfg.hostGatewayIp;
+      interface = netCfg.hostBridge;
+    };
+
+    networking.nameservers = lib.mkIf cfg.hostroute.enable [ netCfg.hostGatewayIp ];
 
     # NixOS's network-setup silently skips bridge member enslaving in some cases.
     # This service runs after network-setup and guarantees the WAN device is
@@ -96,6 +117,7 @@ in {
     networking.nftables.tables.hydrix-vm-isolation = let
       allBridges = lib.unique (
         netCfg.bridges
+        ++ [ netCfg.hostBridge ]
         ++ lib.attrValues netCfg.infraTapBridges
         ++ map (n: "br-${n.name}") netCfg.extraNetworks
         ++ lib.optionals ethernetWanEnabled [ "br-wan" ]);

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # wifi-sync - Manage known WiFi networks in secrets/wifi.yaml (sops)
 #
-# Admin mode (router VM reachable via vsock):
+# Normal mode (router VM reachable via vsock):
 #   wifi-sync              Show status: current SSID, known list, router connections
 #   wifi-sync add SSID PW  Push network to router NM + save to wifi.yaml
 #   wifi-sync pull         Merge all router NM connections into wifi.yaml
 #   wifi-sync list         Show known networks in wifi.yaml
 #   wifi-sync remove SSID  Remove a network from wifi.yaml and from the router
 #
-# Fallback mode (direct WiFi on host, router VM not running):
+# Break-glass mode (direct WiFi on host, router VM not running):
 #   wifi-sync              Auto-detect current connection via nmcli, save to wifi.yaml
 #
 # The first save creates secrets/wifi.yaml, encrypted for the recipients in
@@ -131,7 +131,7 @@ case "$CMD" in
 
   auto)
     if is_admin; then
-      log "${BOLD}WiFi status (admin mode)${NC}"
+      log "${BOLD}WiFi status (router VM)${NC}"
       poll=$(r_poll)
       current=$(echo "$poll" | jq -r '.current // ""' 2>/dev/null)
       connections=$(echo "$poll" | jq '.connections // []' 2>/dev/null)
@@ -160,14 +160,14 @@ case "$CMD" in
         echo "$pending" | jq -r '.[].ssid | "  \(.)"' 2>/dev/null
       fi
     else
-      log "${BOLD}Capturing WiFi (fallback mode)${NC}"
+      log "${BOLD}Capturing WiFi (break-glass mode)${NC}"
       wifi_show=$(nmcli dev wifi show 2>/dev/null || true)
       ssid=""; psk=""
       if [[ -n "$wifi_show" ]]; then
         ssid=$(echo "$wifi_show" | grep -E "^SSID:"     | sed 's/^SSID:[[:space:]]*//' | head -1)
         psk=$(echo "$wifi_show"  | grep -E "^Password:" | sed 's/^Password:[[:space:]]*//' | head -1)
       fi
-      [[ -z "$ssid" ]] && error "No WiFi detected. Are you connected in fallback mode?"
+      [[ -z "$ssid" ]] && error "No WiFi detected. Are you connected in break-glass mode?"
       [[ -z "$psk"  ]] && error "Connected to '$ssid' but password unreadable."
       local_nets=$(read_nix)
       merged=$(merge_one "$local_nets" "$ssid" "$psk")
@@ -179,7 +179,7 @@ case "$CMD" in
   add)
     [[ $# -ge 3 ]] || error "Usage: wifi-sync add SSID PASSWORD"
     ssid="$2"; pass="$3"
-    is_admin || error "Router not reachable. In fallback mode, just run: wifi-sync"
+    is_admin || error "Router not reachable. In break-glass mode, just run: wifi-sync"
     log "Sending ADD to router: ${BOLD}$ssid${NC}"
     result=$(r_add "$ssid" "$pass")
     ok=$(echo "$result" | jq -r '.ok' 2>/dev/null)
@@ -198,7 +198,7 @@ case "$CMD" in
     ;;
 
   pull)
-    is_admin || error "Router not reachable. Use 'wifi-sync' in fallback mode."
+    is_admin || error "Router not reachable. Use 'wifi-sync' in break-glass mode."
     log "Pulling pending networks from router..."
     poll=$(r_poll)
     local_nets=$(read_nix)
@@ -287,9 +287,9 @@ case "$CMD" in
     cat <<'USAGE'
 Usage: wifi-sync [command] [args]
 
-  (none)            Admin: show status.  Fallback: capture current connection.
-  add SSID PASS     Push to router NM + save credentials (admin mode)
-  pull              Merge all router NM connections into credential store (admin mode)
+  (none)            Normal: show status.  Break-glass: capture current connection.
+  add SSID PASS     Push to router NM + save credentials (requires router VM)
+  pull              Merge all router NM connections into credential store (requires router VM)
   list              Show known networks in secrets/wifi.yaml
   remove SSID       Remove a network from credential store
   count [JSON]      Print number of unsaved router connections (for scripts/widgets);

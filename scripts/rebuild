@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # Hydrix System Rebuild
-# Fast rebuild with auto-detection of lockdown mode (uses builder VM)
 #
-# Architecture:
-#   Base config = LOCKDOWN (no host internet)
-#   Specialisations: administrative, fallback
-#   'rebuild lockdown' = rebuild base (no specialisation flag)
-#   'rebuild administrative' = rebuild with -s administrative
-#   'rebuild fallback' = rebuild with -s fallback
+# Single boot entry per generation. Host internet is gated by microvm-hostroute:
+#   - Isolated (hostroute stopped): uses microvm-builder only if remote fetches
+#     are needed; pure local config edits build offline directly on the host.
+#   - Online (hostroute running, or break-glass recovery): direct nh os switch.
 
-set -uo pipefail  # Note: no -e, we handle errors manually
+set -uo pipefail  # No -e: handle errors explicitly
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -23,39 +20,32 @@ REBUILD_STALE=false
 VERBOSE=false
 IGNORE_ACTIVATION=false
 TEST_MODE=false
-SPEC_OVERRIDE=""
 DEV_OVERRIDE=""
 BUILD_TAG=""
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") [OPTIONS] [MODE]
-
-Modes:
-  lockdown        Hardened default - no host internet (base config)
-  administrative  Full functionality - host internet via router VM
-  admin           Shorthand for administrative
-  fallback        Emergency direct WiFi (requires reboot for kernel changes)
-
-  If no mode is specified, rebuilds the current mode.
+Usage: $(basename "$0") [OPTIONS]
 
 Options:
-  -u, --update          Update hydrix flake input before build
-  -U, --update-all      Update all flake inputs before build
-  -a, --all             Also build infra VMs already built on this machine
-                        (shard -b), then list running VMs needing a restart
-  -c, --check-bases     Check base image status after build
-  --check-microvms      Show microVM status (running/outdated)
-  -r, --rebuild-stale   Rebuild stale base images
-  -i, --ignore-activation  Continue even if activation fails (exit code 4)
-  -v, --verbose         Show verbose output
-  --test                Activate without writing a boot entry (nixos-rebuild test
-                        equivalent) - stage untested changes before -> switch
-  -t, --tag TAG         Tag this build for easier identification in the GRUB menu
-                        (letters, numbers, ':', '_', '.', '-' only)
-  --dev [path]          Override hydrix input with local path (for testing unpushed changes)
-                        Defaults to ~/Hydrix if path not specified
-  -h, --help            Show this help
+  -u, --update             Update hydrix flake input before build
+  -U, --update-all         Update all flake inputs before build
+  -a, --all                Also build infra VMs already built on this machine
+                           (shard -b), then list running VMs needing a restart
+  -c, --check-bases        Check base image status after build
+  --check-microvms         Show microVM status (running/outdated)
+  -r, --rebuild-stale      Rebuild stale base images
+  -i, --ignore-activation  Continue even if activation fails
+  -v, --verbose            Show verbose output
+  --test                   Activate without writing a boot entry (nixos-rebuild test)
+  -t, --tag TAG            Tag this build in the GRUB menu (uses --impure)
+                           (letters, numbers, ':', '_', '.', '-' only)
+  --dev [path]             Override hydrix input with local path (default: ~/Hydrix)
+  -h, --help               Show this help
+
+Host networking & recovery:
+  hostnet on | off | status   Toggle host internet via microvm-hostroute
+  hydrix-breakglass update    Update standalone pinned break-glass boot entry
 EOF
     exit 0
 }
@@ -79,20 +69,17 @@ while [[ $# -gt 0 ]]; do
             if [[ -n "${2:-}" ]] && [[ "${2:-}" != -* ]]; then
                 DEV_OVERRIDE="$2"; shift 2
             else
-                # Auto-detect local Hydrix
                 for _candidate in "$HOME/Hydrix"; do
                     if [[ -f "$_candidate/flake.nix" ]]; then
                         DEV_OVERRIDE="$_candidate"; break
                     fi
                 done
-                [[ -z "$DEV_OVERRIDE" ]] && { err "--dev: no local Hydrix found; specify a path"; exit 1; }
+                [[ -z "$DEV_OVERRIDE" ]] && { echo "!! --dev: no local Hydrix found; specify a path" >&2; exit 1; }
                 shift
             fi
             ;;
         -h|--help) usage ;;
-        lockdown|administrative|fallback) SPEC_OVERRIDE="$1"; shift ;;
-        admin) SPEC_OVERRIDE="administrative"; shift ;;
-        *) echo "Unknown option: $1"; exit 1 ;;
+        *) echo "Unknown option: $1" >&2; usage ;;
     esac
 done
 
@@ -102,8 +89,6 @@ err() { echo "!! $*" >&2; }
 COLOR=0
 [[ -t 1 && -z "${NO_COLOR:-}" ]] && COLOR=1
 
-# Tidy activation output into nh-style STOPPED/RELOADED/RESTARTED/STARTED/SKIPPED/FAILED blocks.
-# Shared with `shard` (scripts/lib/activation-filter.awk).
 filter_activation() {
     awk -v color="$COLOR" -f "${SCRIPT_DIR}/lib/activation-filter.awk"
 }
@@ -115,26 +100,17 @@ fi
 
 HOST_CONFIG="/etc/hydrix/host-config.json"
 
-# Return "IP/prefix" for the management bridge host address.
-# Reads from /etc/hydrix/host-config.json; falls back to 192.168.100.1/24.
-get_host_ip() {
+get_host_bridge_spec() {
     if [[ -f "$HOST_CONFIG" ]]; then
-        local ip prefix
-        ip=$(jq -r '.hostIp // empty' "$HOST_CONFIG" 2>/dev/null)
+        local br ip prefix
+        br=$(jq -r '.hostBridge // "br-host"' "$HOST_CONFIG" 2>/dev/null)
+        ip=$(jq -r '.hostBridgeIp // "192.168.99.1"' "$HOST_CONFIG" 2>/dev/null)
         prefix=$(jq -r '.hostPrefix // 24' "$HOST_CONFIG" 2>/dev/null)
-        [[ -n "$ip" ]] && echo "${ip}/${prefix}" && return
+        echo "$br ${ip}/${prefix}"
+        return
     fi
-    echo "192.168.100.1/24"
+    echo "br-host 192.168.99.1/24"
 }
-
-# =========================================================================
-# FLAKE DIRECTORY DETECTION
-# =========================================================================
-# Priority:
-#   1. $HYDRIX_FLAKE_DIR (set by mkHydrixScript wrapper)
-#   2. ~/hydrix-config/ (user mode)
-#   3. ~/Hydrix/ (developer mode)
-#   4. Parent of script directory (direct execution from repo)
 
 detect_flake_dir() {
     if [[ -n "${HYDRIX_FLAKE_DIR:-}" ]] && [[ -f "$HYDRIX_FLAKE_DIR/flake.nix" ]]; then
@@ -145,25 +121,18 @@ detect_flake_dir() {
         echo "$HOME/hydrix-config"
         return
     fi
-    # Fallback: parent of script directory (for direct execution)
     local parent
     parent="$(dirname "$SCRIPT_DIR")"
     if [[ -f "$parent/flake.nix" ]]; then
         echo "$parent"
         return
     fi
-    err "No Hydrix config found"
-    err "Checked: \$HYDRIX_FLAKE_DIR, ~/hydrix-config, ~/Hydrix"
+    err "No Hydrix config found (checked \$HYDRIX_FLAKE_DIR, ~/hydrix-config)"
     exit 1
 }
 
 FLAKE_DIR="$(detect_flake_dir)"
 
-# =========================================================================
-# HELPERS
-# =========================================================================
-
-# Clean home-manager backup files
 clean_hm_backups() {
     local count=0
     while IFS= read -r -d '' f; do
@@ -177,57 +146,26 @@ clean_hm_backups() {
     fi
 }
 
-# Detect current mode from /etc/HYDRIX_MODE
-detect_mode() {
-    if [[ -f /etc/HYDRIX_MODE ]]; then
-        local mode
-        mode=$(grep '^MODE=' /etc/HYDRIX_MODE 2>/dev/null | cut -d= -f2 | xargs || true)
-        if [[ -n "$mode" ]]; then
-            echo "$mode"
-            return
-        fi
+host_is_isolated() {
+    if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE 2>/dev/null; then
+        return 1
     fi
-    # Fallback: check if host has default gateway (administrative) or not (lockdown)
-    if ip route show default 2>/dev/null | grep -q .; then
-        echo "administrative"
-    else
-        echo "lockdown"
+    if command -v hydrix-net-online >/dev/null 2>&1; then
+        ! hydrix-net-online
+        return
     fi
+    ! systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null
 }
 
-# Map mode name to nh specialisation flag
-# lockdown = base config (no -s flag)
-# administrative/fallback = specialisation
-mode_to_spec() {
-    local mode="$1"
-    case "$mode" in
-        lockdown) echo "" ;;  # Base config, no specialisation
-        *) echo "$mode" ;;
-    esac
-}
-
-# Check if we're in lockdown mode (host has no network access)
-is_lockdown_mode() {
-    local mode
-    mode=$(detect_mode)
-    [[ "$mode" == "lockdown" ]]
-}
-
-# Restore network after switch-to-configuration
-# Bridges may be recreated during activation, detaching TAP interfaces.
-# This re-attaches all TAPs and restores host IPs so VMs stay connected.
+# Re-attach TAPs and keep br-host IP intact after switch-to-configuration.
+# Never assigns an IP to br-mgmt (hostroute owns br-mgmt egress).
 restore_network() {
     log "Restoring network..."
 
-    # Ensure bridges are up
     for br in $(ip -o link show type bridge 2>/dev/null | awk -F'[ :]+' '{print $2}'); do
         sudo ip link set "$br" up 2>/dev/null || true
     done
 
-    # Re-attach all mv-* TAPs to their correct bridges.
-    # microvm-tap-lookup is generated at build time from all known TAP→bridge
-    # mappings (router infra, profile router TAPs, infra VM TAPs, profile VM
-    # TAP globs) - covers every TAP type without manual maintenance here.
     for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-[a-z0-9-]+(?=[@:])' | sort -u); do
         local bridge
         bridge=$(microvm-tap-lookup "$tap" 2>/dev/null || true)
@@ -237,29 +175,21 @@ restore_network() {
         fi
     done
 
-    # Restore host IP on management bridge
-    sudo ip addr add "$(get_host_ip)" dev br-mgmt 2>/dev/null || true
+    local host_br host_ip
+    read -r host_br host_ip <<< "$(get_host_bridge_spec)"
+    if ip link show "$host_br" &>/dev/null; then
+        sudo ip addr add "$host_ip" dev "$host_br" 2>/dev/null || true
+    fi
 }
 
-# Build via builder VM (for lockdown mode)
 do_build_via_builder() {
-    local spec="${1:-}"
-
-    log "Lockdown mode detected - using builder VM"
-
-    # shard handles everything: start builder, build, stop, switch
+    log "Host isolated (hostroute stopped) - building via builder workflow"
     local builder_args=("builder" "switch")
-
-    # Pass specialisation if specified
-    if [[ -n "$spec" ]]; then
-        builder_args+=("$spec")
-    fi
 
     if $VERBOSE; then
         echo "+ shard ${builder_args[*]}"
     fi
 
-    # Run the builder switch which does build + apply
     shard "${builder_args[@]}" 2>&1 | filter_activation
     if [[ ${PIPESTATUS[0]} -eq 0 ]]; then
         return 0
@@ -269,14 +199,10 @@ do_build_via_builder() {
     fi
 }
 
-
-# Detect machine config name
-# Priority: 1) DMI serial, 2) board_name (mb-<name>), 3) product_name (prod-/<name>/mb-<name>), 4) single config
 detect_machine_config() {
     local flake_dir="$1"
     local serial=""
 
-    # Try sysfs serial sources in order of preference (no root needed)
     for path in /sys/class/dmi/id/product_serial \
                 /sys/class/dmi/id/board_serial \
                 /sys/class/dmi/id/chassis_serial; do
@@ -284,7 +210,6 @@ detect_machine_config() {
         local lower
         lower=$(echo "$serial" | tr '[:upper:]' '[:lower:]')
 
-        # Skip invalid/placeholder values
         case "$lower" in
             ""|\
             "to be filled by o.e.m."|\
@@ -304,14 +229,10 @@ detect_machine_config() {
                 ;;
         esac
 
-        # Skip all-zeros
         [[ "$lower" =~ ^0+$ ]] && { serial=""; continue; }
-
-        # Valid serial found
         [[ -n "$serial" ]] && break
     done
 
-    # If serial found, sanitize and check for config
     if [[ -n "$serial" ]]; then
         serial=$(echo "$serial" | tr '[:upper:]' '[:lower:]' | tr ' _' '-')
         serial=$(echo "$serial" | sed 's/[^a-z0-9-]//g; s/-\+/-/g; s/^-//; s/-$//')
@@ -324,8 +245,6 @@ detect_machine_config() {
         fi
     fi
 
-    # Fallback: mirror generate_fallback_id() from lib/common.sh
-    # 1) board_name -> mb-<name>
     local board_name board_id
     board_name=$(cat /sys/class/dmi/id/board_name 2>/dev/null | xargs || echo "")
     board_id=$(echo "$board_name" | tr '[:upper:]' '[:lower:]' | tr ' _' '-' | sed 's/[^a-z0-9-]//g; s/-\+/-/g; s/^-//; s/-$//')
@@ -336,7 +255,6 @@ detect_machine_config() {
         fi
     fi
 
-    # 2) product_name -> prod-<name>, bare, or mb- prefixed (legacy)
     local product_name sanitized
     product_name=$(cat /sys/class/dmi/id/product_name 2>/dev/null | xargs || echo "")
     if [[ -n "$product_name" ]]; then
@@ -351,12 +269,10 @@ detect_machine_config() {
         done
     fi
 
-    # Fallback: if only one non-hardware config exists, use it
     local configs=()
     while IFS= read -r f; do
         local base
         base=$(basename "$f" .nix)
-        # Skip hardware configs and known generated helper files
         [[ "$base" == *-hardware ]] && continue
         [[ "$base" == *-grub-entries ]] && continue
         configs+=("$base")
@@ -367,142 +283,62 @@ detect_machine_config() {
         return
     fi
 
-    # No config found
-    err "Could not detect machine config"
-    err "No DMI serial, board_name, or product_name matched any config in machines/"
-    err ""
-    err "Available configs:"
+    err "Could not detect machine config in $flake_dir/machines/"
     for c in "${configs[@]}"; do
         echo "  - $c" >&2
     done
     exit 1
 }
 
-# =========================================================================
-# BUILD
-# =========================================================================
-
-# Build using nh
 do_build() {
     local target="$1"
-    local spec="${2:-}"
-    # Always build the BASE profile (no -s) so specialisations are preserved
-    # correctly. nh -s DOES keep the sibling specialisations reachable inside
-    # the built closure, but it activates by pointing /run/current-system
-    # directly at the specialisation's own store path instead of going
-    # through <base>/specialisation/<name>/ - that breaks the invariant
-    # switch-to-configuration's unit-restart diffing relies on (confirmed:
-    # after `nh os switch -s administrative`, /etc/NIXOS_SPECIALISATION was
-    # missing and no systemd unit, including home-manager, was restarted
-    # despite the config having changed on disk).
     local verb="switch"
     $TEST_MODE && verb="test"
 
-    # The base pass only needs to register the profile generation (+
-    # bootloader entry outside test mode); it must never live-activate,
-    # since that activation is immediately superseded by the specialisation's
-    # own activation below. boot/build instead of switch/test here means
-    # home-manager (and anything it manages, e.g. the bar) activates once per
-    # rebuild instead of twice.
-    local base_verb="$verb"
-    local out_link=""
-    if [[ -n "$spec" ]]; then
-        if $TEST_MODE; then
-            # test mode never touches the persistent profile, so the base
-            # closure's specialisation dir has to be found via an explicit
-            # result link instead of /nix/var/nix/profiles/system
-            base_verb="build"
-            out_link="$(mktemp -d)/result"
-        else
-            base_verb="boot"
-        fi
-    fi
+    local nh_args=("os" "$verb" "$FLAKE_DIR" "-H" "$target")
+    local extra_nix_args=()
 
-    local nh_args=("os" "$base_verb" "$FLAKE_DIR" "-H" "$target")
-    [[ -n "$out_link" ]] && nh_args+=("-o" "$out_link")
-    local exit_code
-    local extra_nix_args=("--impure")
+    # Keep evaluation pure so Nix's flake eval cache works; only pass --impure for -t/--tag
+    [[ -n "$BUILD_TAG" ]] && extra_nix_args+=("--impure")
 
     if [[ -n "$DEV_OVERRIDE" ]]; then
         log "Dev override: hydrix = $DEV_OVERRIDE"
         extra_nix_args+=("--override-input" "hydrix" "path:$DEV_OVERRIDE")
     fi
 
-    nh_args+=("--" "${extra_nix_args[@]}")
+    if [[ ${#extra_nix_args[@]} -gt 0 ]]; then
+        nh_args+=("--" "${extra_nix_args[@]}")
+    fi
 
     local test_suffix=""
     $TEST_MODE && test_suffix=" [test]"
-    log "Building $target${spec:+ ($spec)}${test_suffix}"
+    log "Building ${target}${test_suffix}"
 
     if $VERBOSE; then
         echo "+ nh ${nh_args[*]}"
     fi
 
-    # Stream output in real-time while capturing for activation check
-    local tmpfile
-    tmpfile=$(mktemp)
-    local cleanup="rm -f '$tmpfile'"
-    [[ -n "$out_link" ]] && cleanup="$cleanup; rm -rf '$(dirname "$out_link")'"
-    trap "$cleanup" RETURN
-
-    nh "${nh_args[@]}" 2>&1 | filter_activation | tee "$tmpfile"
-    exit_code=${PIPESTATUS[0]}
+    nh "${nh_args[@]}" 2>&1 | filter_activation
+    local exit_code=${PIPESTATUS[0]}
 
     if [[ $exit_code -ne 0 ]]; then
-        # base_verb is always boot/build (never activates), so a nonzero
-        # exit here is unambiguously a build/bootloader failure
-        err "Build failed (exit $exit_code)"
-        return $exit_code
+        if $IGNORE_ACTIVATION && [[ $exit_code -eq 4 ]]; then
+            log "Activation had failures (ignored, -i)"
+        else
+            err "Build failed (exit $exit_code)"
+            return $exit_code
+        fi
     fi
 
-    # Re-attach TAPs to bridges (bootloader install may have touched them)
     restore_network
-
-    # If a specialisation was requested, activate it after the base profile is set
-    # This preserves all specialisations in the system profile while activating the right one
-    if [[ -n "$spec" ]]; then
-        local spec_path
-        if [[ -n "$out_link" ]]; then
-            spec_path="${out_link}/specialisation/${spec}"
-        else
-            spec_path="/nix/var/nix/profiles/system/specialisation/${spec}"
-        fi
-        if [[ -d "$spec_path" ]]; then
-            log "Activating specialisation: $spec"
-            # This is the only live activation of the rebuild, so its exit
-            # code is the real activation-failure signal.
-            sudo "$spec_path/bin/switch-to-configuration" "$verb" 2>&1 | filter_activation
-            if [[ ${PIPESTATUS[0]} -eq 0 ]]; then
-                :
-            elif $IGNORE_ACTIVATION; then
-                log "Specialisation activation had failures (ignored, -i)"
-            else
-                err "Specialisation activation failed (use -i to suppress)"
-                return 1
-            fi
-            # Re-attach again after specialisation switch
-            restore_network
-        else
-            err "Specialisation '$spec' not found at $spec_path"
-            return 1
-        fi
-    fi
-
     return 0
 }
 
-# =========================================================================
-# POST-BUILD
-# =========================================================================
-
-# Build infra VMs (router, builder, files, ...) that have been built on this
-# machine before, i.e. have a /var/lib/microvms/<vm>/current runner. shard -b
-# builds, relinks current, and goes through the builder VM in lockdown mode.
 build_infra_vms() {
     local vms=()
     while IFS= read -r vm; do
         [[ -n "$vm" && -e "/var/lib/microvms/${vm}/current" ]] && vms+=("$vm")
-    done < <(jq -r '.infraVms // [] | .[]' /etc/hydrix/host-config.json 2>/dev/null)
+    done < <(jq -r '.infraVms // [] | .[]' "$HOST_CONFIG" 2>/dev/null)
 
     if [[ ${#vms[@]} -eq 0 ]]; then
         log "No previously built infra VMs to rebuild"
@@ -512,7 +348,6 @@ build_infra_vms() {
     shard -b "${vms[@]}" || err "Some infra VM builds failed"
 }
 
-# Running VMs whose current runner differs from the one they booted.
 report_outdated_vms() {
     local outdated=() dir vm
     for dir in /var/lib/microvms/*/; do
@@ -532,7 +367,6 @@ report_outdated_vms() {
     fi
 }
 
-# Check microVM status
 check_microvms() {
     log "Checking microVM status..."
     local configs
@@ -545,19 +379,16 @@ check_microvms() {
     fi
 
     local running=() stopped=() outdated=()
-
     while IFS= read -r vm; do
         [[ -z "$vm" ]] && continue
         local service="microvm@${vm}.service"
-
         if systemctl is-active --quiet "$service" 2>/dev/null; then
-            # Check if outdated (current symlink differs from built runner)
             local current_link="/var/lib/microvms/${vm}/current"
             if [[ -L "$current_link" ]]; then
                 local current_target booted_target
                 current_target=$(readlink "$current_link" 2>/dev/null || echo "")
                 booted_target=$(readlink "/var/lib/microvms/${vm}/booted" 2>/dev/null || echo "")
-                if [[ "$current_target" != "$booted_target" ]] && [[ -n "$current_target" ]] && [[ -n "$booted_target" ]]; then
+                if [[ "$current_target" != "$booted_target" && -n "$current_target" && -n "$booted_target" ]]; then
                     outdated+=("$vm")
                 else
                     running+=("$vm")
@@ -570,18 +401,11 @@ check_microvms() {
         fi
     done <<< "$configs"
 
-    if [[ ${#running[@]} -gt 0 ]]; then
-        echo "  Running: ${running[*]}"
-    fi
-    if [[ ${#stopped[@]} -gt 0 ]]; then
-        echo "  Stopped: ${stopped[*]}"
-    fi
-    if [[ ${#outdated[@]} -gt 0 ]]; then
-        echo "  Outdated (needs restart): ${outdated[*]}"
-    fi
+    [[ ${#running[@]} -gt 0 ]]  && echo "  Running: ${running[*]}"
+    [[ ${#stopped[@]} -gt 0 ]]  && echo "  Stopped: ${stopped[*]}"
+    [[ ${#outdated[@]} -gt 0 ]] && echo "  Outdated (needs restart): ${outdated[*]}"
 }
 
-# Check base images
 check_bases() {
     local base_dir="/var/lib/libvirt/base-images"
     local current_rev stale=()
@@ -610,24 +434,14 @@ check_bases() {
     fi
 }
 
-# Post-build tasks
 post_build() {
-    # GC roots for the flake inputs this build fetched, so no garbage collection takes a
-    # source an offline (lockdown) evaluation needs
     shard root-inputs || true
 
-    # Wait for home-manager to complete (runs async during activation)
     local hm_service="home-manager-$USER.service"
     if systemctl list-units --type=service 2>/dev/null | grep -q "$hm_service"; then
         local waited=0
-        # RemainAfterExit=yes keeps ActiveState=active forever after this
-        # oneshot service finishes, so `systemctl is-active` never reports
-        # completion. Poll SubState instead: "running"/"start" while the
-        # activation script executes, "exited" once it is actually done.
         while [[ "$(systemctl show -p SubState --value "$hm_service" 2>/dev/null)" != "exited" ]]; do
-            if [[ $waited -eq 0 ]]; then
-                log "Waiting for home-manager..."
-            fi
+            [[ $waited -eq 0 ]] && log "Waiting for home-manager..."
             sleep 0.5
             ((waited++)) || true
             if [[ $waited -gt 60 ]]; then
@@ -635,24 +449,19 @@ post_build() {
                 break
             fi
         done
-        if [[ $waited -gt 0 ]]; then
-            log "home-manager completed"
-        fi
+        [[ $waited -gt 0 ]] && log "home-manager completed"
     fi
 
-    # Check home-manager status
     if systemctl is-failed --quiet "$hm_service" 2>/dev/null; then
         err "home-manager failed! Check: journalctl -u $hm_service -n 20"
     fi
 
-    # Restart colorscheme service if exists
     if systemctl list-units --type=service 2>/dev/null | grep -q "hydrix-colorscheme"; then
         sudo systemctl restart hydrix-colorscheme.service 2>/dev/null || true
     fi
 
-    # Restart tailscaled once activation has fully settled - a restart mid-activation
-    # (even correctly ordered) can still race the bridge coming up and cache a dead DNS upstream.
-    if systemctl list-units --type=service 2>/dev/null | grep -q "tailscaled.service"; then
+    # Only restart tailscaled when it is already active and host is online
+    if systemctl is-active --quiet tailscaled.service 2>/dev/null && ! host_is_isolated; then
         log "Restarting tailscaled..."
         if sudo systemctl restart tailscaled.service; then
             sleep 2
@@ -670,6 +479,9 @@ post_build() {
         build_infra_vms
     fi
     report_outdated_vms
+    if command -v hydrix-breakglass >/dev/null 2>&1; then
+        hydrix-breakglass --check-drift || true
+    fi
     if $CHECK_BASES || $REBUILD_STALE; then
         check_bases
     fi
@@ -678,40 +490,21 @@ post_build() {
     fi
 }
 
-# =========================================================================
-# MAIN
-# =========================================================================
-
 main() {
     clean_hm_backups
 
     local machine_config
     machine_config=$(detect_machine_config "$FLAKE_DIR") || exit 1
-
     log "Machine: $machine_config"
 
-    # Determine target mode
-    local current_mode
-    current_mode=$(detect_mode)
-    local target_mode="${SPEC_OVERRIDE:-$current_mode}"
+    if [[ -n "$BUILD_TAG" ]]; then
+        export HYDRIX_BUILD_TAG="$BUILD_TAG"
+        log "Tag: $BUILD_TAG"
+    else
+        unset HYDRIX_BUILD_TAG 2>/dev/null || true
+    fi
 
-    # Convert mode to nh specialisation flag
-    # lockdown = base (no -s), administrative/fallback = -s <name>
-    local target_spec
-    target_spec=$(mode_to_spec "$target_mode")
-
-    log "Mode: $current_mode -> $target_mode"
-
-    # Build metadata for GRUB entries (read via builtins.getEnv, see host/specialisations.nix)
-    export HYDRIX_BUILD_TIME="$(date '+%Y-%m-%d %H:%M')"
-    export HYDRIX_BUILD_TAG="$BUILD_TAG"
-    [[ -n "$BUILD_TAG" ]] && log "Tag: $BUILD_TAG"
-
-    # Lockdown mode: use builder VM (host has no network)
-    if [[ "$current_mode" == "lockdown" ]]; then
-        # The host has no network: the builder locks the flake anew and fetches the
-        # sources into the host store (shard builder update), which then evaluates offline.
-        # Even a path: hydrix input goes through it, since Hydrix's own inputs may change.
+    if host_is_isolated; then
         if $UPDATE_ALL_FLAKE; then
             log "Updating all flake inputs through the builder..."
             shard builder update || exit 1
@@ -720,20 +513,17 @@ main() {
             shard builder update hydrix || exit 1
         fi
 
-        if ! do_build_via_builder "$target_spec"; then
+        if ! do_build_via_builder; then
             exit 1
         fi
 
         restore_network
         post_build
-        log "Done (lockdown mode via builder)"
+        log "Done (isolated host)"
     else
-        # Administrative or fallback mode: direct nh rebuild
-
-        # Check if builder VM is running (it stops nix-daemon, blocking host builds)
         if systemctl is-active --quiet microvm@microvm-builder.service 2>/dev/null; then
             err "Builder VM is running - host nix-daemon is stopped"
-            err "Stop it first: shard stop microvm-builder"
+            err "Stop it first: shard -S builder"
             exit 1
         fi
 
@@ -745,12 +535,12 @@ main() {
             (cd "$FLAKE_DIR" && nix flake update hydrix)
         fi
 
-        if ! do_build "$machine_config" "$target_spec"; then
+        if ! do_build "$machine_config"; then
             exit 1
         fi
 
         post_build
-        log "Done ($target_mode)"
+        log "Done"
     fi
 }
 

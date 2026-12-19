@@ -23,9 +23,8 @@ in
   # Window manager selection stays in machines/<serial>.nix, kept per-machine
   # so each machine can be tweaked independently without touching this shared file.
 
-  # tailscale needs host internet access, which only the administrative
-  # specialisation has (base/lockdown has no default gateway); set in
-  # specialisations/administrative.nix instead, not as a shared default here.
+  # Host-only network services (e.g. tailscale) go in modules/host.nix;
+  # tailscaled stays manual and stops automatically when `hostnet off` runs.
 
   # ─── Password ──────────────────────────────────────────────────────────────
   # Generate with: mkpasswd -m sha-512

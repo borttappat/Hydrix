@@ -30,7 +30,8 @@
   pkgs,
   self,
   ...
-}: let
+} @ args: let
+  machineName = args.machineName or "";
   cfg = config.hydrix.microvmHost;
   secretsCfg = config.hydrix.secrets;
   username = config.hydrix.username;
@@ -268,8 +269,10 @@
       )
       config.hydrix.networking.extraNetworks}
       # --- Legacy/fixed infra globs ---
-      mv-build*)   echo "br-builder" ;;
-      mv-gitsyn*)  echo "br-builder" ;;
+      mv-hostrt-in)  echo "${config.hydrix.networking.hostBridge}" ;;
+      mv-hostrt-out) echo "br-mgmt" ;;
+      mv-build*)     echo "br-builder" ;;
+      mv-gitsyn*)    echo "br-builder" ;;
     esac
   '';
 
@@ -307,6 +310,46 @@ in {
       ];
     })
 
+    # The host bridge and br-mgmt belong to hostroute (and the routers' fixed TAPs).
+    # Any other VM there could answer as the host's gateway or as the router.
+    (let
+      netCfg = config.hydrix.networking;
+      hostBridge = netCfg.hostBridge;
+      reserved = br: br == hostBridge || br == "br-mgmt";
+      allowedTaps = br:
+        lib.optional (br == hostBridge) "mv-hostrt-in"
+        ++ lib.optional (br == "br-mgmt") "mv-hostrt-out";
+      infraIntruders = lib.filter (tap: let
+        br = infraTapBridges.${tap};
+      in
+        reserved br && !(lib.elem tap (allowedTaps br)))
+      (lib.attrNames infraTapBridges);
+      networkBridges =
+        map (pn: (netCfg.vmRegistry.${pn.name} or {}).bridge or "br-${pn.name}") netCfg.profileNetworks
+        ++ map (n: "br-${n.name}") netCfg.extraNetworks;
+      networkIntruders = lib.filter reserved networkBridges;
+    in
+      lib.mkIf (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
+        assertions = [
+          {
+            assertion = hostBridge != "br-mgmt";
+            message = "hydrix.networking.hostBridge must not be br-mgmt (the router's management bridge)";
+          }
+          {
+            assertion = (infraTapBridges."mv-hostrt-in" or null) == hostBridge;
+            message = "infra/hostroute/meta.nix: tapBridges.\"mv-hostrt-in\" must equal hydrix.networking.hostBridge (${hostBridge})";
+          }
+          {
+            assertion = infraIntruders == [];
+            message = "TAPs on the host bridge or br-mgmt (reserved for hostroute): ${lib.concatMapStringsSep ", " (t: "${t} -> ${infraTapBridges.${t}}") infraIntruders}";
+          }
+          {
+            assertion = networkIntruders == [];
+            message = "VM networks using the host bridge or br-mgmt (reserved for hostroute): ${lib.concatStringsSep ", " networkIntruders}";
+          }
+        ];
+      })
+
     # A tier VM's system is built by its tier builder (shard -b), never by the host build: a
     # coupled one would get a runner whose system the host never built.
     (let
@@ -341,7 +384,12 @@ in {
       # so 'shard build router' resolves the correct per-machine VM name everywhere.
       environment.etc."hydrix/host-config.json" = {
         text = builtins.toJSON {
+          inherit machineName;
           hostIp = config.hydrix.networking.hostIp;
+          hostBridge = config.hydrix.networking.hostBridge;
+          hostBridgeIp = config.hydrix.networking.hostBridgeIp;
+          hostGatewayIp = config.hydrix.networking.hostGatewayIp;
+          hostrouteEnabled = config.hydrix.hostroute.enable && config.hydrix.router.type != "none";
           hostPrefix = 24;
           routerVmName = routerVmName;
           stableRouterVmName = stableRouterVmName;
@@ -358,19 +406,26 @@ in {
       };
     }
 
-    # Default: enable microvm-router and microvm-router-stable when microvmHost is enabled
-    # Note: autostart is controlled by router.nix via hydrix.router.autostart
+    # Default: enable microvm-router, microvm-router-stable, and microvm-hostroute
+    # Note: autostart for router is controlled by router.nix; hostroute stays OFF at boot
     (lib.mkIf cfg.enable {
-      hydrix.microvmHost.vms = {
-        "${routerVmName}" = {
-          enable = lib.mkDefault true;
+      hydrix.microvmHost.vms =
+        {
+          "${routerVmName}" = {
+            enable = lib.mkDefault true;
+          };
+          # Stable router: always declared, never autostarts - manual "break glass" fallback only
+          "${stableRouterVmName}" = {
+            enable = lib.mkDefault true;
+            autostart = lib.mkDefault false;
+          };
+        }
+        // lib.optionalAttrs (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
+          "microvm-hostroute" = {
+            enable = lib.mkDefault true;
+            autostart = lib.mkDefault false;
+          };
         };
-        # Stable router: always declared, never autostarts - manual "break glass" fallback only
-        "${stableRouterVmName}" = {
-          enable = lib.mkDefault true;
-          autostart = lib.mkDefault false;
-        };
-      };
     })
 
     (lib.mkIf cfg.enable {
@@ -431,7 +486,7 @@ in {
         pkgs.openssl # For shard files passphrase generation
         # TAP→bridge lookup - wraps the build-time generated tapLookupScript so it
         # is on PATH. Dynamic: covers router, infra, profile, and extra-network TAPs.
-        # Used by hydrix-switch for post-mode-switch TAP reattachment.
+        # Used by rebuild/shard for post-activation TAP reattachment.
         (pkgs.writeShellScriptBin "microvm-tap-lookup" "exec ${tapLookupScript} \"$@\"")
         # vsock-cmd: reliable AF_VSOCK client with proper SHUT_WR half-close.
         # socat closes the whole connection on stdin EOF, racing slow handlers.
@@ -675,6 +730,17 @@ in {
             ];
           };
         }
+
+        # Flush stale neighbor entries on br-host as soon as hostroute stops so
+        # host sockets fail fast with EHOSTUNREACH instead of waiting for ARP timeout.
+        (lib.mkIf (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
+          "microvm@microvm-hostroute" = {
+            overrideStrategy = "asDropin";
+            serviceConfig.ExecStopPost = [
+              "+${pkgs.iproute2}/bin/ip neigh flush dev ${config.hydrix.networking.hostBridge}"
+            ];
+          };
+        })
 
         # Router MicroVM needs to run as root for VFIO PCI passthrough.
         # asDropin: these extend upstream's microvm@.service template; as full

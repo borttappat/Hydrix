@@ -407,7 +407,6 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
 
     # Copy all template directories (including tasks/ and quickshell/)
     dir_names = (
-        "specialisations",
         "infra",
         "profiles",
         "modules",

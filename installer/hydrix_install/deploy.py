@@ -36,7 +36,7 @@ from .models import (
     throttle_cmd_prefix,
     throttle_nix_args,
 )
-from .offline import prebuild_firstboot_vms, seed_offline_flake_inputs
+from .offline import prebuild_breakglass_entry, prebuild_firstboot_vms, seed_offline_flake_inputs
 from .preflight import (
     activate_mnt_tmpdir,
     ensure_disk_swap,
@@ -552,6 +552,7 @@ def deploy_remote(
         apply_user_password(target, temp_cfg, unlocked_key, cfg, log)
         fix_target_home_ownership(target, cfg.username)
         prebuild_firstboot_vms(target, temp_cfg, cfg, log)
+        prebuild_breakglass_entry(target, temp_cfg, cfg, log)
         seed_offline_flake_inputs(target, temp_cfg, log)
 
         # Save install log onto target /mnt/var/log/hydrix/
@@ -732,6 +733,7 @@ def deploy_local(
         # (Disk swap & TMPDIR=/mnt/.hydrix-tmp intentionally stay active throughout Phase 6!)
         if phase < 6:
             prebuild_firstboot_vms(target, target_cfg_dir, cfg, log)
+            prebuild_breakglass_entry(target, target_cfg_dir, cfg, log)
             seed_offline_flake_inputs(target, target_cfg_dir, log)
             phase = 6
             _save_resume_state(cfg, phase)

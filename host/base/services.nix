@@ -70,20 +70,25 @@ in {
   # Enabling tailscale VPN
   services.tailscale.enable = lib.mkIf cfg.services.tailscale.enable true;
 
-  # Tailscale caches its DNS upstream on route changes; wait for the bridge's
-  # own address service too, not just resolvconf (rebuild also force-restarts
-  # tailscaled post-activation as a backstop — see post_build in scripts/rebuild).
-  systemd.services.tailscaled = lib.mkIf cfg.services.tailscale.enable {
-    after = ["resolvconf.service" "network-addresses-br-mgmt.service"];
+  # Tailscale caches its DNS upstream on route changes; wait for the host bridge's
+  # own address service too, not just resolvconf. When hostroute gates host internet,
+  # keep tailscaled off at boot so it never churns offline or hijacks /etc/resolv.conf
+  # while isolated (start manually with `sudo systemctl start tailscaled` after `hostnet on`).
+  systemd.services.tailscaled = lib.mkIf cfg.services.tailscale.enable ({
+    after = ["resolvconf.service" "network-addresses-${cfg.networking.hostBridge}.service"];
     restartTriggers = [(toString config.networking.nameservers)];
-  };
+  } // lib.optionalAttrs (cfg.isHost && cfg.hostroute.enable && cfg.router.type != "none") {
+    wantedBy = lib.mkForce [];
+    partOf = ["microvm@microvm-hostroute.service"];
+  });
 
   # The ordering above only guards the moment of activation. Tailscale's DNS
   # manager snapshots its upstream resolvers once, whenever it (re)configures
   # DNS, and never retries on its own - if that snapshot lands during any
   # later network flap (not just a rebuild), it caches an empty upstream and
   # SERVFAILs everything outside the tailnet until something restarts it.
-  # This watchdog checks real resolution and forces a fresh snapshot on failure.
+  # This watchdog checks real resolution only while both tailscaled AND host
+  # internet (hostroute) are actually running.
   systemd.timers.tailscaled-dns-watchdog = lib.mkIf cfg.services.tailscale.enable {
     description = "Check tailscaled DNS forwarding and restart on failure";
     wantedBy = ["timers.target"];
@@ -96,8 +101,12 @@ in {
   systemd.services.tailscaled-dns-watchdog = lib.mkIf cfg.services.tailscale.enable {
     description = "Tailscale DNS forwarding watchdog";
     serviceConfig.Type = "oneshot";
-    path = [pkgs.getent];
+    path = [pkgs.getent pkgs.systemd];
     script = ''
+      systemctl is-active --quiet tailscaled.service 2>/dev/null || exit 0
+      ${lib.optionalString (cfg.isHost && cfg.hostroute.enable && cfg.router.type != "none") ''
+        systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null || exit 0
+      ''}
       if ! getent hosts google.com >/dev/null 2>&1; then
         echo "DNS resolution failing, restarting tailscaled to recompute upstream"
         systemctl restart tailscaled.service

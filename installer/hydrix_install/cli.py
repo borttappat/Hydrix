@@ -160,8 +160,10 @@ def _print_final_summary(cfg: InstallConfig, log: Logger) -> None:
     print(f"  Machine ID  : {cfg.serial}")
     print(f"  Disk layout : {cfg.device} ({cfg.layout}, declarative BTRFS)")
     print("")
-    print("  First boot starts in Lockdown mode (no host internet; router-stable")
-    print("  and builder prebuilt & linked; flake inputs seeded for offline eval).")
+    print("  First boot starts isolated (hostroute stopped; router-stable, builder,")
+    print("  hostroute, and standalone break-glass recovery are prebuilt & installed;")
+    print("  flake inputs seeded for offline eval).")
+    print("  Enable temporary host internet anytime with: hostnet on  (and: hostnet off)")
     print("  To build the infra-tier router after login:")
     print("    shard -b builder-infra router && shard -S router-stable && shard -s router")
     if cfg.sops_master_pubkey:

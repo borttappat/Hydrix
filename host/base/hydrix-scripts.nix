@@ -57,13 +57,11 @@
 #   vpn-assign <vm> <exit>    Assign Mullvad exit node to VM bridge
 #   vpn-status                Show VPN status for all bridges
 #
-# MODE SWITCHING
-# --------------
-#   hydrix-switch <mode>      Live switch: lockdown, administrative, fallback
-#                             lockdown <-> administrative = live (no reboot)
-#                             to/from fallback = stages + requires reboot
-#   hydrix-mode               Show current mode and available modes
-#   router-status             Show router VM and bridge status
+# HOST NETWORKING & RECOVERY
+# --------------------------
+#   hostnet on|off|status     Start/stop rootless microvm-hostroute network gate
+#   hydrix-breakglass update  Build/install pinned standalone break-glass entry
+#   router-status             Show router VM, hostroute VM, and bridge status
 #
 # UTILITIES
 # ---------
@@ -125,6 +123,7 @@
     # ===== BUILD & SYSTEM =====
     rebuild = "rebuild";
     new-profile = "new-profile";
+    hydrix-breakglass = "hydrix-breakglass";
 
     # ===== MICROVM MANAGEMENT =====
     # Note: 'shard' command is added in microvm-host.nix with path substitution

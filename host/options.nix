@@ -591,6 +591,53 @@ in {
     };
 
     # =========================================================================
+    # BREAK-GLASS RECOVERY & BOOT OPTIONS
+    # =========================================================================
+
+    breakglass = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Wire static bootloader entries (GRUB / Limine) for the standalone
+          pinned break-glass recovery system (`hydrix-breakglass update`) and
+          track verified host boots for kernel drift hints.
+        '';
+      };
+
+      extraPackages = lib.mkOption {
+        type = lib.types.listOf lib.types.package;
+        default = [];
+        description = "Additional packages installed in the standalone break-glass recovery system.";
+      };
+    };
+
+    boot = {
+      osProber = lib.mkOption {
+        type = lib.types.bool;
+        default = cfg.disko.enable && lib.hasPrefix "dual-boot" cfg.disko.layout;
+        description = ''
+          Run os-prober during GRUB installation to detect other operating systems.
+          Defaults to true only on dual-boot disko layouts; disabled on single-OS
+          machines to save 5-15s on every rebuild.
+        '';
+      };
+    };
+
+    hostroute = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Enable the rootless, ephemeral hostroute microVM that sits between the
+          host (br-host) and the router VM (br-mgmt). When hostroute is down, the
+          host has no L2/L3 path to the router; starting it (`hostnet on`) brings
+          up host internet access without switching specialisations.
+        '';
+      };
+    };
+
+    # =========================================================================
     # BUILDER VM
     # =========================================================================
 
@@ -820,7 +867,7 @@ in {
           VMs hydrix-firstboot-vms builds and links on a fresh install: every enabled infra
           VM, coupled VM and autostart VM, except VMs on a store tier (their tier builder
           builds them, shard -b). Set by the framework; the installer reads it to
-          prebuild the same set while the live system is online, so a lockdown first boot
+          prebuild the same set while the live system is online, so an isolated first boot
           only links them from the store.
         '';
       };
@@ -970,9 +1017,9 @@ in {
           enable = true;
           device = "nodev";
           efiSupport = true;
-          useOSProber = true;
+          useOSProber = cfg.boot.osProber;
           # Small EFI System Partitions (often ~1G) fill up with kernel/initrd
-          # copies once enough generations x specialisations accumulate.
+          # copies once enough generations accumulate.
           configurationLimit = 10;
         };
         efi = {

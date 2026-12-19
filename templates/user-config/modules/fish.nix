@@ -155,8 +155,8 @@ in {
             s = "shard";
             sb = "shard builder";
             sbu = "shard builder update";
-            hs = "hydrix-switch";
-            hm = "hydrix-mode";
+            hn = "hostnet";
+            hbg = "hydrix-breakglass";
             hf = "focus";
 
             # Config files

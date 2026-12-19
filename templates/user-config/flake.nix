@@ -4,9 +4,9 @@
 # file in machines/<serial>.nix (named by hardware serial).
 #
 # Usage:
-#   rebuild                    # Auto-detects machine by serial (lockdown)
-#   rebuild administrative     # Switch to admin mode
-#   rebuild fallback           # Switch to fallback mode
+#   rebuild                    # Rebuild host (auto-detects machine by serial)
+#   hostnet on | off | status  # Toggle host internet via microvm-hostroute
+#   hydrix-breakglass update   # Update standalone pinned break-glass boot entry
 #   shard -b browsing          # Build a profile VM
 #
 # All VM/infra/task discovery, registry, store-tier, router, and builder wiring
@@ -67,6 +67,7 @@
 
       # Imported on hosts ONLY
       hostModules = [
+        ./modules/host.nix # Shared host packages & services
         ./modules/repos.nix # Declarative git repos (host clones, git VM, VM views)
         ./modules/vms.nix # Per-VM settings shared across machines (byName)
         ./modules/graphical.nix # UI preferences (opacity, shadows, lockscreen)

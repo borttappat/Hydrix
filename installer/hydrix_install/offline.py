@@ -1,6 +1,7 @@
-"""Offline lockdown first-boot readiness: firstbootVms prebuild, linking, localInputs, and flake input roots."""
+"""Offline isolated-host first-boot readiness: firstbootVms prebuild, linking, localInputs, and flake input roots."""
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import shlex
@@ -166,7 +167,7 @@ def _copy_paths_to_target_store(target: Target, store_paths: list[str], log: Log
 
 def prebuild_firstboot_vms(target: Target, build_config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
     """Build firstbootVms sequentially, copy to /mnt (if remote), and link + GC-root under /mnt/var/lib/microvms."""
-    log.info("=== Pre-building First-Boot MicroVMs (Offline Lockdown Readiness) ===")
+    log.info("=== Pre-building First-Boot MicroVMs (Offline Isolated-Host Readiness) ===")
     critical, optional, local_inputs = query_firstboot_plan(build_config_dir, cfg.serial, log)
     ensure_builder_local_inputs(target, local_inputs, cfg.username, log)
 
@@ -224,7 +225,159 @@ def prebuild_firstboot_vms(target: Target, build_config_dir: Path, cfg: InstallC
 
     if failed_critical:
         log.warn("Critical VMs failed to build: " + ", ".join(failed_critical))
-        log.warn("Lockdown mode will lack networking/builds until these are built.")
+        log.warn("Host will lack VM networking/builds until these are built.")
+
+
+def _flake_nixpkgs_rev(config_dir: Path) -> str:
+    """Resolve root flake's locked nixpkgs revision from flake.lock."""
+    lock_path = config_dir / "flake.lock"
+    if not lock_path.is_file():
+        return ""
+    try:
+        data = json.loads(lock_path.read_text(encoding="utf-8"))
+        root = data.get("root", "root")
+        nodes = data.get("nodes", {})
+        np_key = nodes.get(root, {}).get("inputs", {}).get("nixpkgs")
+        if isinstance(np_key, str):
+            return str(nodes.get(np_key, {}).get("locked", {}).get("rev", ""))
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
+    return ""
+
+
+def prebuild_breakglass_entry(
+    target: Target,
+    build_config_dir: Path,
+    cfg: InstallConfig,
+    log: Logger,
+) -> None:
+    """Build and install the standalone break-glass recovery boot entry on /mnt."""
+    env = nix_env()
+    bg_name = f"breakglass-{cfg.serial}"
+
+    # Skip cleanly if breakglass is explicitly disabled or not exposed by the flake
+    en_res = subprocess.run(
+        [
+            "nix", "eval", "--json",
+            f"path:{build_config_dir}#nixosConfigurations.{cfg.serial}.config.hydrix.breakglass.enable",
+        ],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    if en_res.returncode == 0 and en_res.stdout.strip() == "false":
+        log.info("hydrix.breakglass.enable is false; skipping break-glass prebuild")
+        return
+
+    has_res = subprocess.run(
+        [
+            "nix", "eval",
+            f"path:{build_config_dir}#nixosConfigurations",
+            "--apply", f'x: builtins.hasAttr "{bg_name}" x',
+        ],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    if has_res.returncode != 0 or has_res.stdout.strip() != "true":
+        log.warn(f"Flake does not declare nixosConfigurations.{bg_name}; skipping break-glass prebuild")
+        return
+
+    log.info(f"=== Building Standalone Break-Glass Recovery Entry ({bg_name}) ===")
+    attr = f"path:{build_config_dir}#nixosConfigurations.{bg_name}.config.system.build.toplevel"
+    store_path = ""
+
+    while True:
+        link_dir = Path(tempfile.mkdtemp(prefix="hydrix-bg-out-"))
+        out_link = link_dir / "result"
+        cmd = [
+            "nix", "build", attr,
+            "--out-link", str(out_link),
+            *throttle_nix_args(cfg.cpu_throttle),
+            *extra_substituter_args(),
+        ]
+        if not target.is_remote:
+            cmd.extend(["--store", "/mnt", "--eval-store", "auto"])
+
+        res = subprocess.run(cmd, env=env, check=False)
+        if res.returncode == 0 and out_link.is_symlink():
+            store_path = os.path.realpath(out_link)
+            if store_path.startswith("/mnt/nix/store/"):
+                store_path = store_path.removeprefix("/mnt")
+        shutil.rmtree(link_dir, ignore_errors=True)
+
+        if store_path.startswith("/nix/store/"):
+            log.ok(f"Built {bg_name}: {store_path}")
+            break
+
+        log.warn(f"Break-glass build failed for {bg_name}")
+        if prompt_confirm("Retry building break-glass recovery entry?", default=True):
+            continue
+        log.warn("Continuing without break-glass; install it post-boot with: hydrix-breakglass update")
+        return
+
+    if target.is_remote:
+        if not _copy_paths_to_target_store(target, [store_path], log):
+            log.warn("Failed to copy break-glass closure to target /mnt/nix/store; run `hydrix-breakglass update` after boot")
+            return
+
+    boot_is_mp = target.run("mountpoint -q /mnt/boot", check=False).returncode == 0
+    grub_prefix = "/hydrix-breakglass" if boot_is_mp else "/boot/hydrix-breakglass"
+
+    # Install kernel, initrd, GRUB entry.cfg (and optional Limine UKI), plus GC root inside /mnt
+    install_sh = (
+        "set -euo pipefail\n"
+        f"TOPLEVEL={shlex.quote(store_path)}\n"
+        f"GRUB_PREFIX={shlex.quote(grub_prefix)}\n"
+        'SLOT_DIR="/boot/hydrix-breakglass/current"\n'
+        'mkdir -p /nix/var/nix/gcroots "$SLOT_DIR"\n'
+        'ln -sfn "$TOPLEVEL" /nix/var/nix/gcroots/hydrix-breakglass-current\n'
+        'MOD_DIR=$(find "$TOPLEVEL/kernel-modules/lib/modules" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 || true)\n'
+        'KVER="${MOD_DIR##*/}"; [ -n "$KVER" ] || KVER="unknown"\n'
+        'KPARAMS=$(cat "$TOPLEVEL/kernel-params")\n'
+        'NIXOS_VER=""; [ -f "$TOPLEVEL/nixos-version" ] && NIXOS_VER=$(cat "$TOPLEVEL/nixos-version")\n'
+        'cp -L "$TOPLEVEL/kernel" "$SLOT_DIR/bzImage.tmp"\n'
+        'cp -L "$TOPLEVEL/initrd" "$SLOT_DIR/initrd.tmp"\n'
+        'mv "$SLOT_DIR/bzImage.tmp" "$SLOT_DIR/bzImage"\n'
+        'mv "$SLOT_DIR/initrd.tmp" "$SLOT_DIR/initrd"\n'
+        'cat > "$SLOT_DIR/entry.cfg.tmp" <<EOF\n'
+        'menuentry "Hydrix Break-Glass (current - Linux ${KVER})" --class nixos {\n'
+        '  linux ${GRUB_PREFIX}/current/bzImage init=${TOPLEVEL}/init ${KPARAMS}\n'
+        '  initrd ${GRUB_PREFIX}/current/initrd\n'
+        '}\n'
+        'EOF\n'
+        'mv "$SLOT_DIR/entry.cfg.tmp" "$SLOT_DIR/entry.cfg"\n'
+        'if { [ -f /boot/limine.conf ] || [ -f /boot/EFI/limine/limine.conf ]; } && command -v ukify >/dev/null 2>&1; then\n'
+        '  mkdir -p /boot/EFI/Linux\n'
+        '  ukify build --linux="$(readlink -f "$TOPLEVEL/kernel")" --initrd="$(readlink -f "$TOPLEVEL/initrd")" '
+        '--cmdline="init=${TOPLEVEL}/init ${KPARAMS}" --output="/boot/EFI/Linux/hydrix-breakglass-current.efi.tmp"\n'
+        '  mv "/boot/EFI/Linux/hydrix-breakglass-current.efi.tmp" "/boot/EFI/Linux/hydrix-breakglass-current.efi"\n'
+        'fi\n'
+        'printf "KVER=%s\\nNIXOS_VER=%s\\n" "$KVER" "$NIXOS_VER"\n'
+    )
+    ins_res = target.run("nixos-enter --root /mnt -c 'bash -s'", input_text=install_sh, check=False)
+    if ins_res.returncode != 0:
+        log.warn(f"Could not install break-glass boot entry on /mnt ({ins_res.stderr.strip()}); run `hydrix-breakglass update` after boot")
+        return
+
+    kver = "unknown"
+    nixos_ver = ""
+    for line in ins_res.stdout.splitlines():
+        if line.startswith("KVER="):
+            kver = line.split("=", 1)[1].strip() or "unknown"
+        elif line.startswith("NIXOS_VER="):
+            nixos_ver = line.split("=", 1)[1].strip()
+
+    meta = {
+        "machine": cfg.serial,
+        "kernel": kver,
+        "nixpkgsRev": _flake_nixpkgs_rev(build_config_dir),
+        "nixosVersion": nixos_ver,
+        "toplevel": store_path,
+        "updatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    target.run(
+        "mkdir -p /mnt/var/lib/hydrix && cat > /mnt/var/lib/hydrix/breakglass.meta",
+        input_text=json.dumps(meta, indent=2) + "\n",
+        check=False,
+    )
+    log.ok(f"Installed & GC-rooted standalone break-glass recovery entry (Linux {kver})")
 
 
 def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logger) -> None:
@@ -239,7 +392,7 @@ def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logge
         log.warn(f"flake-input-roots.py not found at {roots_py}; skipping offline input roots")
         return
 
-    log.info("Seeding locked flake inputs into /mnt/nix/store for offline lockdown evaluation...")
+    log.info("Seeding locked flake inputs into /mnt/nix/store for offline host evaluation...")
     res = subprocess.run(
         ["python3", str(roots_py), "--print-paths", nix_bin, str(lock_file)],
         capture_output=True, text=True, check=False,
@@ -267,6 +420,6 @@ def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logge
                 f"[ -d '/mnt{path}' ] && ln -sfn '{path}' '/mnt/nix/var/nix/gcroots/hydrix-inputs/{name}' || true"
             )
         target.run(" && ".join(cmds), check=False)
-        log.ok(f"Seeded & GC-rooted {len(pairs)} flake input(s) on target for offline lockdown evaluation")
+        log.ok(f"Seeded & GC-rooted {len(pairs)} flake input(s) on target for offline host evaluation")
     else:
         log.warn("Could not copy all flake inputs to /mnt/nix/store; run `shard builder fetch host` after boot if needed")

@@ -1,8 +1,7 @@
-# Host Packages - Core packages for the HOST system (all boot modes)
+# Host Packages - Core packages for the HOST system
 #
-# Imported via specialisations/_base.nix so these are available in
-# lockdown, administrative, and fallback modes.
-#
+# Imported on the single-entry host configuration.
+# Break-glass recovery overrides go in modules/breakglass.nix (optional).
 # VM packages go in modules/vm-packages.nix instead.
 # Profile-specific packages go in profiles/<type>/packages.nix
 #
@@ -23,7 +22,7 @@ in {
     # Compilers/Languages (basic)
     python3
 
-    # Media (mpv without yt-dlp: streaming needs network the host lacks in lockdown)
+    # Media (mpv without yt-dlp: host is offline by default unless hostnet is on)
     (mpv.override {youtubeSupport = false;})
 
     # File management
@@ -49,7 +48,7 @@ in {
     p7zip
 
     # System utilities
-    cryptsetup  # LUKS unlock for encrypted microVM volumes (needed in lockdown too)
+    cryptsetup  # LUKS unlock for encrypted microVM volumes
     killall
     pciutils
     usbutils

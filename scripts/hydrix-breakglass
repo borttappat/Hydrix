@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# hydrix-breakglass - Manage the standalone pinned break-glass recovery boot entry
+#
+# Subcommands:
+#   hydrix-breakglass status         Show installed break-glass vs booted host kernel
+#   hydrix-breakglass update         Build & install current slot (keeps previous in prev/)
+#   hydrix-breakglass confirm        Drop prev slot after verifying current boots cleanly
+#   hydrix-breakglass gc             Clean orphaned files under /boot/hydrix-breakglass
+#   hydrix-breakglass --check-drift  Quiet 1-line check (used at the end of `rebuild`)
+
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+log()  { echo -e ":: $*"; }
+ok()   { echo -e "${GREEN}:: $*${NC}"; }
+warn() { echo -e "${YELLOW}:: $*${NC}"; }
+err()  { echo -e "${RED}!! $*${NC}" >&2; }
+
+GCROOT_CUR="/nix/var/nix/gcroots/hydrix-breakglass-current"
+GCROOT_PREV="/nix/var/nix/gcroots/hydrix-breakglass-prev"
+BOOT_DIR="/boot/hydrix-breakglass"
+UKI_DIR="/boot/EFI/Linux"
+META_FILE="/var/lib/hydrix/breakglass.meta"
+BOOT_VERIFIED="/var/lib/hydrix/last-good-boot.json"
+
+detect_flake_dir() {
+    if [[ -n "${HYDRIX_FLAKE_DIR:-}" && -f "$HYDRIX_FLAKE_DIR/flake.nix" ]]; then
+        echo "$HYDRIX_FLAKE_DIR"
+        return
+    fi
+    if [[ -f "$HOME/hydrix-config/flake.nix" ]]; then
+        echo "$HOME/hydrix-config"
+        return
+    fi
+    err "No Hydrix config found (checked \$HYDRIX_FLAKE_DIR, ~/hydrix-config)"
+    exit 1
+}
+
+detect_machine_config() {
+    local flake_dir="$1"
+    if [[ -f /etc/hydrix/host-config.json ]]; then
+        local m
+        m=$(jq -r '.machineName // empty' /etc/hydrix/host-config.json 2>/dev/null || true)
+        if [[ -n "$m" && -f "$flake_dir/machines/${m}.nix" ]]; then
+            echo "$m"
+            return
+        fi
+    fi
+
+    local configs=() f base
+    while IFS= read -r f; do
+        base=$(basename "$f" .nix)
+        [[ "$base" == *-hardware || "$base" == *-grub-entries || "$base" == installer ]] && continue
+        configs+=("$base")
+    done < <(ls -1 "$flake_dir/machines/"*.nix 2>/dev/null)
+
+    if [[ ${#configs[@]} -eq 1 ]]; then
+        echo "${configs[0]}"
+        return
+    fi
+
+    err "Could not detect machine config in $flake_dir/machines/"
+    exit 1
+}
+
+kernel_of_system() {
+    local sys="$1"
+    local mod_dir
+    mod_dir=$(find "$sys/kernel-modules/lib/modules" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 || true)
+    if [[ -n "$mod_dir" ]]; then
+        basename "$mod_dir"
+    else
+        echo "unknown"
+    fi
+}
+
+kernel_series() {
+    # Extract major.minor (e.g. 7.1.5 -> 7.1)
+    echo "$1" | awk -F. '{print $1 "." $2}'
+}
+
+grub_dir_prefix() {
+    if findmnt -n /boot >/dev/null 2>&1; then
+        echo "/hydrix-breakglass"
+    else
+        echo "/boot/hydrix-breakglass"
+    fi
+}
+
+is_limine_host() {
+    [[ -f /boot/limine.conf || -f /boot/EFI/limine/limine.conf ]]
+}
+
+host_is_online() {
+    if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE; then
+        return 0
+    fi
+    if systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+write_grub_entry() {
+    local slot="$1" toplevel="$2" kver="$3"
+    local slot_dir="${BOOT_DIR}/${slot}"
+    local grub_prefix
+    grub_prefix=$(grub_dir_prefix)
+    local kparams
+    kparams=$(cat "$toplevel/kernel-params")
+
+    sudo mkdir -p "$slot_dir"
+    sudo cp -L "$toplevel/kernel" "$slot_dir/bzImage.tmp"
+    sudo cp -L "$toplevel/initrd" "$slot_dir/initrd.tmp"
+    sudo mv "$slot_dir/bzImage.tmp" "$slot_dir/bzImage"
+    sudo mv "$slot_dir/initrd.tmp" "$slot_dir/initrd"
+
+    local label="Hydrix Break-Glass (${slot} - Linux ${kver})"
+    sudo tee "$slot_dir/entry.cfg.tmp" >/dev/null <<EOF
+menuentry "${label}" --class nixos {
+  linux ${grub_prefix}/${slot}/bzImage init=${toplevel}/init ${kparams}
+  initrd ${grub_prefix}/${slot}/initrd
+}
+EOF
+    sudo mv "$slot_dir/entry.cfg.tmp" "$slot_dir/entry.cfg"
+}
+
+write_limine_uki() {
+    local slot="$1" toplevel="$2"
+    local uki_out="${UKI_DIR}/hydrix-breakglass-${slot}.efi"
+    local kparams
+    kparams="init=${toplevel}/init $(cat "$toplevel/kernel-params")"
+
+    if ! command -v ukify >/dev/null 2>&1; then
+        warn "ukify not found on PATH; skipping Limine UKI generation"
+        return 0
+    fi
+
+    sudo mkdir -p "$UKI_DIR"
+    sudo ukify build \
+        --linux="$(readlink -f "$toplevel/kernel")" \
+        --initrd="$(readlink -f "$toplevel/initrd")" \
+        --cmdline="$kparams" \
+        --output="${uki_out}.tmp"
+
+    if command -v sbctl >/dev/null 2>&1 && [[ -d /var/lib/sbctl/keys ]]; then
+        sudo sbctl sign -s "${uki_out}.tmp"
+    fi
+    sudo mv "${uki_out}.tmp" "$uki_out"
+}
+
+flake_nixpkgs_rev() {
+    local flake_dir="$1"
+    jq -r '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev // empty' "${flake_dir}/flake.lock" 2>/dev/null || true
+}
+
+flake_nixpkgs_ref() {
+    local flake_dir="$1"
+    jq -r '.nodes[.nodes[.root].inputs.nixpkgs].original.ref // empty' "${flake_dir}/flake.lock" 2>/dev/null || true
+}
+
+system_nixpkgs_short_rev() {
+    local sys="$1"
+    # Match a 7-hex-char nixpkgs rev token if present in nixos-version
+    if [[ -f "$sys/nixos-version" ]]; then
+        grep -oE '\.[0-9a-f]{7}\b' "$sys/nixos-version" 2>/dev/null | tr -d '.' | head -n1 || true
+    fi
+}
+
+cmd_status() {
+    echo -e "${BOLD}Hydrix Break-Glass Status${NC}"
+    echo "========================="
+
+    local flake_dir lock_rev="" lock_ref=""
+    flake_dir=$(detect_flake_dir 2>/dev/null || true)
+    if [[ -n "$flake_dir" ]]; then
+        lock_rev=$(flake_nixpkgs_rev "$flake_dir")
+        lock_ref=$(flake_nixpkgs_ref "$flake_dir")
+    fi
+
+    echo "Host flake nixpkgs:     ${lock_ref:-unknown} (${lock_rev:0:7})"
+
+    if [[ -L "$GCROOT_CUR" && -e "$GCROOT_CUR" ]]; then
+        local cur_sys cur_kver bg_rev="" bg_ver=""
+        cur_sys=$(readlink -f "$GCROOT_CUR")
+        cur_kver=$(kernel_of_system "$cur_sys")
+        [[ -f "$cur_sys/nixos-version" ]] && bg_ver=$(cat "$cur_sys/nixos-version")
+        if [[ -f "$META_FILE" ]]; then
+            bg_rev=$(jq -r '.nixpkgsRev // empty' "$META_FILE" 2>/dev/null || true)
+        fi
+        [[ -z "$bg_rev" ]] && bg_rev=$(system_nixpkgs_short_rev "$cur_sys")
+
+        echo "Break-glass (current):  Linux $cur_kver"
+        [[ -n "$bg_ver" ]] && echo "  nixos-version:        $bg_ver"
+        if [[ -n "$lock_rev" && -n "$bg_rev" ]]; then
+            if [[ "${lock_rev:0:${#bg_rev}}" == "$bg_rev" ]]; then
+                echo -e "  nixpkgs sync:         ${GREEN}up to date (${bg_rev:0:7})${NC}"
+            else
+                echo -e "  nixpkgs sync:         ${YELLOW}behind (${bg_rev:0:7} -> ${lock_rev:0:7})${NC}"
+            fi
+        fi
+        echo "  store path:           $cur_sys"
+        if [[ -f "$META_FILE" ]]; then
+            local updated_at
+            updated_at=$(jq -r '.updatedAt // empty' "$META_FILE" 2>/dev/null || true)
+            [[ -n "$updated_at" ]] && echo "  updated at:           $updated_at"
+        fi
+    else
+        echo -e "Break-glass (current):  ${YELLOW}not installed${NC}"
+        echo "  Run: hydrix-breakglass update"
+    fi
+
+    if [[ -L "$GCROOT_PREV" && -e "$GCROOT_PREV" ]]; then
+        local prev_sys prev_kver
+        prev_sys=$(readlink -f "$GCROOT_PREV")
+        prev_kver=$(kernel_of_system "$prev_sys")
+        echo -e "Break-glass (prev):     ${YELLOW}Linux $prev_kver (unconfirmed)${NC}"
+        echo "  Reboot into Break-Glass (current) to verify, then run: hydrix-breakglass confirm"
+    else
+        echo "Break-glass (prev):     none (confirmed)"
+    fi
+}
+
+cmd_check_drift() {
+    if [[ ! -L "$GCROOT_CUR" || ! -e "$GCROOT_CUR" ]]; then
+        warn "Break-glass recovery entry not installed yet. Run: hydrix-breakglass update"
+        return 0
+    fi
+    if [[ -L "$GCROOT_PREV" && -e "$GCROOT_PREV" ]]; then
+        warn "Break-glass 'prev' slot is still unconfirmed — run 'hydrix-breakglass confirm' after boot-testing"
+    fi
+
+    local flake_dir lock_rev bg_rev="" cur_sys
+    flake_dir=$(detect_flake_dir 2>/dev/null || return 0)
+    lock_rev=$(flake_nixpkgs_rev "$flake_dir")
+    [[ -n "$lock_rev" ]] || return 0
+
+    cur_sys=$(readlink -f "$GCROOT_CUR")
+    if [[ -f "$META_FILE" ]]; then
+        bg_rev=$(jq -r '.nixpkgsRev // empty' "$META_FILE" 2>/dev/null || true)
+    fi
+    [[ -z "$bg_rev" ]] && bg_rev=$(system_nixpkgs_short_rev "$cur_sys")
+    [[ -n "$bg_rev" ]] || return 0
+
+    if [[ "${lock_rev:0:${#bg_rev}}" != "$bg_rev" ]]; then
+        warn "Break-glass nixpkgs (${bg_rev:0:7}) differs from flake.lock (${lock_rev:0:7}) — run 'hydrix-breakglass update' after verifying reboot"
+    fi
+}
+
+cmd_update() {
+    local flake_dir machine attr toplevel
+    flake_dir=$(detect_flake_dir)
+    machine=$(detect_machine_config "$flake_dir")
+    attr="nixosConfigurations.breakglass-${machine}.config.system.build.toplevel"
+
+    log "Building standalone break-glass entry for ${BOLD}${machine}${NC}..."
+
+    local drv
+    if host_is_online; then
+        toplevel=$(nix build "${flake_dir}#${attr}" --no-link --print-out-paths | head -n1)
+    else
+        # Isolated host: evaluate offline first; only wake builder if missing inputs exist
+        drv=$(nix eval --raw --offline "${flake_dir}#${attr}.drvPath")
+        if ! toplevel=$(nix build "${drv}^*" --offline --no-link --print-out-paths 2>/dev/null | head -n1) \
+           || [[ -z "$toplevel" || ! -d "$toplevel" ]]; then
+            log "Fetching missing break-glass dependencies via builder VM..."
+            # Inside microvm-builder, hydrix-config is mounted at /mnt/hydrix
+            shard builder fetch "/mnt/hydrix#${attr}"
+            toplevel=$(nix build "${drv}^*" --offline --no-link --print-out-paths | head -n1)
+        fi
+    fi
+
+    if [[ -z "${toplevel:-}" || ! -d "$toplevel" ]]; then
+        err "Break-glass build did not produce a valid toplevel"
+        exit 1
+    fi
+
+    local new_kver
+    new_kver=$(kernel_of_system "$toplevel")
+    log "Built break-glass toplevel: $toplevel (Linux $new_kver)"
+
+    # Rotate current -> prev (only if current exists and differs from new)
+    if [[ -L "$GCROOT_CUR" && -e "$GCROOT_CUR" ]]; then
+        local old_sys old_kver
+        old_sys=$(readlink -f "$GCROOT_CUR")
+        if [[ "$old_sys" != "$toplevel" ]]; then
+            old_kver=$(kernel_of_system "$old_sys")
+            log "Preserving previous break-glass (Linux $old_kver) in prev slot..."
+            sudo ln -sfn "$old_sys" "$GCROOT_PREV"
+            if [[ -d "${BOOT_DIR}/current" ]]; then
+                write_grub_entry "prev" "$old_sys" "$old_kver"
+            fi
+            if is_limine_host && [[ -f "${UKI_DIR}/hydrix-breakglass-current.efi" ]]; then
+                sudo cp -a "${UKI_DIR}/hydrix-breakglass-current.efi" "${UKI_DIR}/hydrix-breakglass-prev.efi"
+            fi
+        fi
+    fi
+
+    # Install new current GC root & boot files
+    sudo ln -sfn "$toplevel" "$GCROOT_CUR"
+    write_grub_entry "current" "$toplevel" "$new_kver"
+    if is_limine_host; then
+        write_limine_uki "current" "$toplevel"
+    fi
+
+    # Record metadata
+    local lock_rev nixos_ver=""
+    lock_rev=$(flake_nixpkgs_rev "$flake_dir")
+    [[ -f "$toplevel/nixos-version" ]] && nixos_ver=$(cat "$toplevel/nixos-version")
+    sudo mkdir -p /var/lib/hydrix
+    jq -n \
+        --arg machine "$machine" \
+        --arg kernel "$new_kver" \
+        --arg nixpkgsRev "$lock_rev" \
+        --arg nixosVersion "$nixos_ver" \
+        --arg toplevel "$toplevel" \
+        --arg updatedAt "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+        '{machine: $machine, kernel: $kernel, nixpkgsRev: $nixpkgsRev, nixosVersion: $nixosVersion, toplevel: $toplevel, updatedAt: $updatedAt}' \
+        | sudo tee "${META_FILE}.tmp" >/dev/null
+    sudo mv "${META_FILE}.tmp" "$META_FILE"
+
+    ok "Break-glass updated to Linux ${new_kver}"
+    if [[ -L "$GCROOT_PREV" ]]; then
+        warn "Previous break-glass kept in 'prev' slot until you boot-test and run: hydrix-breakglass confirm"
+    fi
+}
+
+cmd_confirm() {
+    if [[ ! -L "$GCROOT_PREV" && ! -d "${BOOT_DIR}/prev" && ! -f "${UKI_DIR}/hydrix-breakglass-prev.efi" ]]; then
+        log "No unconfirmed prev break-glass slot to drop."
+        return 0
+    fi
+    sudo rm -f "$GCROOT_PREV" "${UKI_DIR}/hydrix-breakglass-prev.efi"
+    sudo rm -rf "${BOOT_DIR}/prev"
+    ok "Confirmed current break-glass entry and dropped prev slot."
+}
+
+cmd_gc() {
+    if [[ ! -d "$BOOT_DIR" ]]; then
+        log "Nothing to clean under $BOOT_DIR"
+        return 0
+    fi
+    local entry name removed=0
+    for entry in "$BOOT_DIR"/*; do
+        [[ -e "$entry" ]] || continue
+        name=$(basename "$entry")
+        if [[ "$name" == "current" && -L "$GCROOT_CUR" ]]; then
+            continue
+        elif [[ "$name" == "prev" && -L "$GCROOT_PREV" ]]; then
+            continue
+        fi
+        sudo rm -rf "$entry"
+        ((removed++)) || true
+    done
+    ok "Cleaned $removed stale entries under $BOOT_DIR"
+}
+
+usage() {
+    cat <<EOF
+Usage: hydrix-breakglass <command>
+
+Commands:
+  status         Show installed break-glass slots and nixpkgs sync status
+  update         Build and install standalone break-glass entry (rotates current -> prev)
+  confirm        Drop prev slot after verifying current break-glass boots cleanly
+  gc             Remove orphaned files in /boot/hydrix-breakglass
+  --check-drift  Print a reminder if break-glass nixpkgs lags flake.lock
+EOF
+}
+
+case "${1:-status}" in
+    status)        cmd_status ;;
+    update)        cmd_update ;;
+    confirm)       cmd_confirm ;;
+    gc)            cmd_gc ;;
+    --check-drift) cmd_check_drift ;;
+    -h|--help|help) usage ;;
+    *)
+        err "Unknown command: $1"
+        usage
+        exit 1
+        ;;
+esac

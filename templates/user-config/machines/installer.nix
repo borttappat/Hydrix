@@ -8,15 +8,10 @@
 # Shared UI prefs: modules/graphical.nix; override here with plain assignment.
 # All hydrix.graphical.* options listed there with lib.mkDefault values.
 #
-# BOOT MODES:
-#   DEFAULT (Lockdown):  No host internet, minimal packages, hardened
-#   Administrative:      Full functionality, router VM, all packages
-#   Fallback:            Emergency direct WiFi, no VMs
-#
-# Switch modes (rebuild script auto-detects this machine by serial):
-#   rebuild                    -> Lockdown
-#   rebuild administrative     -> Admin
-#   rebuild fallback           -> Fallback
+# Single boot entry per generation:
+#   hostnet on | off | status   Toggle host internet via rootless microvm-hostroute
+#   rebuild                     Rebuild this host entry
+#   hydrix-breakglass update    Update standalone pinned break-glass recovery entry
 
 { config, lib, pkgs, hydrix, ... }:
 
@@ -26,41 +21,12 @@
 
   imports = [
     ./@SERIAL@-hardware.nix
-    ../specialisations/lockdown.nix
     ./@SERIAL@-grub-entries.nix
     "${hydrix}/host/pentest-lan.nix" # pentest-lan: grant VMs the router uplink's LAN, port forwards
   ];
 
-  # =========================================================================
-  # SPECIALISATIONS (Boot Modes)
-  # =========================================================================
-  # The Hydrix framework defines the infrastructure for each mode:
-  #   - Base config = LOCKDOWN (no host internet, builder VM for builds)
-  #   - Administrative = adds gateway, libvirtd, full packages
-  #   - Fallback = emergency direct WiFi (requires reboot)
-  #
-  # specialisations/*.nix hold what every machine gets in a mode. What only this
-  # machine gets goes here: top level for every mode, the blocks below for one mode.
-
-  # Example: Steam on this machine only. Its udev rules belong at the top level, the
-  # same in every mode, or each switch between modes restarts systemd-udevd.
-  # hardware.steam-hardware.enable = true;
-
-  specialisation.administrative.configuration = {
-    imports = [ ../specialisations/administrative.nix ];
-    # programs.steam.enable = true;
-    # hardware.graphics.enable32Bit = true;
-    # environment.systemPackages = with pkgs; [ krita ];
-  };
-
-  specialisation.fallback.configuration = {
-    imports = [ ../specialisations/fallback.nix ];
-  };
-
-  # Custom modes: uncomment to add your own specialisation
-  # specialisation.leisure.configuration = {
-  #   imports = [ ../specialisations/leisure.nix ];
-  # };
+  # Machine-local packages/apps go directly here (shared host config lives in modules/host.nix).
+  # Users who want custom NixOS `specialisation.<name>` entries can declare them freely.
 
   # Prevent hibernation exposing decrypted LUKS contents (already set by Hydrix
   # host-base.nix via lib.mkDefault; override here if you explicitly want it).
