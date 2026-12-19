@@ -37,7 +37,8 @@
 #   { layout = "togglesplit"; }
 #   { exit = {}; }
 #   { raw = "function() hl.dispatch(\"hy3:makegroup\", \"v\") end"; }
-# Any other name is an evaluation error, never silent output.
+# Any other name is an evaluation error, never silent output. `{ action = "<name>"; }`
+# (hydrix.hyprland.actions) is resolved to `exec` by hyprland.nix before rendering.
 #
 # Values: bool, int, float, string, list and attrset render as Lua literals;
 # `mkRaw "expr"` emits a raw Lua expression, `mkGradient { colors; angle ? null; }` is a

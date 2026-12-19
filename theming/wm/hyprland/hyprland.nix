@@ -6,9 +6,11 @@
 #
 # Split:
 #   ~/.config/hypr/hydrix-generated.lua   - framework layer, always regenerated
-#       colors preamble, monitor, keyboard (from options), framework exec-once, VM rules
+#       colors preamble, monitor, keyboard, gaps/border/rounding/opacity/shadow (from
+#       hydrix.graphical.*), framework exec-once, VM rules, rules for Hydrix surfaces
 #   ~/.config/hypr/hyprland.lua           - user layer, editable freely
-#       requires hydrix-generated; rest written by modules/hyprland.nix
+#       requires hydrix-generated; rest written by modules/hyprland.nix; binds from
+#       default-binds.nix when the user sets none
 #   ~/.config/hypr/hyprlock.conf          - lockscreen, editable freely
 #       written by modules/hyprland.nix
 #
@@ -101,6 +103,202 @@
   # ── Generated config file (framework layer) ───────────────────────────────
   # Always regenerated on rebuild. User should not edit this file; edit hyprland.lua instead.
   render = import ./render.nix {inherit lib;};
+  defaultBinds = import ./default-binds.nix {inherit lib;};
+
+  # ── Named actions ─────────────────────────────────────────────────────────
+  # The stable names user binds point at (`dispatch = { action = "vault"; }`); the
+  # command behind each may change between Hydrix releases.
+  qs = config.hydrix.quickshell;
+  popups = qs.popups.enable or false;
+  term = config.hydrix.terminal;
+  vmFileManager = "hypr-ws-app ${term} -e ${config.hydrix.fileManager}";
+  needsPopups = what: ''${pkgs.libnotify}/bin/notify-send "Hydrix" "${what} needs hydrix.quickshell.popups.enable"'';
+  popup = name: what:
+    if popups
+    then "hydrix-qs-${name}"
+    else needsPopups what;
+
+  defaultActions = {
+    terminal = "hypr-ws-app ${term}";
+    hostTerminal = term;
+    floatTerminal = "hypr-float-terminal";
+    apps = "hydrix-apps";
+    hostApps = "hydrix-apps --host";
+    focusMenu = "focus-menu";
+    help =
+      if popups
+      then "hydrix-qs-help"
+      else "hydrix-notify-panel";
+    notifyPanel =
+      if qs.notifications.enable or false
+      then "hydrix-qs-notify-panel"
+      else "hydrix-notify-panel";
+    browser = "hypr-ws-app firefox";
+    vmMenu =
+      if popups
+      then "hydrix-qs-vms"
+      else "${term} -e hydrix-tui";
+    vmSelect = "vm-select";
+    vault =
+      if popups
+      then "hydrix-qs-vault"
+      else "vault-pick";
+    clipBridge = "vm-clip-bridge";
+    files =
+      if popups
+      then "hydrix-qs-files"
+      else vmFileManager;
+    fileManager = vmFileManager;
+    wallpaper =
+      if popups
+      then "hydrix-qs-wallpaper"
+      else "randomwalrgb";
+    wallpaperBlack = "wallpaper-black";
+    bluetooth = popup "bluetooth" "The Bluetooth panel";
+    audioPanel = popup "audio" "The audio panel";
+    todo =
+      if qs.dashboard.enable or false
+      then "hydrix-qs-todo"
+      else "${term} --class hypr-float --title todo -e todo";
+    routerConsole = "${term} --class hypr-float -e shard -c router";
+    mute = "audio mute";
+    volumeDown = "audio volume -";
+    volumeUp = "audio volume +";
+    brightnessDown = "hydrix-brightness-hypr -";
+    brightnessUp = "hydrix-brightness-hypr +";
+    vibrancyDown = "hydrix-vibrancy-hypr -";
+    vibrancyUp = "hydrix-vibrancy-hypr +";
+    monitorLayout = "monitor-layout gui";
+    toggleMouseFocus = "hydrix-toggle-mouse-focus";
+    gapsInnerUp = "hyprland-gaps-adjust inner plus 5";
+    gapsInnerDown = "hyprland-gaps-adjust inner minus 5";
+    gapsOuterUp = "hyprland-gaps-adjust outer plus 5";
+    gapsOuterDown = "hyprland-gaps-adjust outer minus 5";
+    lock = "hydrix-hypr-lock";
+    powerMenu =
+      if popups
+      then "hydrix-qs-power"
+      else "hydrix-hypr-lock";
+    suspend = "systemctl suspend";
+    exit = "exit-wayland";
+  };
+
+  # A bind's `{ action = "<name>"; }` becomes `{ exec = "<command>"; }` before rendering.
+  actions = config.hydrix.hyprland.actions;
+  resolveBind = b:
+    if b.dispatch ? action
+    then let
+      name = b.dispatch.action;
+      combo = lib.concatStringsSep " + " ((b.mods or []) ++ [b.key]);
+    in
+      b
+      // {
+        dispatch.exec =
+          actions.${name}
+          or (throw "hydrix.hyprland: the bind ${combo} uses unknown action \"${name}\"; known actions: ${lib.concatStringsSep ", " (builtins.attrNames actions)}");
+      }
+    else b;
+  userModel = let
+    m = config.hydrix.hyprland.config;
+  in
+    m
+    // {
+      binds = map resolveBind m.binds;
+      submaps = lib.mapAttrs (_: map resolveBind) m.submaps;
+    };
+
+  # ── Settings derived from Hydrix options ──────────────────────────────────
+  # Wiring, not preference: each follows a hydrix.graphical.* option, so a user changes
+  # the option, not these lines. The user layer loads after this file and can still set
+  # any key itself.
+  ui = config.hydrix.graphical.ui;
+  kb = config.hydrix.graphical.keyboard;
+  barType = config.hydrix.quickshell.bar.barType or "monobar";
+  shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
+  shadowRange = builtins.floor (4 * ui.shadow.strength + 0.5);
+  shadowAlpha = lib.fixedWidthString 2 "0" (lib.toHexString (lib.min 255 (builtins.floor (64 * ui.shadow.strength + 0.5))));
+
+  derivedSettings = {
+    general = {
+      gaps_in = (gaps + 1) / 2;
+      gaps_out = {
+        top = 0;
+        right = gaps;
+        bottom =
+          if barType == "monobar"
+          then gaps
+          else 0;
+        left = gaps;
+      };
+      border_size = ui.border;
+      "col.active_border" = render.mkRaw "hydrix_colors.active_border";
+      "col.inactive_border" = render.mkRaw "hydrix_colors.inactive_border";
+    };
+    # rounding_power 4 makes a window corner read like ui.panelRadius on panels.
+    decoration = {
+      rounding = ui.cornerRadius;
+      rounding_power = 4;
+      active_opacity = ui.opacity.active;
+      inactive_opacity = ui.opacity.inactive;
+      shadow = {
+        enabled = shadowOn;
+        range = shadowRange;
+        render_power = 2;
+        color = "rgba(000000${shadowAlpha})";
+      };
+    };
+    input =
+      if kb.xkbFile != null
+      then {kb_file = "${kb.xkbFile}";}
+      else
+        {kb_layout = kb.layout;}
+        // lib.optionalAttrs (kb.variant != "") {kb_variant = kb.variant;}
+        // lib.optionalAttrs (kb.xkbOptions != "") {kb_options = kb.xkbOptions;};
+    misc.allow_session_lock_restore = true;
+    ecosystem.no_update_news = true;
+  };
+
+  # Floating terminals Hydrix opens (hypr-float-terminal, router console, todo) and
+  # hydrix.hyprland.hideBorderOnSingleWindow.
+  derivedWindowRules =
+    [
+      {
+        match.class = "^(hypr-float)$";
+        float = true;
+        size = "800 550";
+      }
+      {
+        match.class = "^(hypr-float)$";
+        opacity = "1.0 override";
+      }
+    ]
+    ++ lib.optional config.hydrix.hyprland.hideBorderOnSingleWindow {
+      match = {
+        float = false;
+        workspace = "w[tv1]";
+      };
+      border_size = 0;
+    };
+
+  # Hydrix's own surfaces animate themselves; translucent overlays (ui.opacity.overlay)
+  # get blur behind them.
+  derivedLayerRules =
+    map (ns: {
+      match.namespace = "^(${ns})$";
+      no_anim = true;
+    }) ["quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator" "hydrix-glitch-console" "hydrix-launcher"]
+    ++ lib.concatLists (lib.mapAttrsToList (app: namespaces: let
+      o = ui.opacity.overlayOverrides.${app} or ui.opacity.overlay;
+    in
+      lib.optionals (o < 1.0) (map (ns: {
+          match.namespace = "^(${ns})$";
+          blur = true;
+          ignore_alpha = o - 0.05;
+        })
+        namespaces)) {
+      launcher = ["hydrix-launcher"];
+      notifications = ["swaync-notification-window" "swaync-control-center"];
+    });
 
   generatedModel = {
     # Border colours, written at runtime by hypr-apply-colors from wal; these fallbacks
@@ -141,7 +339,8 @@
     # Per-VM active border colours are set on focus by hypr-focus-daemon, not by
     # window rules here: a per-window rule would override the daemon's gradient.
     windowRules =
-      vmWindowRules
+      derivedWindowRules
+      ++ vmWindowRules
       ++ vmGuardRules
       ++ workspaceColorRules
       # Steam game windows and fullscreen surfaces: no blur, full opacity, so the
@@ -158,17 +357,19 @@
     # hydrix.glitch.windows: a whole window's capture has no blur behind it, so
     # Hyprland blurs behind that overlay as behind the window, only where it draws.
     # Focus and border bursts draw only what they change, over the window itself.
-    layerRules = lib.optionals glitchWindows [
-      {
-        match.namespace = "^(hydrix-glitch-window(-whole)?)$";
-        no_anim = true;
-      }
-      {
-        match.namespace = "^(hydrix-glitch-window-whole)$";
-        blur = true;
-        ignore_alpha = 0.01;
-      }
-    ];
+    layerRules =
+      derivedLayerRules
+      ++ lib.optionals glitchWindows [
+        {
+          match.namespace = "^(hydrix-glitch-window(-whole)?)$";
+          no_anim = true;
+        }
+        {
+          match.namespace = "^(hydrix-glitch-window-whole)$";
+          blur = true;
+          ignore_alpha = 0.01;
+        }
+      ];
 
     # Panel: the window fades in over the first half of its burst, as the menu.
     # Window: it stays nearly transparent under its capture's burst. hydrix-glitch
@@ -205,7 +406,7 @@
       )
     ]);
 
-    settings = {
+    settings = lib.recursiveUpdate derivedSettings {
       misc = {
         disable_hyprland_logo = true;
         disable_splash_rendering = true;
@@ -647,13 +848,18 @@ in
   lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # The user layer (hydrix.hyprland.config, set in the user's modules) loads the
     # framework layer first.
+    # Default binds when the config sets none: any bind list a user sets replaces it.
     hydrix.hyprland.config = {
       preamble = lib.mkBefore "require(\"hydrix-generated\")\n";
+      binds = lib.mkOptionDefault defaultBinds.binds;
+      submaps = lib.mkOptionDefault defaultBinds.submaps;
     };
+
+    hydrix.hyprland.actions = lib.mapAttrs (_: lib.mkDefault) defaultActions;
 
     hydrix.hyprland.rendered = {
       "hydrix-generated.lua" = generatedLuaText;
-      "hyprland.lua" = render.renderLua config.hydrix.hyprland.config;
+      "hyprland.lua" = render.renderLua userModel;
     };
 
     # Ensure ~/.config/hypr exists with correct ownership before home-manager runs.

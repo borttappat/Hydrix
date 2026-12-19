@@ -1418,7 +1418,7 @@ in {
         description = ''
           Hyprland options as nested attrs (`general.gaps_in = 5;`); dotted names
           (`"col.active_border"`) expand to nested Lua tables. Values: bool, int, float,
-          string, list, attrset, or `mkRaw`/`mkGradient` from theming/wm/hyprland/render.nix.
+          string, list, attrset, or `hydrix.lib.hyprland.mkRaw`/`mkGradient`.
         '';
       };
       env = list "Environment variables, `{ name; value; }`.";
@@ -1437,7 +1437,8 @@ in {
       binds = list ''
         Binds, `{ mods ? []; key; dispatch; locked; repeating; mouse; release; replace; }`;
         `dispatch` is one dispatcher by its Lua name (theming/wm/hyprland/render.nix lists
-        them), `replace = true` drops every other bind on the same combo.
+        them) or `{ action = "<name>"; }` for a hydrix.hyprland.actions entry,
+        `replace = true` drops every other bind on the same combo.
       '';
       submaps = mkOption {
         type = types.attrsOf (types.listOf types.attrs);
@@ -1451,6 +1452,20 @@ in {
         default = [];
         description = "Plugin libraries to load (paths to `.so` files).";
       };
+    };
+
+    actions = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = {};
+      description = ''
+        Commands behind Hydrix's named actions (`terminal`, `vmMenu`, `vault`, `files`,
+        ...), set by Hydrix to whatever currently implements each one. A bind uses an
+        action with `dispatch = { action = "vault"; }`, so binds keep working when the
+        script behind it is renamed or replaced. Override an entry to point an action at
+        your own command, or add one to name your own. A bind naming an unknown action
+        is an evaluation error.
+      '';
+      example = lib.literalExpression ''{ browser = "hypr-ws-app qutebrowser"; }'';
     };
 
     rendered = lib.mkOption {

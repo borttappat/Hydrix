@@ -5241,56 +5241,73 @@ hydrix.quickshell.dashboard.lockscreen.enable = true; # VMS & NETWORK blocks
 
 ## Keybindings
 
-### Window Management
+Keybindings are yours: they live in `modules/hyprland.nix` in your hydrix-config, seeded once
+from the template and never changed by Hydrix afterwards. The template ships Hyprland's stock
+binds plus one bind per Hydrix function. Where both want a key, the Hydrix function keeps it
+(`Mod+Q` closes, `Mod+M` is the VM menu, `Mod+P` the vault, `Mod+R` resize); Hyprland's
+exit lives only on `Mod+Ctrl+Shift+E`, and its pseudotile and toggle-split binds are left out.
+Hydrix keeps the same set in `theming/wm/hyprland/default-binds.nix` and uses it when a
+config sets no binds at all, so a config without `modules/hyprland.nix` still has a working
+desktop. Any bind list you set replaces the whole default set.
+
+### Named actions
+
+A Hydrix function is bound by name, not by script:
+
+```nix
+(bind ["SUPER"] "P" {action = "vault";})   # template helper: (act M "P" "vault")
+```
+
+`hydrix.hyprland.actions` maps each name to the command that currently implements it, so a
+bind keeps working when Hydrix renames or replaces the script, and the QuickShell-or-fallback
+choice is made by Hydrix. A bind naming an unknown action fails evaluation. Point an action at
+your own command, or add your own name:
+
+```nix
+hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
+```
+
+| Action | Template key | Does |
+|---|---|---|
+| `terminal` | `Mod+Return` | Terminal in the workspace's VM, else on the host |
+| `hostTerminal` | `Mod+Shift+Return` | Terminal on the host |
+| `floatTerminal` | `Mod+S` | Floating terminal |
+| `apps` / `hostApps` | `Mod+D` / `Mod+Shift+D` | App launcher (workspace-aware / host) |
+| `focusMenu` | `Mod+F4` | Focus mode menu |
+| `help` | `Mod+I` | Keybinding help |
+| `notifyPanel` | `Mod+Shift+N` | Notification history |
+| `browser` | `Mod+B` | Browser in the workspace's VM |
+| `fileManager` | `Mod+Shift+F` | `hydrix.fileManager` in the workspace's VM |
+| `files` | `Mod+O` | File and PDF browser (VM and host tabs) |
+| `vmMenu` / `vmSelect` | `Mod+M` / `Mod+Shift+M` | VM control panel / VM app launcher |
+| `vault` | `Mod+P` | Password picker |
+| `clipBridge` | `Mod+Shift+P` | One-shot cross-VM clipboard bridge |
+| `routerConsole` | `Mod+Shift+R` | Router serial console |
+| `bluetooth` / `audioPanel` | `Mod+Shift+B` / `Mod+Shift+A` | Panels |
+| `todo` | `Mod+Shift+T` | Todo list |
+| `mute`, `volumeDown`, `volumeUp` | `Mod+F1/F2/F3` | `audio` CLI |
+| `brightnessDown/Up` | `Mod+F7/F8` | Brightness |
+| `vibrancyDown/Up` | `Mod+Shift+F7/F8` | Blur vibrancy |
+| `monitorLayout` | `Mod+F9` | Monitor arrangement GUI |
+| `toggleMouseFocus` | `Mod+Ctrl+M` | Toggle focus-follows-mouse |
+| `gapsInnerUp/Down`, `gapsOuterUp/Down` | `Mod+Shift+arrows` | Adjust gaps |
+| `wallpaper` / `wallpaperBlack` | `Mod+W` / `Mod+Shift+W` | Wallpaper picker / black wallpaper |
+| `lock` / `suspend` / `powerMenu` | `Mod+Shift+E/S/Q` | Session |
+| `exit` | `Mod+Ctrl+Shift+E` | End the session |
+
+### Stock binds in the template
 
 | Key | Action |
 |-----|--------|
-| `Mod+Return` | Terminal (workspace-aware) |
-| `Mod+Shift+Return` | Terminal (always on host) |
-| `Mod+s` | Floating terminal |
-| `Mod+q` | Kill window |
-| `Mod+f` | Fullscreen |
-| `Mod+Shift+space` | Toggle floating |
-| `Mod+h/j/k/l` | Focus direction |
-| `Mod+Shift+h/j/k/l` | Move window |
-| `Mod+c` | Split vertical |
-| `Mod+v` | Split horizontal |
-| `Mod+1-0` | Switch workspace |
-| `Mod+Shift+1-0` | Move to workspace |
-| `Mod+Shift+arrows` | Adjust gaps |
-
-### Applications
-
-| Key | Action |
-|-----|--------|
-| `Mod+d` | Launcher (workspace-aware: host launcher or VM app menu) |
-| `Mod+b` | Firefox |
-| `Mod+o` | Obsidian |
-| `Mod+Shift+f` | File manager (joshuto) |
-| `Mod+Shift+m` | VM app launcher (vm-launch) |
-| `Mod+z` | Zathura (PDF viewer) |
-| `Mod+m` | Hydrix TUI |
-
-### System
-
-| Key | Action |
-|-----|--------|
-| `Mod+Shift+e` | Lock screen |
-| `Mod+Shift+s` | Suspend |
-| `Mod+Shift+v` | Reload display config |
-| `Mod+w` | Random wallpaper |
-| `Mod+F1/F2/F3` | Volume down/up/mute |
-| `Mod+F5/F6` | Color temperature down/up |
-| `Mod+F7/F8` | Brightness down/up |
-| `Mod+F9` | Monitor arrangement GUI (`monitor-layout gui`) |
-| `Mod+F12` | Screenshot |
-
-### Configuration Editing
-
-| Key | Action |
-|-----|--------|
-| `Mod+Shift+p` | Edit status bar config |
-| `Mod+Shift+n` | Edit nix machine config |
+| `Mod+Q` | Close window |
+| `Mod+F` | Fullscreen |
+| `Mod+Shift+Space` | Toggle floating |
+| `Mod+R` | Resize mode (arrows or hjkl, Escape/Return leaves) |
+| `Mod+arrows` | Focus direction |
+| `Mod+1-0` / `Mod+Shift+1-0` | Switch to / move window to workspace |
+| `Mod+minus` / `Mod+Shift+minus` | Special workspace / move window there |
+| `Mod+F12` | Screenshot to `~/screenshots` |
+| `Mod+mouse` | Drag (left), resize (right), scroll workspaces |
 
 ---
 

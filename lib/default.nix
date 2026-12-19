@@ -454,4 +454,10 @@ in
     mkFlake = import ./mk-flake.nix {
       inherit inputs hydrixLib;
     };
+
+    # Lua value helpers for hydrix.hyprland.config (`mkRaw "expr"`, `mkGradient { colors; }`),
+    # so user modules never import a Hydrix file path.
+    hyprland = {
+      inherit (import ../theming/wm/hyprland/render.nix {inherit (inputs.nixpkgs) lib;}) mkRaw mkGradient;
+    };
   }

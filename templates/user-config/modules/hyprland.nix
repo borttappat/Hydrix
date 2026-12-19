@@ -1,50 +1,21 @@
-# Hyprland user configuration - appearance, keybindings, window/layer rules, wlsunset.
+# Hyprland user configuration - keybindings, layout, input feel, animations, window
+# rules, wlsunset. Everything here is a preference: change or delete freely.
 #
-# Session plumbing (hypridle, hyprlock, monitor-layout, dock-right, toggle-mouse-focus,
-# PAM, polkit suspend, hyprland-session.target, writable config activation) lives in
-# Hydrix theming/wm/hyprland/session.nix.
+# Hydrix sets what follows its own options in hydrix-generated.lua, loaded first:
+# gaps (hydrix.graphical.ui.gaps), border size, rounding, opacity and shadow
+# (hydrix.graphical.ui.*), border colours (the colorscheme), keyboard layout
+# (hydrix.graphical.keyboard), blur and animation rules for Hydrix's own surfaces.
+# Change those through the options; a key set here still wins over Hydrix's value.
 {
   config,
   lib,
-  pkgs,
-  hydrix,
   ...
 }: let
-  render = import "${hydrix}/theming/wm/hyprland/render.nix" {inherit lib;};
   username = config.hydrix.username;
-  ui = config.hydrix.graphical.ui;
-
-  shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
-  shadowRange = builtins.floor (4 * ui.shadow.strength + 0.5);
-  shadowAlpha = lib.fixedWidthString 2 "0" (lib.toHexString (lib.min 255 (builtins.floor (64 * ui.shadow.strength + 0.5))));
-
-  layerBlur = lib.concatLists (lib.mapAttrsToList (app: namespaces: let
-    o = ui.opacity.overlayOverrides.${app} or ui.opacity.overlay;
-  in
-    lib.optionals (o < 1.0) (map (ns: {
-        match.namespace = "^(${ns})$";
-        blur = true;
-        ignore_alpha = o - 0.05;
-      })
-      namespaces)) {
-    launcher = ["hydrix-launcher"];
-    notifications = ["swaync-notification-window" "swaync-control-center"];
-  });
-
-  gaps = ui.gaps or 10;
-  barType = config.hydrix.quickshell.bar.barType or "monobar";
-  gapsOutBottom =
-    if barType == "monobar"
-    then gaps
-    else 0;
-  gapsIn = (gaps + 1) / 2;
-
-  configDir = config.hydrix.paths.configDir;
-  kb = config.hydrix.graphical.keyboard;
-
   mod = "SUPER";
   bind = mods: key: dispatch: {inherit mods key dispatch;};
   exec = mods: key: cmd: bind mods key {exec = cmd;};
+  act = mods: key: name: bind mods key {action = name;};
   M = [mod];
   MS = [mod "SHIFT"];
   MC = [mod "CTRL"];
@@ -63,132 +34,87 @@
     repeating = true;
   };
 
+  # Stock Hyprland binds plus every Hydrix function. A Hydrix function is bound by its
+  # action name (hydrix.hyprland.actions), so it keeps working when Hydrix changes the
+  # script behind it. Change keys freely; add your own with `exec` or `bind`.
   binds =
     # Terminal
     [
-      (exec M "Return" "hypr-ws-app alacritty")
-      (exec MS "Return" "alacritty")
-      (exec M "S" "hypr-float-terminal")
+      (act M "Return" "terminal") # the workspace's VM, else the host
+      (act MS "Return" "hostTerminal")
+      (act M "S" "floatTerminal")
     ]
-    # Launcher / Focus
+    # Launcher / Focus / Help
     ++ [
       (bind M "Q" {"window.close" = {};})
-      (exec M "D" "hydrix-apps")
-      (exec MS "D" "hydrix-apps --host")
-      (exec M "F4" "focus-menu")
-      (exec M "I" (
-        if (config.hydrix.quickshell.popups.enable or false)
-        then "hydrix-qs-help"
-        else "hydrix-notify-panel"
-      ))
-      (exec MS "N" (
-        if (config.hydrix.quickshell.notifications.enable or false)
-        then "hydrix-qs-notify-panel"
-        else "hydrix-notify-panel"
-      ))
+      (act M "D" "apps")
+      (act MS "D" "hostApps")
+      (act M "F4" "focusMenu")
+      (act M "I" "help")
+      (act MS "N" "notifyPanel")
     ]
-    # Browser (via VM)
-    ++ [(exec M "B" "hypr-ws-app firefox")]
-    # Applications
+    # Browser and file manager in the workspace's VM; file & PDF browser
     ++ [
-      (exec M "M" (
-        if (config.hydrix.quickshell.popups.enable or false)
-        then "hydrix-qs-vms"
-        else "alacritty -e hydrix-tui"
-      ))
-      (exec MS "M" "vm-select")
+      (act M "B" "browser")
+      (act MS "F" "fileManager")
+      (act M "O" "files")
     ]
-    # Vault credential picker; cross-VM clipboard bridge (one-shot)
+    # VMs, vault credential picker, cross-VM clipboard bridge (one-shot)
     ++ [
-      (exec M "P" (
-        if (config.hydrix.quickshell.popups.enable or false)
-        then "hydrix-qs-vault"
-        else "vault-pick"
-      ))
-      (exec MS "P" "vm-clip-bridge")
+      (act M "M" "vmMenu")
+      (act MS "M" "vmSelect")
+      (act M "P" "vault")
+      (act MS "P" "clipBridge")
+      (act MS "R" "routerConsole")
     ]
-    # Brightness / Vibrancy
+    # Panels
     ++ [
-      (exec M "F7" "hydrix-brightness-hypr -")
-      (exec M "F8" "hydrix-brightness-hypr +")
-      (exec MS "F7" "hydrix-vibrancy-hypr -")
-      (exec MS "F8" "hydrix-vibrancy-hypr +")
+      (act MS "B" "bluetooth")
+      (act MS "A" "audioPanel")
+      (act MS "T" "todo")
     ]
-    # Monitor arrangement & mouse focus toggle
+    # Audio, brightness, vibrancy, monitors, mouse focus
     ++ [
-      (exec M "F9" "monitor-layout gui")
-      (exec MC "M" "hydrix-toggle-mouse-focus")
-    ]
-    # Audio (`audio` CLI from Hydrix shared/core/audio.nix)
-    ++ [
-      (exec M "F1" "audio mute")
-      (exec M "F2" "audio volume -")
-      (exec M "F3" "audio volume +")
+      (act M "F1" "mute")
+      (act M "F2" "volumeDown")
+      (act M "F3" "volumeUp")
+      (act M "F7" "brightnessDown")
+      (act M "F8" "brightnessUp")
+      (act MS "F7" "vibrancyDown")
+      (act MS "F8" "vibrancyUp")
+      (act M "F9" "monitorLayout")
+      (act MC "M" "toggleMouseFocus")
     ]
     # Screenshot
     ++ [(exec M "F12" ''grim -g "$(slurp)" ~/screenshots/$(date +%Y%m%d_%H%M%S).png'')]
-    # System monitors
-    ++ [(exec MS "U" "hypr-ws-app alacritty -e htop")]
-    # Bluetooth / audio / router console / todo list (floating)
-    ++ [
-      (exec MS "B" "hydrix-qs-bluetooth")
-      (exec MS "A" "hydrix-qs-audio")
-      (exec MS "T" (
-        if (config.hydrix.quickshell.dashboard.enable or false)
-        then "hydrix-qs-todo"
-        else "alacritty --class hypr-float --title todo -e todo"
-      ))
-      (exec MS "R" "alacritty --class hypr-float -e shard -c router")
-    ]
-    # File manager / file & PDF browser (VM + Host tab)
-    ++ [
-      (exec MS "F" "hypr-ws-app ${config.hydrix.terminal} -e ${config.hydrix.fileManager}")
-      (exec M "O" (
-        if (config.hydrix.quickshell.popups.enable or false)
-        then "hydrix-qs-files"
-        else "file-finder"
-      ))
-    ]
-    # Git status in hydrix-config
-    ++ [(exec MS "G" "alacritty -e fish -c 'clear && cd ${configDir} && git status && exec fish'")]
     # Wallpaper
     ++ [
-      (exec M "W" "hydrix-qs-wallpaper")
-      (exec MS "W" "wallpaper-black")
+      (act M "W" "wallpaper")
+      (act MS "W" "wallpaperBlack")
     ]
     # Lock / Suspend / Session menu / Exit
     ++ [
-      (exec MS "E" "hydrix-hypr-lock")
-      (exec MS "S" "systemctl suspend")
-      (exec MS "Q" (
-        if (config.hydrix.quickshell.popups.enable or false)
-        then "hydrix-qs-power"
-        else "hydrix-hypr-lock"
-      ))
-      (exec [mod "CTRL" "SHIFT"] "E" "exit-wayland")
+      (act MS "E" "lock")
+      (act MS "S" "suspend")
+      (act MS "Q" "powerMenu")
+      (act [mod "CTRL" "SHIFT"] "E" "exit")
     ]
-    # Focus (hjkl + arrows)
-    ++ lib.mapAttrsToList (k: d: bind M k {focus.direction = d;}) dirs
+    # Focus (arrows)
     ++ map (d: bind M d {focus.direction = d;}) ["left" "down" "up" "right"]
-    # Move windows (hjkl)
-    ++ lib.mapAttrsToList (k: d: bind MS k {"window.move".direction = d;}) dirs
     # Layout
     ++ [
-      (bind M "C" {layout = "preselect d";})
-      (bind M "V" {layout = "preselect r";})
       (bind M "F" {"window.fullscreen".mode = "fullscreen";})
-      (exec MS "SPACE" "hydrix-dock-right")
-      (bind M "SPACE" {"window.cycle_next" = {};})
+      (bind MS "SPACE" {"window.float" = {};})
       (bind M "R" {submap = "resize";})
     ]
     # Gaps
     ++ [
-      (exec MS "up" "hyprland-gaps-adjust inner plus 5")
-      (exec MS "down" "hyprland-gaps-adjust inner minus 5")
-      (exec MS "right" "hyprland-gaps-adjust outer plus 5")
-      (exec MS "left" "hyprland-gaps-adjust outer minus 5")
+      (act MS "up" "gapsInnerUp")
+      (act MS "down" "gapsInnerDown")
+      (act MS "right" "gapsOuterUp")
+      (act MS "left" "gapsOuterDown")
     ]
-    # Scratchpad
+    # Special workspace (scratchpad)
     ++ [
       (bind MS "minus" {"window.move".workspace = "special";})
       (bind M "minus" {"workspace.toggle_special" = "";})
@@ -209,85 +135,31 @@
       match.class = "^(${class})$";
       float = true;
     }) ["pavucontrol" "lxappearance" "nm-connection-editor"]
-    ++ [
-      {
-        match.class = "^(hypr-float)$";
-        float = true;
-        size = "800 550";
-      }
-    ]
     ++ map (class: {
       match.class = "^(${class})$";
       opacity = "1.0 override";
-    }) ["Alacritty" "alacritty" "hypr-float" "imv"]
-    ++ lib.optional config.hydrix.hyprland.hideBorderOnSingleWindow {
-      match = {
-        float = false;
-        workspace = "w[tv1]";
-      };
-      border_size = 0;
-    };
-
-  layerRules =
-    map (ns: {
-      match.namespace = "^(${ns})$";
-      no_anim = true;
-    }) ["quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator" "hydrix-glitch-console" "hydrix-launcher"]
-    ++ layerBlur;
+    }) ["Alacritty" "alacritty" "imv"];
 in {
   config = lib.mkIf config.hydrix.hyprland.enable {
     hydrix.hyprland.config = {
       settings = {
-        general = {
-          gaps_in = gapsIn;
-          gaps_out = {
-            top = 0;
-            right = gaps;
-            bottom = gapsOutBottom;
-            left = gaps;
-          };
-          border_size = ui.border;
-          "col.active_border" = render.mkRaw "hydrix_colors.active_border";
-          "col.inactive_border" = render.mkRaw "hydrix_colors.inactive_border";
-          layout = lib.mkDefault "dwindle";
-        };
+        general.layout = lib.mkDefault "dwindle";
 
-        decoration = {
-          rounding = ui.cornerRadius;
-          rounding_power = 4;
-          active_opacity = ui.opacity.active;
-          inactive_opacity = ui.opacity.inactive;
-          blur = {
-            enabled = true;
-            passes = 1;
-            size = 3;
-            vibrancy = 0.1696;
-          };
-          shadow = {
-            enabled = shadowOn;
-            range = shadowRange;
-            render_power = 2;
-            color = "rgba(000000${shadowAlpha})";
-          };
+        decoration.blur = {
+          enabled = true;
+          passes = 1;
+          size = 3;
+          vibrancy = 0.1696;
         };
 
         animations.enabled = true;
 
-        input =
-          {
-            follow_mouse = 1;
-            sensitivity = -0.2;
-            natural_scroll = false;
-            touchpad.natural_scroll = false;
-          }
-          // (
-            if kb.xkbFile != null
-            then {kb_file = "${kb.xkbFile}";}
-            else
-              {kb_layout = kb.layout;}
-              // lib.optionalAttrs (kb.variant != "") {kb_variant = kb.variant;}
-              // lib.optionalAttrs (kb.xkbOptions != "") {kb_options = kb.xkbOptions;}
-          );
+        input = {
+          follow_mouse = 1;
+          sensitivity = -0.2;
+          natural_scroll = false;
+          touchpad.natural_scroll = false;
+        };
 
         cursor.inactive_timeout = 3;
 
@@ -296,14 +168,7 @@ in {
           force_split = 2;
         };
 
-        misc = {
-          disable_hyprland_logo = true;
-          disable_splash_rendering = true;
-          focus_on_activate = true;
-          allow_session_lock_restore = true;
-        };
-
-        ecosystem.no_update_news = true;
+        misc.focus_on_activate = true;
       };
 
       curves.easeOut = [0.25 0.1 0.25 1.0];
@@ -314,7 +179,7 @@ in {
         {leaf = "workspaces"; speed = 4; curve = "easeOut";}
       ];
 
-      inherit binds windowRules layerRules;
+      inherit binds windowRules;
 
       submaps.resize =
         lib.concatLists (lib.mapAttrsToList (k: d: let
