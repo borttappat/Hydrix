@@ -192,7 +192,7 @@ in {
           /^  linux / { plain = index($0, " plymouth.enable=0") > 0 }
           /^  initrd / && !plain && $0 !~ / \$hydrix_plymouth$/ { $0 = $0 " $hydrix_plymouth" }
           { print }
-        ' "$cfg" > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+        ' "$cfg" > "$cfg.tmp" && ${pkgs.coreutils}/bin/mv "$cfg.tmp" "$cfg"
       done
     '';
 
