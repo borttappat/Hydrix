@@ -37,7 +37,9 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
   - [Hostsync VM (Host File Inbox)](#hostsync-vm-host-file-inbox)
   - [USB Sandbox](#usb-sandbox-microvm-usb-sandbox)
   - [Passwords (vault VM)](#passwords-hydrixpasswords-vault-vm)
-  - [Builder VM](#builder-vm-lockdown-mode-builds)
+  - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hostnet)
+  - [Break-Glass Recovery (`hydrix-breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
+  - [Builder VM](#builder-vm-isolated-host-builds)
 - [Vsock Communication](#vsock-communication)
 - [VM Store Sharing](#vm-store-sharing)
   - [Store Tiers](#store-tiers)
@@ -73,16 +75,27 @@ After installation, your configuration lives at `~/hydrix-config/`.
 
 ```
 +---------------------------------------------------------------------+
-|                         HOST (Lockdown Mode)                        |
-|   - No direct internet access                                       |
+|                         HOST (Isolated by Default)                  |
+|   - Single NixOS boot entry per generation (no boot-mode split)     |
 |   - WiFi hardware passed to router VM via VFIO                      |
-|   - No L3 presence on any bridge (no IPv4 or IPv6 addresses)        |
-|   - Bridges exist as L2 plumbing only; host is invisible to VMs     |
-|   - Bridges: br-mgmt, br-pentest, br-browse, br-comms, br-dev,      |
-|              br-lurking, br-builder, br-files, plus one per         |
-|              custom profile, infra VM with routerTap, or task slot  |
+|   - No L3 presence on br-mgmt or any VM bridge (pure L2 plumbing)   |
+|   - Dedicated host-only bridge: br-host (192.168.99.1/24,           |
+|     gw & DNS 192.168.99.253) -- dead end while hostroute is stopped |
+|   - VM Bridges: br-mgmt, br-pentest, br-browse, br-comms, br-dev,   |
+|                 br-lurking, br-builder, br-files, plus custom       |
+|                 profiles, infra VMs with routerTap, and task slots  |
 +---------------------------------------------------------------------+
-                            |
+           |                                      |
+   br-host (192.168.99.0/24)                      | (host has NO IP on
+           | ^ mv-hostrt-in (.99.253)             |  br-mgmt or VM bridges)
+   +-----------------------+                      |
+   | microvm-hostroute     | (STOPPED at boot;    |
+   | CID: 218  (rootless,  |  toggled via         |
+   |  squashfs, no         |  `hostnet on|off`)   |
+   |  virtiofsd, nftables) |                      |
+   +-----------------------+                      |
+           | ^ mv-hostrt-out (.100.2)             |
+           v                                      |
      Router VM NICs (one QEMU TAP per bridge, router is .253 on each)
                             |
          +---- br-mgmt     (192.168.100.0/24) ---+
@@ -117,7 +130,7 @@ After installation, your configuration lives at `~/hydrix-config/`.
          +--------+  +--------+  +--------+
 ```
 
-Subnets shown are the template defaults from each `meta.nix`; gitsync shares `br-builder`.
+Subnets shown are the template defaults from each `meta.nix`; gitsync shares `br-builder`. `br-host` (`192.168.99.0/24`) is never attached to the router VM — only `microvm-hostroute` bridges traffic (at L3 via kernel nftables NAT/DNS DNAT) between `br-host` and `br-mgmt`.
 
 ### Router VM TAP Interfaces
 
@@ -125,7 +138,7 @@ The router VM has **one NIC per bridge**, acting as the DHCP/DNS gateway (`.253`
 
 | Router TAP | Bridge | Router IP | Subnet | Purpose |
 |------------|--------|-----------|--------|---------|
-| `mv-router-mgmt` | `br-mgmt` | 192.168.100.253 | 192.168.100.0/24 | Host management |
+| `mv-router-mgmt` | `br-mgmt` | 192.168.100.253 | 192.168.100.0/24 | Router ↔ `microvm-hostroute` uplink |
 | `mv-router-pent` | `br-pentest` | 192.168.102.253 | 192.168.102.0/24 | Pentest VM |
 | `mv-router-brow` | `br-browse` | 192.168.103.253 | 192.168.103.0/24 | Browsing VM |
 | `mv-router-comm` | `br-comms` | 192.168.104.253 | 192.168.104.0/24 | Comms VM |
@@ -177,7 +190,7 @@ TAPs are created by QEMU itself (TUNSETIFF), then bridged by the tap script QEMU
 
 **LAN IPs are assigned at VM boot via `systemd.network.networks`**, not after WiFi connects. `ConfigureWithoutCarrier = "yes"` means every LAN interface gets its static IP immediately when the VM starts, before any WiFi interaction. `dnsmasq` then provides DHCP and DNS to all subnets simultaneously.
 
-**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. In **administrative mode** (where the host routes through the router VM), internet access on the host is available the moment NM establishes the WiFi connection, there is no sequential dependency on LAN configuration. In lockdown mode the host has no default gateway regardless; VMs always get internet through the router as soon as WiFi connects.
+**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. VMs get internet through the router as soon as WiFi connects. The host itself stays isolated until you run `hostnet on` (which starts `microvm-hostroute` to bridge `br-host` to `br-mgmt`), at which point host internet is available immediately with no sequential dependency on LAN configuration.
 
 **Custom profiles** with `routerTap` defined automatically get new TAP interfaces and `systemd.network.networks` entries added (e.g., `mv-router-<name>` -> `br-<name>`). No manual wiring needed after a host rebuild.
 
@@ -290,7 +303,7 @@ always the same regardless of machine. The `vmName` field is that machine's real
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); it's what every tool
 resolves at runtime, and it's the only field here that varies by machine.
 
-**Convention: `vsockCid` = subnet last octet = workspace number.** All three use the same number. Custom profiles start at CID 107+. Reserved: 200 (router), 201 (router-stable), 209 (usb-sandbox), 210 (builder), 211 (gitsync), 212 (files), 213 (vault), 214 (hostsync).
+**Convention: `vsockCid` = subnet last octet = workspace number.** All three use the same number. Custom profiles start at CID 107+. Reserved: 200 (router), 201 (router-stable), 209 (usb-sandbox), 210 (builder), 211 (gitsync), 212 (files), 213 (vault), 214 (hostsync), 216 (builder-profile), 217 (builder-infra), 218 (hostroute).
 
 Task slot entries (keyed `<profile>-task<N>`, e.g. `"pentest-task1"`) also carry a
 `taskSlot` field (`"task1"`); it is `null` for every other VM. `shard` finds task slots by
@@ -338,7 +351,7 @@ into every other machine's build of the same profile).
 
 **Infra VMs are the exception, deliberately.** Router/router-stable are per-machine for a
 different, older reason (VFIO WiFi PCI address is inherently per-machine hardware). Builder,
-files, gitsync, hostsync, usb-sandbox, and vault stay a single name shared across every
+files, gitsync, hostroute, hostsync, usb-sandbox, and vault stay a single name shared across every
 machine - they hold no persistent state (see
 [§ Infra VM Persistence Model](#infra-vm-persistence-model)), so there is nothing
 machine-specific to isolate.
@@ -398,74 +411,78 @@ Per-bridge IPs: the Files VM gets `.2` on each bridge (e.g. `192.168.103.2` on `
 
 ---
 
-### Boot Modes (Specialisations)
+### Host Network Gate (`microvm-hostroute` & `hostnet`)
 
-| Mode | Purpose | Internet | Bridges | WiFi | VMs |
-|------|---------|----------|---------|------|-----|
-| **Lockdown** (default) | Hardened, isolated host | No (via builder VM) | Active | Passthrough to router | Enabled |
-| **Administrative** | Full functionality | Via router VM | Active | Passthrough to router | Enabled |
-| **Fallback** | Emergency direct WiFi | Direct | Removed | Host access | Disabled |
+Hydrix builds **one host NixOS boot entry per generation** — there are no `lockdown`, `administrative`, or `fallback` specialisations. Host internet egress is controlled instead by starting or stopping a dedicated, rootless middle-layer firewall VM (`microvm-hostroute`, CID 218):
 
-**Lockdown** (base config):
-- Host has **no default gateway** - no internet access
-- WiFi card passed to router VM via VFIO
-- All bridges active, router VM running
-- Builder VM available for nix builds (fetches via router, writes to host store)
-- Gitsync VM for git operations
-
-**Administrative** specialisation:
-- Adds default gateway through router VM (`192.168.100.253` on `br-mgmt`)
-- Host DNS through router (`dnsmasq` forwards to 1.1.1.1, 8.8.8.8)
-- Full package availability, libvirtd for libvirt pentest VMs
-- All VM isolation properties unchanged
-
-**Fallback** specialisation (**requires reboot**):
-- Releases WiFi card from VFIO (`kernelParams` restored)
-- Re-enables NetworkManager for direct WiFi connection
-- Removes all bridges and routing
-- Disables router VM and all microVMs
-- Use for emergency debugging or when VM isolation not needed
-
-Switch modes live (lockdown <-> administrative, no reboot):
-
-```bash
-hydrix-switch administrative    # Add gateway via router VM
-hydrix-switch lockdown          # Remove gateway, isolate host
-hydrix-mode                     # Show current mode
-rebuild fallback                # Requires reboot (kernel params change)
+```
+Host (192.168.99.1/24, gw & DNS 192.168.99.253)
+   ↕  br-host (192.168.99.0/24 — host + hostroute ONLY; router is NOT attached)
+microvm-hostroute (CID 218 — STOPPED at boot)
+   ├── mv-hostrt-in  (192.168.99.253/24)
+   └── mv-hostrt-out (192.168.100.2/24, gw 192.168.100.253)
+   ↕  br-mgmt (192.168.100.0/24 — hostroute + router ONLY; host has NO IP here)
+router / router-stable (192.168.100.253/24) → WAN
 ```
 
-**Builder VM workflow** (lockdown mode):
-1. Host nix-daemon stops (builder needs R/W store)
-2. Builder VM starts with virtiofs `/nix/store` access
-3. Builder fetches via router VM (has internet)
-4. Build outputs written directly to host's store
-5. Builder stops, host nix-daemon restarts
-6. Host builds instant (all deps cached in store)
-
-The host configuration (`rebuild` in lockdown) differs: the host evaluates it and builds it
-itself; the builder only fetches (see "How it works" under Builder VM).
+- **Isolated by default at boot:** `microvm-hostroute` is never autostarted. While it is stopped, `br-host` has no gateway attached, so no L2 or L3 path exists between the host and the router (`ping` returns `Destination Host Unreachable`). Stopping the VM also flushes the host's neighbor/ARP entry on `br-host`.
+- **Live toggle without switching generations or running host networking scripts:**
 
 ```bash
-shard builder build browsing   # Fetch/build in builder VM
-shard builder build host       # Build host config
-shard builder status           # Check builder state
+hostnet status    # Show ISOLATED vs ONLINE + live hostroute state
+hostnet on        # Start microvm-hostroute (prompts y/N; -y to skip)
+hostnet off       # Stop microvm-hostroute (isolates host in ~1s; VMs unaffected)
+hostnet toggle    # Flip state
+hydrix-net-online # Silent check (exit 0 when online, 1 when isolated)
 ```
 
-### Builder VM (Lockdown Mode Builds)
+- **Rootless host-side, zero-privilege guest-side:**
+  - Runs as unprivileged QEMU (`microvm:kvm`) with `microvm.storeOnDisk = true` (self-contained read-only `squashfs`) and `microvm.shares = []` — **no host-root `virtiofsd` helper process is spawned at all**.
+  - Inside the guest: `security.sudo.enable = false`, `security.wrappers = {}` (zero SUID binaries), locked root (`hashedPassword = "!"`), no interactive getty, `nix.enable = false`, zero userspace proxy/DNS parsers.
+  - Pure in-kernel `nftables` (`table inet hostroute`): `input: DROP`, `forward: DROP` except `mv-hostrt-in -> mv-hostrt-out` from exact source `192.168.99.1` (anti-spoofing), TCP MSS clamping, masquerade to `192.168.100.2`, and kernel-level DNS DNAT (`192.168.99.253:53` → `192.168.100.253:53` UDP/TCP).
+  - Read-only vsock `STATUS` responder on port `14504` running under `DynamicUser = true` with `CapabilityBoundingSet = ""`, `RestrictAddressFamilies = ["AF_VSOCK"]`, and full systemd sandboxing.
+- **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-hostroute.service"]`, so `hostnet off` tears down Tailscale automatically.
+- **VMs are completely unaffected** when `hostnet` toggles: profile and infra VMs route directly through the router VM on their own bridges.
 
-The Builder VM enables nix package builds in lockdown mode when the host has no internet access. It fetches dependencies through the router VM and writes build outputs directly to the host's `/nix/store`.
+### Standalone Break-Glass Recovery (`hydrix-breakglass`)
+
+Emergency recovery is a **standalone, minimal TTY-only NixOS system** (`breakglass-<machine>`) completely decoupled from the main host build. It is built once and never evaluated or rebuilt during normal `rebuild` runs — cutting host rebuild eval time roughly in half.
+
+**What it includes:**
+- Minimal recovery TTY environment: `git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager` (`nmcli`, `nmtui`), `sops`, `age`, disk/LUKS tools (`cryptsetup`, `btrfs-progs`, `parted`, `gptfdisk`, `dosfstools`, `e2fsprogs`), `curl`, `rsync`, `pciutils`, `usbutils`, plus `rebuild`, `shard`, and `hydrix-breakglass`.
+- Direct WiFi (`NetworkManager` enabled, VFIO disabled), unblocked USB storage, no Hyprland/SDDM/Plymouth/libvirt/microVMs, Intel `xe` driver excluded from break-glass initrd (clean console framebuffer), default NixOS LTS kernel (`pkgs.linuxPackages`), and `memoryWipe` (`init_on_free=1`) preserved.
+- Customizations: add packages via `hydrix.breakglass.extraPackages` or create an optional `~/hydrix-config/modules/breakglass.nix` (auto-imported into `breakglass-<machine>` when present) to override kernel, packages, or console settings.
+
+**Bootloader slots & GC roots:**
+- Installed into `/boot/hydrix-breakglass/{current,prev}/` (`bzImage`, `initrd`, `entry.cfg`) and pinned via `/nix/var/nix/gcroots/hydrix-breakglass/{current,prev}` so garbage collection never removes them.
+- GRUB loads them via static `source` lines in `extraEntries` (never regenerated by normal `rebuild`); Limine UKI bootloaders are supported via `/boot/EFI/Linux/hydrix-breakglass-{current,prev}.efi`.
+- `hydrix-boot-verified.service` records each successful normal host boot to `/var/lib/hydrix/last-verified-boot.json`.
+
+**Commands:**
+
+```bash
+hydrix-breakglass status    # Show booted kernel, installed current/prev slots, timestamps
+hydrix-breakglass update    # Build breakglass-<machine> (via builder if isolated), rotate current -> prev
+hydrix-breakglass confirm   # Drop prev slot once the new entry has been verified
+hydrix-breakglass gc        # Prune stale break-glass GC roots
+```
+
+**Drift notification:** every `rebuild` runs `hydrix-breakglass --check-drift`, which compares the `nixpkgs` revision in `flake.lock` against the `nixpkgs` revision baked into the installed break-glass entry (ignoring kernel version differences since break-glass stays on LTS). When `nixpkgs` moves, `rebuild` prints a one-line reminder to run `hydrix-breakglass update` after verifying your reboot.
+
+### Builder VM (Isolated-Host Builds)
+
+The Builder VM enables nix package builds while the host is isolated (`microvm-hostroute` stopped). It fetches dependencies through the router VM and writes build outputs directly to the host's `/nix/store`.
 
 **Architecture:**
 
 ```
-Host (Lockdown Mode)                     Builder VM                     Router VM
+Host (Isolated: hostroute stopped)       Builder VM                     Router VM
 
- /nix/store (R/O)       <-virtiofs->     /nix/store       --vsock-->    WiFi (WAN)  
- nix-daemon: STOPPED     (mounted)      (host store, R/W) internet               
+ /nix/store (R/O)       <-virtiofs->     /nix/store       --vsock-->    WiFi (WAN)
+ nix-daemon: STOPPED     (mounted)      (host store, R/W) internet
 
-                                                                            
-                            nix build outputs 
+
+                            nix build outputs
 ```
 
 **Setup** in your `machines/<serial>.nix`:
@@ -481,11 +498,10 @@ The Builder VM (`microvm-builder`, CID 210) is automatically declared by the fra
 ```bash
 # Full workflow (build target, then switch to host)
 shard builder build browsing      # Build microVM in builder
-shard builder build host          # Build host config
+shard builder build host          # Build host config (skips builder if all inputs cached)
 
-# Build AND apply host config (preserves current specialisation)
+# Build AND apply host config
 shard builder switch
-shard builder switch administrative  # Switch to specific specialisation
 
 # Fetch a target's sources and dependencies; stops the builder again (while it runs the host
 # nix-daemon is down). Several in a row: shard builder start first, then stop when done
@@ -509,6 +525,7 @@ shard builder stop        # Stop builder (restarts host nix-daemon)
 | `lurking` | `microvm-lurking-<serial>` | Lurking VM |
 | `task1` / `task2` / `task3` | `microvm-pentest-task<N>-<serial>` | Task pentest slots |
 | `router` | `microvm-router-<serial>` | Router VM |
+| `hostroute` | `microvm-hostroute` | Rootless host network gate VM |
 | `builder` | `microvm-builder` | Builder VM itself (shared, not per-machine) |
 | `host` | Host system | Host NixOS configuration |
 | `.#path` | Raw flake path | e.g., `.#nixosConfigurations.microvm-dev-<serial>` |
@@ -527,22 +544,27 @@ targets resolve it automatically. See
 5. **Stop**: Outputs written to host's `/nix/store`, Builder stops
 6. **Switch**: Host nix-daemon restarts, host builds instant (all deps cached)
 
-**The host target** (`rebuild` in lockdown, `shard builder build host`, `shard builder
-switch`) is evaluated and built on the host; the builder only does what needs network:
+**The host target** (`rebuild` while isolated, `shard builder build host`, `shard builder
+switch`) is evaluated and built on the host; the builder only wakes up when upstream packages
+are actually missing:
 
 1. **Evaluate**: the host evaluates its toplevel `.drv` while its nix-daemon still runs
-   (`--impure`, for the GRUB build time and tag, and `--offline`)
-2. **Fetch**: the builder gets `FETCHDRV <drv>`: a dry run splits the closure into paths to
-   substitute and derivations to build; it fetches the paths and builds only the
-   fixed-output derivations (source fetches) among the latter
-3. **Build**: the builder stops, the host builds the rest offline (`nix build <drv>^*`)
-4. **Switch**: `nixos-rebuild switch --no-reexec --store-path <toplevel>`, no evaluation
+   (pure evaluation by default so Nix's flake eval cache works; `--impure` is only added
+   when `rebuild -t <tag>` sets `HYDRIX_BUILD_TAG`).
+2. **Local-cache fast path (`host_drv_needs_builder`)**: a dry-run checks the missing
+   derivations. When every missing derivation is pure local NixOS/Home-Manager assembly
+   (no FODs, no uncached upstream packages), the host skips stopping `nix-daemon` and skips
+   booting `microvm-builder` completely, building directly offline (`nix build <drv>^* --offline`)
+   and saving ~20–30 s per rebuild.
+3. **Fetch (only when upstream paths are missing)**: the builder starts and gets
+   `FETCHDRV <drv>`, fetching substitutes and building only fixed-output source derivations.
+4. **Build**: the builder stops, the host builds the rest offline (`nix build <drv>^*`).
+5. **Switch**: `nixos-rebuild switch --no-reexec --store-path <toplevel>`, no re-evaluation.
 
 The host builds because the builder's sandbox setup pays for every input path over virtiofs:
-a derivation with a system closure as input costs about 3s more there than on the host, and a
-host build has hundreds of them (units, `etc`, `system-path`, per specialisation). Fallbacks:
-a host evaluation that fails offline (a source not fetched yet) leaves evaluation to the
-builder, which gets the build time and tag on an `ENV` line after `BUILD` and replies
+a derivation with a system closure as input costs about 3s more there than on the host.
+Fallbacks: a host evaluation that fails offline (a source not fetched yet) leaves evaluation to
+the builder, which gets any `-t <tag>` on an `ENV` line after `BUILD` and replies
 `DONE <toplevel>`; a failed `FETCHDRV` (or a builder without it) builds everything in the
 builder. VM targets keep the flow above: they are small, and tier systems build in their tier
 builders.
@@ -592,7 +614,7 @@ sudo systemctl start nix-daemon
 
 ### Infra VM Persistence Model
 
-Infra VMs (router, router-stable, builder, files, gitsync, hostsync, usb-sandbox, vault) are
+Infra VMs (router, router-stable, builder, files, gitsync, hostroute, hostsync, usb-sandbox, vault) are
 **ephemeral by default** - same pattern as the `lurking` profile VM. Nothing is special about
 how this works: no volume is declared for a given path, so it lives on microvm.nix's default
 tmpfs root and is wiped on every restart. Data that legitimately needs to survive is either an
@@ -602,6 +624,7 @@ than inside the VM at all.
 | VM | Persistent state | Why |
 |---|---|---|
 | router / router-stable | None - `/var/lib` is fully ephemeral | NetworkManager connections, dnsmasq leases, and VPN pin state all reset to declared config on every restart. This also means `shard purge` is no longer required after WiFi credential changes - a plain restart now gives the same clean state. |
+| hostroute | None - `storeOnDisk = true` (`squashfs`), `shares = []`, zero volumes | Pure in-kernel nftables firewall/NAT/DNS-DNAT gate between `br-host` and `br-mgmt`. Zero host-root `virtiofsd` helpers, zero writable disks, started and stopped on demand via `hostnet on\|off`. |
 | builder | `/root/.cache/nix` (8GB, eval cache) | The only intentional exception. The builder doesn't keep its own nix store at all - it mounts the host's real `/nix/store` R/W via virtiofs and writes straight into it, so nothing built here is ever at risk of being lost. This one volume is pure performance (avoids 2+ min cold eval per builder start) with zero security/secrets sensitivity. |
 | files | None, and no volumes at all | A relay only: transfers stream through it and nothing is written. `shard files transfer` starts it and stops it after every transfer, so it starts clean every time. |
 | gitsync | None by default | SSH keys re-derive fresh from host secrets every boot (no need to persist) - push/pull works with no persistent state at all. `hydrix.gitsync.gh.enable` (default `false`) opts into the `gh` CLI plus a small `/var/lib/gitsync/gh-config` volume for its OAuth token, for users who'd rather authenticate with gh than manage an SSH deploy key. |
@@ -711,44 +734,42 @@ pentest-lan status
 
 ### Host Isolation
 
-The host has no L3 presence on VM bridges. All bridges exist as pure L2 plumbing:
-- No IPv4 addresses on any bridge in any mode
-- IPv6 link-local auto-assignment is disabled on all VM bridges via sysctl (`net.ipv6.conf.<br>.disable_ipv6`)
+The host has no L3 presence on `br-mgmt` or any VM bridge. All VM bridges exist as pure L2 plumbing:
+- No IPv4 addresses on `br-mgmt` or any VM bridge — ever
+- IPv6 link-local auto-assignment is disabled on all bridges (`br-host`, `br-mgmt`, and every VM bridge) via sysctl (`net.ipv6.conf.<br>.disable_ipv6`)
 - The host never routes: `net.ipv4.ip_forward = 0`. libvirt's `default` network (`virbr0`) is isolated (no `<forward>`), so libvirt never switches forwarding back on; standalone libvirt VMs attach to router-served bridges (`deploy-vm` picks one per type) and get internet from the router
 
-The one exception is `br-mgmt` in **Administrative** mode, where the host needs `192.168.100.1/24` to route through the router VM as a gateway. That address is absent in Lockdown.
+Host internet egress instead uses a **separate, dedicated bridge (`br-host`, `192.168.99.0/24`)** that is never attached to the router VM or any profile VM:
 
-| Bridge | Lockdown | Administrative |
-|--------|----------|----------------|
-| br-mgmt | no address | `192.168.100.1/24` (gateway route) |
-| br-shared | no address | no address |
-| all others | no address | no address |
+| Bridge | Host IP | Attached VMs | Reachable from Host |
+|--------|---------|--------------|---------------------|
+| `br-host` | `192.168.99.1/24` (gw/DNS `.99.253`) | `microvm-hostroute` only (stopped at boot) | Dead end until `hostnet on` |
+| `br-mgmt` | no address | `router` (`.100.253`), `microvm-hostroute` (`.100.2`) | Never directly |
+| `br-shared` & all VM bridges | no address | Profile / infra VMs + router | Never directly |
 
-In **Lockdown** mode (default boot):
-- No bridge addresses - host is invisible to all VMs at L3
-- No default gateway - host has no internet access
-- Host builds happen via the builder VM, which has internet through the router
-- Git push/pull happens via the gitsync VM, which mounts repos from the host R/W
-- All VM communication uses vsock, which is independent of bridge networking
+When `microvm-hostroute` is **stopped** (default at boot, or after `hostnet off`):
+- No gateway exists on `br-host` — host has no L2/L3 path to the router or internet
+- Host builds happen via `microvm-builder` (or directly offline when all upstream packages are already cached)
+- Git push/pull happens via `microvm-gitsync`, which mounts repos from the host
+- All host↔VM management uses `vhost-vsock`, independent of bridge networking
 
-In **Administrative** mode:
-- `192.168.100.1/24` assigned to `br-mgmt` for the gateway route
-- Host gains internet via the router VM (`192.168.100.253` as default gateway)
-- All VM isolation properties remain unchanged; VMs still cannot reach the host on any other bridge
+When `microvm-hostroute` is **running** (`hostnet on`):
+- `microvm-hostroute` forwards strictly `br-host` (`192.168.99.1`) → `br-mgmt` (`192.168.100.2` masqueraded → router `192.168.100.253`) and DNATs DNS queries (`192.168.99.253:53` → `192.168.100.253:53`) in kernel `nftables`
+- Runs rootless on the host (unprivileged QEMU `microvm:kvm`, `storeOnDisk = true` squashfs, zero `virtiofsd`) and privilege-free inside the guest (no `sudo`, no SUID wrappers, no getty, no `nix`, no userspace proxies)
+- All VM isolation properties remain unchanged; VMs still cannot reach the host on any bridge
+- `hostnet off` stops `microvm-hostroute` (~1 s), flushes the host's ARP neighbor cache on `br-host`, and stops `tailscaled` via `partOf`
 
 **Host firewall** (`host/networking.nix`): `table inet hydrix-vm-isolation` drops every new connection
-arriving on a VM bridge (`br-mgmt` included) in an input chain at `priority filter - 1`, ahead of the
+arriving on a bridge (`br-host` and `br-mgmt` included) in an input chain at `priority filter - 1`, ahead of the
 NixOS firewall. A port opened there (`allowedTCPPorts`, a service's `openFirewall`) therefore never
-reaches the bridges: the router on `br-mgmt` cannot open SSH or anything else on the host, and no VM
-can ping it. Replies to connections the host made (the gateway in Administrative mode) pass.
+reaches any bridge: neither `hostroute` nor the router nor any VM can initiate a connection or ping the host. Only replies (`ct state established,related`) to connections the host initiated pass on `br-host`.
 
 **SSH** is off everywhere by default (`shared/core/nix.nix`: `services.openssh.enable = mkDefault false`):
-host, profile VMs, task VMs and infra VMs, and no specialisation opens port 22. Enable it where it is
-wanted, in a machine config or a profile's `default.nix`. To keep the host's sshd off until asked
-for and reachable over one interface only:
+host, profile VMs, task VMs and infra VMs. Enable it where it is wanted, in `modules/host.nix`, a machine
+config, or a profile's `default.nix`. To keep the host's sshd off until asked for and reachable over one interface only:
 
 ```nix
-services.openssh = { enable = true; openFirewall = false; };
+services.openssh = { enable = lib.mkOverride 900 true; openFirewall = false; };
 systemd.services.sshd.wantedBy = lib.mkForce [];   # installed, started by hand: systemctl start sshd
 networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
 ```
@@ -760,7 +781,7 @@ networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
 
 On by default for hosts (`host/memory-wipe.nix`), against reading RAM after power-off (cold boot):
 
-- `init_on_free=1` on every boot mode, fallback included: the kernel zeroes each page it frees, so memory of stopped services and VMs is gone once released.
+- `init_on_free=1` on both the main host and the standalone break-glass entry: the kernel zeroes each page it frees, so memory of stopped services and VMs is gone once released.
 - `ram-wipe.service`, at the very end of shutdown and reboot (after `final.target`, before `systemd-poweroff`/`-reboot`): drops the page cache, turns zram off, then fills free memory with zeroes through a tmpfs capped at `MemAvailable` minus `marginMiB` (512). Power-off takes longer, roughly in proportion to free RAM; the unit gives up after 120 s.
 
 Not covered: kernel memory, the wipe's own pages, and the root dm-crypt key, which stays loaded until power is cut. `hydrix.memoryWipe.enable = false;` turns both parts off.
@@ -802,10 +823,10 @@ The installer will:
    - `flake.nix` - Main flake importing Hydrix
    - `machines/<serial>.nix` - Hardware config (platform, VFIO, disko, display scaling, `system.stateVersion`)
    - `modules/user.nix` - Shared identity: username, colorscheme, WM choice, services
-   - `modules/common.nix` - Shared locale, timezone, keyboard (applies to host and all VMs)
-   - `specialisations/` - Boot mode configurations
-   - `profiles/`, `infra/`, `tasks/` - VM configs copied from templates
-7. **Pre-build infrastructure VMs**: `microvm-router-<serial>`, `microvm-router-stable-<serial>`, `microvm-builder`
+   - `modules/common.nix` - Shared locale, timezone, keyboard (host + all VMs)
+   - `modules/host.nix` - Shared host-only config (packages, manual services like tailscale/sshd)
+   - `profiles/`, `infra/`, `tasks/` - VM configs copied from templates (including `infra/hostroute/`)
+7. **Pre-build infrastructure VMs & break-glass recovery**: `microvm-router-stable-<serial>`, `microvm-builder`, `microvm-hostroute` (plus any non-tier `firstbootVms`), and the standalone `breakglass-<serial>` recovery entry (`/boot/hydrix-breakglass/current/` + GC root + `/var/lib/hydrix/breakglass.meta`)
 8. **Initialize secrets** (`init_sops_during_install` in the installer, chrooted into `/mnt`): on a fresh repo it generates the [master key](#secrets-management), the one sops key for every secret on every machine, asks for its passphrase, activates it in `/mnt/var/lib/sops-nix/` so secrets decrypt on the very first boot, and writes `secrets/.sops.yaml` with the master key as the only recipient. It then encrypts any WiFi credentials collected in step 3 to `secrets/wifi.yaml`, wires `hydrix.secrets` + the router's `secrets = [ "wifi" ]` into `machines/<serial>.nix`, offers (interactive `[Y/n]`, defaults yes) an SSH deploy key for gitsync, and commits everything as a standalone `feat(secrets): initialize sops for <serial>` commit. On an **add**-mode install (existing repo cloned in), it wires the machine config to the secrets already in the repo and offers to unlock the committed `secrets/master-age-key.age` right away; `.sops.yaml` is left untouched, since there is no per-machine key to add. If the master key cannot be created, it warns and leaves secrets to `hydrix-sops-setup` after first boot.
 
 Profile VMs (browsing, pentest, dev, comms, lurking) are **not** built during install. Build them on demand after first boot:
@@ -905,6 +926,8 @@ When you have a working `hydrix-config` on one machine and want to bring a secon
 │   ├── firefox.nix              # Host Firefox toggle and user-agent
 │   ├── obsidian.nix             # Host Obsidian toggle and vault paths
 │   ├── vm-kernel.nix            # Trimmed guest kernel, opt-in per VM (hydrix.vmKernel)
+│   ├── host.nix                 # Shared host-only config (packages, manual sshd/tailscale)
+│   ├── breakglass.nix           # Optional: overrides for standalone break-glass recovery
 │   ├── repos.nix                # Git repos, declared once (host clones, git VM, VM views)
 │   └── vms.nix                  # Per-VM settings shared by every machine (byName)
 ├── profiles/                    # Graphical VM customizations (overlay on Hydrix base)
@@ -918,7 +941,8 @@ When you have a working `hydrix-config` on one machine and want to bring a secon
 │   └── lurking/
 ├── infra/                       # Headless infrastructure VM configs
 │   ├── router/default.nix       # Router: DNS servers, firewall, extra packages
-│   ├── builder/default.nix      # Builder: lockdown-mode nix build settings
+│   ├── hostroute/default.nix    # Hostroute: rootless br-host <-> br-mgmt host network gate
+│   ├── builder/default.nix      # Builder: isolated-host nix build settings
 │   ├── files/default.nix        # Files VM: transfer relay, per-bridge TAPs
 │   ├── gitsync/default.nix      # Git VM: enables hydrix.gitsync.agent (repos: modules/repos.nix)
 │   ├── hostsync/default.nix     # Hostsync: inbox path
@@ -928,11 +952,6 @@ When you have a working `hydrix-config` on one machine and want to bring a secon
 │   ├── default.nix              # count, baseCid, base profile, secrets, shared module
 │   └── slots.nix                # expands default.nix: CID, bridge, subnet per slot
 ├── colorschemes/                # Custom pywal colorschemes (JSON)
-├── specialisations/
-│   ├── _base.nix                # Packages present in all modes
-│   ├── lockdown.nix             # Default: hardened, no host internet
-│   ├── administrative.nix       # Full functionality, router VM gateway
-│   └── fallback.nix             # Emergency: direct WiFi, no VMs
 ├── secrets/                     # sops-encrypted credentials
 │   ├── .sops.yaml               # Recipient list (age keys per machine + personal key)
 │   ├── wifi.yaml                # WiFi credentials (encrypted)
@@ -1067,11 +1086,13 @@ this wiring at all - just a new `machines/<serial>.nix` file.
 
 | Function | Purpose |
 |----------|---------|
-| `hydrix.lib.mkHost` | Create host configuration |
+| `hydrix.lib.mkHost` | Create single-entry host configuration |
+| `hydrix.lib.mkBreakglass` | Create standalone TTY break-glass recovery configuration (`breakglass-<machine>`) |
 | `hydrix.lib.mkMicroVM` | Create MicroVM configuration |
 | `hydrix.lib.mkMicrovmRouter` | Create MicroVM router (main, tunable) |
 | `hydrix.lib.mkMicrovmRouterStable` | Create stable fallback router (manual "break glass", never auto-starts) |
-| `hydrix.lib.mkMicrovmBuilder` | Create builder VM for lockdown mode |
+| `hydrix.lib.mkMicrovmHostroute` | Create rootless host network gate VM (`microvm-hostroute`, CID 218) |
+| `hydrix.lib.mkMicrovmBuilder` | Create builder VM for isolated-host builds |
 | `hydrix.lib.mkVM` | Create libvirt VM (for images) |
 | `hydrix.lib.mkLibvirtRouter` | Create libvirt router (fallback) |
 
@@ -1266,7 +1287,7 @@ shard rebuild comms
 
 ### Host Clock
 
-The host has no NTP of its own in lockdown mode, and a dead CMOS battery resets the
+The host has no NTP of its own while isolated (`microvm-hostroute` stopped), and a dead CMOS battery resets the
 hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix` covers both:
 
 - **Router time** (`hydrix.clock.fromRouter.enable`, on with the microvm router):
@@ -1276,7 +1297,7 @@ hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix`
   untrusted VM output: it is refused before the last known time, more than three years ahead
   of it, or more than five minutes back. An accepted time is set when it differs by more than
   two seconds, written to the RTC and saved in `/var/lib/hydrix-clock/last-good`. When the
-  host's own NTP is synchronized (administrative, fallback) the host saves its own time and
+  host's own NTP is synchronized (`hostnet on` or break-glass recovery) the host saves its own time and
   leaves the clock alone.
 - **Boot floor** (`hydrix.clock.floor.enable`): at boot and whenever an RTC registers (a late
   `acpi-tad` sets the clock once more), the clock moves forward to the newest of timesyncd's
@@ -1301,16 +1322,16 @@ The router reverts to its baseline on every boot: its `/var/lib` is ephemeral (t
 #### Commands
 
 ```bash
-wifi-sync                    # Admin: status + pending count. Fallback: capture current connection
+wifi-sync                    # Normal: status + pending count. Break-glass: capture current connection
 wifi-sync add SSID PASSWORD  # Push network to router NM and save to secrets/wifi.yaml
 wifi-sync pull               # Save all connected router networks to secrets/wifi.yaml
 wifi-sync list               # Show saved networks
 wifi-sync remove SSID        # Remove from secrets/wifi.yaml and from router NM
 ```
 
-**Admin mode** applies when the router VM is reachable via vsock (normal lockdown/administrative operation).
+**Normal mode** applies when the router VM is reachable via vsock (standard host operation, regardless of whether `hostnet` is on or off).
 
-**Fallback mode** applies when the router VM is not running (fallback specialisation with direct host WiFi). `wifi-sync` reads the current connection from the host's `nmcli` and saves it to `secrets/wifi.yaml`.
+**Break-glass mode** applies when the router VM is not running (standalone break-glass recovery with direct host WiFi). `wifi-sync` reads the current connection from the host's `nmcli` and saves it to `secrets/wifi.yaml`.
 
 No rebuild is needed to apply a change on the running router: `wifi-sync add` pushes the network to the router's live NM over vsock immediately. The saved file reaches the router on its next boot after a host `rebuild` (the host decrypts `secrets/wifi.yaml` from its own build).
 
@@ -1342,7 +1363,7 @@ Then add the wiring above, delete `modules/wifi.nix` and its `./modules/wifi.nix
 
 ### Networking
 
-Built-in bridges (`br-mgmt`, `br-pentest`, `br-comms`, `br-browse`, `br-dev`, `br-builder`, `br-lurking`, `br-files`) are created automatically, no configuration needed for the default set.
+Built-in bridges (`br-host`, `br-mgmt`, `br-pentest`, `br-comms`, `br-browse`, `br-dev`, `br-builder`, `br-lurking`, `br-files`) are created automatically, no configuration needed for the default set.
 
 To add a custom bridge beyond the built-in set, use `extraNetworks`. Each entry creates a host bridge (`br-<name>`), TAP attachment rules, and a DHCP subnet in the router VM. Declare it once; it is injected into both the host and router VM configs automatically.
 
@@ -4378,11 +4399,13 @@ one per tier, each by its own builder VM:
 | infra | `/var/lib/hydrix/stores/infra` | `infra/builder-infra` (CID 217) | router, files, gitsync, hostsync, usb-sandbox, vault |
 
 The host never builds tier packages and never reads a tier store's contents; it only checks
-that a built path exists there. Three VMs stay on the host store on purpose: the host
+that a built path exists there. Four VMs stay on the host store on purpose: the host
 `builder` (it writes the host store and builds everything else, tier builders included),
-the tier builders themselves (a builder cannot build its own tier before it exists), and
-`router-stable`, the break-glass router: when a router build or a tier is broken, it still
-boots from what the host has and gives the builders network to repair it.
+the tier builders themselves (a builder cannot build its own tier before it exists),
+`router-stable`, the break-glass router (when a router build or a tier is broken, it still
+boots from what the host has and gives the builders network to repair it), and
+`hostroute` (self-contained `storeOnDisk = true` squashfs built from the host store with
+`shares = []` so it spawns zero host-root `virtiofsd` helpers).
 
 The router on the infra tier (`storeTier` in `infra/router/meta.nix`; the flake gives the
 regular or corp router its view, `routerTierModule`) is built by builder-infra, which needs
@@ -4531,28 +4554,31 @@ Paths exist in the VM's `/nix/store` via virtiofs but the VM's local nix databas
 
 ### Host Rebuild
 
+Hydrix builds a single host boot entry per generation (no specialisation multiplier), evaluates purely by default (so Nix's flake eval cache works), and skips `microvm-builder` automatically when every upstream package is already in `/nix/store`. Non-dual-boot installs also default `hydrix.boot.osProber = false` to avoid scanning disks on every switch.
+
 ```bash
-# Standard rebuild (auto-detects specialisation)
+# Standard host rebuild (offline fast-path if cached, builder VM if upstream fetches needed,
+# or direct nh/nixos-rebuild when hostnet is on)
 rebuild
 
-# Force specific specialisation
-rebuild lockdown
-rebuild administrative
-rebuild fallback
-
 # Options
-rebuild -u              # Update flake inputs first
+rebuild -u              # Update hydrix flake input first (via builder if isolated)
+rebuild -U              # Update all flake inputs first
 rebuild -p              # Pre-build VM configs after
 rebuild -a              # Also build infra VMs already built on this machine
+rebuild -t <tag>        # Tag this GRUB generation (uses --impure for HYDRIX_BUILD_TAG)
 rebuild -v              # Verbose output
 
-# Backwards-compat alias
-nixbuild                # Same as rebuild
+# Standalone break-glass recovery (never rebuilt by `rebuild`)
+hydrix-breakglass status
+hydrix-breakglass update
 ```
 
-### Builder VM (Lockdown Mode)
+At the end of every `rebuild`, `hydrix-breakglass --check-drift` compares the `nixpkgs` revision in `flake.lock` against the installed break-glass entry and reminds you to run `hydrix-breakglass update` once you verify the new generation after a reboot.
 
-The builder VM enables nix builds in lockdown mode when the host has no internet. It fetches dependencies via the router VM and writes build outputs directly to the host's `/nix/store`.
+### Builder VM (Isolated Host)
+
+The builder VM enables nix builds while the host is isolated (`microvm-hostroute` stopped). It fetches dependencies via the router VM and writes build outputs directly to the host's `/nix/store`.
 
 **Commands:**
 
@@ -4564,15 +4590,14 @@ shard builder build host
 # Build multiple targets in one session (eval cache stays warm)
 shard builder build browsing pentest dev
 
-# Build and immediately switch host config
-shard builder switch                 # Switches to current specialisation
-shard builder switch administrative  # Switch to specific specialisation
+# Build and immediately switch host config (skips builder VM when all inputs are cached)
+shard builder switch
 
 # Fetch a target's sources and dependencies (stops the builder again; for several in a row,
 # shard builder start first, then shard builder stop)
 shard builder fetch pentest
 
-# Update flake inputs without host network (rebuild -u / -U do this in lockdown)
+# Update flake inputs without host network (rebuild -u / -U do this while isolated)
 shard builder update                # every input
 shard builder update hydrix         # one input
 
@@ -4583,7 +4608,7 @@ shard builder status                # Check builder state
 shard builder stop                  # Stop builder (restarts host nix-daemon)
 ```
 
-**Updating inputs from lockdown.** `shard builder update [input ...]` has the builder lock
+**Updating inputs while isolated.** `shard builder update [input ...]` has the builder lock
 the flake anew (`UPDATE`; `/mnt/hydrix` is read-only in the builder), add the new lock file to
 the store it shares with the host and send its path. The host checks it (a store path of that
 name holding a version 7 flake lock), writes `flake.lock` and lists the inputs that moved. The
@@ -4598,11 +4623,11 @@ missing from the host store, and the builder fetches them (`FETCH`: a pinned fla
 input of its own lock through `nix flake archive`, a source tree through `nix flake prefetch`;
 github refs with a full rev only). After `rebuild -u`/`-U` or `shard builder update` the host
 evaluates every profile offline, as `nix flake update` leaves an online machine. A tier build
-that still hits a missing source in lockdown (a pin added since the update, a fetch without a
+that still hits a missing source while isolated (a pin added since the update, a fetch without a
 narHash) asks `Fetch it through microvm-builder and build again?` and retries once; without a
 terminal it fails with `shard builder fetch <vm>`.
 
-**Flake input roots.** A lockdown host cannot download an input source a garbage collection
+**Flake input roots.** An isolated host cannot download an input source a garbage collection
 took. `scripts/lib/flake-input-roots.py` roots every input already in the store as
 `/nix/var/nix/gcroots/hydrix-inputs/<input>` (its store path follows from the `narHash` in
 `flake.lock`; inputs evaluation never fetched, such as an unused git input, are left alone).
@@ -4616,7 +4641,7 @@ profile fetches it) and still safe offline. A fetch without a `narHash` is not r
 garbage collection takes it and the offline host can no longer evaluate that VM;
 `shard builder fetch <vm>` brings it back.
 
-**The builder builds itself.** In lockdown, `shard -b builder` runs the builder's existing
+**The builder builds itself.** While isolated, `shard -b builder` runs the builder's existing
 build to build the new one (the host could not fetch the build tools a garbage collection
 took); only the very first build, with no `current` yet, builds on the host.
 
@@ -4631,6 +4656,7 @@ took); only the very first build, with no `current` yet, builds on the host.
 | `lurking` | `microvm-lurking-<serial>` |
 | `task1` / `task2` / `task3` | `microvm-pentest-task<N>-<serial>` |
 | `router` | `microvm-router-<serial>` |
+| `hostroute` | `microvm-hostroute` (shared, not per-machine) |
 | `builder` | `microvm-builder` (shared, not per-machine) |
 | `host` | Host NixOS config |
 
@@ -4650,14 +4676,16 @@ shard builder build browsing
 ```
 
 ```
-shard builder build host   (rebuild in lockdown)
+shard builder build host   (rebuild while isolated)
 
-1. Host evaluates the toplevel .drv (its nix-daemon still runs)
-2. Host nix-daemon stops, builder starts
-3. FETCHDRV <drv>: builder fetches substitutes and builds source fetches only
-4. Builder stops, host nix-daemon restarts
-5. Host builds the rest offline
-6. nixos-rebuild switch --no-reexec --store-path <toplevel>
+1. Host evaluates the toplevel .drv (pure eval, nix-daemon still runs)
+2. Local-cache fast path: if every missing .drv is local assembly, build
+   directly offline on host and skip steps 3–5 (~20–30 s saved)
+3. Otherwise: host nix-daemon stops, builder starts
+4. FETCHDRV <drv>: builder fetches substitutes and builds source fetches only
+5. Builder stops, host nix-daemon restarts
+6. Host builds the rest offline
+7. nixos-rebuild switch --no-reexec --store-path <toplevel>
 ```
 
 **Local flake inputs (`localInputs`):**
@@ -5178,7 +5206,7 @@ shard build myprofile && shard start myprofile
 - `hypr-ws-app` routes workspace -> new VM (reads vm-registry at runtime)
 - status bar `workspace-desc` shows new label; `focus` shows new VM type
 - focus menu includes new VM
-- `hydrix-switch` and `router-status` include the new bridge
+- `router-status` includes the new bridge
 
 **What you add manually:**
 - Dedicated keybindings (e.g., `Mod+Control+b` always opens browser on browsing VM)
@@ -5274,18 +5302,18 @@ All scripts are wrapped via Nix and available in PATH after installation.
 
 | Command | Purpose |
 |---------|---------|
-| `rebuild [mode]` | Rebuild host system (lockdown/administrative/fallback) |
-| `nixbuild [mode]` | Alias for `rebuild` (backwards compat) |
+| `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
+| `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
 | `build-base --type <t>` | Build libvirt base image |
 | `deploy-vm --type <t>` | Deploy libvirt VM instance |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
-### Mode Switching
+### Host Network Gate & Status
 
 | Command | Purpose |
 |---------|---------|
-| `hydrix-switch <mode>` | Live switch between lockdown/administrative/fallback |
-| `hydrix-mode` | Show current mode and available modes |
+| `hostnet on\|off\|toggle\|status` | Start/stop rootless `microvm-hostroute` (host internet gate) |
+| `hydrix-net-online` | Exit 0 if host has internet egress (`hostroute` running or break-glass), 1 otherwise |
 | `router-status` | Show router VM and bridge status |
 
 ### WiFi Management
@@ -5356,6 +5384,7 @@ See [Mullvad VPN](#mullvad-vpn) for full setup instructions.
 | `hydrix-lock` | Activate lockscreen |
 | `vm-status` | Show system status (bridges, VMs, etc.) |
 | `display-setup` | Reconfigure displays/status bar |
+| `xrun <cmd...>` | Run an X11 app on a dedicated, ephemeral `xwayland-satellite` display (torn down on exit) |
 ---
 
 ## Quality of Life
@@ -5502,20 +5531,20 @@ baseline on every boot, so after `wifi-sync add` and a host `rebuild`, a router 
 (`shard -R router`) is enough. With `hydrix.router.persistence.enable` the old profile survives
 on the volume: replace it with `wifi-sync remove SSID` followed by `wifi-sync add SSID PASSWORD`.
 
-### Host Has No Internet (Expected in Lockdown)
+### Host Has No Internet (Expected by Default)
 
-This is the intended behavior. Use the builder VM:
+The host boots isolated with `microvm-hostroute` stopped. For Nix builds, `rebuild` and `shard` handle offline builds / `microvm-builder` automatically:
 
 ```bash
+rebuild
 shard builder build <target>
 ```
 
-Or switch to administrative mode:
+When you intentionally need temporary host internet (e.g., Tailscale, Steam, host browser):
 
 ```bash
-rebuild administrative
-# Or live switch without rebuild:
-hydrix-switch administrative
+hostnet on     # Start rootless microvm-hostroute (br-host -> br-mgmt -> router)
+hostnet off    # Isolate host again (~1s; VMs unaffected)
 ```
 
 ### Colors Not Syncing to VM
@@ -5597,6 +5626,24 @@ Hydrix targets Hyprland 0.57+ and renders Lua configuration and IPC exclusively:
 - **`hydrix.glitch.windows.hyprimate.enable`**: GPU window open/close glitch plugin (`theming/wm/hyprland/hyprimate.nix` + `theming/glitch/hyprimate.nix`), replacing the overlay `windows.open` path on Hyprland 0.57+.
 
 Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match needs a trailing `.*` (`match.title = "^\\[browsing\\].*"`), or it only matches a window titled exactly `[browsing]`.
+
+### On-Demand Ephemeral XWayland (`xrun`)
+
+When `hydrix.hyprland.xwayland.enable = false`, Hyprland runs pure Wayland with no persistent X11 server (no idle X11 socket, no cross-app X11 keystroke/clipboard snooping surface). For occasional X11-only host applications (such as Steam or `hydrix-plymouth-preview`), Hydrix provides `xrun` (`theming/wm/hyprland/default.nix`, backed by `xwayland-satellite`):
+
+```bash
+xrun <command> [args...]
+```
+
+- Picks the first free display `:50..:99`, starts a private `xwayland-satellite` instance, runs `<command>` with `DISPLAY=:<N>`, and tears down `xwayland-satellite` automatically as soon as the command exits (leaving zero lingering X11 processes).
+- `hydrix-plymouth-preview` uses `xrun` automatically whenever `DISPLAY` is unset.
+- To wrap an X11-only host app transparently (for example `steam` in `machines/<serial>.nix`), place a higher-priority wrapper in `environment.systemPackages`:
+
+```nix
+(lib.hiPrio (pkgs.writeShellScriptBin "steam" ''
+  exec xrun ${config.programs.steam.package}/bin/steam "$@"
+''))
+```
 
 ### Module Overview
 
@@ -6178,4 +6225,6 @@ output stays in the buffer; see `theming/programs/alacritty.nix`.
 | `/var/lib/microvms/<name>/` | MicroVM persistent data |
 | `/var/lib/microvms/<name>/config/.switch-reg` | Nix DB registration for live switch |
 | `/var/lib/libvirt/base-images/` | Libvirt base images |
-| `/etc/HYDRIX_MODE` | Current boot mode (lockdown/administrative/fallback) |
+| `/etc/HYDRIX_MODE` | System identity (`MODE=host` or `MODE=breakglass`) |
+| `/boot/hydrix-breakglass/{current,prev}/` | Standalone break-glass recovery kernel, initrd, and GRUB entry |
+| `/nix/var/nix/gcroots/hydrix-breakglass/` | GC roots pinning installed break-glass generations |

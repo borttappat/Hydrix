@@ -217,11 +217,55 @@ Also available per-VM in each profile's `default.nix`.
 | | |
 |---|---|
 | Type | `listOf str` |
-| Default | `["br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"]` |
+| Default | `["br-host" "br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"]` |
 | Template | — (auto-managed) |
 
 Network bridges created on the host. The framework creates these automatically.
 Do not remove entries that have active VMs.
+
+---
+
+#### `hydrix.networking.hostBridge`
+| | |
+|---|---|
+| Type | `str` |
+| Default | `"br-host"` |
+| Template | — |
+
+Dedicated host-only bridge shared exclusively between the host and `microvm-hostroute` (never attached to the router VM).
+
+---
+
+#### `hydrix.networking.hostBridgeIp`
+| | |
+|---|---|
+| Type | `str` |
+| Default | `"192.168.99.1"` |
+| Template | — |
+
+Host static IPv4 address on `br-host`. The host holds no IP on `br-mgmt` or any VM bridge.
+
+---
+
+#### `hydrix.networking.hostGatewayIp`
+| | |
+|---|---|
+| Type | `str` |
+| Default | `"192.168.99.253"` |
+| Template | — |
+
+`microvm-hostroute`'s host-facing IP on `br-host` (`mv-hostrt-in`). Used as the host's default gateway and DNS server; unreachable while `microvm-hostroute` is stopped.
+
+---
+
+#### `hydrix.networking.hostrouteUpstreamIp`
+| | |
+|---|---|
+| Type | `str` |
+| Default | `"192.168.100.2"` |
+| Template | — |
+
+`microvm-hostroute`'s router-facing IP on `br-mgmt` (`mv-hostrt-out`), masquerading host traffic toward `routerIp`.
 
 ---
 
@@ -232,7 +276,7 @@ Do not remove entries that have active VMs.
 | Default | `"192.168.100.1"` |
 | Template | — |
 
-Host IP on the management bridge (`br-mgmt`). Default gateway for host→router traffic.
+Management subnet prefix anchor (`192.168.100.*`) used to derive the `br-mgmt` subnet for `router` and `hostroute`. The host itself does not assign this IP to `br-mgmt`.
 
 ---
 
@@ -243,7 +287,7 @@ Host IP on the management bridge (`br-mgmt`). Default gateway for host→router 
 | Default | `"192.168.100.253"` |
 | Template | — |
 
-Router VM's IP on the management bridge. Used as the host's default gateway in administrative mode.
+Router VM's IP on the management bridge (`br-mgmt`). Used as `microvm-hostroute`'s upstream gateway and DNS target.
 
 ---
 
@@ -904,6 +948,52 @@ Multiple modules for the same profile (e.g. from a helper module and the machine
 
 ---
 
+### Host Network Gate, Boot & Break-Glass
+
+#### `hydrix.hostroute.enable`
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` (when `hydrix.microvmHost.enable`) |
+| Template | — (auto-managed) |
+
+Enable the rootless `microvm-hostroute` host network gate (`br-host` ↔ `br-mgmt`, controlled via `hostnet on|off|toggle|status`).
+
+---
+
+#### `hydrix.boot.osProber`
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` (`true` on `dual-boot-*` layouts) |
+| Template | — |
+
+Enable GRUB `useOSProber`. Defaults to `false` on single-OS installs to avoid scanning every partition on each `rebuild`.
+
+---
+
+#### `hydrix.breakglass.enable`
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Template | — |
+
+Install static bootloader hooks (GRUB `source` entries for `/boot/hydrix-breakglass/{current,prev}/entry.cfg`, or Limine UKI paths) and `hydrix-boot-verified.service` for standalone break-glass recovery (`hydrix-breakglass`).
+
+---
+
+#### `hydrix.breakglass.extraPackages`
+| | |
+|---|---|
+| Type | `listOf package` |
+| Default | `[]` |
+| Template | — |
+
+Additional packages to include inside the standalone `breakglass-<machine>` recovery entry. For deeper overrides (kernel, console settings), add `~/hydrix-config/modules/breakglass.nix`.
+
+---
+
 ### Builder / Git-Sync
 
 #### `hydrix.builder.enable`
@@ -913,7 +1003,7 @@ Multiple modules for the same profile (e.g. from a helper module and the machine
 | Default | `false` |
 | Template | ✓ `builder.enable = true` |
 
-Enable lockdown-mode nix builds via the microvm-builder VM. Enabled automatically by specialisations.nix.
+Enable isolated-host nix builds via `microvm-builder` (fetches missing upstream packages over the router VM; automatically skipped by `rebuild` when all upstream inputs are already cached locally).
 
 ---
 
@@ -938,7 +1028,7 @@ host, or the builder's virtiofsd fails to start.
 | Default | `false` |
 | Template | ✓ `gitsync.enable = true` |
 
-Enable lockdown-mode git push/pull via microvm-gitsync VM.
+Enable isolated-host git push/pull via `microvm-gitsync`.
 
 ---
 
