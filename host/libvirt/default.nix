@@ -5,6 +5,6 @@
 
 {
   imports = [
-    ./virt.nix    # libvirtd, QEMU, virt-manager, build-base/deploy-vm scripts
+    ./virt.nix    # libvirtd, QEMU, virt-manager, deploy-windows, libvirt-tune
   ];
 }

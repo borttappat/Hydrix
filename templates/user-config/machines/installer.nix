@@ -22,7 +22,6 @@
   imports = [
     ./@SERIAL@-hardware.nix
     ./@SERIAL@-grub-entries.nix
-    "${hydrix}/host/pentest-lan.nix" # pentest-lan: grant VMs the router uplink's LAN, port forwards
   ];
 
   # Machine-local packages/apps go directly here (shared host config lives in modules/host.nix).
@@ -336,11 +335,11 @@
   # default.nix for that VM.
   # services.openssh.enable = true;
 
-  # Uncomment to enable libvirt/QEMU/virt-manager (pentest VMs, Windows VMs, etc.)
+  # Uncomment to enable libvirt/QEMU/virt-manager for standalone VMs (deploy-windows, any ISO)
   # hydrix.libvirt.enable = true;
   # hydrix.libvirt.grabKey = "65507,65513";  # Left Ctrl+Alt - find keysyms with `xev`
   # hydrix.libvirt.console.chromeless = true;  # VM windows without decoration/menus; tap Alt to show them
-  # hydrix.libvirt.defaultBridge = "br-libvirt"; # deploy-vm default; needs the "libvirt" network in flake.nix
+  # hydrix.libvirt.defaultBridge = "br-libvirt"; # deploy-windows default; needs the "libvirt" network in flake.nix
 
   # Router console (`shard -c router`): autologin, passwordless sudo. The user's
   # password (polkit prompts, plain `systemctl`) is "router" unless set here.

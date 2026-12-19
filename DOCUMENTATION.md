@@ -737,7 +737,7 @@ pentest-lan status
 The host has no L3 presence on `br-mgmt` or any VM bridge. All VM bridges exist as pure L2 plumbing:
 - No IPv4 addresses on `br-mgmt` or any VM bridge — ever
 - IPv6 link-local auto-assignment is disabled on all bridges (`br-host`, `br-mgmt`, and every VM bridge) via sysctl (`net.ipv6.conf.<br>.disable_ipv6`)
-- The host never routes: `net.ipv4.ip_forward = 0`. libvirt's `default` network (`virbr0`) is isolated (no `<forward>`), so libvirt never switches forwarding back on; standalone libvirt VMs attach to router-served bridges (`deploy-vm` picks one per type) and get internet from the router
+- The host never routes: `net.ipv4.ip_forward = 0`. libvirt's `default` network (`virbr0`) is isolated (no `<forward>`), so libvirt never switches forwarding back on; standalone libvirt VMs attach to router-served bridges (`hydrix.libvirt.defaultBridge`, `deploy-windows --bridge`) and get internet from the router
 
 Host internet egress instead uses a **separate, dedicated bridge (`br-host`, `192.168.99.0/24`)** that is never attached to the router VM or any profile VM:
 
@@ -1093,7 +1093,6 @@ this wiring at all - just a new `machines/<serial>.nix` file.
 | `hydrix.lib.mkMicrovmRouterStable` | Create stable fallback router (manual "break glass", never auto-starts) |
 | `hydrix.lib.mkMicrovmHostroute` | Create rootless host network gate VM (`microvm-hostroute`, CID 218) |
 | `hydrix.lib.mkMicrovmBuilder` | Create builder VM for isolated-host builds |
-| `hydrix.lib.mkVM` | Create libvirt VM (for images) |
 | `hydrix.lib.mkLibvirtRouter` | Create libvirt router (fallback) |
 
 ---
@@ -1845,16 +1844,6 @@ hydrix.graphical.standalone = true;   # libvirt VM with own display -> full WM t
 hydrix.graphical.standalone = false;  # microVM -> theming only, display forwarded via waypipe (default)
 ```
 
-**`hydrix.vm.desktopEnvironment`** (`vm/libvirt/vm-base.nix`) is the higher-level switch for libvirt VMs specifically, one option instead of wiring `graphical.standalone`/`hyprland.enable`/`greetd.enable` by hand:
-
-```nix
-hydrix.vm.desktopEnvironment = "none";     # headless, like a microVM (default)
-hydrix.vm.desktopEnvironment = "xfce";     # recommended: real X11 session, spice-vdagent clipboard/resize just works
-hydrix.vm.desktopEnvironment = "hyprland"; # sets graphical.standalone + hyprland.enable + greetd.enable above
-```
-
-`"xfce"` is recommended over `"hyprland"` for standalone libvirt desktops: XFCE is a real X11 session manager with native XDG autostart, so `spice-vdagent` (SPICE clipboard sync, display resize) works with zero extra wiring. `"hyprland"` reuses the Hydrix Hyprland/waypipe stack, but it's a bare WM with no session manager, `spice-vdagent` is X11-native and needs manual `exec-once` wiring to reach XWayland at all, and a fresh VM's Hyprland session falls back to its own stock example config (not Hydrix's) until `home-manager-<user>.service` finishes activating.
-
 ### Shared Modules
 
 The `modules/` directory in your `hydrix-config` holds settings that apply to all machines. Each file is a NixOS module imported by every machine (and, where relevant, by VMs via `hostConfig`). Settings use `lib.mkDefault` so individual machine configs can override with plain assignment.
@@ -2589,7 +2578,7 @@ hydrix.inputs.stylix.follows = "stylix";
 extraInputs = { inherit stylix; /* ...disko, nix-index-database, etc. */ };
 ```
 
-`hydrix.lib.mkHost`/`mkVM`/`mkMicroVM` detect its presence (`allInputs ? stylix`) and
+`hydrix.lib.mkHost`/`mkMicroVM` detect its presence (`allInputs ? stylix`) and
 load `stylix.nixosModules.stylix` plus Hydrix's own `theming/graphical/stylix.nix`
 automatically. Every consumer of `hasStylix` (a `specialArgs` value, not a
 `hydrix.*` option) treats its absence as the default, zero-footprint state.
@@ -3734,7 +3723,7 @@ passes the whole device, and the guest parses it.
 A stick pulled out without `usb detach` gets a new address when plugged back in. `usb list`,
 `usb attach` and `usb detach` release such stale attachments by the address recorded at attach
 time, including the entry left in the VM, so an old address can never pick up a different device.
-SPICE's own USB redirection is off (virt-manager `auto-redirect` false, and `deploy-vm` creates
+SPICE's own USB redirection is off (virt-manager `auto-redirect` false, and `deploy-windows` creates
 VMs with `--redirdev none`), so no device reaches a libvirt guest except through `usb attach`.
 Older VMs keep their `<redirdev type='spicevmc'>` entries, which are harmless with auto-redirect
 off; remove them with `virsh edit` to close that path completely.
@@ -4758,26 +4747,13 @@ virtio-win. guestfs-tools (virt-customize, virt-sysprep, guestfish) is separate,
 `hydrix.libvirt.guestfs.enable`, off by default: it carries a whole Linux appliance, several GB
 of closure, and no Hydrix script uses it.
 
-```bash
-# Build base images 
-build-base --type browsing
-build-base --type pentest --type dev
-build-base --all
+Hydrix ships no predefined libvirt images (the old `base-*`/`vm-*` outputs, `build-base` and
+`deploy-vm` are gone; profile and task microVMs cover those roles). Create Windows guests with
+`deploy-windows` (below) and anything else from an ISO in virt-manager.
 
-# Deploy VM instances 
-deploy-vm --type browsing --name personal --user myuser
-deploy-vm --type pentest --name htb --vcpus 8 --memory 16384
-deploy-vm --type dev --name work --encrypt    # LUKS encrypted
-deploy-vm --type pentest --name win-target --bridge br-pentest   # next to the pentest VM
-```
+**Networking.** The host never routes, so a libvirt VM gets internet only from a bridge the router serves. `virbr0` (libvirt's `default` network) is isolated and has no internet. `deploy-windows` uses `--bridge <br>` when given, else `hydrix.libvirt.defaultBridge`.
 
-**Networking.** The host never routes, so a libvirt VM gets internet only from a bridge the router serves. `virbr0` (libvirt's `default` network) is isolated and has no internet. deploy-vm picks the bridge in this order:
-
-1. `--bridge <br>` on the command line
-2. `hydrix.libvirt.defaultBridge`, for every type
-3. the type's own bridge (`pentest` -> `br-pentest`, `browsing` -> `br-browse`, ...)
-
-A dedicated network for standalone VMs keeps them out of your profile VMs' segments. Declare it in `flake.nix` (the router is a separate build and only sees networks passed there) and point deploy-vm at it:
+A dedicated network for standalone VMs keeps them out of your profile VMs' segments. Declare it in `flake.nix` (the router is a separate build and only sees networks passed there) and point `hydrix.libvirt.defaultBridge` at it:
 
 ```nix
 # flake.nix
@@ -4808,7 +4784,7 @@ hydrix.libvirt.console.menuKey = "Alt_L";   # default
 hydrix.libvirt.grabKey = "65515";           # Super_L releases the grab
 ```
 
-Guests resize to the window (`resize-guest`, set in virt-manager's dconf by Hydrix). `deploy-vm`
+Guests resize to the window (`resize-guest`, set in virt-manager's dconf by Hydrix). `deploy-windows`
 gives new VMs a 64 MB qxl framebuffer (`vgamem`): the old 16 MB default cannot hold a 2880x1800
 desktop, so a guest could not reach the laptop panel's resolution. For an existing VM, set it while
 the VM is shut off: `virsh edit <vm>`, and in `<video><model type='qxl' .../>` set
@@ -5321,8 +5297,6 @@ All scripts are wrapped via Nix and available in PATH after installation.
 |---------|---------|
 | `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
 | `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
-| `build-base --type <t>` | Build libvirt base image |
-| `deploy-vm --type <t>` | Deploy libvirt VM instance |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status
@@ -6051,11 +6025,36 @@ window and falls into the same isolation group automatically - the mechanism ope
 the Wayland-vs-X11 distinction entirely. Verify live with `hyprctl clipguard` while BurpSuite
 is open; its client should show up tagged `pentest`, not `host`.
 
+### Pentest toolkit (`hydrix.pentest`)
+
+The engagement tooling is Hydrix code in `vm/pentest/`, imported by every profile, task and
+libvirt VM and off until a profile turns it on. The pentest profile template does:
+
+```nix
+hydrix.pentest.enable = true;
+# hydrix.pentest.engage.enable = false;   # any single tool can be switched off
+```
+
+| Switch | Gives |
+|---|---|
+| `engage` | `engage`: runtime DNS (local dnsmasq), hosts, Kerberos, ports, routes, Tailscale |
+| `logging` | `~/engagement` workspace and automatic session recording (`rec`) |
+| `proxychains` | proxychains4 with an editable config (`proxychains-edit`, `px`) |
+| `sshLabs` | Relaxed SSH host-key checking for RFC1918 addresses and lab TLDs |
+| `firewall` | `fw-open`, `fw-close`, `fw-list`, `fw-clear`, egress TCP MSS clamping |
+| `opensslLegacy` | `openssl-legacy`, `tls-legacy` |
+| `smb` | `smb-legacy` for SMBv1/NT1 targets |
+| `caBundle` | Writable CA bundle (`ca-add`, `ca-rm`, `ca-list`, `ca-reset`) |
+| `helper` | `pentest help`, `pentest status`, `pentest reset` |
+
+Each defaults to `hydrix.pentest.enable`. Packages, tool repos, Burp and wordlists stay in the
+profile (`profiles/pentest/`), since they are the user's choice.
+
 ### Session logging and the engagement workspace
 
 Every interactive terminal in the pentest VM (and task slots, which build on this profile)
-records automatically, so command output is never lost. `profiles/pentest/logging.nix`
-seeds the workspace and wires the recorder:
+records automatically, so command output is never lost. `vm/pentest/logging.nix`
+(`hydrix.pentest.logging`) seeds the workspace and wires the recorder:
 
 - `~/engagement/{logs,scans,loot,creds}` is created on first boot (`creds` is `0700`).
   Recordings land in `~/engagement/logs/`.
@@ -6100,7 +6099,8 @@ cleanly-logged plain shell.
 
 ### Engagement network (`engage`)
 
-`profiles/pentest/engage/` replaces the old `targets.nix`, `targets-cli.nix` and `krb5.nix`.
+`vm/pentest/engage/` (`hydrix.pentest.engage`) replaces the old `targets.nix`, `targets-cli.nix`
+and `krb5.nix`.
 DNS, hosts, Kerberos realms, inbound ports and routes are runtime settings in files the VM user
 owns, under `~/engagement/net/`. They apply on save without sudo or a rebuild, persist across
 rebuilds and restarts (home volume), and on an encrypted task slot are encrypted and archived

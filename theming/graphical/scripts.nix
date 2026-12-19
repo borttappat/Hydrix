@@ -23,7 +23,7 @@
 #   wifi-sync                       Sync WiFi credentials from router VM
 #   display-recover                 Recover display after suspend/resume
 #
-# Libvirt VMs get wal-sync and set/get-colorscheme-mode from vm/theming/vm-theming.nix.
+# Profile VMs get host colors over vsock (vm-colorscheme-refresh, 14503).
 #
 # UTILITY
 # -------

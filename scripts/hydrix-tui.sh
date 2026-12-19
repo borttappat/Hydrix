@@ -26,7 +26,6 @@ detect_flake_dir() {
 }
 
 readonly FLAKE_DIR="$(detect_flake_dir)"
-readonly BASE_IMAGE_DIR="/var/lib/libvirt/base-images"
 readonly PERSIST_BASE="$HOME/persist"
 readonly PROFILES_DIR="$FLAKE_DIR/profiles"
 readonly VM_REGISTRY="/etc/hydrix/vm-registry.json"
@@ -589,85 +588,6 @@ show_task_snapshot_menu() {
                 ;;
             Back) return ;;
         esac
-    done
-}
-
-# ========== LIBVIRT BASE IMAGES ==========
-
-readonly LIBVIRT_TYPES=("pentest" "browsing" "comms" "dev" "lurking" "transfer")
-
-base_image_status() {
-    local t="$1"
-    local img="$BASE_IMAGE_DIR/base-${t}.qcow2"
-    if [[ -f "$img" ]]; then
-        local size date
-        size=$(du -h "$img" 2>/dev/null | cut -f1)
-        date=$(stat -c %y "$img" 2>/dev/null | cut -d' ' -f1)
-        echo "built ($size, $date)"
-    else
-        echo "not built"
-    fi
-}
-
-build_base_image() {
-    local t="$1"
-    log "Building base-${t}..."
-
-    cd "$FLAKE_DIR"
-    git add -A 2>/dev/null || true
-
-    local name="base-${t}"
-    if command -v nom &>/dev/null; then
-        nom build ".#${name}" --out-link "result-${name}" || { log_action err "base-${t} build failed"; return 1; }
-    else
-        nix build ".#${name}" --out-link "result-${name}" || { log_action err "base-${t} build failed"; return 1; }
-    fi
-
-    local img=""
-    for f in "result-${name}/nixos.qcow2" "result-${name}/qcow/nixos.qcow2" "result-${name}"/*.qcow2; do
-        [[ -f "$f" ]] && { img="$f"; break; }
-    done
-    [[ -z "$img" ]] && { log_action err "base-${t} no qcow2 found"; return 1; }
-
-    sudo mkdir -p "$BASE_IMAGE_DIR"
-    sudo cp "$img" "$BASE_IMAGE_DIR/${name}.qcow2"
-    sudo chown root:libvirtd "$BASE_IMAGE_DIR/${name}.qcow2" 2>/dev/null || true
-    sudo chmod 644 "$BASE_IMAGE_DIR/${name}.qcow2"
-    rm -f "result-${name}"
-
-    log_action ok "base-${t} built"
-}
-
-show_base_images_menu() {
-    while true; do
-        local entries=()
-        for t in "${LIBVIRT_TYPES[@]}"; do
-            local st
-            st=$(base_image_status "$t")
-            entries+=("$t ($st)")
-        done
-        entries+=("--- Build All" "--- Back")
-
-        clear
-        show_session_log_bottom
-
-        local sel
-        sel=$(printf '%s\n' "${entries[@]}" | fzf --height=85% --reverse --disabled --no-info \
-            --header="Libvirt Base Images") || sel=""
-
-        [[ -z "$sel" || "$sel" == "--- Back" ]] && return
-
-        if [[ "$sel" == "--- Build All" ]]; then
-            for t in "${LIBVIRT_TYPES[@]}"; do
-                build_base_image "$t" || true
-            done
-            log_action ok "Built all base images"
-            continue
-        fi
-
-        local t
-        t=$(echo "$sel" | cut -d' ' -f1)
-        build_base_image "$t"
     done
 }
 
@@ -1483,7 +1403,7 @@ devshells_rebuild_menu() {
     local modified_list
     modified_list=$(echo "$modified" | tr '\n' ' ')
 
-    local opts=("Rebuild MicroVMs" "Rebuild Base Images" "Rebuild Both" "Back")
+    local opts=("Rebuild MicroVMs" "Back")
     local sel
     sel=$(printf '%s\n' "${opts[@]}" | fzf --height=85% --reverse --disabled --no-info \
         --header="Modified: $modified_list") || sel="Back"
@@ -1502,32 +1422,6 @@ devshells_rebuild_menu() {
                 done <<< "$vms"
             done <<< "$modified"
             log_action ok "MicroVMs rebuilt"
-            ;;
-        *"Base Images"*)
-            while read -r profile; do
-                [[ -z "$profile" ]] && continue
-                build_base_image "$profile" || true
-            done <<< "$modified"
-            log_action ok "Base images rebuilt"
-            ;;
-        *Both*)
-            # MicroVMs first (fast)
-            while read -r profile; do
-                [[ -z "$profile" ]] && continue
-                local vms
-                vms=$(nix eval "$FLAKE_DIR#nixosConfigurations" --apply 'builtins.attrNames' --json 2>/dev/null | \
-                    jq -r '.[]' | grep "^microvm-${profile}" | grep -v 'router' || true)
-                while read -r vm; do
-                    [[ -z "$vm" ]] && continue
-                    microvm_build "$vm" || true
-                done <<< "$vms"
-            done <<< "$modified"
-            # Then base images
-            while read -r profile; do
-                [[ -z "$profile" ]] && continue
-                build_base_image "$profile" || true
-            done <<< "$modified"
-            log_action ok "MicroVMs and base images rebuilt"
             ;;
         Back) return ;;
     esac
@@ -1663,7 +1557,6 @@ main_menu() {
 
         local opts=(
             "[M] MicroVMs"
-            "[B] Base Images"
             "[H] Host Rebuild"
             "[R] Router"
             "[D] Devshells"
@@ -1672,8 +1565,8 @@ main_menu() {
 
         local sel
         sel=$(printf '%s\n' "${opts[@]}" | fzf --height=85% --reverse --no-info \
-            --header=$'Hydrix VM Manager\n[m]icroVMs [b]ase images [h]ost rebuild [r]outer [d]evshells [e]xit' \
-            --disabled --expect=m,b,h,r,d,e) || sel=""
+            --header=$'Hydrix VM Manager\n[m]icroVMs [h]ost rebuild [r]outer [d]evshells [e]xit' \
+            --disabled --expect=m,h,r,d,e) || sel=""
 
         [[ -z "$sel" ]] && exit 0
 
@@ -1684,7 +1577,6 @@ main_menu() {
         # Handle hotkeys or selection
         case "$key" in
             m) show_microvm_menu ;;
-            b) show_base_images_menu ;;
             h) show_host_menu ;;
             r) show_router_menu ;;
             d) show_devshells_menu ;;
@@ -1693,7 +1585,6 @@ main_menu() {
                 [[ -z "$line" ]] && continue
                 case "$line" in
                     *MicroVMs) show_microvm_menu ;;
-                    *"Base Images") show_base_images_menu ;;
                     *"Host Rebuild") show_host_menu ;;
                     *Router) show_router_menu ;;
                     *Devshells) show_devshells_menu ;;

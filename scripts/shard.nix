@@ -5080,7 +5080,7 @@
 
       ''${BOLD}NOTE''${NC}
           For task-specific pentest VMs (per-engagement): shard pentest help
-          For lab environments (Windows, AD, multi-machine): use libvirt with deploy-vm.sh
+          For lab environments (Windows, AD, multi-machine): libvirt (hydrix.libvirt.enable, deploy-windows)
       EOF
       }
 

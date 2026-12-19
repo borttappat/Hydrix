@@ -19,21 +19,6 @@
     };
   };
 
-  # Raises cptofs's LKL memory from 100M so make-disk-image can populate
-  # large libvirt images. Applied in mkVM only: the patch changes lkl's hash,
-  # so anywhere else it would force a local kernel-sized lkl build (e.g. the
-  # nftables checkRuleset step) instead of using the binary cache.
-  overlay-lkl-memory = final: prev: {
-    lkl = prev.lkl.overrideAttrs (old: {
-      postPatch =
-        (old.postPatch or "")
-        + ''
-          substituteInPlace tools/lkl/cptofs.c \
-            --replace-fail 'lkl_start_kernel("mem=100M")' 'lkl_start_kernel("mem=1024M")'
-        '';
-    });
-  };
-
   optionsModules = [
     ../shared/options.nix
     ../shared/repos-options.nix
@@ -210,6 +195,7 @@
             {hydrix.userColorschemesDir = userColorschemesDir;}
             microvm.nixosModules.microvm
             ../vm/microvm/infra/microvm-profile-base.nix
+            ../vm/pentest # off until a profile sets hydrix.pentest.enable
             ../host/vm-theme-sync.nix
           ]
           ++ nixpkgs.lib.optionals (builtins.pathExists ../vm/profiles/${profile}) [
@@ -388,65 +374,6 @@
           ]
           ++ modules;
       };
-
-    # =========================================================================
-    # mkVM - Create a libvirt VM configuration (for images)
-    # =========================================================================
-    # userProfiles: Optional path to user's profiles directory (e.g., ./profiles)
-    #               User profiles are layered ON TOP of Hydrix base profiles
-    # hostConfig:   Optional module with host settings VMs should inherit at build time
-    mkVM = {
-      system ? "x86_64-linux",
-      profile,
-      modules ? [],
-      userProfiles ? null, # Path to user's profiles directory (overlays base profile)
-      hostConfig ? {}, # Host settings VMs should inherit (font family, etc.)
-      userColorschemesDir ? null,
-      extraInputs ? {},
-    }:
-      mkSystem {
-        inherit system extraInputs;
-        modules = allInputs:
-          [
-            {nixpkgs.overlays = [overlay-lkl-memory];}
-            {hydrix.userColorschemesDir = userColorschemesDir;}
-            ../vm/libvirt/vm-base.nix # VM base configuration
-            ../vm/profiles/${profile} # Hydrix base profile (always included)
-            "${allInputs.nixpkgs}/nixos/modules/virtualisation/disk-image.nix"
-            {
-              image.efiSupport = false;
-            }
-            # hydrix.microvm.* option declarations (real schema, shared with
-            # microvm-profile-base.nix) so profiles/<name>/default.nix's
-            # lib.mkDefault/lib.mkForce-wrapped settings resolve correctly here too.
-            # A plain freeform stub would leak the raw override wrapper through
-            # instead of unwrapping it, breaking any mkIf that reads these values.
-            # None of it is actually acted on by the libvirt/disk-image build.
-            ../vm/microvm/infra/microvm-profile-options.nix
-            ../vm/microvm/vm-hardening.nix
-            ../vm/microvm/vm-kernel.nix
-            ../vm/tor-hardening.nix
-            ../host/vm-theme-sync.nix
-            {hydrix.vmType = inputs.nixpkgs.lib.mkDefault profile;}
-            # microvm.*: the real microvm-nix option tree (e.g. profiles/pentest's
-            # microvm.qemu.extraArgs USB passthrough flags), only meaningful when
-            # microvm.nixosModules.microvm (a live QEMU launch) is actually wired
-            # in. No profile currently wraps this in mkDefault/mkForce, so a plain
-            # ignored freeform stub is sufficient.
-            {
-              options.microvm = inputs.nixpkgs.lib.mkOption {
-                type = inputs.nixpkgs.lib.types.attrs;
-                default = {};
-                description = "Ignored by libvirt image builds: real microvm-nix settings.";
-              };
-            }
-          ]
-          ++ modules
-          # Host settings applied after base profile, before user overrides
-          ++ inputs.nixpkgs.lib.optional (hostConfig != {}) hostConfig
-          # Layer user's profile customizations on top (if provided)
-          ++ userProfileModules userProfiles profile;
-      };
   };
 in
   hydrixLib
@@ -459,5 +386,10 @@ in
     # so user modules never import a Hydrix file path.
     hyprland = {
       inherit (import ../theming/wm/hyprland/render.nix {inherit (inputs.nixpkgs) lib;}) mkRaw mkGradient;
+    };
+
+    # Files Hydrix ships for user configs to point at (wallpaper for GRUB, SDDM, greetd).
+    assets = {
+      wallpaper = "${inputs.self}/theming/wallpapers/Hydrix.png";
     };
   }

@@ -44,6 +44,16 @@ in {
         description = "Start router VM automatically at boot";
       };
 
+      lanControl.cli.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = config.hydrix.router.type == "microvm";
+        defaultText = lib.literalExpression ''config.hydrix.router.type == "microvm"'';
+        description = ''
+          The host's `pentest-lan` command: grant a VM network access to the router
+          uplink's LAN, or forward uplink ports to a VM (router-lan-control, vsock 14516).
+        '';
+      };
+
       persistence = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -449,11 +459,10 @@ in {
         default = null;
         example = "br-libvirt";
         description = ''
-          Bridge deploy-vm attaches new VMs to when --bridge is not given, for
-          every --type. Point it at a router-served network declared for
-          standalone VMs (an extraNetworks entry), so they get DHCP, DNS and
-          internet from the router like any microVM. The host itself never
-          routes. null keeps the per-type bridges (pentest -> br-pentest, ...).
+          Bridge deploy-windows attaches new VMs to when --bridge is not given.
+          Point it at a router-served network declared for standalone VMs (a
+          standaloneNetworks entry), so they get DHCP, DNS and internet from the
+          router like any microVM. The host itself never routes.
         '';
       };
     };

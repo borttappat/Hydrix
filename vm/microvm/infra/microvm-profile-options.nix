@@ -1,9 +1,5 @@
-# hydrix.microvm.* option declarations — split out from microvm-profile-base.nix
-# so libvirt/disk-image builds (hydrix.lib.mkVM) can import just the option
-# schema, letting profiles/<name>/default.nix set hydrix.microvm.* (including
-# via lib.mkDefault/lib.mkForce) without pulling in the full microVM
-# implementation (vsock, virtiofs, TAP networking, etc.) that doesn't apply
-# to a plain disk image.
+# hydrix.microvm.* option declarations for profile and task VMs, imported by
+# microvm-profile-base.nix.
 {
   config,
   lib,

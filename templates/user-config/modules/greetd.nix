@@ -24,7 +24,7 @@
     # fontSize = lib.mkDefault 16;  # DEFAULT: 16, regreet only (tuigreet has no font control)
 
     # Wallpaper for the regreet background. Ignored by tuigreet.
-    # background = "${hydrix}/theming/wallpapers/Hydrix.png";
+    # background = hydrix.lib.assets.wallpaper;
 
     # colors = {
     #   bg     = "#050505";

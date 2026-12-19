@@ -602,8 +602,6 @@ rebuild_vms() {
     # Build options
     local options=(
         "Rebuild MicroVMs - Fast, for testing"
-        "Rebuild Libvirt Base Images - For new deployments"
-        "Rebuild Both - MicroVMs and base images"
         "Cancel"
     )
 
@@ -617,14 +615,6 @@ rebuild_vms() {
     case "$choice" in
         *"MicroVMs"*)
             rebuild_microvms
-            ;;
-        *"Base Images"*)
-            rebuild_base_images "$modified_profiles"
-            ;;
-        *"Both"*)
-            rebuild_microvms
-            echo ""
-            rebuild_base_images "$modified_profiles"
             ;;
         *)
             echo "Cancelled"
@@ -650,26 +640,6 @@ rebuild_microvms() {
     done <<< "$vms_to_rebuild"
 
     success "MicroVM rebuild complete"
-}
-
-# Rebuild libvirt base images
-rebuild_base_images() {
-    local profiles="$1"
-
-    echo -e "${BOLD}Rebuilding Libvirt Base Images:${NC}"
-    echo -e "${DIM}(This may take several minutes per image)${NC}"
-    echo ""
-
-    while IFS= read -r profile; do
-        [[ -z "$profile" ]] && continue
-        echo -e "${CYAN}Building base-${profile}...${NC}"
-        "$SCRIPT_DIR/build-base.sh" --type "$profile" || echo -e "${YELLOW}Failed: $profile${NC}"
-        echo ""
-    done <<< "$profiles"
-
-    success "Base image rebuild complete"
-    echo ""
-    echo -e "${DIM}Deploy new VMs with: ./scripts/deploy-vm.sh --type <type> --name <name>${NC}"
 }
 
 # ============================================================================
@@ -999,7 +969,7 @@ Hotkeys:
   s       Stage selected package (dev → staging)
   p       Pull selected package (staging → profile)
   x       Remove package from profile
-  R       Rebuild menu (choose MicroVMs, Base Images, or Both)
+  R       Rebuild the microVMs of modified profiles
   r       Refresh list
   d       View diff (staged vs installed)
   v       View full source in pager
@@ -1017,11 +987,6 @@ Workflow (MicroVMs - for quick testing):
   3. Stage on host: Press 's' on [dev] package
   4. Pull to profile: Press 'p' on [stg] package
   5. Rebuild microVM: Press 'R', select MicroVMs
-
-Workflow (Libvirt - for permanent named instances):
-  1-4. Same as above
-  5. Rebuild base image: Press 'R', select Base Images
-  6. Deploy new VM: ./scripts/deploy-vm.sh --type <type> --name <name>
 
 EOF
             ;;

@@ -70,7 +70,7 @@ in {
   # - Service blocking multi-user.target caused rebuild hangs
   #
   # For now: Use passwordless sudo + auto-login (VMs are isolated)
-  # Future: Use --pass flag with deploy-vm.sh, or implement getty-based prompt
+  # Future: a getty-based prompt
 
   # Passwordless sudo for VM user, unless the password comes from the host
   security.sudo.extraRules = lib.optionals (!fromHost) [

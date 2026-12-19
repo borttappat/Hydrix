@@ -94,8 +94,7 @@ in {
     # Optional Tor hardening (hydrix.tor.hardening, off by default)
     ../../tor-hardening.nix
 
-    # hydrix.microvm.* option declarations (also imported standalone by
-    # hydrix.lib.mkVM for libvirt/disk-image builds, see that file's header).
+    # hydrix.microvm.* option declarations
     ./microvm-profile-options.nix
   ];
 

@@ -23,8 +23,6 @@
   routerNameFor = rawArgs.routerNameFor or (machineName: _mc: "microvm-router-${machineName}");
   extraRouterConfigs = rawArgs.extraRouterConfigs or (_ctx: []);
   threadRouterPersistence = rawArgs.threadRouterPersistence or true;
-  libvirtImages = rawArgs.libvirtImages or false;
-  vmImages = rawArgs.vmImages or false;
   extraOutputs = rawArgs.extraOutputs or {};
 
   # Standard optional inputs pulled automatically from callerInputs when declared
@@ -484,54 +482,14 @@
       });
   }) (builtins.filter (v: v.key == "builder" || v.meta ? buildsTier) (ofKind "infra")));
 
-  # ── Optional libvirt/VM disk image packages ───────────────────────────────
-  defaultImageProfiles = ["browsing" "pentest" "dev" "comms"];
-  libvirtProfileList =
-    if builtins.isList libvirtImages
-    then libvirtImages
-    else if libvirtImages == true
-    then defaultImageProfiles
-    else [];
-  vmProfileList =
-    if builtins.isList vmImages
-    then vmImages
-    else if vmImages == true
-    then defaultImageProfiles
-    else [];
+  baseOutputs = {
+    nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // hostrouteConfigs // builderConfigs;
+  };
 
-  mkLibvirtImage = profile:
-    (hydrixLib.mkVM {
-      inherit system profile userProfiles hostConfig userColorschemesDir;
-      extraInputs = vmExtraInputs;
-      modules = [{hydrix.vm.desktopEnvironment = "xfce";}];
-    }).config.system.build.image;
-
-  mkVMImage = profile:
-    (hydrixLib.mkVM {
-      inherit system profile userProfiles hostConfig userColorschemesDir;
-      extraInputs = vmExtraInputs;
-      modules = [{hydrix.graphical.enable = true;}];
-    }).config.system.build.image;
-
-  generatedPackages = builtins.listToAttrs (
-    map (p: {
-      name = "base-${p}";
-      value = mkLibvirtImage p;
-    })
-    libvirtProfileList
-    ++ map (p: {
-      name = "vm-${p}";
-      value = mkVMImage p;
-    })
-    vmProfileList
-  );
-
-  baseOutputs =
-    {
-      nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // hostrouteConfigs // builderConfigs;
-    }
-    // lib.optionalAttrs (generatedPackages != {}) {
-      packages.${system} = generatedPackages;
-    };
+  # libvirtImages/vmImages built predefined base-*/vm-* disk images; removed. libvirt itself
+  # stays (hydrix.libvirt.enable: libvirtd, virt-manager, deploy-windows, libvirt-tune).
+  removedArgs = builtins.filter (a: rawArgs ? ${a}) ["libvirtImages" "vmImages"];
 in
-  lib.recursiveUpdate baseOutputs extraOutputs
+  lib.warnIf (removedArgs != [])
+  "hydrix.lib.mkFlake: ${lib.concatStringsSep " and " removedArgs} no longer exist (predefined libvirt images were removed) and are ignored; delete them from flake.nix."
+  (lib.recursiveUpdate baseOutputs extraOutputs)

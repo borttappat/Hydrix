@@ -11,7 +11,7 @@
     # fontSize = lib.mkDefault 18;  # DEFAULT: 18 (title = 1.6x, hint = 0.75x)
 
     # Wallpaper for the GRUB background. Comment out for a solid color instead.
-    background = lib.mkDefault "${hydrix}/theming/wallpapers/Hydrix.png";
+    background = lib.mkDefault hydrix.lib.assets.wallpaper;
 
     # Follow runtime wal colors (walrgb, apply-colorscheme) without a rebuild;
     # restore-colorscheme returns to the declared colors.

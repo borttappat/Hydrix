@@ -31,9 +31,7 @@
 # LIBVIRT VM MANAGEMENT
 # ---------------------
 #   hydrix-tui                Unified VM management TUI
-#   build-base --type <t>     Build VM base image (browsing, pentest, dev, comms)
-#   deploy-vm --type <t>      Deploy VM from base image
-#                             Options: --name, --user, --pass, --bridge, etc.
+#   deploy-windows, libvirt-tune  Windows guests (host/libvirt/virt.nix, hydrix.libvirt.enable)
 #
 # PACKAGE SYNC (vm-dev workflow)
 # ------------------------------
@@ -129,10 +127,7 @@
     # Note: 'shard' command is added in microvm-host.nix with path substitution
     # For interactive microVM management, use 'shard' CLI directly:
     #   shard list/status/build/start/stop/app
-    # The hydrix-tui handles libvirt VMs, not microVMs
-
-    # ===== LIBVIRT VM MANAGEMENT =====
-    # build-base, deploy-vm: wired in host/libvirt/virt.nix (gated on hydrix.libvirt.enable)
+    # ===== VM MANAGEMENT TUI =====
     hydrix-tui = "hydrix-tui.sh";
 
     # ===== PACKAGE SYNC =====

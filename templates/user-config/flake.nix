@@ -84,9 +84,5 @@
       standaloneNetworks = [
         # { name = "libvirt"; subnet = "192.168.130"; routerTap = "mv-router-libv"; }
       ];
-
-      # Uncomment to expose `packages.x86_64-linux.base-{browsing,pentest,dev,comms}`
-      # for `build-base` (standalone XFCE libvirt VM images):
-      # libvirtImages = true;
     };
 }
