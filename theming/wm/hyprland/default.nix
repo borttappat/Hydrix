@@ -149,6 +149,71 @@
   hyprlandLaunch = pkgs.writeShellScriptBin "hyprland-launch" ''
     exec ${pkgs.systemd}/bin/systemd-cat -t hyprland ${hyprlandSupervise} "$@"
   '';
+
+  # Ephemeral, per-invocation XWayland via xwayland-satellite. Keeps the host
+  # Hyprland session pure Wayland (`xwayland.enabled = false`, DISPLAY unset),
+  # spawning a private XWayland display strictly for one command's process tree
+  # and tearing it down immediately on exit.
+  xrunPkg = pkgs.writeShellScriptBin "xrun" ''
+    set -euo pipefail
+    if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then
+      echo "Usage: xrun <command> [args...]"
+      echo "Runs an X11 app inside an ephemeral per-app xwayland-satellite instance."
+      exit 0
+    fi
+
+    if [[ -n "''${DISPLAY:-}" ]]; then
+      exec "$@"
+    fi
+
+    disp=""
+    for n in $(${pkgs.coreutils}/bin/seq 50 99); do
+      if [[ ! -e "/tmp/.X11-unix/X''${n}" && ! -e "/tmp/.X''${n}-lock" ]]; then
+        disp=":''${n}"
+        break
+      fi
+    done
+    if [[ -z "$disp" ]]; then
+      echo "xrun: no free X display found in :50..:99" >&2
+      exit 1
+    fi
+
+    log=$(${pkgs.coreutils}/bin/mktemp -t xrun-satellite.XXXXXX)
+    ${pkgs.xwayland-satellite}/bin/xwayland-satellite "$disp" >"$log" 2>&1 &
+    sat_pid=$!
+
+    cleanup() {
+      kill "$sat_pid" 2>/dev/null || true
+      wait "$sat_pid" 2>/dev/null || true
+      ${pkgs.coreutils}/bin/rm -f "$log"
+    }
+    trap cleanup EXIT INT TERM
+
+    sock="/tmp/.X11-unix/X''${disp#:}"
+    ready=0
+    for _ in $(${pkgs.coreutils}/bin/seq 100); do
+      if [[ -S "$sock" ]]; then
+        ready=1
+        break
+      fi
+      if ! kill -0 "$sat_pid" 2>/dev/null; then
+        echo "xrun: xwayland-satellite exited early:" >&2
+        ${pkgs.coreutils}/bin/cat "$log" >&2
+        exit 1
+      fi
+      ${pkgs.coreutils}/bin/sleep 0.05
+    done
+
+    if [[ "$ready" != 1 ]]; then
+      echo "xrun: timed out waiting for $sock" >&2
+      ${pkgs.coreutils}/bin/cat "$log" >&2
+      exit 1
+    fi
+
+    rc=0
+    DISPLAY="$disp" "$@" || rc=$?
+    exit "$rc"
+  '';
 in {
   imports = [./hyprland.nix ./session.nix ./hyprimate.nix ./lockscreen.nix ./launcher.nix ./waypipe.nix];
 
@@ -194,6 +259,7 @@ in {
 
     environment.systemPackages = with pkgs; [
       hyprlandLaunch # Session entry point: supervised Hyprland, log to the journal
+      xrunPkg # On-demand per-app ephemeral XWayland (xwayland-satellite)
       hyprlock # Screen locker
       hyprpicker # Color picker (Wayland-native)
       wl-clipboard # wl-copy / wl-paste

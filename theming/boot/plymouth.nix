@@ -976,7 +976,10 @@ EOF
     # copy of that folder to try script edits before a rebuild.
     set -eu
     if [ -z "''${DISPLAY:-}" ]; then
-      echo "hydrix-plymouth-preview: needs an X display (XWayland)" >&2
+      if command -v xrun >/dev/null 2>&1; then
+        exec xrun "$0" "$@"
+      fi
+      echo "hydrix-plymouth-preview: needs an X display (XWayland or xrun)" >&2
       exit 1
     fi
     mode=boot
