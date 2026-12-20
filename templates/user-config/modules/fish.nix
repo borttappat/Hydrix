@@ -95,40 +95,23 @@ in {
 
         '';
 
+        # Abbreviations for Hydrix's commands and this config, plus a few common ones.
+        # Add your own here (`programs.fish.shellAbbrs`); profile-specific ones go in
+        # the profile (profiles/pentest/tools.nix).
         shellAbbrs =
           {
             # Nix
             nsp = "nix-shell --run fish -p";
+            nf = "nix search nixpkgs";
             nfu = "nix flake update --flake ${config.hydrix.paths.configDir}";
             nfuh = "nix flake update --flake ${config.hydrix.paths.configDir} hydrix";
-
-            # System
-            reboot = "systemctl reboot";
-            shutdown = "shutdown -h now";
-            sd = "shutdown -h now";
             ncg = "sudo nix-collect-garbage -d";
 
-            # Editors
-            v = "vim";
-            nano = "vim"; #we do a little trolling
-            vn = "vim notes.txt";
-
-            # Navigation
-            "..." = "cd ../..";
-            r = "ranger";
-            wp = "cd ${config.hydrix.paths.configDir}/wallpapers && ${config.hydrix.fileManager}";
-            hyd = "cd ${config.hydrix.paths.configDir} && git status";
+            # This config
             hydrix = "cd ${config.hydrix.paths.configDir}";
-
-            # File listing (eza)
-            ls = "eza -A --color=always --group-directories-first";
-            l = "eza -Al --color=always --group-directories-first";
-            lt = "eza -AT --color=always --group-directories-first";
-
-            # Grep (ugrep)
-            grep = "ugrep --color=auto";
-            egrep = "ugrep -E --color=auto";
-            fgrep = "ugrep -F --color=auto";
+            hyd = "cd ${config.hydrix.paths.configDir} && git status";
+            flake = "$EDITOR ${config.hydrix.paths.configDir}/flake.nix";
+            wp = "cd ${config.hydrix.paths.configDir}/wallpapers && ${config.hydrix.fileManager}";
 
             # Git
             gs = "git status";
@@ -138,18 +121,8 @@ in {
             gp = "git push";
             gl = "git log --oneline --graph --decorate -20";
 
-            # Utilities
-            h = "htop";
-            ka = "killall";
+            # bat in the terminal's (wal) colors
             bat = "bat --theme=ansi";
-            cb = "cbonsai -l -t 1";
-            g = "glances";
-            cm = "cmatrix -u 10";
-            p = "pipes-rs -f 25 -p 7 -r 1.0";
-            bw = "sudo bandwhich";
-            md = "mkdir -p";
-            ip = "ip -color";
-            cf = "clear && fastfetch";
 
             # MicroVM & Hydrix CLIs
             s = "shard";
@@ -158,32 +131,11 @@ in {
             hn = "hostnet";
             hbg = "hydrix-breakglass";
             hf = "focus";
-
-            # Config files
-            f = "vim ~/.config/fish/config.fish";
-            flake = "vim ${config.hydrix.paths.configDir}/flake.nix";
-
-            # Pentesting
-            msf = "figlet -f cricket 'msf' && sudo msfconsole -q";
-            sesp = "searchsploit";
-            ptime = "sudo pentest-time -r ${
-              if config.time.timeZone == null
-              then "UTC"
-              else config.time.timeZone
-            }";
-            pyserver = "sudo python -m http.server 8002";
-
-            # Applications
-            zath = "zathura --fork=false";
-            zathura = "zathura --fork=false";
-            ai = "aichat -H --save-session -s";
-            nf = "nix search nixpkgs";
           }
           // lib.optionalAttrs isHost {
-            suspend = "systemctl suspend";
-            w = "hyprland-launch";
             rb = "rebuild";
-            machine = "vim ${config.hydrix.paths.configDir}/machines/${config.hydrix.hostname}.nix";
+            w = "hyprland-launch";
+            suspend = "systemctl suspend";
           };
 
         functions =

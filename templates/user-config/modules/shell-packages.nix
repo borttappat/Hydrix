@@ -10,11 +10,9 @@
     fish
     starship
 
-    # Fish abbreviation dependencies
-    eza        # ls, l, lt
+    # Used by the fish config (modules/fish.nix)
+    eza        # sl
     zoxide     # smart cd (z)
-    ugrep      # grep, egrep, fgrep
-    fastfetch  # cf
 
     # Modern CLI tools
     fzf        # fuzzy finder (Ctrl+R, etc.)
