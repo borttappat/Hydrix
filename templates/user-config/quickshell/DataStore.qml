@@ -4,7 +4,7 @@ import Quickshell.Io
 
 // Consumes the dashboard JSON fetchers (hydrix-dash-*) and tracks per-row
 // change timestamps for the glitchable blocks (VMS, EXIT NODES, GIT, TODO,
-// PHONE, WEATHER). NETWORK, TRAFFIC and CPU intentionally do not glitch.
+// PHONE, WEATHER). NETWORK, TRAFFIC, CPU and RAM intentionally do not glitch.
 QtObject {
     id: store
 
@@ -19,7 +19,23 @@ QtObject {
     property var routerStats: ({ current: "", connections: [], pending: 0 })
     property var wgNodes: []
     property var netStats: ({ wan: { iface: "", down: "", up: "" }, vms: [], total: 0, total_fmt: "0B/s" })
-    property var graphHist: ({ cpu: [], net: [], net_peak: "0B/s" })
+    property var graphHist: ({
+        cpu_avg: 0,
+        host_cpu_fmt: "0%",
+        cpu_peak_fmt: "20%",
+        cpu_series: [],
+        ram_used_fmt: "0M",
+        ram_total_fmt: "0M",
+        ram_pct: 0,
+        ram_host_fmt: "0M",
+        ram_peak_fmt: "2.0G",
+        ram_series: [],
+        net_peak: "0B/s",
+        net_series: []
+    })
+    property var activeCpuVms: ({})
+    property var activeRamVms: ({})
+    property var activeNetVms: ({})
     property var gitRepos: []
     property var todos: []
     property var phone: ({ up: false, connected: false, paired: false, total: 0, items: [] })
@@ -172,6 +188,19 @@ QtObject {
         }
     }
 
+    property Process _focusProc: Process {
+        command: ["hydrix-dash-focus-listen"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                const s = line.trim();
+                if (s === "1" || s === "0") {
+                    store.theme.focusOverride = (s === "1");
+                }
+            }
+        }
+    }
+
     property Process _graphProc: Process {
         command: ["hydrix-dash-graph-history"]
         running: true
@@ -181,10 +210,23 @@ QtObject {
                 try {
                     const data = JSON.parse(line);
                     store.graphHist = data;
-                    if (data.cpu && data.cpu.length > 0 && store.theme.graphHeight > 0) {
-                        const last = Number(data.cpu[data.cpu.length - 1]) || 0;
-                        store.cpuAvg = Math.round(last * 100 / store.theme.graphHeight);
+                    if (data.cpu_avg !== undefined) {
+                        store.cpuAvg = Number(data.cpu_avg) || 0;
                     }
+                    const cSet = {};
+                    const cs = data.cpu_series || [];
+                    for (let i = 0; i < cs.length; i++) cSet[cs[i].id] = true;
+                    store.activeCpuVms = cSet;
+
+                    const rSet = {};
+                    const rs = data.ram_series || [];
+                    for (let i = 0; i < rs.length; i++) rSet[rs[i].id] = true;
+                    store.activeRamVms = rSet;
+
+                    const nSet = {};
+                    const ns = data.net_series || [];
+                    for (let i = 0; i < ns.length; i++) nSet[ns[i].id] = true;
+                    store.activeNetVms = nSet;
                 } catch (e) {}
             }
         }

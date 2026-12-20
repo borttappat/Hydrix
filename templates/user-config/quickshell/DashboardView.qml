@@ -2,21 +2,35 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 
-// Two-column dashboard mirroring modules/eww.nix.
-// Left:  VMS, EXIT NODES, NETWORK, TRAFFIC
-// Right: GIT, TODO, PHONE, WEATHER, CPU
+// Two-column dashboard:
+// Left:  VMS (host + VMs + pinned CPU & RAM graphs), EXIT NODES
+// Right: GIT, TODO, PHONE, WEATHER, NETWORK (WAN + VMs + pinned TRAFFIC graph)
 Item {
     id: root
 
     required property var theme
     required property var store
 
-    // Max-min fair height allocation ("water-filling") for scrollable blocks.
-    // Short blocks take only their natural content height and donate unused
-    // space to fuller blocks; when multiple blocks are full they split the
-    // remaining space equally and scroll cleanly. When everything fits, any
-    // surplus goes to the fullest preferred block so fixed bottom graphs stay
-    // flush with the bottom margin.
+    // Resolves per-series colors reactively on walrgb and hydrix-focus updates.
+    function coloredSeries(rawList, _walRev, _focusOv) {
+        const list = rawList || [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const s = list[i];
+            out.push({
+                id: s.id,
+                color: theme.vmColor(s.id),
+                values: s.values || []
+            });
+        }
+        return out;
+    }
+
+    // Max-min fair height allocation ("water-filling") with per-block minimum floors
+    // (so blocks with pinned graph footers never crush their graphs). Short blocks
+    // take only their natural height and donate unused space to fuller blocks; when
+    // everything fits, any surplus goes to the fullest preferred block so bottom
+    // cards sit flush with the bottom margin.
     function allocateHeights(specs, avail, preferIdx) {
         const n = specs.length;
         const out = new Array(n).fill(0);
@@ -29,11 +43,14 @@ Item {
 
         const active = [];
         let totalNat = 0;
+        let totalMin = 0;
         for (let i = 0; i < n; i++) {
             if (!specs[i].visible) continue;
             const nat = Math.max(0, specs[i].natural);
-            active.push({ i: i, nat: nat });
+            const floor = Math.min(nat, Math.max(0, specs[i].min || 0));
+            active.push({ i: i, nat: nat, floor: floor });
             totalNat += nat;
+            totalMin += floor;
         }
         if (active.length === 0) return out;
 
@@ -70,16 +87,31 @@ Item {
             return out;
         }
 
-        let remaining = avail;
-        let pool = active.slice();
-        while (pool.length > 0) {
+        if (totalMin >= avail && totalMin > 0) {
+            for (let k = 0; k < active.length; k++) {
+                out[active[k].i] = Math.max(0, avail * active[k].floor / totalMin);
+            }
+            return out;
+        }
+
+        for (let k = 0; k < active.length; k++) {
+            out[active[k].i] = active[k].floor;
+        }
+        let remaining = avail - totalMin;
+        let pool = [];
+        for (let k = 0; k < active.length; k++) {
+            const need = active[k].nat - active[k].floor;
+            if (need > 0) pool.push({ i: active[k].i, need: need });
+        }
+
+        while (pool.length > 0 && remaining > 0) {
             const share = remaining / pool.length;
             let lockedAny = false;
             const nextPool = [];
             for (let k = 0; k < pool.length; k++) {
-                if (pool[k].nat <= share) {
-                    out[pool[k].i] = pool[k].nat;
-                    remaining -= pool[k].nat;
+                if (pool[k].need <= share) {
+                    out[pool[k].i] += pool[k].need;
+                    remaining -= pool[k].need;
                     lockedAny = true;
                 } else {
                     nextPool.push(pool[k]);
@@ -87,7 +119,7 @@ Item {
             }
             if (!lockedAny) {
                 for (let k = 0; k < pool.length; k++) {
-                    out[pool[k].i] = Math.max(0, share);
+                    out[pool[k].i] += Math.max(0, share);
                 }
                 break;
             }
@@ -101,18 +133,13 @@ Item {
 
     readonly property int leftVisCount: (vmBlock.visible ? 1 : 0)
         + (exitBlock.visible ? 1 : 0)
-        + (netBlock.visible ? 1 : 0)
-        + (trafficBlock.visible ? 1 : 0)
     readonly property real leftAvail: Math.max(0,
-        colHeight
-        - (trafficBlock.visible ? trafficBlock.implicitHeight : 0)
-        - Math.max(0, leftVisCount - 1) * theme.gaps
+        colHeight - Math.max(0, leftVisCount - 1) * theme.gaps
     )
     readonly property var leftHeights: allocateHeights(
         [
-            { visible: vmBlock.visible, natural: vmBlock.naturalHeight },
-            { visible: exitBlock.visible, natural: exitBlock.naturalHeight },
-            { visible: netBlock.visible, natural: netBlock.naturalHeight }
+            { visible: vmBlock.visible, natural: vmBlock.naturalHeight, min: vmBlock.minHeight },
+            { visible: exitBlock.visible, natural: exitBlock.naturalHeight, min: 0 }
         ],
         leftAvail,
         [0, 1]
@@ -122,21 +149,20 @@ Item {
         + (todoBlock.visible ? 1 : 0)
         + (phoneBlock.visible ? 1 : 0)
         + (weatherBlock.visible ? 1 : 0)
-        + (cpuBlock.visible ? 1 : 0)
+        + (netBlock.visible ? 1 : 0)
     readonly property real rightAvail: Math.max(0,
-        colHeight
-        - (cpuBlock.visible ? cpuBlock.implicitHeight : 0)
-        - Math.max(0, rightVisCount - 1) * theme.gaps
+        colHeight - Math.max(0, rightVisCount - 1) * theme.gaps
     )
     readonly property var rightHeights: allocateHeights(
         [
-            { visible: gitBlock.visible, natural: gitBlock.naturalHeight },
-            { visible: todoBlock.visible, natural: todoBlock.naturalHeight },
-            { visible: phoneBlock.visible, natural: phoneBlock.naturalHeight },
-            { visible: weatherBlock.visible, natural: weatherBlock.naturalHeight }
+            { visible: gitBlock.visible, natural: gitBlock.naturalHeight, min: 0 },
+            { visible: todoBlock.visible, natural: todoBlock.naturalHeight, min: 0 },
+            { visible: phoneBlock.visible, natural: phoneBlock.naturalHeight, min: 0 },
+            { visible: weatherBlock.visible, natural: weatherBlock.naturalHeight, min: 0 },
+            { visible: netBlock.visible, natural: netBlock.naturalHeight, min: netBlock.minHeight }
         ],
         rightAvail,
-        [1, 2]
+        [1, 2, 4]
     )
 
     Row {
@@ -154,14 +180,19 @@ Item {
             height: root.colHeight
             spacing: theme.gaps
 
-            // VMS
+            // VMS (host + running/stopped VMs + pinned CPU & RAM graphs)
             DashBlock {
                 id: vmBlock
                 theme: root.theme
                 title: "VMS"
+                expandFooter: true
+                aside: {
+                    const n = (store.vmStatus.running && store.vmStatus.running.length) || 0;
+                    return n > 0 ? (n + " active") : "host only";
+                }
                 width: leftCol.width
                 height: root.leftHeights[0]
-                visible: (store.vmStatus.running && store.vmStatus.running.length > 0) || (store.gcStatus.count > 0)
+                visible: true
 
                 // Fixed column widths so CPU, RAM and uptime line up across rows.
                 TextMetrics { id: usageCpuWidth; font.family: theme.fontFamily; font.pixelSize: theme.fontSizePx; text: "100%" }
@@ -183,6 +214,60 @@ Item {
                     }
                 }
 
+                // Host row (non-VM CPU & RAM; doubles as legend swatch for host lines)
+                Item {
+                    width: parent.width
+                    implicitHeight: hostRunRow.implicitHeight + 3
+
+                    RowLayout {
+                        id: hostRunRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 3
+                        spacing: 6
+
+                        Rectangle {
+                            width: 3
+                            height: Math.max(10, theme.fontSizePx)
+                            radius: 1
+                            color: theme.vmColor("host")
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        Text {
+                            text: "host"
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            font.bold: true
+                            color: theme.foreground
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: (store.graphHist && store.graphHist.host_cpu_fmt) || ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            horizontalAlignment: Text.AlignRight
+                            Layout.minimumWidth: usageCpuWidth.width
+                        }
+                        Text {
+                            text: (store.graphHist && store.graphHist.ram_host_fmt) || ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            horizontalAlignment: Text.AlignRight
+                            Layout.minimumWidth: usageMemWidth.width
+                        }
+                        Text {
+                            text: ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            Layout.minimumWidth: usageUpWidth.width
+                        }
+                    }
+                }
+
                 Repeater {
                     model: store.vmStatus.running || []
 
@@ -193,8 +278,14 @@ Item {
                         width: parent.width
 
                         Item {
+                            id: vmRunItem
                             width: parent.width
                             implicitHeight: vmRunRow.implicitHeight + 3
+
+                            readonly property bool graphed: Boolean(
+                                (store.activeCpuVms && store.activeCpuVms[modelData.name])
+                                || (store.activeRamVms && store.activeRamVms[modelData.name])
+                            )
 
                             RowLayout {
                                 id: vmRunRow
@@ -204,6 +295,14 @@ Item {
                                 anchors.topMargin: 3
                                 spacing: 6
 
+                                Rectangle {
+                                    width: 3
+                                    height: Math.max(10, theme.fontSizePx)
+                                    radius: 1
+                                    color: theme.vmColor(modelData.name)
+                                    opacity: vmRunItem.graphed ? 1.0 : 0.4
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
                                 Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
@@ -264,6 +363,7 @@ Item {
                                 anchors.topMargin: 3
                                 spacing: 6
 
+                                Item { width: 3; height: 1 }
                                 Text {
                                     text: modelData.name
                                     font.family: theme.fontFamily
@@ -276,6 +376,94 @@ Item {
                         }
                     }
                 }
+
+                // Pinned CPU & RAM multi-VM graphs (non-scrolling; expand into surplus height)
+                footer: [
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.maximumHeight: 1
+                        color: Qt.rgba(theme.color8.r, theme.color8.g, theme.color8.b, 0.22)
+                    },
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "CPU"
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                font.letterSpacing: theme.fontSizePx * 0.06
+                                color: theme.color4
+                            }
+                            Text {
+                                text: "load " + store.loadavg + "  " + store.cpuThreads + "t  "
+                                    + store.cpuAvg + "%  pk " + ((store.graphHist && store.graphHist.cpu_peak_fmt) || "20%")
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                color: theme.foreground
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        HistoryGraph {
+                            theme: root.theme
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: theme.graphHeight + 4
+                            series: root.coloredSeries(store.graphHist && store.graphHist.cpu_series, theme.walRevision, theme.focusOverride)
+                        }
+                    },
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "RAM"
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                font.letterSpacing: theme.fontSizePx * 0.06
+                                color: theme.color4
+                            }
+                            Text {
+                                text: ((store.graphHist && store.graphHist.ram_used_fmt) || "0M")
+                                    + "/" + ((store.graphHist && store.graphHist.ram_total_fmt) || "0M")
+                                    + " (" + ((store.graphHist && store.graphHist.ram_pct) || 0) + "%)  pk "
+                                    + ((store.graphHist && store.graphHist.ram_peak_fmt) || "2.0G")
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                color: theme.foreground
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        HistoryGraph {
+                            theme: root.theme
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: theme.graphHeight + 4
+                            series: root.coloredSeries(store.graphHist && store.graphHist.ram_series, theme.walRevision, theme.focusOverride)
+                        }
+                    }
+                ]
             }
 
             // EXIT NODES
@@ -407,161 +595,6 @@ Item {
                             }
                         }
                     }
-                }
-            }
-
-            // NETWORK (no glitch)
-            DashBlock {
-                id: netBlock
-                theme: root.theme
-                title: "NETWORK"
-                aside: store.routerStats.current || ""
-                width: leftCol.width
-                height: root.leftHeights[2]
-                visible: (store.routerStats.current || "") !== ""
-
-                Text {
-                    visible: (store.routerStats.pending || 0) > 0
-                    text: "+" + store.routerStats.pending + " unsaved"
-                    font.family: theme.fontFamily
-                    font.pixelSize: theme.fontSizePx
-                    color: theme.color1
-                }
-
-                Item {
-                    width: parent.width
-                    implicitHeight: netHdrRow.implicitHeight + 2
-
-                    RowLayout {
-                        id: netHdrRow
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.topMargin: 2
-                        spacing: 6
-
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: "down"
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.fontSizePx
-                            color: theme.color8
-                            Layout.minimumWidth: 70
-                            horizontalAlignment: Text.AlignRight
-                        }
-                        Text {
-                            text: "up"
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.fontSizePx
-                            color: theme.color8
-                            Layout.minimumWidth: 70
-                            horizontalAlignment: Text.AlignRight
-                        }
-                    }
-                }
-
-                Item {
-                    width: parent.width
-                    implicitHeight: wanRow.implicitHeight + 4
-
-                    RowLayout {
-                        id: wanRow
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.topMargin: 4
-                        spacing: 6
-
-                        Text {
-                            text: (store.netStats.wan && store.netStats.wan.iface) || ""
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.fontSizePx
-                            font.bold: true
-                            color: theme.foreground
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            text: (store.netStats.wan && store.netStats.wan.down) || ""
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.fontSizePx
-                            color: theme.color8
-                            Layout.minimumWidth: 70
-                            horizontalAlignment: Text.AlignRight
-                        }
-                        Text {
-                            text: (store.netStats.wan && store.netStats.wan.up) || ""
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.fontSizePx
-                            color: theme.color8
-                            Layout.minimumWidth: 70
-                            horizontalAlignment: Text.AlignRight
-                        }
-                    }
-                }
-
-                Repeater {
-                    model: (store.netStats && store.netStats.vms) || []
-
-                    Item {
-                        required property var modelData
-                        width: parent.width
-                        implicitHeight: netRow.implicitHeight + 3
-
-                        RowLayout {
-                            id: netRow
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.topMargin: 3
-                            spacing: 6
-
-                            Text {
-                                text: modelData.vm
-                                font.family: theme.fontFamily
-                                font.pixelSize: theme.fontSizePx
-                                color: theme.foreground
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                text: modelData.down
-                                font.family: theme.fontFamily
-                                font.pixelSize: theme.fontSizePx
-                                color: theme.color8
-                                Layout.minimumWidth: 70
-                                horizontalAlignment: Text.AlignRight
-                            }
-                            Text {
-                                text: modelData.up
-                                font.family: theme.fontFamily
-                                font.pixelSize: theme.fontSizePx
-                                color: theme.color8
-                                Layout.minimumWidth: 70
-                                horizontalAlignment: Text.AlignRight
-                            }
-                        }
-                    }
-                }
-            }
-
-            // TRAFFIC (no glitch)
-            DashBlock {
-                id: trafficBlock
-                theme: root.theme
-                title: "TRAFFIC"
-                aside: "all " + ((store.netStats && store.netStats.vms) ? store.netStats.vms.length : 0)
-                    + " bridges, down + up, " + ((store.netStats && store.netStats.total_fmt) || "0B/s")
-                    + ", peak " + ((store.graphHist && store.graphHist.net_peak) || "0B/s")
-                scrollable: false
-                width: leftCol.width
-                height: implicitHeight
-                visible: Boolean(store.netStats && store.netStats.wan && store.netStats.wan.iface !== "")
-
-                HistoryGraph {
-                    theme: root.theme
-                    width: parent.width
-                    values: (store.graphHist && store.graphHist.net) || []
                 }
             }
         }
@@ -925,21 +958,229 @@ Item {
                 }
             }
 
-            // CPU (no glitch)
+            // NETWORK (WAN + active VM bridges sorted alphabetically + pinned TRAFFIC graph; no glitch)
             DashBlock {
-                id: cpuBlock
+                id: netBlock
                 theme: root.theme
-                title: "CPU"
-                aside: "load " + store.loadavg + "  " + store.cpuThreads + " threads  " + store.cpuAvg + "%"
-                scrollable: false
+                title: "NETWORK"
+                expandFooter: true
+                aside: store.routerStats.current || ""
                 width: rightCol.width
-                height: implicitHeight
+                height: root.rightHeights[4]
+                visible: ((store.routerStats.current || "") !== "")
+                    || Boolean(store.netStats && store.netStats.wan && store.netStats.wan.iface !== "")
 
-                HistoryGraph {
-                    theme: root.theme
-                    width: parent.width
-                    values: (store.graphHist && store.graphHist.cpu) || []
+                // Show active bridges (running VMs + any bridge with live or 2-minute window traffic),
+                // sorted alphabetically.
+                readonly property var activeBridges: {
+                    const raw = (store.netStats && store.netStats.vms) || [];
+                    const runList = (store.vmStatus && store.vmStatus.running) || [];
+                    const runningSet = {};
+                    for (let i = 0; i < runList.length; i++) {
+                        runningSet[runList[i].name] = true;
+                    }
+                    const out = [];
+                    for (let i = 0; i < raw.length; i++) {
+                        const item = raw[i];
+                        const key = item.key || item.vm || "";
+                        const isGraphed = Boolean(store.activeNetVms && store.activeNetVms[key]);
+                        const hasRate = (Number(item.rate) || 0) > 0;
+                        const isRunning = Boolean(runningSet[key]);
+                        if (isRunning || isGraphed || hasRate) {
+                            out.push(item);
+                        }
+                    }
+                    out.sort(function(a, b) {
+                        return String(a.vm || "").localeCompare(String(b.vm || ""));
+                    });
+                    return out;
                 }
+
+                Text {
+                    visible: (store.routerStats.pending || 0) > 0
+                    text: "+" + store.routerStats.pending + " unsaved"
+                    font.family: theme.fontFamily
+                    font.pixelSize: theme.fontSizePx
+                    color: theme.color1
+                }
+
+                Item {
+                    width: parent.width
+                    implicitHeight: netHdrRow.implicitHeight + 2
+
+                    RowLayout {
+                        id: netHdrRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 2
+                        spacing: 6
+
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: "down"
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Text {
+                            text: "up"
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+
+                Item {
+                    width: parent.width
+                    implicitHeight: wanRow.implicitHeight + 4
+
+                    RowLayout {
+                        id: wanRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: 4
+                        spacing: 6
+
+                        Item { width: 3; height: 1 }
+                        Text {
+                            text: (store.netStats.wan && store.netStats.wan.iface) || ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            font.bold: true
+                            color: theme.foreground
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: (store.netStats.wan && store.netStats.wan.down) || ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Text {
+                            text: (store.netStats.wan && store.netStats.wan.up) || ""
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.fontSizePx
+                            color: theme.color8
+                            Layout.minimumWidth: 70
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: netBlock.activeBridges
+
+                    Item {
+                        id: netRowItem
+                        required property var modelData
+                        width: parent.width
+                        implicitHeight: netRow.implicitHeight + 3
+
+                        readonly property string vmKey: modelData.key || modelData.vm || ""
+                        readonly property bool graphed: Boolean(store.activeNetVms && store.activeNetVms[vmKey])
+
+                        RowLayout {
+                            id: netRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.topMargin: 3
+                            spacing: 6
+
+                            Rectangle {
+                                width: 3
+                                height: Math.max(10, theme.fontSizePx)
+                                radius: 1
+                                color: theme.vmColor(netRowItem.vmKey)
+                                opacity: netRowItem.graphed ? 1.0 : 0.3
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Text {
+                                text: modelData.vm
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: netRowItem.graphed
+                                color: theme.foreground
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: modelData.down
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                color: theme.color8
+                                Layout.minimumWidth: 70
+                                horizontalAlignment: Text.AlignRight
+                            }
+                            Text {
+                                text: modelData.up
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                color: theme.color8
+                                Layout.minimumWidth: 70
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+                    }
+                }
+
+                // Pinned TRAFFIC multi-VM graph (non-scrolling; expands into surplus height)
+                footer: [
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.maximumHeight: 1
+                        color: Qt.rgba(theme.color8.r, theme.color8.g, theme.color8.b, 0.22)
+                    },
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "TRAFFIC"
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                font.letterSpacing: theme.fontSizePx * 0.06
+                                color: theme.color4
+                            }
+                            Text {
+                                text: ((store.netStats && store.netStats.total_fmt) || "0B/s")
+                                    + "  pk " + ((store.graphHist && store.graphHist.net_peak) || "0B/s")
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.fontSizePx
+                                font.bold: true
+                                color: theme.foreground
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        HistoryGraph {
+                            theme: root.theme
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: theme.graphHeight + 4
+                            series: root.coloredSeries(store.graphHist && store.graphHist.net_series, theme.walRevision, theme.focusOverride)
+                        }
+                    }
+                ]
             }
         }
     }

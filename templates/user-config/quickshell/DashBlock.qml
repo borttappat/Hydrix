@@ -3,7 +3,8 @@ import QtQuick.Layouts
 import QtQuick.Effects
 
 // Card container matching `.block` in modules/eww.nix: rounded translucent fill,
-// optional box shadow, bold title + optional aside header, and optional scroll body.
+// optional box shadow, bold title + optional aside header, optional scroll body,
+// and an optional non-scrolling pinned footer (used for embedded history graphs).
 Item {
     id: block
 
@@ -11,18 +12,37 @@ Item {
     property string title: ""
     property string aside: ""
     property bool scrollable: true
+    property bool expandFooter: false
     property int fixedContentHeight: -1
     default property alias content: bodyCol.data
+    property alias footer: footerCol.data
 
     readonly property bool hasBody: bodyCol.implicitHeight > 0
+    readonly property bool hasFooter: footerCol.children.length > 0 && footerCol.implicitHeight > 0
+
     readonly property real naturalHeight: Math.ceil(
         headerRow.implicitHeight
         + (hasBody ? (4 + bodyCol.implicitHeight) : 0)
+        + (hasFooter ? ((hasBody ? 6 : 4) + footerCol.implicitHeight) : 0)
+        + theme.blockPadV * 2
+    )
+
+    // Floor height so pinned graph footers (plus a couple body rows) are never crushed.
+    readonly property real minHeight: Math.ceil(
+        headerRow.implicitHeight
+        + (hasFooter
+            ? ((hasBody ? (6 + Math.min(bodyCol.implicitHeight, 48)) : 4) + footerCol.implicitHeight)
+            : 0)
         + theme.blockPadV * 2
     )
 
     implicitHeight: fixedContentHeight >= 0
-        ? Math.ceil(headerRow.implicitHeight + (fixedContentHeight > 0 ? (4 + fixedContentHeight) : 0) + theme.blockPadV * 2)
+        ? Math.ceil(
+            headerRow.implicitHeight
+            + (fixedContentHeight > 0 ? (4 + fixedContentHeight) : 0)
+            + (hasFooter ? (6 + footerCol.implicitHeight) : 0)
+            + theme.blockPadV * 2
+          )
         : naturalHeight
 
     Rectangle {
@@ -64,7 +84,7 @@ Item {
         anchors.bottomMargin: theme.blockPadV
         anchors.leftMargin: theme.blockPadH
         anchors.rightMargin: theme.blockPadH
-        spacing: (block.hasBody || block.fixedContentHeight > 0) ? 4 : 0
+        spacing: (block.hasBody || block.hasFooter || block.fixedContentHeight > 0) ? 4 : 0
 
         RowLayout {
             id: headerRow
@@ -99,9 +119,12 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: block.scrollable && block.fixedContentHeight < 0
             Layout.minimumHeight: 0
+            Layout.maximumHeight: (block.expandFooter && block.hasFooter && block.hasBody)
+                ? bodyCol.implicitHeight
+                : Number.POSITIVE_INFINITY
             Layout.preferredHeight: block.fixedContentHeight >= 0
                 ? block.fixedContentHeight
-                : (block.scrollable ? -1 : bodyCol.implicitHeight)
+                : ((block.scrollable && !block.expandFooter) ? -1 : bodyCol.implicitHeight)
             contentWidth: width
             contentHeight: bodyCol.implicitHeight
             clip: true
@@ -122,6 +145,17 @@ Item {
                 width: scroller.width
                 spacing: 0
             }
+        }
+
+        ColumnLayout {
+            id: footerCol
+            visible: children.length > 0
+            Layout.fillWidth: true
+            Layout.fillHeight: block.expandFooter && children.length > 0
+            Layout.preferredHeight: implicitHeight
+            Layout.minimumHeight: implicitHeight
+            Layout.topMargin: (block.hasBody && children.length > 0) ? 2 : 0
+            spacing: 6
         }
     }
 }

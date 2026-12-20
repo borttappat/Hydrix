@@ -28,7 +28,7 @@ QtObject {
     property real shadowAlpha: 0.8
     property int shadowOffsetY: 1
     property int phoneHeight: 240
-    property int graphHeight: 90
+    property int graphHeight: 72
     property var workspace: null
     property string monitors: "internal"
 
@@ -60,6 +60,17 @@ QtObject {
     property int notifyTimeoutNormal: 10
     property int notifyTimeoutCritical: 0
     property var vmBorders: ({})
+    property var focusDynamicMap: ({
+        pentest: "color1",
+        browsing: "color2",
+        comms: "color5",
+        dev: "color6",
+        lurking: "color7"
+    })
+    property string focusBaseColor: "color4"
+    property string focusHostColor: "color3"
+    property bool focusOverride: false
+    property int walRevision: 0
 
     // Launcher config (populated from config.json when running the launcher)
     property int launcherWidth: 600
@@ -136,6 +147,12 @@ QtObject {
             if (c.borderWidth !== undefined) borderWidth = c.borderWidth;
             if (c.fontSizePx !== undefined) fontSizePx = c.fontSizePx;
             if (c.fileManager !== undefined) fileManager = c.fileManager;
+            if (c.vmBorders !== undefined) vmBorders = c.vmBorders;
+            if (c.focusColors) {
+                if (c.focusColors.dynamicMap !== undefined) focusDynamicMap = c.focusColors.dynamicMap;
+                if (c.focusColors.baseColor !== undefined) focusBaseColor = c.focusColors.baseColor;
+                if (c.focusColors.hostColor !== undefined) focusHostColor = c.focusColors.hostColor;
+            }
             if (c.bar) {
                 if (c.bar.barType !== undefined) barType = c.bar.barType;
                 if (c.bar.barHeight !== undefined) barHeight = c.bar.barHeight;
@@ -217,6 +234,7 @@ QtObject {
                 if (w.colors.color7) color7 = w.colors.color7;
                 if (w.colors.color8) color8 = w.colors.color8;
             }
+            walRevision = walRevision + 1;
         } catch (e) {
             console.warn("quickshell-dashboard: failed to parse wal colors.json:", e);
         }
@@ -293,6 +311,83 @@ QtObject {
         case "blocked": return color1;
         default:        return color8;
         }
+    }
+
+    function walColor(key) {
+        switch (key) {
+        case "color0":     return color0;
+        case "color1":     return color1;
+        case "color2":     return color2;
+        case "color3":     return color3;
+        case "color4":     return color4;
+        case "color5":     return color5;
+        case "color6":     return color6;
+        case "color7":     return color7;
+        case "color8":     return color8;
+        case "foreground": return foreground;
+        case "background": return background;
+        default:           return color4;
+        }
+    }
+
+    function namedColor(raw) {
+        const s = String(raw || "").trim();
+        switch (s.toLowerCase()) {
+        case "red":     return "#ff0000";
+        case "orange":  return "#ff8c00";
+        case "yellow":  return "#ffff00";
+        case "green":   return "#00ff00";
+        case "cyan":    return "#00ffff";
+        case "blue":    return "#0000ff";
+        case "purple":  return "#800080";
+        case "pink":    return "#ffc0cb";
+        case "magenta": return "#ff00ff";
+        case "white":   return "#ffffff";
+        case "black":   return "#000000";
+        case "gray":
+        case "grey":    return "#808080";
+        default: {
+            const hex = s.replace(/^#/, "");
+            if (/^[0-9a-fA-F]{6,8}$/.test(hex)) return "#" + hex.slice(0, 6);
+            return walColor(focusBaseColor);
+        }
+        }
+    }
+
+    // Resolves a VM (or "host") color mirroring border-colors.nix & hydrix-focus:
+    //   - "host" -> focusHostColor wal key
+    //   - hydrix-focus OFF -> registry focusBorder (named/hex), else dynamic wal
+    //   - hydrix-focus ON  -> focusDynamicMap wal key, else deterministic wal accent
+    function vmColor(vmKey) {
+        const _rev = walRevision;
+        const override = focusOverride;
+        const key = String(vmKey || "");
+        if (key === "" || key === "host") return walColor(focusHostColor);
+
+        const baseKey = key.replace(/-task[0-9]+$/, "");
+        if (!override && vmBorders) {
+            const fixed = vmBorders[key] || vmBorders[baseKey];
+            if (fixed) return namedColor(fixed);
+        }
+
+        if (focusDynamicMap) {
+            const mapped = focusDynamicMap[key] || focusDynamicMap[baseKey];
+            if (mapped) return walColor(mapped);
+        }
+
+        const palette = [focusBaseColor, "color1", "color2", "color5", "color6", "color7"];
+        let hash = 0;
+        for (let i = 0; i < baseKey.length; i++) {
+            hash = ((hash * 31) + baseKey.charCodeAt(i)) >>> 0;
+        }
+        return walColor(palette[hash % palette.length]);
+    }
+
+    property FileView _focusMarkerFile: FileView {
+        path: theme.homeDir + "/.cache/hydrix/focus-override-active"
+        preload: true
+        onLoaded: theme.focusOverride = true
+        onLoadFailed: theme.focusOverride = false
     }
 
     property FileView _configFile: FileView {

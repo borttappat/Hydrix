@@ -110,6 +110,29 @@ in {
         };
       };
 
+      graphs = {
+        height = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 72;
+          description = "Height in px of each embedded dashboard history graph (CPU, RAM, TRAFFIC).";
+        };
+        cpuThresholdPct = lib.mkOption {
+          type = lib.types.numbers.nonnegative;
+          default = 2.0;
+          description = "Minimum 2-minute window peak (% of total host CPU) for a VM to be plotted on the CPU graph.";
+        };
+        ramThresholdMb = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 256;
+          description = "Minimum 2-minute window peak resident RAM (MB) for a VM to be plotted on the RAM graph.";
+        };
+        trafficThresholdBytes = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 1024;
+          description = "Minimum 2-minute window peak combined rx+tx rate (bytes/s) for a VM to be plotted on the TRAFFIC graph.";
+        };
+      };
+
       glitch = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -117,7 +140,7 @@ in {
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
           description = ''
             Glitch updated or added rows on VMS, EXIT NODES, GIT, TODO, PHONE and
-            WEATHER (NETWORK, TRAFFIC and CPU never glitch). Also respects
+            WEATHER (NETWORK, TRAFFIC, CPU and RAM never glitch). Also respects
             hydrix.glitch.bursts and runtime ~/.config/hydrix/glitch.conf.
           '';
         };

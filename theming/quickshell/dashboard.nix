@@ -69,9 +69,36 @@
   vmStatusCache = "/tmp/hydrix-dash-vm-status.json";
   todoFile = "${config.hydrix.paths.configDir}/todo.txt";
 
-  graphHeight = 90;
+  graphHeight = cfg.graphs.height;
   graphStep = 2;
   graphRange = 120;
+
+  vmRegistry = config.hydrix.networking.vmRegistry or {};
+  focusCfg = config.hydrix.vmThemeSync.focusDaemon;
+  vmBorders = lib.mapAttrs (_: v: v.focusBorder) (
+    lib.filterAttrs (_: v: (v.focusBorder or null) != null) vmRegistry
+  );
+  # Map router TAP suffixes (e.g. "brow" from "mv-router-brow", "task1" from "mv-router-task1")
+  # back to canonical VM registry keys ("browsing", "pentest-task1", ...).
+  taskSlotToKey = lib.listToAttrs (lib.concatLists (
+    lib.mapAttrsToList (key: v:
+      lib.optional ((v.taskSlot or null) != null) {
+        name = v.taskSlot;
+        value = key;
+      })
+    vmRegistry
+  ));
+  allRouterNets =
+    (config.hydrix.networking.profileNetworks or [])
+    ++ (config.hydrix.networking.extraNetworks or []);
+  tapToVm = lib.listToAttrs (map (n: let
+      suffix = lib.removePrefix "mv-router-" n.routerTap;
+    in {
+      name = suffix;
+      value = taskSlotToKey.${n.name} or n.name;
+    })
+    allRouterNets);
+  tapToVmJson = builtins.toJSON tapToVm;
 
   dedupePaths = lib.foldl' (acc: r:
     if lib.any (a: a.path == r.path) acc
@@ -273,7 +300,7 @@
       [ -n "$raw" ] || raw=$(printf 'NET\n' | socat -T4 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
       [ -n "$raw" ] || { echo "$empty"; exit 0; }
 
-      jq -c '
+      jq -c --argjson tapMap ${lib.escapeShellArg tapToVmJson} '
         def fmt:
           if . >= 1048576 then "\(. / 1048576 | floor)MB/s"
           elif . >= 1024 then "\(. / 1024 | floor)KB/s"
@@ -281,7 +308,8 @@
           end;
         ([.vms[] | .rx + .tx] | add // 0) as $total
         | {wan: {iface: .wan.iface, down: (.wan.rx | fmt), up: (.wan.tx | fmt)},
-           vms: [.vms[] | {vm: .vm, down: (.tx | fmt), up: (.rx | fmt)}],
+           vms: [.vms[] | ($tapMap[.vm] // .vm) as $k
+                 | {vm: $k, key: $k, down: (.tx | fmt), up: (.rx | fmt), rate: (.rx + .tx)}],
            total: $total, total_fmt: ($total | fmt)}
       ' <<< "$raw" 2>/dev/null || echo "$empty"
     '';
@@ -677,57 +705,49 @@
     '';
   };
 
+  dashFocusListen = pkgs.writeShellApplication {
+    name = "hydrix-dash-focus-listen";
+    runtimeInputs = [pkgs.inotify-tools pkgs.coreutils];
+    text = ''
+      dir="$HOME/.cache/hydrix"
+      marker="$dir/focus-override-active"
+      mkdir -p "$dir"
+      emit() {
+        if [ -f "$marker" ]; then echo "1"; else echo "0"; fi
+      }
+      emit
+      inotifywait -m -q -e create,delete,moved_to,moved_from,attrib --format '%f' "$dir" \
+        | while IFS= read -r f; do
+            [ "$f" = "focus-override-active" ] && emit
+          done
+    '';
+  };
+
   dashGraphHistory = pkgs.writeShellApplication {
     name = "hydrix-dash-graph-history";
-    runtimeInputs = [pkgs.jq pkgs.coreutils dashNetStats];
+    runtimeInputs = [pkgs.python3 pkgs.systemd];
     text = ''
-      n=${toString (graphRange / graphStep)}
-      cpu=()
-      net=()
-      prev_total=0
-      prev_idle=0
-      tick=0
-      traffic=0
-      while :; do
-        read -r _ user nice sys idle iowait irq softirq steal _ < /proc/stat
-        total=$(( user + nice + sys + idle + iowait + irq + softirq + steal ))
-        idle_all=$(( idle + iowait ))
-        if [ "$prev_total" -gt 0 ] && [ "$total" -gt "$prev_total" ]; then
-          cpu+=("$(( 100 * (total - prev_total - idle_all + prev_idle) / (total - prev_total) ))")
-          if [ $(( tick % 5 )) -eq 0 ]; then
-            traffic=$(hydrix-dash-net-stats 2>/dev/null | jq -r '.total // 0' 2>/dev/null) || traffic=0
-          fi
-          tick=$(( tick + 1 ))
-          net+=("''${traffic:-0}")
-          if [ "''${#cpu[@]}" -gt "$n" ]; then
-            cpu=("''${cpu[@]:1}")
-            net=("''${net[@]:1}")
-          fi
-          jq -nc --argjson n "$n" --argjson h ${toString graphHeight} \
-            --argjson cpu "[$(IFS=,; echo "''${cpu[*]}")]" \
-            --argjson net "[$(IFS=,; echo "''${net[*]}")]" '
-            def pad: [range($n - length) | 0] + .;
-            def fmt:
-              if . >= 1048576 then "\(. / 1048576 | floor)MB/s"
-              elif . >= 1024 then "\(. / 1024 | floor)KB/s"
-              else "\(.)B/s"
-              end;
-            ($net | max // 0) as $m
-            | {cpu: ($cpu | map([[. , 0] | max, 100] | min | . * $h / 100 | round) | pad),
-               net: ($net | map(if $m > 0 then . * $h / $m | round else 0 end) | pad),
-               net_peak: ($m | fmt)}'
-        fi
-        prev_total=$total
-        prev_idle=$idle_all
-        sleep ${toString graphStep}
-      done
+      export HYDRIX_GRAPH_SAMPLES=${toString (graphRange / graphStep)}
+      export HYDRIX_GRAPH_HEIGHT=${toString graphHeight}
+      export HYDRIX_GRAPH_STEP=${toString graphStep}
+      export HYDRIX_CPU_THRESH=${toString cfg.graphs.cpuThresholdPct}
+      export HYDRIX_RAM_THRESH_MB=${toString cfg.graphs.ramThresholdMb}
+      export HYDRIX_NET_THRESH_B=${toString cfg.graphs.trafficThresholdBytes}
+      export HYDRIX_ROUTER_CACHE=${lib.escapeShellArg routerAllCache}
+      export HYDRIX_TAP_MAP=${lib.escapeShellArg tapToVmJson}
+      exec python3 ${./dash-graph-history.py}
     '';
   };
 
   # ── QuickShell config + QML bundle ─────────────────────────────────────────
 
   configJson = pkgs.writeText "quickshell-dashboard-config.json" (builtins.toJSON {
-    inherit fontFamily fontSize fontSizePx gaps gapsIn gapsMid panelOpacity graphHeight;
+    inherit fontFamily fontSize fontSizePx gaps gapsIn gapsMid panelOpacity graphHeight vmBorders;
+    focusColors = {
+      dynamicMap = focusCfg.dynamicColorMap;
+      baseColor = focusCfg.baseColor;
+      hostColor = focusCfg.hostColor;
+    };
     panelRadius = ui.panelRadius;
     blockPadV = blockPad + 6;
     blockPadH = blockPad + 10;
@@ -964,6 +984,7 @@ in {
             dashWeather
             dashPhone
             dashTodoListen
+            dashFocusListen
             dashGraphHistory
             previewCmd
           ]
