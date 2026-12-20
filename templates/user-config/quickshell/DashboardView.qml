@@ -605,12 +605,6 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: store.toggleVpn(nodeWrap.netKey, modelData.vpn)
-
-                                ToolTip.visible: containsMouse
-                                ToolTip.delay: 400
-                                ToolTip.text: modelData.vpn === "on"
-                                    ? ("click: route " + modelData.vm + " direct (VPN off)")
-                                    : ("click: route " + modelData.vm + " through its exit node")
                             }
                         }
                     }
