@@ -41,6 +41,52 @@ ShellRoot {
         }
     }
 
+    // Track floating windows and special workspaces (scratchpad) per monitor
+    // so the dashboard drops to Bottom while any is open on its workspace.
+    property int hyprRev: 0
+    property var specialByMon: ({})
+
+    Timer {
+        id: toplevelSettleTimer
+        interval: 80
+        repeat: false
+        onTriggered: shellRoot.hyprRev = shellRoot.hyprRev + 1
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            const name = event.name;
+            if (name === "activespecial" || name === "activespecialv2") {
+                const parts = String(event.data || "").split(",");
+                const wsName = name === "activespecialv2" ? (parts[1] || "") : (parts[0] || "");
+                const monName = name === "activespecialv2" ? (parts[2] || "") : (parts[1] || "");
+                if (monName) {
+                    const next = Object.assign({}, shellRoot.specialByMon);
+                    next[monName] = wsName !== "";
+                    shellRoot.specialByMon = next;
+                }
+                Hyprland.refreshMonitors();
+            } else if (
+                name === "openwindow"
+                || name === "closewindow"
+                || name === "movewindow"
+                || name === "movewindowv2"
+                || name === "changefloatingmode"
+                || name === "pin"
+                || name === "workspace"
+                || name === "workspacev2"
+                || name === "focusedmon"
+                || name === "focusedmonv2"
+                || name === "fullscreen"
+            ) {
+                Hyprland.refreshToplevels();
+                shellRoot.hyprRev = shellRoot.hyprRev + 1;
+                toplevelSettleTimer.restart();
+            }
+        }
+    }
+
     Connections {
         target: Quickshell
         function onScreensChanged() {
@@ -50,6 +96,9 @@ ShellRoot {
 
     Component.onCompleted: {
         if (shellRoot.manageGaps) gapsDebounce.restart();
+        Hyprland.refreshToplevels();
+        Hyprland.refreshMonitors();
+        toplevelSettleTimer.restart();
     }
 
     // ── Layer-shell mode (live desktop dashboard) ───────────────────────────
@@ -84,11 +133,38 @@ ShellRoot {
             // so the center gap to WS1 tiled windows equals `gaps`).
             implicitWidth: Math.max(200, Math.floor(modelData.width / 2) - themeObj.gaps - themeObj.gapsMid + 2 * themeObj.shadowRoom)
 
-            // Sit on Top (same as the bar), not Bottom: Hyprland routes pointer
-            // input in a tiled window's gaps_out to that window, so a Bottom
-            // dashboard never receives hover or clicks while any window is tiled
-            // on WS1. Overlays (popups, launcher, notifications) stay above on Overlay.
-            WlrLayershell.layer: WlrLayer.Top
+            readonly property bool hasFloatingOrSpecial: {
+                const _rev = shellRoot.hyprRev;
+                const mon = hyprMon;
+                const monIpc = mon ? mon.lastIpcObject : null;
+                const trackedSpecial = shellRoot.specialByMon[modelData.name];
+                if (trackedSpecial !== undefined) {
+                    if (trackedSpecial) return true;
+                } else if (monIpc && monIpc.specialWorkspace && monIpc.specialWorkspace.name) {
+                    return true;
+                }
+                if (!mon || !mon.activeWorkspace) return false;
+                const activeWsId = mon.activeWorkspace.id;
+                const vals = Hyprland.toplevels ? Hyprland.toplevels.values : [];
+                for (let i = 0; i < vals.length; i++) {
+                    const t = vals[i];
+                    if (!t) continue;
+                    const ipc = t.lastIpcObject;
+                    if (!ipc || !ipc.floating || ipc.hidden) continue;
+                    const wsId = (t.workspace && t.workspace.id !== undefined)
+                        ? t.workspace.id
+                        : (ipc.workspace && ipc.workspace.id !== undefined ? ipc.workspace.id : null);
+                    if (wsId === activeWsId) return true;
+                    if (ipc.pinned && ipc.monitor === mon.id) return true;
+                }
+                return false;
+            }
+
+            // Sit on Top when only tiled windows are on WS1 so Hyprland does not
+            // route pointer input in gaps_out to tiled windows; drop to Bottom
+            // whenever a floating window or special workspace is visible so it
+            // always renders above the dashboard cards.
+            WlrLayershell.layer: hasFloatingOrSpecial ? WlrLayer.Bottom : WlrLayer.Top
             WlrLayershell.namespace: "quickshell-dashboard"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             exclusionMode: ExclusionMode.Normal

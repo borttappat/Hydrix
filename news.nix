@@ -197,10 +197,11 @@
       vpn-assign browsing off, vpn-assign browsing on,
       vpn-assign wg-pentest disconnect, vpn-assign wg-pentest connect.
       The old verb-first order still works with a deprecation warning for now.
-      The QuickShell dashboard now sits on the Top layer (like legacy eww) so
-      clicking EXIT NODES rows (including task slots and disconnected tunnels)
-      and TODO items works while windows are tiled on WS1. Rebuild both host
-      and router (shard -bR router) to apply.
+      The QuickShell dashboard now sits on the Top layer while only tiled
+      windows are on WS1 (dropping to Bottom whenever a floating window or
+      special workspace is open) so clicking EXIT NODES rows (including task
+      slots and disconnected tunnels) and TODO items works without covering
+      floating windows. Rebuild both host and router (shard -bR router) to apply.
     '';
   }
   {
