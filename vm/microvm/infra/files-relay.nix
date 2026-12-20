@@ -40,17 +40,13 @@
         )
         validProfiles);
 
-  taskIfaceMap =
-    if cfg.tasksFile == null || !builtins.pathExists cfg.tasksFile
-    then {}
-    else
-      builtins.listToAttrs (map (t:
-        lib.nameValuePair t.name {
-          tap = "mv-files-${t.name}";
-          mac = "02:00:00:02:${toString (t.vsockCid - 100)}:01";
-          inherit (t) subnet;
-        })
-      (import cfg.tasksFile));
+  taskIfaceMap = builtins.listToAttrs (map (t:
+    lib.nameValuePair t.name {
+      tap = "mv-files-${t.name}";
+      mac = "02:00:00:02:${toString (t.vsockCid - 100)}:01";
+      inherit (t) subnet;
+    })
+  cfg.tasks);
 
   ifaceMap = profileIfaceMap // taskIfaceMap // cfg.extraInterfaces;
 
@@ -105,10 +101,20 @@ in {
       description = "Path to user profiles/ directory for auto-discovering participating profile bridges.";
     };
 
+    tasks = lib.mkOption {
+      type = lib.types.listOf lib.types.attrs;
+      default =
+        if cfg.tasksFile != null && builtins.pathExists cfg.tasksFile
+        then import cfg.tasksFile
+        else [];
+      defaultText = lib.literalExpression "import tasksFile, or []";
+      description = "Task slots (name, vsockCid, subnet) the relay gets an interface on; set by hydrix.lib.mkFlake.";
+    };
+
     tasksFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
-      description = "Optional path to tasks/slots.nix for auto-discovering task slot bridges.";
+      description = "Path to a file evaluating to the task slot list (an old tasks/slots.nix); `tasks` supersedes it.";
     };
 
     extraInterfaces = lib.mkOption {

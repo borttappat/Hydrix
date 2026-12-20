@@ -93,6 +93,29 @@ def _gather_locale(cfg: InstallConfig, log: Logger) -> None:
     log.info(f"Locale: {cfg.xkb_layout} / {cfg.timezone}")
 
 
+# Optional Hydrix infra VMs (hydrix.infra.<name>.enable), asked on a fresh install. The core
+# VMs (router, router-stable, hostroute, builders) are always there.
+OPTIONAL_INFRA = (
+    ("files", "Files VM: encrypted file transfers between VMs (shard files)"),
+    ("hostsync", "Hostsync VM: files from other VMs land in ~/vm-inbox on the host (needs the files VM)"),
+    ("usb-sandbox", "USB sandbox VM: USB storage is handed to it, never parsed by the host"),
+    ("vault", "Vault VM: offline KeePassXC password database (vault, Mod+P)"),
+    ("gitsync", "Git VM: pushes and pulls your repos with a GitHub key the host never holds"),
+)
+
+
+def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
+    print("")
+    log.info("=== Optional infra VMs (change later in modules/vms.nix) ===")
+    chosen: list[str] = []
+    for name, desc in OPTIONAL_INFRA:
+        if name == "hostsync" and "files" not in chosen:
+            continue
+        if prompt_confirm(f"{desc}?", default=True):
+            chosen.append(name)
+    cfg.infra_vms = chosen
+
+
 def _gather_wifi(cfg: InstallConfig, log: Logger) -> None:
     if cfg.wan_mode == "macvtap":
         log.info("Skipping WiFi configuration (macvtap/ethernet WAN mode)")
@@ -269,6 +292,7 @@ def _run_install_flow(
             _gather_wifi(cfg, log)
 
         if cfg.mode == "fresh":
+            _gather_infra(cfg, log)
             select_hydrix_source(cfg, log)
 
         disk = select_disk_and_layout(target, probe, cfg, log, preserved=preserved)
@@ -285,6 +309,7 @@ def _run_install_flow(
         print(f"  Disk     : {cfg.device} ({cfg.layout}, declarative BTRFS)")
         if cfg.mode == "fresh":
             print(f"  Hydrix   : {cfg.hydrix_url}")
+            print(f"  Infra VMs: {', '.join(cfg.infra_vms) or 'core only'}")
         if preserved and preserved.was_non_disko:
             print("  Migration: setup-hydrix (non-disko) -> declarative BTRFS disko (hardware tweaks preserved)")
         print("")

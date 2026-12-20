@@ -279,10 +279,12 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
             if save_user_password_secret(config_dir, cfg.serial, cfg.user_password_hash, cfg.sops_master_pubkey, unlocked_key, log):
                 wired_pw = True
 
-        # Offer dedicated SSH deploy key for microvm-gitsync
-        print("")
-        log.info("A dedicated SSH deploy key lets microvm-gitsync push/pull offline in lockdown mode.")
-        if prompt_confirm("Generate an SSH deploy key for gitsync now?", default=True):
+        # Offer dedicated SSH deploy key for microvm-gitsync (a fresh install only if the git VM was chosen)
+        wants_git_vm = cfg.mode != "fresh" or "gitsync" in cfg.infra_vms
+        if wants_git_vm:
+            print("")
+            log.info("A dedicated SSH deploy key lets microvm-gitsync push/pull offline in lockdown mode.")
+        if wants_git_vm and prompt_confirm("Generate an SSH deploy key for gitsync now?", default=True):
             fd_k, key_tmp = tempfile.mkstemp(prefix="hydrix-deploy-key-")
             os.close(fd_k)
             Path(key_tmp).unlink(missing_ok=True)

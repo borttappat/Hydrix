@@ -7,14 +7,20 @@
 {
   inputs,
   hydrixLib,
-}: {root, ...} @ rawArgs: let
+}: rawArgs: let
   callerInputs = rawArgs.inputs;
+  # The config's directories (machines/, profiles/, infra/, tasks/, ...); each one is optional.
+  # Without root (a flake that only passes hosts) none are read: every lookup below goes
+  # through pathExists, and this path never exists. (The caller's self can't be the default:
+  # it is built from these outputs.)
+  root = rawArgs.root or (./. + "/no-config-root");
   hydrix = callerInputs.hydrix;
   nixpkgs = callerInputs.nixpkgs;
   inherit (nixpkgs) lib;
 
   system = rawArgs.system or "x86_64-linux";
-  hostUsername = rawArgs.hostUsername;
+  # Defaults to the first host's hydrix.username
+  hostUsername = rawArgs.hostUsername or (builtins.head (builtins.attrValues machineConfigs)).config.hydrix.username;
   sharedModules = rawArgs.sharedModules or [];
   hostModules = rawArgs.hostModules or [];
   standaloneNetworks = rawArgs.standaloneNetworks or [];
@@ -70,17 +76,10 @@
       map (p: import (userProfiles + "/${p}/meta.nix") // {_profileName = p;})
       (builtins.filter hasMeta profileNames);
 
-  discoveredInfra =
-    if !builtins.pathExists infraDir
-    then []
-    else let
-      infraNames = builtins.attrNames (builtins.readDir infraDir);
-      hasMeta = n: builtins.pathExists (infraDir + "/${n}/meta.nix");
-    in
-      map (n: import (infraDir + "/${n}/meta.nix") // {_infraName = n;})
-      (builtins.filter hasMeta infraNames);
+  profileMetaByName = builtins.listToAttrs (map (m: lib.nameValuePair m._profileName m) discoveredMetas);
 
-  hasTasks = builtins.pathExists (tasksDir + "/default.nix") && builtins.pathExists (tasksDir + "/slots.nix");
+  # Task slots, expanded by Hydrix from tasks/default.nix (an old tasks/slots.nix is unused).
+  hasTasks = builtins.pathExists (tasksDir + "/default.nix");
   taskCfg =
     if hasTasks
     then import tasksDir
@@ -90,8 +89,69 @@
     };
   discoveredTasks =
     if hasTasks
-    then import (tasksDir + "/slots.nix")
+    then
+      import ./task-slots.nix {
+        cfg = taskCfg;
+        base =
+          profileMetaByName.${taskCfg.profile}
+          or (throw "tasks/default.nix: profile \"${taskCfg.profile}\" has no profiles/${taskCfg.profile}/meta.nix");
+      }
     else [];
+
+  # Infra VMs: Hydrix's built-in ones (vm/microvm/infra/builtin.nix: the core set always, an
+  # optional one when some machine sets hydrix.infra.<name>.enable), plus custom ones the
+  # hydrix-config declares with infra/<name>/meta.nix. infra/<name>/default.nix is added to a
+  # VM's modules after Hydrix's own; infra/<name>/meta.nix is merged over a built-in meta.
+  userInfraNames =
+    if builtins.pathExists infraDir
+    then builtins.attrNames (lib.filterAttrs (_: t: t == "directory") (builtins.readDir infraDir))
+    else [];
+  userInfraMeta = n: let
+    p = infraDir + "/${n}/meta.nix";
+  in
+    if builtins.pathExists p
+    then import p
+    else null;
+  userInfraModule = n: lib.optional (builtins.pathExists (infraDir + "/${n}/default.nix")) (infraDir + "/${n}/default.nix");
+
+  builtinInfra = import ../vm/microvm/infra/builtin.nix {
+    inherit lib;
+    profiles = profileMetaByName;
+    profilesDir =
+      if builtins.pathExists userProfiles
+      then userProfiles
+      else null;
+    taskSlots = discoveredTasks;
+    present = infraPresent;
+    reposModule =
+      if builtins.pathExists (root + "/modules/repos.nix")
+      then root + "/modules/repos.nix"
+      else null;
+  };
+  isOptionalInfra = n: builtins.elem n builtinInfra.optional;
+  # An old hydrix-config that still declares a built-in VM itself (infra/<name>/meta.nix):
+  # built exactly as before from its own files, with a warning (see the end of this file).
+  legacyInfra = n: builtinInfra.meta ? ${n} && userInfraMeta n != null;
+  legacyInfraNames = builtins.filter legacyInfra userInfraNames;
+  infraPresent = n:
+    builtins.elem n builtinInfra.core
+    || legacyInfra n
+    || (isOptionalInfra n && lib.any (sw: sw.${n}.enable) (builtins.attrValues machineSwitches));
+
+  infraVm = n: meta: {
+    kind = "infra";
+    key = n;
+    net = n;
+    vmName = "microvm-${n}";
+    inherit meta;
+    modules = lib.optional (builtinInfra.module ? ${n} && !(legacyInfra n)) builtinInfra.module.${n} ++ userInfraModule n;
+  };
+  infraVms = lib.sort (a: b: a.key < b.key) (
+    map (n: infraVm n (builtinInfra.meta.${n} // (lib.optionalAttrs (userInfraMeta n != null) (userInfraMeta n))))
+    (builtins.filter infraPresent (builtinInfra.core ++ builtinInfra.optional))
+    ++ map (n: infraVm n (userInfraMeta n))
+    (builtins.filter (n: !(builtinInfra.meta ? ${n}) && userInfraMeta n != null) userInfraNames)
+  );
   taskVmName = m: "microvm-${taskCfg.profile}-${m.name}";
 
   vms =
@@ -103,14 +163,7 @@
       meta = m;
     })
     discoveredMetas
-    ++ map (m: {
-      kind = "infra";
-      key = m._infraName;
-      net = m._infraName;
-      vmName = "microvm-${m._infraName}";
-      meta = m;
-    })
-    discoveredInfra
+    ++ infraVms
     ++ map (m: {
       kind = "task";
       key = "${taskCfg.profile}-${m.name}";
@@ -197,80 +250,126 @@
       else {}
     );
 
-  # ── Machines (machines/<serial>.nix) ──────────────────────────────────────
-  machineConfigs = let
+  # ── Machines (machines/<serial>.nix, and hosts.<name> from flake.nix) ──────
+  machineFiles = let
     allNixFiles =
       if builtins.pathExists machinesDir
       then
         builtins.filter (name: builtins.match ".*\\.nix" name != null)
         (builtins.attrNames (builtins.readDir machinesDir))
       else [];
-    machineFiles =
-      builtins.filter (
-        name:
-          builtins.match ".*-hardware\\.nix" name
-          == null
-          && builtins.match ".*-grub-entries\\.nix" name == null
-          && name != "installer.nix"
-      )
-      allNixFiles;
   in
-    builtins.listToAttrs (map (file: let
-        machineName = builtins.replaceStrings [".nix"] [""] file;
-      in {
-        name = machineName;
-        value = hydrixLib.mkHost {
-          inherit system userColorschemesDir;
-          specialArgs =
-            extraSpecialArgs
-            // {
-              inherit (callerInputs) self hydrix;
-              inherit machineName;
-            };
-          extraInputs = hostExtraInputs;
-          modules =
-            [(machinesDir + "/${file}")]
-            ++ sharedModules
-            ++ hostModules
-            ++ [
-              ({config, ...}: let
-                routerVmName = routerNameFor machineName config;
-                registry = builtins.listToAttrs (map (v: {
-                  name = v.key;
-                  value = registryEntry machineName v;
-                }) (builtins.filter (v: v.meta ? vsockCid) vms));
-              in {
-                hydrix.vmThemeSync.enable = lib.mkDefault true;
-                hydrix.networking.vmRegistry =
-                  registry
-                  // lib.optionalAttrs (registry ? router) {
-                    router = registry.router // {vmName = routerVmName;};
-                  }
-                  // lib.optionalAttrs (registry ? router-stable) {
-                    router-stable = registry.router-stable // {vmName = "microvm-router-stable-${machineName}";};
-                  };
-                hydrix.networking.profileNetworks = allProfileNetworks;
-                hydrix.networking.extraNetworks = extraNetworks;
-                hydrix.networking.infraTapBridges = infraTapBridges;
-                hydrix.microvmHost.knownVms = map (nameOn machineName) (builtins.filter (
-                    v: v.kind != "infra" || !(isBuiltin v) || v.meta ? buildsTier
-                  )
-                  vms);
-                hydrix.microvmHost.vms = builtins.listToAttrs (map (v: {
-                  name = nameOn machineName v;
-                  value.secrets = lib.mkDefault (taskCfg.secrets or []);
-                }) (ofKind "task"));
-                hydrix.microvmHost.vmClasses = builtins.listToAttrs (map (v: {
-                  name = nameOn machineName v;
-                  value = v.kind;
-                }) (builtins.filter (v: !(isBuiltin v)) vms));
-                hydrix.microvmHost.vmNames.router = routerVmName;
-                hydrix.microvmHost.vmNames.routerStable = "microvm-router-stable-${machineName}";
-              })
-            ];
+    builtins.filter (
+      name:
+        builtins.match ".*-hardware\\.nix" name
+        == null
+        && builtins.match ".*-grub-entries\\.nix" name == null
+        && name != "installer.nix"
+    )
+    allNixFiles;
+
+  # Every host: name, its own modules, and the hardware file break-glass recovery boots with.
+  # hosts.<name> = { modules = [...]; hardware = ./hardware-configuration.nix; } brings in an
+  # existing system (its configuration.nix, or the module list of its own flake) without
+  # the machines/ layout.
+  hostArgs = rawArgs.hosts or {};
+  machineHosts =
+    map (file: let
+      name = builtins.replaceStrings [".nix"] [""] file;
+      hw = machinesDir + "/${name}-hardware.nix";
+    in {
+      inherit name;
+      modules = [(machinesDir + "/${file}")];
+      hardware =
+        if builtins.pathExists hw
+        then hw
+        else null;
+    })
+    machineFiles;
+  argHosts =
+    lib.mapAttrsToList (name: h: let
+      hardware = h.hardware or null;
+    in {
+      inherit name hardware;
+      modules = lib.optional (hardware != null) hardware ++ h.modules or [];
+    })
+    hostArgs;
+  duplicateHosts = builtins.filter (h: hostArgs ? ${h.name}) machineHosts;
+  hosts =
+    if duplicateHosts != []
+    then throw "hydrix.lib.mkFlake: ${lib.concatMapStringsSep ", " (h: h.name) duplicateHosts} is both machines/<name>.nix and hosts.<name>; keep one."
+    else machineHosts ++ argHosts;
+
+  # A machine's system; registryModules carry what mkFlake derives from the VM list.
+  mkMachine = host: registryModules: let
+    machineName = host.name;
+  in
+    hydrixLib.mkHost {
+      inherit system userColorschemesDir;
+      specialArgs =
+        extraSpecialArgs
+        // {
+          inherit (callerInputs) self hydrix;
+          inherit machineName;
         };
-      })
-      machineFiles);
+      extraInputs = hostExtraInputs;
+      modules =
+        host.modules
+        ++ sharedModules
+        ++ hostModules
+        ++ registryModules machineName;
+    };
+
+  # Which optional infra VMs a machine turns on, read from the machine without the registry
+  # module: the VM list depends on these switches, so they must not depend on the list.
+  machineSwitches = builtins.listToAttrs (map (host: {
+      inherit (host) name;
+      value = (mkMachine host (_: [])).config.hydrix.infra;
+    })
+    hosts);
+
+  machineConfigs = builtins.listToAttrs (map (host: {
+      inherit (host) name;
+      value = mkMachine host (machineName: [
+        ({config, ...}: let
+          routerVmName = routerNameFor machineName config;
+          # Optional built-in infra VMs only where this machine turns them on
+          vms' = builtins.filter (v: !(v.kind == "infra" && isOptionalInfra v.key) || config.hydrix.infra.${v.key}.enable || legacyInfra v.key) vms;
+          registry = builtins.listToAttrs (map (v: {
+            name = v.key;
+            value = registryEntry machineName v;
+          }) (builtins.filter (v: v.meta ? vsockCid) vms'));
+        in {
+          hydrix.vmThemeSync.enable = lib.mkDefault true;
+          hydrix.networking.vmRegistry =
+            registry
+            // lib.optionalAttrs (registry ? router) {
+              router = registry.router // {vmName = routerVmName;};
+            }
+            // lib.optionalAttrs (registry ? router-stable) {
+              router-stable = registry.router-stable // {vmName = "microvm-router-stable-${machineName}";};
+            };
+          hydrix.networking.profileNetworks = allProfileNetworks;
+          hydrix.networking.extraNetworks = extraNetworks;
+          hydrix.networking.infraTapBridges = infraTapBridges;
+          hydrix.microvmHost.knownVms = map (nameOn machineName) (builtins.filter (
+              v: v.kind != "infra" || !(isBuiltin v) || v.meta ? buildsTier
+            )
+            vms');
+          hydrix.microvmHost.vms = builtins.listToAttrs (map (v: {
+            name = nameOn machineName v;
+            value.secrets = lib.mkDefault (taskCfg.secrets or []);
+          }) (ofKind "task"));
+          hydrix.microvmHost.vmClasses = builtins.listToAttrs (map (v: {
+            name = nameOn machineName v;
+            value = v.kind;
+          }) (builtins.filter (v: !(isBuiltin v)) vms'));
+          hydrix.microvmHost.vmNames.router = routerVmName;
+          hydrix.microvmHost.vmNames.routerStable = "microvm-router-stable-${machineName}";
+        })
+      ]);
+    })
+    hosts);
 
   machineNames = builtins.attrNames machineConfigs;
 
@@ -368,7 +467,9 @@
       modules =
         [
           {hydrix.username = hostUsername;}
-          (infraDir + "/${v.key}/default.nix")
+        ]
+        ++ v.modules
+        ++ [
           {
             hydrix.microvm.usbPassthrough = {
               enable = v.meta.usbPassthrough or false;
@@ -402,9 +503,8 @@
     hydrix.router.microvm.firewall.allowedAccessTo = mc.hydrix.router.microvm.firewall.allowedAccessTo;
   };
 
-  routerMetaPath = infraDir + "/router/meta.nix";
-  routerTier = name:
-    lib.optional (builtins.pathExists routerMetaPath && (import routerMetaPath) ? storeTier) (tierView name);
+  routerMeta = (lib.findFirst (v: v.key == "router") {meta = {};} (ofKind "infra")).meta;
+  routerTier = name: lib.optional (routerMeta ? storeTier) (tierView name);
 
   routerConfigs = builtins.listToAttrs (builtins.concatMap (machineName: let
     mc = machineConfigs.${machineName}.config;
@@ -432,8 +532,8 @@
 
   # ── Standalone break-glass recovery systems (per machine) ────────────────
   breakglassModule = root + "/modules/breakglass.nix";
-  breakglassConfigs = builtins.listToAttrs (map (machineName: let
-    hwFile = machinesDir + "/${machineName}-hardware.nix";
+  breakglassConfigs = builtins.listToAttrs (map (host: let
+    machineName = host.name;
   in {
     name = "breakglass-${machineName}";
     value = hydrixLib.mkBreakglass {
@@ -447,12 +547,12 @@
       extraInputs = hostExtraInputs;
       modules =
         [{hydrix.username = hostUsername;}]
-        ++ lib.optional (builtins.pathExists hwFile) hwFile
+        ++ lib.optional (host.hardware != null) host.hardware
         ++ lib.optional (builtins.pathExists commonModule) commonModule
         ++ lib.optional (builtins.pathExists breakglassModule) breakglassModule;
     };
   })
-  machineNames);
+  hosts);
 
   # ── Hostroute gateway VM (rootless host <-> router middle layer) ─────────
   hostrouteConfigs = builtins.listToAttrs (map (v: {
@@ -461,7 +561,7 @@
       inherit system;
       name = v.vmName;
       cid = v.meta.vsockCid;
-      modules = [(infraDir + "/${v.key}/default.nix")];
+      inherit (v) modules;
     };
   }) (builtins.filter (v: v.key == "hostroute") (ofKind "infra")));
 
@@ -472,7 +572,7 @@
         inherit system hostUsername;
         modules =
           lib.optional (builtins.pathExists commonModule) commonModule
-          ++ [(infraDir + "/${v.key}/default.nix")];
+          ++ v.modules;
       }
       // lib.optionalAttrs (v.meta ? buildsTier) {
         name = v.vmName;
@@ -492,4 +592,6 @@
 in
   lib.warnIf (removedArgs != [])
   "hydrix.lib.mkFlake: ${lib.concatStringsSep " and " removedArgs} no longer exist (predefined libvirt images were removed) and are ignored; delete them from flake.nix."
-  (lib.recursiveUpdate baseOutputs extraOutputs)
+  (lib.warnIf (legacyInfraNames != [])
+    "hydrix.lib.mkFlake: Hydrix now ships the infra VMs ${lib.concatStringsSep ", " legacyInfraNames}; they are still built from your infra/<name>/ files. To move over: set hydrix.infra.<name>.enable = true for the optional ones (files, gitsync, hostsync, usb-sandbox, vault), delete infra/<name>/meta.nix, and keep in infra/<name>/default.nix only your own settings (see the Hydrix template)."
+    (lib.recursiveUpdate baseOutputs extraOutputs))

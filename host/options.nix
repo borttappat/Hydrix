@@ -24,6 +24,43 @@ in {
 
   options.hydrix = {
     # =========================================================================
+    # OPTIONAL INFRA VMS
+    # =========================================================================
+    # Built-in infra VMs beyond the core set (router, router-stable, hostroute and the
+    # builders, always present). hydrix.lib.mkFlake builds one when any machine turns it on;
+    # a machine registers and runs only the ones it turns on. Settings for the VM itself go in
+    # the hydrix-config's infra/<name>/default.nix.
+    infra = let
+      vm = description:
+        lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          inherit description;
+        };
+    in {
+      files.enable = vm ''
+        Files VM (CID 212): relays age-encrypted transfers between VMs (`shard files`),
+        with an interface on every profile and task bridge. Holds no key, stores nothing.
+      '';
+      gitsync.enable = vm ''
+        Git VM (CID 211): the only machine with the GitHub key; pushes and pulls the host's
+        clones (`shard git push|pull <repo>`, hydrix.repos).
+      '';
+      hostsync.enable = vm ''
+        Hostsync VM (CID 214): decrypts transfers from the files VM into ~/vm-inbox on the
+        host. No internet.
+      '';
+      usb-sandbox.enable = vm ''
+        USB sandbox VM (CID 209): an ephemeral VM USB storage is handed to
+        (`usb attach <busid> usb-sandbox`), so the host never parses it.
+      '';
+      vault.enable = vm ''
+        Vault VM (CID 213): the KeePassXC database (~/vault), decrypted only inside this
+        offline VM; frontends `vault` and `vault-pick` (hydrix.passwords.backend = "vm").
+      '';
+    };
+
+    # =========================================================================
     # ROUTER
     # =========================================================================
 
@@ -1021,9 +1058,13 @@ in {
     # Boot loader defaults for non-disko installs (GRUB, matching stable behavior)
     # Disko installs set their own boot.loader in host/disko.nix
     (lib.mkIf (cfg.isHost && !cfg.disko.enable) {
+      # Below mkDefault, so an existing system's systemd-boot (which sets grub.enable to
+      # mkDefault false) or other loader wins instead of conflicting.
+      boot.loader.grub.enable = lib.mkOptionDefault true;
+    })
+    (lib.mkIf (cfg.isHost && !cfg.disko.enable) {
       boot.loader = lib.mkDefault {
         grub = {
-          enable = true;
           device = "nodev";
           efiSupport = true;
           useOSProber = cfg.boot.osProber;

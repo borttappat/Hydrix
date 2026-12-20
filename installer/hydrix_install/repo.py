@@ -466,6 +466,16 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
             c = c.replace(k, v)
         common_nix.write_text(c, encoding="utf-8")
 
+    # Turn on the optional infra VMs chosen during install (commented lines in modules/vms.nix)
+    vms_nix = config_dir / "modules" / "vms.nix"
+    if vms_nix.is_file() and cfg.infra_vms:
+        v = vms_nix.read_text(encoding="utf-8")
+        for name in cfg.infra_vms:
+            v = re.sub(rf"^(\s*)# ({re.escape(name)}\.enable = lib\.mkDefault true;)", r"\1\2", v, count=1, flags=re.M)
+        if "vault" in cfg.infra_vms:
+            v = re.sub(r'^(\s*)# (hydrix\.passwords\.backend = lib\.mkDefault "vm";)', r"\1\2", v, count=1, flags=re.M)
+        vms_nix.write_text(v, encoding="utf-8")
+
     user_nix = config_dir / "modules" / "user.nix"
     if user_nix.is_file():
         u = user_nix.read_text(encoding="utf-8")

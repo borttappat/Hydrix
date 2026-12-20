@@ -1,4 +1,4 @@
-# Builder VM user settings
+# Builder VM: your settings on top of Hydrix's built-in builder (always built).
 # The builder VM gets internet through the router and mounts host /nix/store R/W.
 # Add extra packages or config needed inside the builder here.
 { config, ... }: {

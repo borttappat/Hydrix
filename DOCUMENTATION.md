@@ -405,7 +405,7 @@ Files VM (192.168.108.10 on br-files)
 filesAccess = false;   # no files VM interface on this bridge, no transfers in or out
 ```
 
-Both sides read the same flag: `infra/files/meta.nix` (host-side TAP to bridge wiring) and `infra/files/default.nix` (the VM's own interfaces). The lurking template sets it. Use it for any VM that should only be reachable through the router, then `rebuild` and `shard -bR files`.
+Both sides read the same flag in Hydrix `vm/microvm/infra/builtin.nix`: the files VM's meta (host-side TAP to bridge wiring) and its relay module (the VM's own interfaces). The lurking template sets it. Use it for any VM that should only be reachable through the router, then `rebuild` and `shard -bR files`.
 
 Per-bridge IPs: the Files VM gets `.2` on each bridge (e.g. `192.168.103.2` on `br-browse`). It communicates directly over these TAPs, bypassing router forwarding rules, and does not forward between them (`ip_forward = 0`, forward chain drops everything), so it is not a path between VM networks. While it runs, though, it can reach every VM whose bridge it sits on.
 
@@ -707,7 +707,7 @@ any VM   -> WAN:     ALLOWED  (via NAT through router, per-network route, see Mu
 
 Exceptions are explicit: `hydrix.router.microvm.firewall.sharedSubnets` (subnets open to all), `firewall.allowedAccessTo` (scoped IP/port pairs), and connections redirected by a DNAT rule on the router itself (`ct status dnat`, e.g. `router-lan-control` port forwards), which only root on the router can create.
 
-The files VM (`microvm-files`) bypasses this intentionally by connecting directly to bridges via dedicated TAP interfaces explicitly granted per-bridge via `microvmFiles.accessFrom`. Keys for encrypted file transfer travel exclusively over vsock, never over bridge networks, and the files VM never holds one.
+The files VM (`microvm-files`) bypasses this intentionally by connecting directly to bridges via dedicated TAP interfaces on every profile bridge whose `meta.nix` does not set `filesAccess = false`, and every task slot bridge. Keys for encrypted file transfer travel exclusively over vsock, never over bridge networks, and the files VM never holds one.
 
 ### Uplink LAN Access (`pentest-lan`)
 
@@ -871,14 +871,45 @@ hydrix.microvmHost.profileOverrides = {
 
 ### Migration from Existing NixOS
 
-```bash
-# Run the setup script
-./scripts/setup-hydrix.sh
+An existing system comes in as what it already is, a list of NixOS modules. Nothing has to
+be rewritten, and its plain assignments win over Hydrix's defaults.
+
+**`/etc/nixos/configuration.nix`** (no flake): copy the template's `flake.nix` and `modules/`
+into a new repo, put the old files next to them and import them from a machine file:
+
+```nix
+# machines/<name>.nix
+{
+  imports = [../legacy/configuration.nix];  # imports its own hardware-configuration.nix
+}
 ```
 
-This auto-detects your current system configuration and generates a minimal Hydrix config preserving your existing disk layout. Same three installer modes apply - if `~/hydrix-config/` already exists, it detects the serial and selects add or use-existing automatically. `system.stateVersion` is read from your existing `/etc/nixos/configuration.nix` (prompting for manual entry if that line isn't found), never re-detected from the currently running release - see [§ System State Version](#system-state-version).
+Copy `hardware-configuration.nix` to `machines/<name>-hardware.nix` as well (or import that
+path from `configuration.nix`), so the break-glass entry boots with the same disks.
 
-Secrets are initialized the same way as `install-hydrix.sh` (master key generation and `.sops.yaml` on a fresh repo, WiFi/deploy-key encryption, master-key unlock in add mode), via `init_sops_and_wifi` - adapted to run against the live system with `sudo` instead of a chroot. One difference: it does not auto-commit the result, it prints the `git add secrets/ ... && git commit` command to run yourself afterward.
+**An existing flake** (`nixosConfigurations.<name> = nixosSystem { modules = [...]; }`): keep
+the repo, add the `hydrix` input, and hand the same modules to
+[`mkFlake`](#hydrixlibmkflake):
+
+```nix
+outputs = inputs:
+  inputs.hydrix.lib.mkFlake {
+    inherit inputs;
+    hosts.<name> = {
+      modules = [./configuration.nix ./home.nix];
+      hardware = ./hardware-configuration.nix;
+    };
+  };
+```
+
+That repo is now the hydrix-config: `profiles/`, `infra/` and `tasks/` can be added to it
+later, each one optional.
+
+Settings an existing system often has that conflict with Hydrix: NetworkManager or
+wpa_supplicant on the host while the router VM takes the WiFi card, another compositor or
+display manager, firewall rules on the VM bridges, and a standalone home-manager for the
+same user (Hydrix runs home-manager as a NixOS module). `system.stateVersion` stays the
+existing system's.
 
 ### Adding a Machine to an Existing Config
 
@@ -939,18 +970,12 @@ When you have a working `hydrix-config` on one machine and want to bring a secon
 │   ├── dev/
 │   ├── comms/
 │   └── lurking/
-├── infra/                       # Headless infrastructure VM configs
+├── infra/                       # Your settings for Hydrix's infra VMs (optional), custom infra VMs
 │   ├── router/default.nix       # Router: DNS servers, firewall, extra packages
-│   ├── hostroute/default.nix    # Hostroute: rootless br-host <-> br-mgmt host network gate
 │   ├── builder/default.nix      # Builder: isolated-host nix build settings
-│   ├── files/default.nix        # Files VM: transfer relay, per-bridge TAPs
-│   ├── gitsync/default.nix      # Git VM: enables hydrix.gitsync.agent (repos: modules/repos.nix)
-│   ├── hostsync/default.nix     # Hostsync: inbox path
-│   ├── vault/default.nix        # Vault: KeePassXC database path
-│   └── usb-sandbox/default.nix  # USB sandbox settings
-├── tasks/                       # Task slots, generated from one block
-│   ├── default.nix              # count, baseCid, base profile, secrets, shared module
-│   └── slots.nix                # expands default.nix: CID, bridge, subnet per slot
+│   └── vault/default.nix        # Vault: key file
+├── tasks/
+│   └── default.nix              # Task slots: count, baseCid, base profile, secrets, shared module
 ├── colorschemes/                # Custom pywal colorschemes (JSON)
 ├── secrets/                     # sops-encrypted credentials
 │   ├── .sops.yaml               # Recipient list (age keys per machine + personal key)
@@ -1027,65 +1052,54 @@ Hydrix auto-detects your config with this priority:
 2. `~/hydrix-config/` (user mode - imports from GitHub)
 3. `~/Hydrix/` (developer mode - local clone)
 
-### User Flake Example
+### `hydrix.lib.mkFlake`
+
+A hydrix-config's `flake.nix` is one `mkFlake` call. It finds the config's hosts and VMs,
+builds the VM registry, the routers, hostroute, the builders and break-glass recovery, and
+returns `nixosConfigurations`. Every directory is optional:
+
+| Directory | Read as |
+|---|---|
+| `machines/<name>.nix` | one host each (`<name>-hardware.nix` beside it goes into its break-glass entry) |
+| `profiles/<name>/` | a profile VM per host, when it has a `meta.nix` |
+| `infra/<name>/` | settings for a Hydrix infra VM, or a custom infra VM with its own `meta.nix` |
+| `tasks/default.nix` | task slots |
+| `colorschemes/`, `vpn/mullvad.nix` | colorschemes, router VPN settings |
+| `modules/common.nix`, `modules/repos.nix`, `modules/tier-kernels.nix`, `modules/breakglass.nix` | picked up where Hydrix needs them outside `sharedModules`/`hostModules` (routers, builders, the git VM, tier kernels, break-glass) |
 
 ```nix
-{
-  inputs.hydrix.url = "github:borttappat/Hydrix";
-  inputs.nixpkgs.follows = "hydrix/nixpkgs";
-
-  outputs = { hydrix, ... }:
-  let
-    machineName = "ABC123XYZ";  # this machine's hardware serial
-    userProfiles = ./profiles;  # Your profile customizations
-    machineConfig = hydrix.lib.mkHost {
-      modules = [ ./machines/${machineName}.nix ];
-    };
-    # Every VM belonging to this machine inherits its system.stateVersion directly -
-    # see § System State Version. Never set stateVersion per-VM.
-    stateVersionModule = { system.stateVersion = machineConfig.config.system.stateVersion; };
-  in {
-    nixosConfigurations."${machineName}" = machineConfig;
-
-    # MicroVMs with user profiles overlaid on Hydrix base.
-    # Profile VMs are per-machine nixosConfigurations, named "microvm-<profile>-<machineName>"
-    # (the router follows the same pattern below) - see § VM Naming and Machine Identity.
-    # hostname = the nixosConfiguration key; sets hydrix.vm.storeName (structural, do not change)
-    # To customise the in-VM hostname, set hydrix.vm.hostname in profiles/<name>/default.nix
-    nixosConfigurations."microvm-browsing-${machineName}" = hydrix.lib.mkMicroVM {
-      profile = "browsing";
-      hostname = "microvm-browsing-${machineName}";
-      modules = [ stateVersionModule ];
-      inherit userProfiles;  # Your customizations in ./profiles/browsing/
-    };
-
-    nixosConfigurations."microvm-pentest-${machineName}" = hydrix.lib.mkMicroVM {
-      profile = "pentest";
-      hostname = "microvm-pentest-${machineName}";
-      modules = [ stateVersionModule ];
-      inherit userProfiles;
-    };
-
-    # Infrastructure VMs. Router is per-machine too (VFIO WiFi PCI address is inherently
-    # per-machine hardware); the rest are shared across every machine in the flake since
-    # they hold no state that would need isolating (not user-configurable either way).
-    nixosConfigurations."microvm-router-${machineName}"        = hydrix.lib.mkMicrovmRouter { inherit wifiPciAddress; };
-    nixosConfigurations."microvm-router-stable-${machineName}" = hydrix.lib.mkMicrovmRouterStable { inherit wifiPciAddress; };
-    nixosConfigurations."microvm-builder"                      = hydrix.lib.mkMicrovmBuilder {};
+outputs = inputs:
+  inputs.hydrix.lib.mkFlake {
+    inherit inputs;
+    sharedModules = [./modules/user.nix ./modules/common.nix];  # host and every VM
+    hostModules = [./modules/host.nix ./modules/vms.nix];        # hosts only
   };
-}
 ```
 
-This single-machine example spells names out directly for clarity. The real generated
-`flake.nix` (see [§ Generated Configuration Structure](#generated-configuration-structure))
-auto-discovers every machine under `machines/*.nix` and loops profile/task VM generation over
-`machine × profile`, so adding a second machine to a real Hydrix config needs no changes to
-this wiring at all - just a new `machines/<serial>.nix` file.
+| Argument | Default | Purpose |
+|---|---|---|
+| `inputs` | required | the flake's inputs; needs `hydrix` and `nixpkgs`, and `disko`, `sops-nix`, `nix-index-database`, `stylix` are passed on when present |
+| `root` | the flake's own source | where the directories above are read from |
+| `hosts.<name>` | `{}` | hosts declared here instead of in `machines/`: `modules` (list), `hardware` (path, optional). A name in both places is an error |
+| `hostUsername` | the first host's `hydrix.username` | the user every VM and builder runs for |
+| `system` | `"x86_64-linux"` | |
+| `sharedModules`, `hostModules` | `[]` | modules for the host and every VM, and for hosts only |
+| `extraInputs`, `extraSpecialArgs` | `{}` | more inputs and special args for hosts and VMs |
+| `standaloneNetworks` | `[]` | router-served networks for libvirt VMs (`br-libvirt`) |
+| `routerNameFor`, `extraRouterConfigs`, `threadRouterPersistence` | | swap or add router roles (a corp router) |
+| `extraOutputs` | `{}` | merged over the result |
+
+Host and VM names follow the hosts: profile and task VMs are `microvm-<profile>-<host>`, the
+routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
+`breakglass-<host>` (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)).
+`hydrix.lib.mkHost { modules = [...]; }` alone gives a Hydrix host without any of that
+(no VMs, no registry, no router).
 
 ### Library Functions
 
 | Function | Purpose |
 |----------|---------|
+| `hydrix.lib.mkFlake` | A whole config: hosts, VMs, routers, builders, break-glass (above) |
 | `hydrix.lib.mkHost` | Create single-entry host configuration |
 | `hydrix.lib.mkBreakglass` | Create standalone TTY break-glass recovery configuration (`breakglass-<machine>`) |
 | `hydrix.lib.mkMicroVM` | Create MicroVM configuration |
@@ -1093,7 +1107,6 @@ this wiring at all - just a new `machines/<serial>.nix` file.
 | `hydrix.lib.mkMicrovmRouterStable` | Create stable fallback router (manual "break glass", never auto-starts) |
 | `hydrix.lib.mkMicrovmHostroute` | Create rootless host network gate VM (`microvm-hostroute`, CID 218) |
 | `hydrix.lib.mkMicrovmBuilder` | Create builder VM for isolated-host builds |
-| `hydrix.lib.mkLibvirtRouter` | Create libvirt router (fallback) |
 
 ---
 
@@ -3342,9 +3355,29 @@ The `tor-hardening.nix` module provides Tor anonymity hardening for VMs. Import 
 - **No-swap enforcement** - prevents memory forensics via hibernation
 - **Bridge helper** - `fetch-tor-bridges` command to get bridges from torproject.org
 
+**Built-in infra VMs.** Hydrix ships the infra VMs (`vm/microvm/infra/builtin.nix`: CID, TAPs,
+subnet, store tier, wiring). The core set (router, router-stable, hostroute, builder,
+builder-profile, builder-infra) is always built. The optional ones are built when a machine turns
+them on, and each machine registers and runs only its own:
+
+```nix
+# modules/vms.nix (or machines/<serial>.nix)
+hydrix.infra = {
+  files.enable = true;        # CID 212, encrypted transfers between VMs
+  gitsync.enable = true;      # CID 211, git push/pull with the GitHub key
+  hostsync.enable = true;     # CID 214, files VM -> ~/vm-inbox (needs files)
+  usb-sandbox.enable = true;  # CID 209, USB storage handling
+  vault.enable = true;        # CID 213, offline KeePassXC
+};
+```
+
+`infra/<name>/default.nix` adds your settings on top of a built-in VM (router DNS and packages,
+the builder's `localInputs`, the vault's `keyFile`). A config that still declares a built-in VM
+itself with `infra/<name>/meta.nix` keeps building it from its own files, with a warning.
+
 **Adding a new user infra VM** (no `~/Hydrix` changes needed):
 
-1. Create `infra/<name>/meta.nix`:
+1. Create `infra/<name>/meta.nix` (a name Hydrix does not ship):
 ```nix
 {
   vsockCid = 214;               # unique - avoid reserved CIDs above
@@ -3387,7 +3420,7 @@ The TUI's MicroVM menu includes task slots. Task slots display their bound engag
 For work that benefits from isolation per target or engagement, Hydrix supports **task slots**: a pool of generic VMs, built once, that named engagements are bound to at runtime without a host rebuild.
 
 **How it works:**
-- All slots come from one block in `hydrix-config/tasks/default.nix`, expanded by `tasks/slots.nix` (imported by both `flake.nix` and the files VM). Slot N gets CID = subnet last octet = `baseCid + N - 1`. Like every other profile/task VM, each slot is a per-machine `microvm-<profile>-task<N>-<serial>` nixosConfiguration (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); use the short `taskN` form, it always resolves correctly.
+- All slots come from one block in `hydrix-config/tasks/default.nix`, expanded by Hydrix (`lib/task-slots.nix`) for `hydrix.lib.mkFlake` and the files VM. Slot N gets CID = subnet last octet = `baseCid + N - 1`. Like every other profile/task VM, each slot is a per-machine `microvm-<profile>-task<N>-<serial>` nixosConfiguration (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); use the short `taskN` form, it always resolves correctly.
 - Every slot is its own network: bridge `br-taskN`, subnet `192.168.<cid>.0/24`, router TAP `mv-router-taskN`, passed to the host and both routers as `extraNetworks`. The router's auto-generated inter-bridge drop rules therefore isolate each slot from every other VM network, including the other slots and the base profile VM.
 - An engagement is only a name bound to a slot. Bindings live in `~/.local/share/hydrix/engagements.json` and archived volumes in `/var/lib/microvms/.engagements/<name>/`, both outside the flake, so engagement names never reach git or the nix store.
 
@@ -3508,22 +3541,15 @@ Nothing is written to disk in transit: the data streams from the source VM, thro
 
 **Agent roots**: paths are relative to `hydrix.files.agent.root` on each VM, the user's home by default. hostsync roots it at its inbox (`~/vm-inbox` on the host), usb-sandbox at the sandbox user's home.
 
-**Setup** in `flake.nix`:
+**Setup**: turn the files VM on (`modules/vms.nix` or a machine config); add hostsync for
+transfers to `~/vm-inbox` on the host:
 
 ```nix
-"microvm-files" = hydrix.lib.mkMicrovmFiles {
-  # Bridges the files VM gets direct TAP access to.
-  # Only listed VMs can exchange files with each other via this VM.
-  accessFrom = [ "pentest" "browsing" "dev" "comms" ];
-};
+hydrix.infra.files.enable = true;
+hydrix.infra.hostsync.enable = true;   # optional
 ```
 
-Enable in your machine config:
-
-```nix
-hydrix.microvmHost.byName.files.enable = true;
-hydrix.microvmFiles.enable = true;
-```
+A profile stays out with `filesAccess = false;` in its `meta.nix`.
 
 **Commands:**
 
@@ -3548,7 +3574,7 @@ Files VM (192.168.108.10 on br-files)
  ├── mv-files-dev  → br-dev         (192.168.105.2)
  ├── mv-files-comm → br-comms       (192.168.104.2)
  ├── mv-files-lurk → br-lurking     (192.168.106.2)
- ├── mv-files-task1 → br-task1      (192.168.115.2)  [task slots, from tasks/slots.nix]
+ ├── mv-files-task1 → br-task1      (192.168.115.2)  [task slots, from tasks/default.nix]
  ├── mv-files-usb  → br-usb-sandbox (192.168.209.2)  [usb-sandbox, explicit]
  └── mv-files-hsy  → br-hostsync    (192.168.214.2)  [hostsync, explicit]
 
@@ -3557,20 +3583,13 @@ Profile/infra VMs: static .10 IPs on their bridge
  vsock 14506: vm-files-agent (receives host SEND/RECV/COMMIT/ABORT commands)
 ```
 
-The files VM's TAP list is **auto-discovered** at build time from `infra/files/meta.nix`, which reads `profiles/*/meta.nix` and includes explicit entries for infra VMs like usb-sandbox and hostsync. Adding a new profile automatically adds a new TAP after rebuilding the files VM.
+The files VM's TAP list is **auto-discovered** at build time (Hydrix `vm/microvm/infra/builtin.nix`) from `profiles/*/meta.nix`, the task slots, and usb-sandbox and hostsync when those are built. Adding a new profile automatically adds a new TAP after rebuilding the files VM.
 
 ### Files VM - Implementation Details
 
 Two cooperating agents handle all file operations:
 
-**Files VM orchestrator** (`infra/files/default.nix`, vsock 14505) - multi-homed, one TAP per allowed profile. `ifaceMap` reads each profile's `meta.nix` at build time to derive the TAP name, MAC address, and subnet IP - fully dynamic for all profiles listed in `accessFrom`. Which VMs participate is the only hardcoded part:
-
-```nix
-# infra/files/default.nix
-accessFrom = [ "pentest" "browsing" "dev" "comms" ];  # lurking intentionally excluded
-```
-
-Adding a new profile to `accessFrom` is sufficient - `ifaceMap` auto-derives the TAP name, MAC, and `.2` IP from that profile's `meta.nix`. No other changes needed.
+**Files VM orchestrator** (`vm/microvm/infra/files-relay.nix`, wired by `vm/microvm/infra/builtin.nix`, vsock 14505) - multi-homed, one TAP per participating VM. Every profile takes part unless its `meta.nix` sets `filesAccess = false` (lurking does); every task slot and, when built, usb-sandbox and hostsync take part too. The TAP name, MAC address and `.2` IP are derived from each VM's meta at build time, so a new profile joins without any other change.
 
 **Per-VM agent** (`vm/dev/files-agent.nix`, vsock 14506) - runs inside every profile VM, and in hostsync and usb-sandbox (`filesAgent = true` in their `meta.nix`). Handles `SEND`, `RECV`, `COMMIT`, `ABORT` on behalf of the host. Opens port 8888 exclusively to the files VM's `.2` address on the VM's own bridge subnet - that address is derived from `vmSubnet` in the VM's config, which itself comes from `meta.nix`. No hardcoded IPs anywhere in the per-VM agent.
 
@@ -3578,9 +3597,9 @@ Adding a new profile to `accessFrom` is sufficient - `ifaceMap` auto-derives the
 
 | Thing | How it's determined |
 |-------|-------------------|
-| Which VMs participate | Explicit in `accessFrom` in `infra/files/default.nix` |
-| TAP names, MACs, IPs for those VMs | Fully dynamic - derived from each profile's `meta.nix` at build time |
-| Bridge attachment (`tapBridges`) | Auto-derived from `accessFrom` profiles |
+| Which VMs participate | Every profile without `filesAccess = false`, every task slot, usb-sandbox and hostsync when built |
+| TAP names, MACs, IPs for those VMs | Fully dynamic - derived from each VM's meta at build time |
+| Bridge attachment (`tapBridges`) | Auto-derived from the same list |
 | Port 8888 firewall rule (per VM) | Dynamic - uses `vmSubnet` from that VM's own config, traced back to `meta.nix` |
 
 Traffic between the files VM and profile VMs never touches the router. The files VM reaches each profile VM directly over the shared bridge via its dedicated per-bridge TAP.
@@ -4396,7 +4415,7 @@ boots from what the host has and gives the builders network to repair it), and
 `hostroute` (self-contained `storeOnDisk = true` squashfs built from the host store with
 `shares = []` so it spawns zero host-root `virtiofsd` helpers).
 
-The router on the infra tier (`storeTier` in `infra/router/meta.nix`; the flake gives the
+The router on the infra tier (`storeTier` in its meta, `vm/microvm/infra/builtin.nix`; the flake gives the
 regular or corp router its view, `routerTierModule`) is built by builder-infra, which needs
 network, so the router's boot autostart falls back: when the router has no build yet (a fresh
 install, where firstboot leaves tier VMs out) or does not start, it starts `router-stable`
@@ -5863,7 +5882,7 @@ The same `meta.nix` value feeds both sides: the VM-side relay
 (`hydrix.microvm.notifyForward.enable`, default `false`) and the host registry
 (`/etc/hydrix/vm-registry.json`, `notifyForward` field, default `false`), which is what the
 host listener authorizes against. Task slots follow their base profile's value unless
-`tasks/default.nix` sets `notifyForward`; `tasks/slots.nix` resolves it and `flake.nix` threads
+`tasks/default.nix` sets `notifyForward`; Hydrix's `lib/task-slots.nix` resolves it and `mkFlake` threads
 it into both the task VM and its registry entry. If the two sides disagree, the host drops the notification and logs
 a rejection.
 

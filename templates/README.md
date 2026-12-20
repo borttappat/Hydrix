@@ -68,20 +68,12 @@ templates/user-config/               # Becomes ~/hydrix-config/
 │   ├── dev/
 │   ├── comms/
 │   └── lurking/
-├── infra/                           # Headless infrastructure VM user configs
-│   ├── router/
-│   │   ├── meta.nix                 # CID 200, no workspace, builtinVm=true
-│   │   └── default.nix              # DNS servers, extra packages, firewall overrides
-│   ├── router-stable/               # Break-glass fallback router
-│   ├── builder/                     # Lockdown-mode nix builder
-│   ├── files/                       # Encrypted inter-VM file transfer (hydrix.filesRelay)
-│   ├── gitsync/                     # Lockdown-mode git push/pull
-│   ├── hostsync/                    # Secure host file inbox (hydrix.hostsyncAgent)
-│   ├── vault/                       # Offline KeePassXC password database (hydrix.vault.agent)
-│   └── usb-sandbox/                 # Safe USB device handling (hydrix.usbSandbox)
-├── tasks/                           # Task slots, generated from one block
-│   ├── default.nix                  # count, baseCid, base profile, secrets, shared module
-│   └── slots.nix                    # expands default.nix: CID, bridge, subnet per slot
+├── infra/                           # Your settings for Hydrix's infra VMs (all optional)
+│   ├── router/default.nix           # DNS servers, extra packages, firewall overrides
+│   ├── builder/default.nix          # Builder settings (localInputs)
+│   └── vault/default.nix            # Vault key file
+├── tasks/
+│   └── default.nix                  # Task slots: count, baseCid, base profile, secrets, shared module
 ├── specialisations/
 │   ├── _base.nix                    # Packages present in all boot modes
 │   ├── lockdown.nix                 # Default: hardened, no host internet
@@ -352,23 +344,28 @@ profiles/browsing/
 }
 ```
 
-### infra/ - Infrastructure VM Configs
+### infra/ - Infrastructure VM Settings
 
-Each infra directory has `meta.nix` and `default.nix`. The `default.nix` is a NixOS module that sets user options for that VM. The framework provides the base VM config; the user only needs to declare what differs.
+Hydrix ships the infra VMs (`vm/microvm/infra/builtin.nix`). The core ones (router,
+router-stable, hostroute, builder, builder-profile, builder-infra) are always built; the
+optional ones (files, gitsync, hostsync, usb-sandbox, vault) when `modules/vms.nix` turns them
+on with `hydrix.infra.<name>.enable` (the installer asks). `infra/<name>/default.nix` is a NixOS
+module added on top of that VM: declare only what differs (DNS servers, packages, the vault's
+key file).
 
-**meta.nix for infra VMs** has additional fields:
+A directory with a `meta.nix` under a name Hydrix does not ship is your own infra VM:
 
 ```nix
 {
-  vsockCid   = 200;
-  workspace  = 10;        # null for VMs with no workspace
-  label      = "ROUTER";
+  vsockCid   = 220;       # unique, outside the reserved infra CIDs
+  label      = "MYVM";
   hasDisplay = false;     # headless - shard start won't wait for display
-  builtinVm  = true;      # uses mkMicrovmRouter, not mkInfraVm
+  subnet     = "192.168.220";
+  tapId      = "mv-myvm";
+  tapMac     = "02:00:00:02:dc:01";
+  tapBridges = { "mv-myvm" = "br-myvm"; };
 }
 ```
-
-`builtinVm = true` means the VM is declared via a specialized framework function (`mkMicrovmRouter`, `mkMicrovmBuilder`, etc.) rather than the generic `mkInfraVm`. The user config is still imported but the framework owns the base structure.
 
 ### tasks/ - Task Slots
 
@@ -389,7 +386,7 @@ All slots come from one block in `tasks/default.nix`:
 }
 ```
 
-`tasks/slots.nix` expands it: slot N gets CID = subnet octet = `baseCid + N - 1` and its own
+Hydrix expands it (`lib/task-slots.nix`): slot N gets CID = subnet octet = `baseCid + N - 1` and its own
 bridge `br-taskN`, subnet `192.168.<cid>.0/24` and router TAP `mv-router-taskN`, so the
 router isolates every slot from every other VM network. Engagements are bound with
 `shard pentest task1 <name>` and released with `shard pentest end <name>` (see

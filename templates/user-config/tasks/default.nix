@@ -1,6 +1,6 @@
 # Task slots: generic, reusable VMs that engagements are bound to at runtime
-# (shard pentest task1 <name>). Slots are built from this single block, see
-# slots.nix for what each slot is expanded into.
+# (shard pentest task1 <name>). Hydrix expands this single block into the slots
+# (Hydrix lib/task-slots.nix).
 #
 # Slot N gets CID = subnet octet = baseCid + N - 1 and its own bridge
 # br-taskN / subnet 192.168.<cid>.0/24, so the router isolates every slot from
