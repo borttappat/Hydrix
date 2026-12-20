@@ -122,6 +122,20 @@ Shared host-only config (packages, manual services like `tailscale` or `sshd`) g
 
 ---
 
+## Hydrix and Your Config
+
+Hydrix is to your `hydrix-config` what nixpkgs is to `/etc/nixos`: you don't fork it. The
+installer creates `hydrix-config` as your own repo, which pins Hydrix as a flake input;
+`nix flake update hydrix` takes upstream changes and leaves your settings alone. Your config
+relies on the `hydrix.*` options, `hydrix.lib` (`mkFlake` and friends) and the named Hyprland
+actions, never on Hydrix file paths. A public name that changes keeps working for a release,
+with a warning. Hydrix defaults are low priority, so a plain assignment in your config wins.
+Keybinds, colours, profile VMs and the like are yours; Hydrix ships working defaults and a
+template to start from. An existing NixOS system comes in as its own module list. Details:
+[DOCUMENTATION.md, "Hydrix and Your Config"](DOCUMENTATION.md#hydrix-and-your-config).
+
+---
+
 ## Getting Started
 
 Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt isolated-host VMs (`router-stable`, `builder`, `hostroute`), an installed standalone break-glass recovery entry (`hydrix-breakglass`), and seeded offline flake inputs.

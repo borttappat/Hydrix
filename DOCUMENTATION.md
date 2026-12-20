@@ -15,6 +15,7 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 ## Table of Contents
 
 - [Quick Start](#quick-start)
+- [Hydrix and Your Config](#hydrix-and-your-config)
 - [Architecture Overview](#architecture-overview)
 - [Security Model](#security-model)
 - [Installation](#installation)
@@ -66,6 +67,54 @@ curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/instal
 ```
 
 After installation, your configuration lives at `~/hydrix-config/`.
+
+---
+
+## Hydrix and Your Config
+
+Hydrix is to your hydrix-config what nixpkgs is to `/etc/nixos`. You don't fork Hydrix:
+hydrix-config is your own repo, and it pins Hydrix as a flake input. `nix flake update hydrix`
+takes upstream changes, and your settings stay as they are.
+
+### The contract
+
+What your config may rely on:
+
+| Public | Where |
+|---|---|
+| `hydrix.*` options | the option declarations (`*/options.nix`) and this document |
+| `hydrix.lib` | [`mkFlake`](#hydrixlibmkflake) and its arguments, the [library functions](#library-functions), `hydrix.lib.hyprland.{mkRaw,mkGradient}`, `hydrix.lib.assets.wallpaper` |
+| Named actions | [`hydrix.hyprland.actions`](#named-actions): binds name an action, Hydrix picks the command |
+| Commands | `rebuild`, `shard`, `hostnet`, `vault` and the rest, as this document describes them |
+
+Everything else may change in any commit: file paths in this repo, script internals, module
+layout, private helpers. So a config never imports a Hydrix file (no `${hydrix}/...` paths);
+anything a config needs gets a `hydrix.*` option or a `hydrix.lib` entry instead.
+
+A public name that changes keeps working for at least one release, with a warning saying
+what to change: renamed and removed options through `lib.mkRenamedOptionModule` and
+`lib.mkRemovedOptionModule`, removed `mkFlake` arguments and old directory layouts through
+`mkFlake`'s own warnings.
+
+### Who owns what
+
+| Layer | Owner | Examples | Upstream changes it |
+|---|---|---|---|
+| Mechanism | Hydrix code | Hyprland renderer, waypipe, vsock services, infra VM configs | freely |
+| Functional baseline | Hydrix defaults, overridable | core infra VMs, default binds, neutral colours | carefully, with a note |
+| Personal choices | your hydrix-config | keybinds, border colours, gaps, fonts, profile VMs, aliases | never |
+
+Hydrix sets its defaults at low priority (`lib.mkOptionDefault` or `lib.mkDefault`), so a
+plain assignment in your config wins without `lib.mkForce`; a Hydrix setting that needs
+`mkForce` to override is a bug. The template
+(`templates/user-config`) is a starter kit copied once by the installer: values and public
+options only. Hydrix never updates your copy; new defaults reach you through Hydrix itself.
+
+### Releases
+
+Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). Your config gets exactly the commit its `flake.lock` pins, until the
+next `nix flake update hydrix`. A `stable` branch, advanced only when the checks and a
+machine test pass, is planned; the installer will then pin that.
 
 ---
 
