@@ -34,14 +34,12 @@ in {
   # web apps where accurate browser detection matters.
   # hydrix.graphical.firefox.userAgent = "edge-windows";
   # Extensions to force-install in this profile.
-  # Available: ublock-origin, pywalfox, vimium-ff, detach-tab,
-  #            bitwarden, foxyproxy, wappalyzer, singlefile, darkreader, styl-us
   hydrix.graphical.firefox.extensions = [
     "ublock-origin"
     "pywalfox"
     "vimium-ff"
-    "detach-tab"
-    "bitwarden"
+    # More: any name in hydrix.graphical.firefox.extensionRegistry; add others with
+    # firefox-extension-add <slug> (prints the registry entry for modules/firefox.nix).
   ];
 
   # Inherit host colors for consistent look

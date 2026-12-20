@@ -35,16 +35,12 @@ in {
   # Or pass a raw UA string. null = use Firefox's real UA.
   hydrix.graphical.firefox.userAgent = "edge-windows";
   # Extensions to force-install in this profile.
-  # Available: ublock-origin, pywalfox, vimium-ff, detach-tab,
-  #            bitwarden, foxyproxy, wappalyzer, singlefile, darkreader, styl-us
   hydrix.graphical.firefox.extensions = [
     "ublock-origin"
     "pywalfox"
     "vimium-ff"
-    "detach-tab"
-    "bitwarden"
-    "darkreader"
-    "styl-us"
+    # More: any name in hydrix.graphical.firefox.extensionRegistry; add others with
+    # firefox-extension-add <slug> (prints the registry entry for modules/firefox.nix).
   ];
 
   # MicroVM resources (must match CID in host scripts)
@@ -75,8 +71,8 @@ in {
   # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
   # and its conf is in secrets/mullvad.yaml. At runtime, in the router console:
   #
-  #   vpn-assign off browsing      # direct, bypassing the tunnel
-  #   vpn-assign on browsing       # back through wg-browsing
+  #   vpn-assign browsing off      # direct, bypassing the tunnel
+  #   vpn-assign browsing on       # back through wg-browsing
   #   vpn-assign browsing blocked  # kill switch
 
   # =========================================================================

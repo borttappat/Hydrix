@@ -8,10 +8,10 @@
 # Available userAgent presets:
 #   "edge-windows" | "chrome-windows" | "chrome-mac" | "safari-mac" | "firefox-windows" | null
 #
-# Built-in extension registry (select per-profile via firefox.extensions):
-#   ublock-origin, pywalfox, vimium-ff, detach-tab, bitwarden,
-#   foxyproxy, wappalyzer, singlefile, darkreader, styl-us
-# Run `firefox-extension-add <slug>` to add custom extensions to extensionRegistry below.
+# Extensions: Hydrix installs none on its own. Its registry has ublock-origin, pywalfox and
+# vimium-ff (both wal-themed by Hydrix) and wappalyzer; list names in firefox.extensions
+# here (host) or in profiles/<name>/default.nix. `firefox-extension-add <slug>` prints an
+# extensionRegistry entry for any other AMO extension; entries here add to Hydrix's.
 {lib, ...}: {
   hydrix.graphical.firefox = {
     # Install Firefox on the host (offline while microvm-hostroute is stopped)
@@ -20,10 +20,8 @@
     # Default extension set for the host; profiles override in profiles/<name>/default.nix
     extensions = lib.mkDefault [
       "ublock-origin"
-      "bitwarden"
-      "vimium-ff"
-      "darkreader"
       "pywalfox"
+      "vimium-ff"
     ];
 
     # UI preferences (applied to all VMs/host)

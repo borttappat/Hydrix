@@ -28,9 +28,75 @@
     Status = "locked";
   };
 
-  # Extension registry — defined in options.nix, extensible from hydrix-config
-  allExtensions = ffCfg.extensionRegistry;
   currentExtensions = ffCfg.extensions;
+
+  # Wal-themed by Hydrix (pywalfox, vimium-ff), ad blocking, and the pentest suggestion.
+  builtinExtensions = {
+    ublock-origin = {
+      id = "uBlock0@raymondhill.net";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi";
+      description = "Ad and tracker blocking";
+    };
+    pywalfox = {
+      id = "pywalfox@frewacom.org";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/pywalfox/latest.xpi";
+      description = "Colorscheme sync with pywal";
+    };
+    vimium-ff = {
+      id = "{d7742d87-e61d-4b78-b8a1-b469842139fa}";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/vimium-ff/latest.xpi";
+      description = "Vim-like keyboard navigation";
+    };
+    wappalyzer = {
+      id = "wappalyzer@crunchlabz.com";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/wappalyzer/latest.xpi";
+      description = "Technology stack detection";
+    };
+  };
+
+  # Removed from Hydrix's registry 2026-12-20. They still resolve, with a warning, until the
+  # next release; a config keeps one by adding its own extensionRegistry entry.
+  retiredExtensions = {
+    detach-tab = {
+      id = "claymont@mail.com_detach-tab";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/detach-tab/latest.xpi";
+      description = "Detach tabs to new windows";
+    };
+    bitwarden = {
+      id = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi";
+      description = "Password manager";
+    };
+    foxyproxy = {
+      id = "foxyproxy@eric.h.jung";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/foxyproxy-standard/latest.xpi";
+      description = "Proxy management for pentesting";
+    };
+    singlefile = {
+      id = "{531906d3-e22f-4a6c-a102-8057b88a1a63}";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/single-file/latest.xpi";
+      description = "Save complete web pages";
+    };
+    darkreader = {
+      id = "addon@darkreader.org";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi";
+      description = "Dark mode for all websites";
+    };
+    styl-us = {
+      id = "{7a7a4a92-a2a0-41d1-9fd7-1e92480d612d}";
+      url = "https://addons.mozilla.org/firefox/downloads/latest/styl-us/latest.xpi";
+      description = "User styles manager for custom website themes";
+    };
+  };
+
+  # Extension registry: Hydrix's entries plus the config's own
+  # (hydrix.graphical.firefox.extensionRegistry), the config's entry winning per name.
+  allExtensions =
+    lib.mapAttrs (_: e: {hash = null;} // e) (builtinExtensions // retiredExtensions)
+    // ffCfg.extensionRegistry;
+  # A retired name the config has no entry of its own for.
+  usesRetired = name: retiredExtensions ? ${name} && !(ffCfg.extensionRegistry ? ${name});
+  amoSlug = url: builtins.elemAt (lib.splitString "/" url) 6;
 
   # Build ExtensionSettings from extension list. When an extension has a
   # pinned hash, fetch and verify it once at build time instead of letting
@@ -601,6 +667,12 @@
     && (!isHost || ffCfg.hostEnable);
 in {
   config = lib.mkIf firefoxEnabled {
+    warnings =
+      map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is leaving Hydrix's extension registry; to keep it, add its entry to hydrix.graphical.firefox.extensionRegistry in your config (firefox-extension-add ${amoSlug retiredExtensions.${n}.url}).")
+      (lib.unique (builtins.filter usesRetired currentExtensions))
+      ++ map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is not in hydrix.graphical.firefox.extensionRegistry, so it is not installed.")
+      (lib.unique (builtins.filter (n: !(allExtensions ? ${n})) currentExtensions));
+
     # System-level Firefox with policies (works better than HM for policies)
     programs.firefox = {
       enable = true;
@@ -633,12 +705,11 @@ in {
         DisplayMenuBar = "default-off";
         SearchBar = "unified";
 
-        # Force-install extensions based on profile. mkDefault is scoped to
-        # just this leaf (not the whole policies attrset) so hydrix-config
-        # can replace it wholesale with its own hash-pinned registry without
-        # an eval conflict, while every sibling key here stays at normal
-        # priority and survives that override intact.
-        ExtensionSettings = lib.mkDefault (buildExtensionSettings currentExtensions);
+        # Force-install extensions based on profile. mkDefault per extension, not on the
+        # whole attrset: NixOS's own firefox module adds the language packs here at normal
+        # priority, which would drop a defaulted attrset entirely. A config overrides one
+        # extension's entry with a plain assignment.
+        ExtensionSettings = lib.mapAttrs (_: lib.mkDefault) (buildExtensionSettings currentExtensions);
 
         # Locked preferences
         Preferences =
