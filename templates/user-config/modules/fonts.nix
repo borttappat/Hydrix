@@ -1,18 +1,4 @@
 { config, lib, pkgs, ... }:
-let
-  # Iosevka in its normal width, every weight and slant: the Extended width is the
-  # other half of the package and unused. The files are copied out, so the full
-  # package is only needed to build this, not kept in the closure.
-  iosevkaNormal = pkgs.runCommand "iosevka-normal-${pkgs.iosevka.version}" {} ''
-    mkdir -p $out/share/fonts/truetype
-    for f in ${pkgs.iosevka}/share/fonts/truetype/Iosevka-*.ttf; do
-      case "''${f##*/}" in
-        Iosevka-Extended*) ;;
-        *) cp "$f" $out/share/fonts/truetype/ ;;
-      esac
-    done
-  '';
-in
 {
   imports = [ ../fonts ];
 
@@ -20,11 +6,11 @@ in
 
     # ─── Font packages ─────────────────────────────────────────────────
     # Packages installed on the host graphical environment.
-    packages = with pkgs; [ iosevkaNormal cozette tamzen monocraft miracode ];
+    packages = with pkgs; [ iosevka-normal cozette tamzen monocraft miracode ];
 
     # Map font family names → nix packages (used by Stylix for rendering)
     packageMap = with pkgs; {
-      "Iosevka"        = iosevkaNormal;
+      "Iosevka"        = iosevka-normal;
       "JetBrains Mono" = jetbrains-mono;
       "Hack"           = hack-font;
       "Tamzen"         = tamzen;
@@ -40,7 +26,7 @@ in
     extraPackages = with pkgs; [ dejavu_fonts noto-fonts-color-emoji ];
 
     # Packages installed in microVMs
-    vmPackages = with pkgs; [ iosevkaNormal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji ];
+    vmPackages = with pkgs; [ iosevka-normal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji ];
 
     # ─── Font family and size ──────────────────────────────────────────
     # Set here for a shared default across all machines, or override per

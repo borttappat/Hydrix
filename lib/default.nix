@@ -19,6 +19,22 @@
     };
   };
 
+  # Packages Hydrix adds for configs to use.
+  overlay-hydrix = final: prev: {
+    # Iosevka in its normal width, every weight and slant: the Extended width is the other
+    # half of the package and unused. The files are copied out, so the full package is only
+    # needed to build this, not kept in the closure.
+    iosevka-normal = prev.runCommand "iosevka-normal-${prev.iosevka.version}" {} ''
+      mkdir -p $out/share/fonts/truetype
+      for f in ${prev.iosevka}/share/fonts/truetype/Iosevka-*.ttf; do
+        case "''${f##*/}" in
+          Iosevka-Extended*) ;;
+          *) cp "$f" $out/share/fonts/truetype/ ;;
+        esac
+      done
+    '';
+  };
+
   optionsModules = [
     ../shared/options.nix
     ../shared/repos-options.nix
@@ -34,7 +50,7 @@
   baseModules = core:
     [
       {nixpkgs.config.allowUnfree = true;}
-      {nixpkgs.overlays = [overlay-unstable];}
+      {nixpkgs.overlays = [overlay-unstable overlay-hydrix];}
       ../shared/ca-distrust.nix
     ]
     ++ optionsModules
