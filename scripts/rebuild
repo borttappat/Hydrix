@@ -488,6 +488,11 @@ post_build() {
     if $CHECK_MICROVMS; then
         check_microvms
     fi
+
+    # Unread Hydrix news (news.nix), after the switch so a new entry shows at once
+    if command -v hydrix-news >/dev/null 2>&1; then
+        hydrix-news --summary || true
+    fi
 }
 
 main() {

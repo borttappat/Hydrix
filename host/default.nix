@@ -26,5 +26,6 @@
     ./clock.nix           # Clock never goes back past the last known time (late RTC reset)
     ./memory-wipe.nix     # init_on_free and a free-memory wipe at shutdown
     ./pentest-lan.nix     # pentest-lan: VM access to the router uplink's LAN, port forwards
+    ./news.nix            # Hydrix news: /etc/hydrix/news.json, hydrix-news
   ];
 }
