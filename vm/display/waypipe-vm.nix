@@ -43,6 +43,7 @@
       PATH = "/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin";
       XDG_DATA_DIRS = "/etc/profiles/per-user/${username}/share:/run/current-system/sw/share:/nix/var/nix/profiles/default/share";
       ELECTRON_OZONE_PLATFORM_HINT = "auto";
+      XDG_SESSION_TYPE = "wayland";
     }
     // lib.optionalAttrs audioEnabled {PULSE_SERVER = "unix:/run/user/1000/pulse/host-native";};
   # Name the notification relay reports (informational: the host resolves the VM from its
@@ -314,9 +315,12 @@ in {
   # Force Electron apps (Signal, VS Code, etc.) to use native Wayland.
   # Without this, Electron defaults to Xwayland which bypasses waypipe's
   # title-prefix injection, so Hyprland's windowrule never matches and
-  # windows land on the wrong workspace (or don't appear at all).
+  # windows land on the wrong workspace (or don't appear at all). Electron 38+
+  # ignores ELECTRON_OZONE_PLATFORM_HINT and picks its backend from
+  # XDG_SESSION_TYPE; the hint stays for older Electron apps.
   environment.sessionVariables = {
     ELECTRON_OZONE_PLATFORM_HINT = "auto";
+    XDG_SESSION_TYPE = "wayland";
   };
 
   # ── display-mode (14509) ──────────────────────────────────────────────────
@@ -526,6 +530,7 @@ in {
           export PATH="/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin"
           export XDG_DATA_DIRS="/etc/profiles/per-user/${username}/share:/run/current-system/sw/share:/nix/var/nix/profiles/default/share"
           export ELECTRON_OZONE_PLATFORM_HINT=auto
+          export XDG_SESSION_TYPE=wayland
           ${lib.optionalString audioEnabled ''export PULSE_SERVER="unix:/run/user/1000/pulse/host-native"''}
           ${lib.optionalString xwaylandEnabled ''
             if [[ -f "${xwaylandDisplayFile}" ]]; then

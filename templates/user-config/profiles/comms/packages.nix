@@ -7,19 +7,9 @@
 
 {
   environment.systemPackages = with pkgs; [
-    # Chat client (Signal only) — wrapped to force native Wayland (waypipe requires it)
-    (symlinkJoin {
-      name = "signal-desktop";
-      paths = [ signal-desktop ];
-      buildInputs = [ makeWrapper ];
-      postBuild = ''
-        wrapProgram $out/bin/signal-desktop \
-          --add-flags "--ozone-platform=wayland"
-      '';
-    })
+    # Chat client (native Wayland in VMs: Hydrix sets XDG_SESSION_TYPE=wayland)
+    signal-desktop
 
-    # TUI file manager (for attachments)
-    ranger
 
     # Archive tools
     unzip
