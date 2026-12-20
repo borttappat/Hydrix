@@ -1979,11 +1979,21 @@ firefox-extension-add <slug>
 # slug = last part of addons.mozilla.org/en-US/firefox/addon/<slug>/
 ```
 
+Hydrix installs no extension on its own: `hydrix.graphical.firefox.extensions` is empty by
+default, and whatever it lists is force-installed through Firefox policy. Its registry has
+`ublock-origin`, `pywalfox` and `vimium-ff` (Hydrix themes the last two with wal colors) and
+`wappalyzer`; the templates list the first three in every profile and add `wappalyzer` for
+pentest. `firefox-extension-add <slug>` prints an entry for any other AMO extension. Entries in
+`hydrix.graphical.firefox.extensionRegistry` add to Hydrix's; an entry under one of Hydrix's
+names replaces that entry whole (give `id` and `url`). A listed name with no entry is skipped
+with a warning.
+
 Each registry entry (`firefox.extensionRegistry.<name>`) can optionally pin a
 content hash instead of trusting AMO's "latest" URL live at runtime:
 
 ```nix
 hydrix.graphical.firefox.extensionRegistry.ublock-origin = {
+  id = "uBlock0@raymondhill.net";
   # versioned download URL, not the "latest" redirect (its content changes over time)
   url = "https://addons.mozilla.org/firefox/downloads/file/<id>/<slug>-<version>.xpi";
   hash = "sha256-...="; # nix store prefetch-file --hash-type sha256 <url>
@@ -2070,7 +2080,9 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
   SSH key arrives from `secrets/github.yaml` through `hydrix.secrets.github.vms` (default: the
   git VM only). It never commits: `pull` is fast-forward only, so diverged branches are
   joined on the host (`shard git fetch`, then merge or rebase there). Nothing is pushed until
-  you run `shard git push`, and the remote repo must
+  you run `shard git push <name>` (the checked-out branch; `shard git push <name> <branch>`
+  pushes that local branch to the same name, never forced, so a release branch moved with
+  `git branch -f` goes out without a checkout), and the remote repo must
   exist (create it on GitHub; an SSH key cannot). `shard git auth` is only for the optional `gh`
   CLI (`hydrix.gitsync.gh.enable`).
 - **Repos that hold secrets**: a declared repo can stay local (`clone = false`, no remote) for
@@ -2799,7 +2811,7 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 | Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling falls back to `hydrix-launcher`. |
 | Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
-| Desktop dashboard | `dashboard.enable` (`false`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, PHONE, WEATHER) with optional `workspace` pinning (writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` for `hyprlock` VMS/NETWORK blocks. |
+| Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, PHONE, WEATHER) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
 
 ### Customizing QML without Forking Hydrix
 
@@ -4273,10 +4285,12 @@ All commands run on the host (sent to router via vsock) or from the router conso
 
 ```bash
 vpn-status                                  # Show all bridge assignments and tunnel state
-vpn-assign browsing direct                  # Bypass VPN for browsing VM
-vpn-assign browsing wg-browsing             # Re-enable VPN
+vpn-assign browsing off                     # Bypass VPN for browsing VM (direct)
+vpn-assign browsing on                      # Re-enable VPN (wg-browsing)
 vpn-assign browsing blocked                 # Kill switch: no traffic
 vpn-assign dev wg-browsing                  # dev exits through browsing's tunnel
+vpn-assign wg-pentest disconnect            # Tear down tunnel (pentest blocked)
+vpn-assign wg-pentest connect               # Bring tunnel back up and reroute
 vpn-assign list-mullvad                     # List configured exit nodes
 ```
 
@@ -5310,7 +5324,7 @@ hydrix.graphical.lockscreen = {
   battery.enable = true;           # show battery block on lockscreen
   dim.timeout = 60;                # dim display after 60s while locked
 };
-hydrix.quickshell.dashboard.lockscreen.enable = true; # VMS & NETWORK blocks
+hydrix.quickshell.dashboard.lockscreen.enable = false; # VMS & NETWORK blocks are on by default
 ```
 
 ---
@@ -5454,8 +5468,9 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 
 | Command | Purpose |
 |---------|---------|
-| `vpn-assign <bridge> <wg-bridge\|direct>` | Route bridge through tunnel or direct |
-| `vpn-assign <bridge> blocked` | Kill switch |
+| `vpn-assign <bridge> on\|off` | Enable or bypass the bridge's Mullvad tunnel |
+| `vpn-assign <bridge> <wg-bridge\|direct\|blocked>` | Route bridge through a tunnel, direct, or kill switch |
+| `vpn-assign <tunnel> connect\|disconnect` | Bring a WireGuard tunnel up or tear it down |
 | `vpn-assign help` | All commands and examples |
 | `vpn-assign list-mullvad` | List configured exit nodes |
 | `vpn-status` | Show all bridge assignments and tunnel state |

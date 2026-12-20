@@ -153,4 +153,70 @@
       hydrix.greetd.enable = true it fails. Use hydrix.sddm.enable = true.
     '';
   }
+  {
+    id = "2026-12-20-git-push-branch";
+    date = "2026-12-20";
+    level = "info";
+    title = "shard git push <repo> <branch>";
+    body = ''
+      Pushes the named local branch to the same name on the remote, whatever
+      is checked out (never forced). Needs the new git VM: shard -b gitsync.
+    '';
+  }
+  {
+    id = "2026-12-20-dashboard-default";
+    date = "2026-12-20";
+    level = "info";
+    title = "QuickShell dashboard on by default";
+    body = ''
+      hydrix.quickshell.dashboard is on by default, shown on workspace 1, with
+      its VMS and NETWORK blocks on the lockscreen. To keep the old behaviour:
+      dashboard.enable = false (or workspace = null, lockscreen.enable = false).
+      The weather block still needs weather.locations.
+    '';
+  }
+  {
+    id = "2026-12-20-firefox-extensions";
+    date = "2026-12-20";
+    level = "info";
+    title = "Firefox extensions install again";
+    body = ''
+      With a current nixpkgs, NixOS's Firefox module adds its language packs
+      to policies.ExtensionSettings, which dropped every extension from
+      hydrix.graphical.firefox.extensions. Each extension is now its own
+      entry; the first Firefox start after the update reinstalls them.
+    '';
+  }
+  {
+    id = "2026-12-20-vpn-assign-order";
+    date = "2026-12-20";
+    level = "action";
+    title = "vpn-assign takes target before action; dashboard click input fixed";
+    body = ''
+      Every vpn-assign command now puts the network or tunnel first:
+      vpn-assign browsing off, vpn-assign browsing on,
+      vpn-assign wg-pentest disconnect, vpn-assign wg-pentest connect.
+      The old verb-first order still works with a deprecation warning for now.
+      The QuickShell dashboard now sits on the Top layer (like legacy eww) so
+      clicking EXIT NODES rows (including task slots and disconnected tunnels)
+      and TODO items works while windows are tiled on WS1. Rebuild both host
+      and router (shard -bR router) to apply.
+    '';
+  }
+  {
+    id = "2026-12-20-firefox-registry";
+    date = "2026-12-20";
+    level = "action";
+    title = "Firefox extension registry trimmed; your entries now add to it";
+    body = ''
+      Hydrix's registry keeps ublock-origin, pywalfox, vimium-ff and
+      wappalyzer. detach-tab, bitwarden, foxyproxy, singlefile, darkreader and
+      styl-us still install for now, with a build warning: to keep one, add
+      its entry to hydrix.graphical.firefox.extensionRegistry
+      (firefox-extension-add <slug> prints it). Registry entries in a config
+      used to replace Hydrix's whole registry; they now add to it. A name in
+      firefox.extensions without an entry warns instead of being skipped
+      silently.
+    '';
+  }
 ]
