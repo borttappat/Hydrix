@@ -68,7 +68,7 @@ templates/user-config/              -> ~/hydrix-config/
 │   ├── fonts.nix                   font packages and profiles
 │   ├── sddm.nix, grub-theme.nix, plymouth.nix
 │   ├── fish.nix, starship.nix, alacritty.nix, vim.nix, helix.nix
-│   ├── ranger.nix, zathura.nix, firefox.nix, notifications.nix
+│   ├── zathura.nix, firefox.nix, notifications.nix
 │   └── tier-kernels.nix            optional per-tier guest kernels (off)
 ├── profiles/                       suggested profile VMs: browsing, comms, dev, lurking, pentest
 │   └── <name>/                     meta.nix (identity, read by mkFlake), default.nix,

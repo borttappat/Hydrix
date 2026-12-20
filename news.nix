@@ -258,4 +258,59 @@
       nix flake update hydrix.
     '';
   }
+  {
+    id = "2026-12-20-template-logic";
+    date = "2026-12-20";
+    level = "info";
+    title = "Logic moved out of the templates into Hydrix";
+    body = ''
+      hydrix.graphical.starship.{enable, config} installs starship, sources an
+      init generated at build time and writes config to a writable
+      ~/.config/starship.toml. kerberos-time is part of the pentest toolkit
+      (hydrix.pentest.kerberosTime.enable). pkgs.iosevka-normal is Iosevka
+      without its Extended width. VMs set XDG_SESSION_TYPE=wayland, so
+      Electron apps (Signal, ...) use native Wayland without a wrapper.
+      With hydrix.fileManager = "ranger" (the default) Hydrix installs ranger
+      with previews in the terminal's wal colors (text was 256-color), images
+      as text through chafa, and writable rc.conf/rifle.conf; programs.ranger
+      settings stay in your config. Configs from older templates keep
+      working; their own copies of these (modules/starship.nix logic, the
+      kerberos-time script, the Iosevka runCommand, the Signal wrapper, the
+      scope.sh and activation in modules/ranger.nix) can go.
+    '';
+  }
+  {
+    id = "2026-12-21-clip-guard-paste-key";
+    date = "2026-12-21";
+    level = "info";
+    title = "Paste between VMs with the paste key";
+    body = ''
+      A copy made in one VM pastes into another with Ctrl+V, Ctrl+Shift+V,
+      Shift+Insert or a middle click (primary selection). The other VM gets
+      it only for that paste: focusing it without pasting still gives it
+      nothing. The Mod+Shift+P bridge still works but is no longer needed.
+      A host wl-copy run from a terminal (nvim "+y, fish) no longer locks
+      the clipboard to the host, so VMs can paste it; vault copies
+      (wl-copy --sensitive) still stay where they were copied to.
+      hypr-clip-guard now logs every copy and every allowed or blocked
+      delivery, with the rule behind it, as it happens. clip-log shows and
+      follows that log (clip-log -h); clip-monitor-host runs the same.
+      Restart Hyprland after the rebuild to load the new plugin.
+    '';
+  }
+  {
+    id = "2026-12-21-alacritty-keyboard-nav";
+    date = "2026-12-21";
+    level = "info";
+    title = "Alacritty keyboard navigation ships with Hydrix";
+    body = ''
+      hydrix.graphical.alacritty.keyboardNav (on by default): vi mode, jump
+      and copy hints, Ctrl+Shift font size keys (characters follow
+      hydrix.graphical.keyboard.layout) and the key list, now a small window
+      that any key closes (`:` in vi mode, `vikeys`). viModeKeys sets how the
+      list names the vi mode keys. A config from an older template has the
+      same block in modules/alacritty.nix (keysText, hints, bindings):
+      delete it, or the bindings and hints are doubled.
+    '';
+  }
 ]

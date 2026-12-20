@@ -1,18 +1,12 @@
 # Starship Prompt - User Configuration
 #
-# Installs starship, initializes it in fish, and deploys starship.toml.
-#
-# starship.toml is written as a plain writable file via home.activation (not
-# xdg.configFile, which symlinks into the read-only nix store), editable
-# freely between rebuilds, like hyprland/eww. Rebuild restores it to
-# the value below.
-
-{ config, lib, pkgs, ... }:
-
-let
-  username = config.hydrix.username;
-
-  starshipToml = pkgs.writeText "starship.toml" ''
+# Hydrix (hydrix.graphical.starship) installs starship, initializes it in fish and writes
+# `config` below to ~/.config/starship.toml as a plain file you can edit between rebuilds
+# (rebuild restores it to this value).
+{lib, ...}: {
+  hydrix.graphical.starship = {
+    enable = lib.mkDefault true;
+    config = lib.mkDefault ''
         "$schema" = 'https://starship.rs/config-schema.json'
 
         format = """
@@ -132,28 +126,6 @@ let
 
         [aws]
         disabled = true
-      '';
-in {
-  config = lib.mkIf config.hydrix.graphical.enable {
-    environment.systemPackages = [ pkgs.starship ];
-
-    home-manager.users.${username} = { lib, pkgs, ... }: {
-      # The full init script, generated at build time: `starship init fish | source` would start
-      # starship twice in every new shell (slow over a VM's virtiofs store). PATH puts this
-      # starship first, so the script calls the store binary.
-      programs.fish.interactiveShellInit = let
-        starshipInit = pkgs.runCommand "starship-init.fish" {} ''
-          PATH=${pkgs.starship}/bin:$PATH starship init fish --print-full-init > $out
-        '';
-      in
-        lib.mkAfter "source ${starshipInit}";
-
-      home.activation.starshipConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config"
-        mkdir -p "$_dir"
-        [ -L "$_dir/starship.toml" ] && rm -f "$_dir/starship.toml"
-        cat ${starshipToml} > "$_dir/starship.toml"
-      '';
-    };
+    '';
   };
 }

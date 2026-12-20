@@ -28,11 +28,14 @@
 in {
   imports = [
     ../programs/alacritty.nix
+    ../programs/alacritty-nav.nix
     ../programs/fish.nix
     ../programs/swaync.nix
     ../programs/zathura.nix
     ../programs/file-search.nix
     ../programs/firefox.nix
+    ../programs/starship.nix
+    ../programs/ranger.nix
     ../programs/helix.nix
     ../programs/gtk.nix
     ../programs/zellij.nix

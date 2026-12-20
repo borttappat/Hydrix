@@ -162,7 +162,10 @@ in {
     fileManager = lib.mkOption {
       type = lib.types.str;
       default = "ranger";
-      description = "Default terminal file manager command";
+      description = ''
+        Terminal file manager command (Mod+Shift+F, the files popup). "ranger" gets Hydrix's
+        themed ranger (theming/programs/ranger.nix); anything else, install it yourself.
+      '';
       example = "yazi";
     };
 

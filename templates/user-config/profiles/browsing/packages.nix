@@ -11,8 +11,6 @@
     # Document viewers
     zathura
 
-    # TUI file manager
-    ranger
 
     # Archive tools
     unzip

@@ -96,6 +96,17 @@ in {
       description = "Wallpaper directories to pre-cache; missing ones are skipped. Defaults match randomwalrgb's.";
     };
 
+    starship.enable = lib.mkEnableOption ''
+      the starship prompt in fish. Its init script is generated at build time (no
+      `starship init` per shell) and starship.config is written to
+      ~/.config/starship.toml as a plain, editable file (rebuild restores it)'';
+
+    starship.config = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Contents of ~/.config/starship.toml (TOML); empty uses starship's defaults.";
+    };
+
     firefox.hostEnable = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -572,6 +583,50 @@ in {
         data-control in a VM and maps a blank window it cannot close.
         Programs in a VM terminal no longer receive Ctrl+V (vim's block select).
       '';
+    };
+
+    alacritty.keyboardNav = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Keyboard-only navigation in Alacritty: vi mode (Q leaves it), jump hints (S, Shift+S
+          in vi mode), copy hints (Ctrl+Shift+L/P/H/I/U, Ctrl+Shift+O opens a URL), Ctrl+Shift
+          font size keys for every window (alacritty-font-size), and the key list on `:` in vi
+          mode or `vikeys` in a shell.
+        '';
+      };
+      viModeKeys = lib.mkOption {
+        type = lib.types.str;
+        default = "Ctrl+Shift+Space  enter";
+        example = "CapsLock / Ctrl+Shift+Space  toggle";
+        description = "How vi mode is entered, as the key list shows it (bind extra keys in programs.alacritty.settings.keyboard.bindings).";
+      };
+      fontSizeKeys = lib.mkOption {
+        type = lib.types.submodule {
+          options = lib.genAttrs ["up" "down" "reset"] (_: lib.mkOption {type = lib.types.str;});
+        };
+        default = let
+          shiftedQuestionMark = ["se" "fi" "no" "dk" "de" "at" "ch"];
+        in
+          if builtins.elem (config.hydrix.graphical.keyboard.layout or "us") shiftedQuestionMark
+          then {
+            up = "?";
+            down = "_";
+            reset = "=";
+          }
+          else {
+            up = "+";
+            down = "_";
+            reset = ")";
+          };
+        defaultText = lib.literalMD "the characters Shift with +, - and 0 type on hydrix.graphical.keyboard.layout (`? _ =` on se/de/no/dk/fi, else `+ _ )`)";
+        description = ''
+          Characters for Ctrl+Shift font size up, down and reset. Alacritty matches the character
+          the key types with Shift held, so they depend on the layout; `alacritty --print-events`
+          shows them.
+        '';
+      };
     };
 
     fish.viKeyBindings = lib.mkOption {

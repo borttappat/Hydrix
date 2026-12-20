@@ -25,8 +25,6 @@ in {
     # Media (mpv without yt-dlp: host is offline by default unless hostnet is on)
     (mpv.override {youtubeSupport = false;})
 
-    # File management
-    ranger
     file
     tree
 

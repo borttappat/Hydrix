@@ -39,8 +39,6 @@
     # System monitoring
     htop
 
-    # File management
-    ranger
     file
     tree
 

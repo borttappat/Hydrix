@@ -17,8 +17,6 @@
     # Anonymous file sharing
     onionshare
 
-    # TUI file manager
-    ranger
 
     # Archive tools
     unzip

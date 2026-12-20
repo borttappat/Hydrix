@@ -60,7 +60,6 @@
         ./modules/alacritty.nix # Terminal cursor, keyboard overrides
         ./modules/notifications.nix # Notification preferences
         ./modules/helix.nix # Helix editor config
-        ./modules/ranger.nix # File manager mappings + rifle rules
         ./modules/zathura.nix # PDF viewer settings
         ./modules/firefox.nix # Shared Firefox defaults (extensions, UA, UI prefs)
       ];
