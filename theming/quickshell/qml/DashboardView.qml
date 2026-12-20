@@ -533,23 +533,21 @@ Item {
                         Item {
                             id: nodeWrap
                             width: parent.width
-                            implicitHeight: nodeCol.implicitHeight + 4
+                            implicitHeight: nodeCol.implicitHeight + 6
+                            height: implicitHeight
 
+                            readonly property string netKey: modelData.net || modelData.vm
+                            readonly property bool toggling: store.togglingVpnNet === netKey
                             readonly property string stateKey: modelData.vpn === "on" ? modelData.class : modelData.vpn
-                            readonly property color stateCol: theme.nodeColor(stateKey)
+                            readonly property color stateCol: toggling ? theme.color4 : theme.nodeColor(stateKey)
 
-                            MouseArea {
-                                id: nodeMouse
+                            Rectangle {
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: store.toggleVpn(modelData.vm, modelData.vpn)
-
-                                ToolTip.visible: containsMouse
-                                ToolTip.delay: 400
-                                ToolTip.text: modelData.vpn === "on"
-                                    ? ("click: route " + modelData.vm + " direct (VPN off)")
-                                    : ("click: route " + modelData.vm + " through its exit node")
+                                anchors.topMargin: 2
+                                radius: theme.panelRadius
+                                color: (nodeMouse.containsMouse || nodeWrap.toggling)
+                                    ? Qt.rgba(theme.color4.r, theme.color4.g, theme.color4.b, nodeMouse.pressed ? 0.18 : 0.08)
+                                    : "transparent"
                             }
 
                             Column {
@@ -569,14 +567,18 @@ Item {
                                         font.family: theme.fontFamily
                                         font.pixelSize: theme.fontSizePx
                                         font.bold: true
-                                        color: nodeMouse.containsMouse ? theme.color4 : (modelData.vpn === "off" ? theme.color8 : theme.foreground)
+                                        color: (nodeMouse.containsMouse || nodeWrap.toggling)
+                                            ? theme.color4
+                                            : (modelData.vpn === "off" ? theme.color8 : theme.foreground)
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                     }
                                     Text {
-                                        text: modelData.vpn === "on"
-                                            ? modelData.location
-                                            : (modelData.vpn === "blocked" ? "blocked" : "vpn off, direct")
+                                        text: nodeWrap.toggling
+                                            ? (modelData.vpn === "on" ? "turning off..." : "turning on...")
+                                            : (modelData.vpn === "on"
+                                                ? (modelData.location || modelData.endpoint || "vpn on")
+                                                : (modelData.vpn === "blocked" ? "blocked" : "vpn off, direct"))
                                         font.family: theme.fontFamily
                                         font.pixelSize: theme.fontSizePx
                                         color: nodeWrap.stateCol
@@ -585,13 +587,28 @@ Item {
 
                                 Text {
                                     width: parent.width
-                                    text: (modelData.location === modelData.endpoint ? "" : (modelData.endpoint + "   "))
+                                    text: (modelData.location === modelData.endpoint || !modelData.endpoint ? "" : (modelData.endpoint + "   "))
                                         + modelData.age + "   rx " + modelData.rx + "  tx " + modelData.tx
                                     font.family: theme.fontFamily
                                     font.pixelSize: theme.fontSizePx
                                     color: theme.color8
                                     elide: Text.ElideRight
                                 }
+                            }
+
+                            MouseArea {
+                                id: nodeMouse
+                                anchors.fill: parent
+                                z: 1
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: store.toggleVpn(nodeWrap.netKey, modelData.vpn)
+
+                                ToolTip.visible: containsMouse
+                                ToolTip.delay: 400
+                                ToolTip.text: modelData.vpn === "on"
+                                    ? ("click: route " + modelData.vm + " direct (VPN off)")
+                                    : ("click: route " + modelData.vm + " through its exit node")
                             }
                         }
                     }

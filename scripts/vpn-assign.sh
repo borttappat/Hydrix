@@ -158,7 +158,7 @@ update_routing() {
             vpn_if=$(get_vpn_interface "$target")
             if [ -z "$vpn_if" ]; then
                 echo -e "${RED}Error: '$target' is not connected${NC}"
-                echo -e "${YELLOW}Run first: vpn-assign connect $target${NC}"
+                echo -e "${YELLOW}Run first: vpn-assign $target connect${NC}"
                 return 1
             fi
             ip route add default dev "$vpn_if" table "$table"
@@ -301,9 +301,20 @@ list_mullvad() {
     [ "$found" = false ] && echo -e "${YELLOW}No Mullvad confs: list networks in vpn/mullvad.nix, their confs in secrets/mullvad.yaml${NC}"
     echo ""
     echo -e "${BLUE}Usage:${NC}"
-    echo "  vpn-assign on browsing                  # route browsing through wg-browsing"
-    echo "  vpn-assign off browsing                 # browsing direct"
+    echo "  vpn-assign browsing on                  # route browsing through wg-browsing"
+    echo "  vpn-assign browsing off                 # browsing direct"
     echo "  vpn-assign dev wg-browsing              # dev shares browsing's exit node"
+}
+
+resolve_tunnel_name() {
+    local name="$1"
+    if [ -f "/etc/wireguard/${name}.conf" ] || ip link show "$name" &>/dev/null; then
+        echo "$name"
+    elif [ -f "/etc/wireguard/wg-${name}.conf" ] || ip link show "wg-${name}" &>/dev/null; then
+        echo "wg-${name}"
+    else
+        echo "$name"
+    fi
 }
 
 vpn_on() {
@@ -331,13 +342,13 @@ usage() {
         [ -f "$conf" ] && tunnels+="$(basename "$conf" .conf) "
     done
     cat << EOF
-Usage: vpn-assign <command> [args]
+Usage: vpn-assign <target> <action> | <command>
 
-  on <network>                Connect wg-<network> and route <network> through it
-  off <network>               Route <network> direct, bypassing the VPN
+  <network> on                Connect wg-<network> and route <network> through it
+  <network> off               Route <network> direct, bypassing the VPN
   <network> <target>          Route <network> to a target (below)
-  connect <tunnel>            Bring up a tunnel (networks assigned to it reroute)
-  disconnect <tunnel>         Tear down a tunnel (networks on it become blocked)
+  <tunnel> connect            Bring up a tunnel (networks assigned to it reroute)
+  <tunnel> disconnect         Tear down a tunnel (networks on it become blocked)
   list-mullvad                List configured exit nodes and their endpoints
   sync-dns                    Re-apply DNS redirects from saved assignments
   status                      Show assignments, tunnels and routing tables
@@ -354,17 +365,41 @@ if that tunnel fails), every other network goes direct.
 Examples:
   vpn-assign status                    # what goes where right now
   vpn-assign list-mullvad              # exit nodes, endpoints, up/down
-  vpn-assign off browsing              # browsing direct for a moment
-  vpn-assign on browsing               # and back through wg-browsing
+  vpn-assign browsing off              # browsing direct for a moment
+  vpn-assign browsing on               # and back through wg-browsing
   vpn-assign browsing blocked          # kill switch: no traffic at all
   vpn-assign dev wg-browsing           # dev exits through browsing's tunnel
-  vpn-assign pentest direct            # same as: vpn-assign off pentest
-  vpn-assign disconnect wg-pentest     # drop the tunnel, pentest blocked
-  vpn-assign connect wg-pentest        # tunnel back, pentest rerouted
+  vpn-assign pentest direct            # same as: vpn-assign pentest off
+  vpn-assign wg-pentest disconnect     # drop the tunnel, pentest blocked
+  vpn-assign wg-pentest connect        # tunnel back, pentest rerouted
 
 Every network's DNS follows its traffic: tunnelled and blocked networks use
 the in-tunnel resolver, direct networks the router's own.
 EOF
+}
+
+dispatch_target_action() {
+    local target="$1" action="$2"
+    case "$action" in
+        on)
+            [[ -n "${ROUTING_TABLES[$target]+_}" ]] || { echo -e "${RED}Unknown network '$target'${NC}" >&2; exit 1; }
+            vpn_on "$target"
+            ;;
+        off)
+            [[ -n "${ROUTING_TABLES[$target]+_}" ]] || { echo -e "${RED}Unknown network '$target'${NC}" >&2; exit 1; }
+            vpn_off "$target"
+            ;;
+        connect)
+            connect_vpn "$(resolve_tunnel_name "$target")"
+            ;;
+        disconnect)
+            disconnect_vpn "$(resolve_tunnel_name "$target")"
+            ;;
+        *)
+            [[ -n "${ROUTING_TABLES[$target]+_}" ]] || { echo -e "${RED}Unknown network '$target'${NC}" >&2; exit 1; }
+            update_routing "$target" "$action"
+            ;;
+    esac
 }
 
 main() {
@@ -375,35 +410,22 @@ main() {
         ""|status)    show_status ;;
         list-mullvad) list_mullvad ;;
         sync-dns)     sync_dns ;;
-        on)
-            [ -z "${2:-}" ] && { echo -e "${RED}Network name required${NC}"; exit 1; }
-            [[ -n "${ROUTING_TABLES[${2}]+_}" ]] || { echo -e "${RED}Unknown network '$2'${NC}"; exit 1; }
-            vpn_on "$2"
-            ;;
-        off)
-            [ -z "${2:-}" ] && { echo -e "${RED}Network name required${NC}"; exit 1; }
-            [[ -n "${ROUTING_TABLES[${2}]+_}" ]] || { echo -e "${RED}Unknown network '$2'${NC}"; exit 1; }
-            vpn_off "$2"
-            ;;
-        connect)
-            [ -z "${2:-}" ] && { echo -e "${RED}VPN name required${NC}"; exit 1; }
-            connect_vpn "$2"
-            ;;
-        disconnect)
-            [ -z "${2:-}" ] && { echo -e "${RED}VPN name required${NC}"; exit 1; }
-            disconnect_vpn "$2"
-            ;;
         --persistent|-p)
             echo -e "${RED}--persistent was removed: assignments are runtime state. To change a network's boot default, edit networks in vpn/mullvad.nix.${NC}"
             exit 1
             ;;
         help|--help|-h) usage ;;
+        on|off|connect|disconnect)
+            # Legacy verb-first order shim (kept for one release per Hydrix contract).
+            local action="$1" target="${2:-}"
+            [ -n "$target" ] || { echo -e "${RED}Usage: vpn-assign <network|tunnel> $action${NC}" >&2; exit 1; }
+            echo -e "${YELLOW}Deprecated: use 'vpn-assign $target $action' instead of 'vpn-assign $action $target'${NC}" >&2
+            dispatch_target_action "$target" "$action"
+            ;;
         *)
-            # Treat first arg as network name
-            local network="$1"
-            [ -z "${2:-}" ] && { echo -e "${RED}Target required${NC}"; exit 1; }
-            [[ -n "${ROUTING_TABLES[$network]+_}" ]] || { echo -e "${RED}Unknown network '$network'${NC}"; exit 1; }
-            update_routing "$network" "$2"
+            local target="$1" action="${2:-}"
+            [ -n "$action" ] || { echo -e "${RED}Action or target required (e.g. vpn-assign $target on|off|direct|blocked|wg-<name>|connect|disconnect)${NC}" >&2; exit 1; }
+            dispatch_target_action "$target" "$action"
             ;;
     esac
 }

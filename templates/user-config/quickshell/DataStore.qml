@@ -18,6 +18,8 @@ QtObject {
     property var gcStatus: ({ count: 0, names: [] })
     property var routerStats: ({ current: "", connections: [], pending: 0 })
     property var wgNodes: []
+    property string togglingVpnNet: ""
+    property bool _wgRefreshPending: false
     property var netStats: ({ wan: { iface: "", down: "", up: "" }, vms: [], total: 0, total_fmt: "0B/s" })
     property var graphHist: ({
         cpu_avg: 0,
@@ -129,10 +131,11 @@ QtObject {
     }
 
     // ── Interactive actions ─────────────────────────────────────────────────
-    function toggleVpn(vm, currentVpn) {
+    function toggleVpn(net, currentVpn) {
         const action = currentVpn === "on" ? "off" : "on";
         if (_vpnToggleProc.running) return;
-        _vpnToggleProc.command = ["hydrix-dash-vpn-toggle", vm, action];
+        togglingVpnNet = net;
+        _vpnToggleProc.command = ["hydrix-dash-vpn-toggle", net, action];
         _vpnToggleProc.running = true;
     }
 
@@ -247,7 +250,13 @@ QtObject {
     property Process _vpnToggleProc: Process {
         running: false
         onExited: {
-            if (!store._routerProc.running) store._routerProc.running = true;
+            store.togglingVpnNet = "";
+            // hydrix-dash-vpn-toggle refreshes the router cache before exiting.
+            if (store._wgProc.running) {
+                store._wgRefreshPending = true;
+            } else {
+                store._wgProc.running = true;
+            }
         }
     }
 
@@ -281,6 +290,12 @@ QtObject {
                     store.wgStamps = store.diffSection("wg", nextMap, store.wgStamps);
                     store.wgNodes = data;
                 } catch (e) {}
+            }
+        }
+        onExited: {
+            if (store._wgRefreshPending) {
+                store._wgRefreshPending = false;
+                store._wgProc.running = true;
             }
         }
     }

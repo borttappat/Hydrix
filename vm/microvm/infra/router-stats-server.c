@@ -30,8 +30,8 @@
  *   ALL             -> {"wifi":<wifi>,"net":<net>,"wg":<wg>,"vpn":<vpn>,"corp":<corp>}
  *   VPN             -> {"<network>":"<wg-iface|direct|blocked>",...} from
  *                      vpn-assign's state dir
- *   VPNSET\n<on|off> <network> -> vpn-assign on|off <network>, then
- *                      {"ok":bool,"vpn":<vpn>}
+ *   VPNSET\n<network> <on|off> -> vpn-assign <network> on|off, then
+ *                      {"ok":bool,"vpn":<vpn>} (also accepts legacy <on|off> <network>)
  *   CORP            -> {"up":bool,"mode":"split|exit-node","iface":"...","networks":[...]}
  *                      or null when not on a corp router
  *   CORPSET\n<on|off> <network> -> corp-assign <network> on|off, then
@@ -625,21 +625,35 @@ static void read_assignments(char *buf, size_t bufsz) {
     }
 }
 
-/* "<on|off> <network>": routes the network through its wg-<network> tunnel
- * or straight out the WAN via vpn-assign, then reports every assignment. */
+/* "<network> <on|off>" (also accepts legacy "<on|off> <network>"): routes the
+ * network through its wg-<network> tunnel or straight out the WAN via
+ * vpn-assign, then reports every assignment. */
 static void handle_vpnset(const char *arg, char *out, size_t outsz) {
-    char action[8] = "", net[64] = "";
-    if (sscanf(arg, "%7s %63s", action, net) != 2
-        || (strcmp(action, "on") && strcmp(action, "off"))
-        || !valid_network(net)) {
-        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: VPNSET\\non|off <network>\"}");
+    char a[64] = "", b[64] = "";
+    const char *net = NULL, *action = NULL;
+    if (sscanf(arg, "%63s %63s", a, b) == 2) {
+        if ((!strcmp(b, "on") || !strcmp(b, "off")) && valid_network(a)) {
+            net = a;
+            action = b;
+        } else if ((!strcmp(a, "on") || !strcmp(a, "off")) && valid_network(b)) {
+            action = a;
+            net = b;
+        }
+    }
+    if (!net || !action) {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: VPNSET\\n<network> on|off\"}");
         return;
     }
-    char *argv[] = {"vpn-assign", action, net, NULL};
+    char *argv[] = {"vpn-assign", (char *)net, (char *)action, NULL};
     int rc = run_cmd(argv);
     char vpn[4096];
     read_assignments(vpn, sizeof(vpn));
-    snprintf(out, outsz, "{\"ok\":%s,\"vpn\":%s}", rc == 0 ? "true" : "false", vpn);
+    if (rc == 0) {
+        snprintf(out, outsz, "{\"ok\":true,\"vpn\":%s}", vpn);
+    } else {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"vpn-assign %s %s failed (exit %d)\",\"vpn\":%s}",
+                 net, action, rc, vpn);
+    }
 }
 
 /* Reads split/exit-node corp VPN state from /var/lib/hydrix-corp-vpn.

@@ -84,7 +84,11 @@ ShellRoot {
             // so the center gap to WS1 tiled windows equals `gaps`).
             implicitWidth: Math.max(200, Math.floor(modelData.width / 2) - themeObj.gaps - themeObj.gapsMid + 2 * themeObj.shadowRoom)
 
-            WlrLayershell.layer: WlrLayer.Bottom
+            // Sit on Top (same as the bar), not Bottom: Hyprland routes pointer
+            // input in a tiled window's gaps_out to that window, so a Bottom
+            // dashboard never receives hover or clicks while any window is tiled
+            // on WS1. Overlays (popups, launcher, notifications) stay above on Overlay.
+            WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.namespace: "quickshell-dashboard"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             exclusionMode: ExclusionMode.Normal

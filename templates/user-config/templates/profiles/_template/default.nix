@@ -79,8 +79,8 @@ let meta = import ./meta.nix; in
   # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
   # and its conf is in secrets/mullvad.yaml. At runtime, in the router console:
   #
-  #   vpn-assign off __NAME__      # direct, bypassing the tunnel
-  #   vpn-assign on __NAME__       # back through wg-__NAME__
+  #   vpn-assign __NAME__ off      # direct, bypassing the tunnel
+  #   vpn-assign __NAME__ on       # back through wg-__NAME__
   #   vpn-assign __NAME__ blocked  # kill switch
 
   # =========================================================================

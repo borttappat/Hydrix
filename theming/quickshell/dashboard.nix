@@ -88,6 +88,7 @@
       })
     vmRegistry
   ));
+  taskSlotToKeyJson = builtins.toJSON taskSlotToKey;
   allRouterNets =
     (config.hydrix.networking.profileNetworks or [])
     ++ (config.hydrix.networking.extraNetworks or []);
@@ -154,19 +155,34 @@
 
       running=$(jq -c '[.running[].name]' "${vmStatusCache}" 2>/dev/null || echo '[]')
 
-      jq -c --argjson running "$running" '
+      jq -c --argjson running "$running" --argjson slotMap ${lib.escapeShellArg taskSlotToKeyJson} '
         def bytes: if . >= 1073741824 then "\(. / 1073741824 | floor)GB"
                    elif . >= 1048576 then "\(. / 1048576 | floor)MB"
                    elif . >= 1024 then "\(. / 1024 | floor)KB" else "\(.)B" end;
         def age: if . < 0 then "no hs" elif . < 60 then "\(.)s"
                  elif . < 3600 then "\(. / 60 | floor)m" else "\(. / 3600 | floor)h" end;
         (.vpn // {}) as $vpn
-        | [.wg[]? | (.iface | ltrimstr("wg-")) as $vm | select($running | index($vm))
-           | ($vpn[$vm] // "") as $a
-           | {vm: $vm, endpoint, location: (if (.location // "") == "" then .endpoint else .location end),
-              age: (.handshake | age), rx: (.rx | bytes), tx: (.tx | bytes),
-              class: (if .handshake < 0 then "dead" elif .handshake < 180 then "active" else "stale" end),
-              vpn: (if $a == "" or $a == .iface then "on" elif $a == "blocked" then "blocked" else "off" end)}]
+        | ([.wg[]?
+            | (.iface | ltrimstr("wg-")) as $net
+            | ($slotMap[$net] // $net) as $vm
+            | select($running | index($vm))
+            | ($vpn[$net] // "") as $a
+            | {vm: $vm, net: $net, endpoint,
+               location: (if (.location // "") == "" then .endpoint else .location end),
+               age: (.handshake | age), rx: (.rx | bytes), tx: (.tx | bytes),
+               class: (if .handshake < 0 then "dead" elif .handshake < 180 then "active" else "stale" end),
+               vpn: (if $a == "" or $a == .iface then "on" elif $a == "blocked" then "blocked" else "off" end)}]) as $up
+        | ($up | map(.net)) as $seen
+        | $up + [$vpn | to_entries[]
+                 | .key as $net | .value as $a
+                 | select(($seen | index($net)) | not)
+                 | select($a == "blocked" or ($a | startswith("wg-")))
+                 | ($slotMap[$net] // $net) as $vm
+                 | select($running | index($vm))
+                 | {vm: $vm, net: $net, endpoint: "",
+                    location: (if $a == "blocked" then "" else $a end),
+                    age: "down", rx: "0B", tx: "0B", class: "dead",
+                    vpn: (if $a == "blocked" then "blocked" else "on" end)}]
       ' <<< "$all" 2>/dev/null || echo "[]"
     '';
   };
@@ -177,9 +193,9 @@
     bashOptions = ["nounset" "pipefail"];
     text = ''
       vm="$1" action="$2"
-      resp=$(printf 'VPNSET\n%s %s\n' "$action" "$vm" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      resp=$(printf 'VPNSET\n%s %s\n' "$vm" "$action" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
       if ! jq -e '.ok' <<< "$resp" >/dev/null 2>&1; then
-        err=$(jq -r '.error // "no response from router"' <<< "''${resp:-null}" 2>/dev/null)
+        err=$(jq -r '.error // "no response from router"' <<< "''${resp:-null}" 2>/dev/null || echo "no response from router")
         notify-send -a vpn -u critical "VPN $action failed: $vm" "$err"
       fi
       hydrix-dash-router-stats >/dev/null || true

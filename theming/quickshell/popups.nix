@@ -297,7 +297,7 @@
           ;;
         vpn)
           target="''${extra:-on}"
-          resp=$(printf 'VPNSET\n%s %s\n' "$target" "$key" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>&1 || true)
+          resp=$(printf 'VPNSET\n%s %s\n' "$key" "$target" | socat -t20 -T20 - VSOCK-CONNECT:200:14506 2>&1 || true)
           if jq -e '.ok' <<< "$resp" >/dev/null 2>&1; then
             {
               printf 'VPN %s for %s\n' "$target" "$key"
