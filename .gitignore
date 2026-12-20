@@ -49,3 +49,4 @@ Thumbs.db
 # Markdown - ignore most but keep key docs
 *.md
 !README.md
+!vm/pentest/engage/guide.md
