@@ -288,10 +288,11 @@ def _run_install_flow(
                 cfg.user_password_hash = hash_password(cfg.user_password)
 
         if cfg.mode != "use-existing":
-            _gather_locale(cfg, log)
             _gather_wifi(cfg, log)
 
+        # Only a fresh repo gets locale and infra answers written (modules/common.nix, vms.nix)
         if cfg.mode == "fresh":
+            _gather_locale(cfg, log)
             _gather_infra(cfg, log)
             select_hydrix_source(cfg, log)
 
