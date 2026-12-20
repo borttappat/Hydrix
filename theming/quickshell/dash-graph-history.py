@@ -89,11 +89,40 @@ def read_cgroup_cpu_usec(cg_dir: str):
 
 
 def read_cgroup_mem_bytes(cg_dir: str):
+    """
+    Returns non-reclaimable resident bytes for a cgroup (matching host
+    MemTotal - MemAvailable): memory.current minus reclaimable host page cache
+    (file - shmem) and slab_reclaimable. Keeps QEMU anon + memfd shmem +
+    unreclaimable kernel memory. Falls back to memory.current if memory.stat
+    is unreadable.
+    """
     try:
         with open(os.path.join(cg_dir, "memory.current"), "r", encoding="utf-8") as f:
-            return int(f.read().strip())
+            cur = int(f.read().strip())
     except (OSError, ValueError):
         return None
+
+    file_b = 0
+    shmem_b = 0
+    slab_rec_b = 0
+    try:
+        with open(os.path.join(cg_dir, "memory.stat"), "r", encoding="utf-8") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) != 2:
+                    continue
+                k, v = parts[0], parts[1]
+                if k == "file":
+                    file_b = int(v)
+                elif k == "shmem":
+                    shmem_b = int(v)
+                elif k == "slab_reclaimable":
+                    slab_rec_b = int(v)
+    except (OSError, ValueError):
+        return cur
+
+    reclaimable = max(0, file_b - shmem_b) + slab_rec_b
+    return max(0, cur - reclaimable)
 
 
 def systemd_escape_unit(name: str) -> str:
@@ -277,6 +306,8 @@ class GraphHistoryTracker:
         self.cpu_hist = {}  # key -> deque[float] (% of total host CPU)
         self.ram_hist = {}  # key -> deque[int]   (bytes)
         self.net_hist = {}  # key -> deque[int]   (bytes/s)
+        self.cpu_total_hist = deque(maxlen=self.samples)
+        self.ram_total_hist = deque(maxlen=self.samples)
 
         self._last_net_rates = {}  # key -> bytes/s
 
@@ -296,6 +327,13 @@ class GraphHistoryTracker:
         if len(vals) < self.samples:
             return [0] * (self.samples - len(vals)) + vals
         return vals[-self.samples :]
+
+    def _normalize(self, dq: deque, scale: float):
+        padded = self._pad(dq)
+        h = self.graph_height
+        if scale <= 0:
+            return [0] * self.samples
+        return [max(0, min(h, int(round(v * h / scale)))) for v in padded]
 
     def _build_series(
         self,
@@ -434,21 +472,26 @@ class GraphHistoryTracker:
         self._push_map(self.cpu_hist, cpu_cur)
         self._push_map(self.ram_hist, ram_cur)
         self._push_map(self.net_hist, self._last_net_rates)
+        self.cpu_total_hist.append(total_cpu_pct)
+        self.ram_total_hist.append(ram_used_b)
 
+        cpu_total_peak = max(self.cpu_total_hist) if self.cpu_total_hist else 0.0
         cpu_series, cpu_scale = self._build_series(
             self.cpu_hist,
             threshold=self.cpu_thresh_pct,
-            scale_floor=20.0,
+            scale_floor=max(20.0, cpu_total_peak),
             scale_cap=100.0,
             fmt_fn=fmt_pct,
             always_include=("host",),
         )
-        ram_floor = min(ram_total_b, 2 * 1073741824) if ram_total_b > 0 else 2 * 1073741824
+        # Scale RAM to total host memory so each series shows its true % of total RAM
+        # instead of pinning the largest steady VM across the top of the graph.
+        ram_scale_fixed = ram_total_b if ram_total_b > 0 else 2 * 1073741824
         ram_series, ram_scale = self._build_series(
             self.ram_hist,
             threshold=self.ram_thresh_bytes,
-            scale_floor=ram_floor,
-            scale_cap=ram_total_b if ram_total_b > 0 else None,
+            scale_floor=ram_scale_fixed,
+            scale_cap=ram_scale_fixed,
             fmt_fn=fmt_mem,
             always_include=("host",),
         )
@@ -471,12 +514,14 @@ class GraphHistoryTracker:
             "cpu_avg": int(round(total_cpu_pct)),
             "host_cpu_fmt": fmt_pct(host_cpu_pct),
             "cpu_peak_fmt": fmt_pct(cpu_scale),
+            "cpu_total": self._normalize(self.cpu_total_hist, cpu_scale),
             "cpu_series": cpu_series,
             "ram_used_fmt": fmt_mem(ram_used_b),
             "ram_total_fmt": fmt_mem(ram_total_b),
             "ram_pct": ram_pct,
             "ram_host_fmt": fmt_mem(host_ram_b),
             "ram_peak_fmt": fmt_mem(ram_scale),
+            "ram_total": self._normalize(self.ram_total_hist, ram_scale),
             "ram_series": ram_series,
             "net_peak": net_peak_str,
             "net_series": net_series,

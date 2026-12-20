@@ -430,6 +430,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.minimumHeight: theme.graphHeight + 4
+                            totalValues: (store.graphHist && store.graphHist.cpu_total) || []
                             series: root.coloredSeries(store.graphHist && store.graphHist.cpu_series, theme.walRevision, theme.focusOverride)
                         }
                     },
@@ -453,8 +454,7 @@ Item {
                             Text {
                                 text: ((store.graphHist && store.graphHist.ram_used_fmt) || "0M")
                                     + "/" + ((store.graphHist && store.graphHist.ram_total_fmt) || "0M")
-                                    + " (" + ((store.graphHist && store.graphHist.ram_pct) || 0) + "%)  pk "
-                                    + ((store.graphHist && store.graphHist.ram_peak_fmt) || "2.0G")
+                                    + " (" + ((store.graphHist && store.graphHist.ram_pct) || 0) + "%)"
                                 font.family: theme.fontFamily
                                 font.pixelSize: theme.fontSizePx
                                 font.bold: true
@@ -470,6 +470,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.minimumHeight: theme.graphHeight + 4
+                            totalValues: (store.graphHist && store.graphHist.ram_total) || []
                             series: root.coloredSeries(store.graphHist && store.graphHist.ram_series, theme.walRevision, theme.focusOverride)
                         }
                     }
@@ -550,15 +551,6 @@ Item {
                             readonly property bool toggling: store.togglingVpnNet === netKey
                             readonly property string stateKey: modelData.vpn === "on" ? modelData.class : modelData.vpn
                             readonly property color stateCol: toggling ? theme.color4 : theme.nodeColor(stateKey)
-
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.topMargin: 2
-                                radius: theme.panelRadius
-                                color: (nodeMouse.containsMouse || nodeWrap.toggling)
-                                    ? Qt.rgba(theme.color4.r, theme.color4.g, theme.color4.b, nodeMouse.pressed ? 0.18 : 0.08)
-                                    : "transparent"
-                            }
 
                             Column {
                                 id: nodeCol

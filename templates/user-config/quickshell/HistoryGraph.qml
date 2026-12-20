@@ -12,6 +12,8 @@ Item {
     required property var theme
     property var series: []
     property var values: []
+    property var totalValues: []
+    property color totalColor: theme.foreground
     property real graphHeight: theme.graphHeight
     property real lineWidth: 1.5
 
@@ -27,8 +29,8 @@ Item {
         return [];
     }
 
-    readonly property real fillTopAlpha: effectiveSeries.length > 1 ? 0.14 : 0.35
-    readonly property real fillBotAlpha: effectiveSeries.length > 1 ? 0.01 : 0.04
+    readonly property real fillTopAlpha: effectiveSeries.length > 3 ? 0.08 : (effectiveSeries.length > 1 ? 0.14 : 0.35)
+    readonly property real fillBotAlpha: effectiveSeries.length > 3 ? 0.00 : (effectiveSeries.length > 1 ? 0.01 : 0.04)
 
     // Subtle mid-level and baseline guides so overlaid lines are readable even when idle.
     Rectangle {
@@ -45,6 +47,67 @@ Item {
         y: Math.max(0, Math.round(graph.height - 1))
         height: 1
         color: Qt.rgba(graph.theme.color8.r, graph.theme.color8.g, graph.theme.color8.b, 0.22)
+    }
+
+    // Faded total backdrop graph drawn behind per-VM series (CPU / RAM total).
+    Shape {
+        id: totalShape
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+
+        readonly property var linePoints: {
+            const v = graph.totalValues || [];
+            const n = v.length;
+            const maxIn = Math.max(1, graph.graphHeight);
+            const drawH = graph.drawHeight;
+            if (n < 2 || drawH <= 0 || width <= 0) return [];
+            const half = 0.5;
+            const bottom = height - half;
+            const span = Math.max(1, drawH - 1.0);
+            const pts = [];
+            for (let i = 0; i < n; i++) {
+                const yNorm = Math.max(0, Math.min(maxIn, Number(v[i]) || 0)) / maxIn;
+                pts.push(Qt.point(i * width / (n - 1), bottom - yNorm * span));
+            }
+            return pts;
+        }
+
+        readonly property var fillPoints: linePoints.length < 2 ? [] : linePoints.concat([
+            Qt.point(width, height),
+            Qt.point(0, height),
+            linePoints[0]
+        ])
+
+        visible: linePoints.length >= 2
+
+        ShapePath {
+            strokeColor: "transparent"
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: 0
+                y1: graph.height - graph.drawHeight
+                x2: 0
+                y2: graph.height
+                GradientStop {
+                    position: 0
+                    color: Qt.rgba(graph.totalColor.r, graph.totalColor.g, graph.totalColor.b, 0.09)
+                }
+                GradientStop {
+                    position: 1
+                    color: Qt.rgba(graph.totalColor.r, graph.totalColor.g, graph.totalColor.b, 0.01)
+                }
+            }
+            PathPolyline { path: totalShape.fillPoints }
+        }
+
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: Qt.rgba(graph.totalColor.r, graph.totalColor.g, graph.totalColor.b, 0.30)
+            strokeWidth: 1.0
+            joinStyle: ShapePath.RoundJoin
+            capStyle: ShapePath.RoundCap
+            PathPolyline { path: totalShape.linePoints }
+        }
     }
 
     Repeater {
