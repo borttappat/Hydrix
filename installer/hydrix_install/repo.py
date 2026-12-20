@@ -17,6 +17,8 @@ from .hw_merge import (
     inspect_existing_hardware,
 )
 from .models import (
+    HYDRIX_MAIN_URL,
+    HYDRIX_STABLE_URL,
     InstallConfig,
     InstallerError,
     Logger,
@@ -333,12 +335,13 @@ def select_hydrix_source(cfg: InstallConfig, log: Logger) -> None:
     """Ask fresh-install users how flake.nix should reference Hydrix."""
     print("")
     log.info("=== Hydrix Framework Source ===")
-    print("  1) GitHub main (github:borttappat/Hydrix) [recommended]")
-    print("  2) Custom flake URL (fork, branch, or local path)")
-    choice = prompt("Select [1-2]", default="1")
-    if choice == "2":
+    print(f"  1) stable ({HYDRIX_STABLE_URL}) [recommended]: tested releases")
+    print(f"  2) main ({HYDRIX_MAIN_URL}): latest development")
+    print("  3) Custom flake URL (branch, commit, or local path)")
+    choice = prompt("Select [1-3]", default="1")
+    if choice == "3":
         while True:
-            url = prompt("Enter Hydrix flake URL", default="github:borttappat/Hydrix")
+            url = prompt("Enter Hydrix flake URL", default=HYDRIX_STABLE_URL)
             err = check_flake_url(url)
             if err:
                 log.warn(err)
@@ -350,7 +353,7 @@ def select_hydrix_source(cfg: InstallConfig, log: Logger) -> None:
             break
     else:
         cfg.hydrix_source = "github"
-        cfg.hydrix_url = "github:borttappat/Hydrix"
+        cfg.hydrix_url = HYDRIX_MAIN_URL if choice == "2" else HYDRIX_STABLE_URL
     log.info(f"Hydrix source: {cfg.hydrix_url}")
 
 
@@ -386,7 +389,7 @@ def handle_local_hydrix_path(config_dir: Path, cfg: InstallConfig, log: Logger) 
         log.info(f"Temporarily pointed flake.nix at {local_src}; will deploy & restore path:{orig_path} on target")
     else:
         while True:
-            new_url = prompt("Remote Hydrix flake URL", default="github:borttappat/Hydrix")
+            new_url = prompt("Remote Hydrix flake URL", default=HYDRIX_STABLE_URL)
             err = check_flake_url(new_url)
             if err:
                 log.warn(err)

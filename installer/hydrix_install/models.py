@@ -13,6 +13,11 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
+# Release channel a fresh config pins: `stable` advances from `main` once the checks and a
+# machine test pass; `main` is continuous development.
+HYDRIX_STABLE_URL = "github:borttappat/Hydrix/stable"
+HYDRIX_MAIN_URL = "github:borttappat/Hydrix"
+
 SUBSTITUTERS = (
     "https://cache.nixos.org "
     "https://hyprland.cachix.org "
@@ -190,7 +195,7 @@ class InstallConfig:
 
     # Sources & auth
     hydrix_source: str = "github"  # github | custom | local
-    hydrix_url: str = "github:borttappat/Hydrix"
+    hydrix_url: str = HYDRIX_STABLE_URL
     hydrix_local_target: str = ""
     hydrix_remote_url: str = ""
     hydrix_remote_branch: str = ""

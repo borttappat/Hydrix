@@ -138,9 +138,17 @@ warnings. Every change to the public surface above comes with an entry.
 
 ### Releases
 
-Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). Your config gets exactly the commit its `flake.lock` pins, until the
-next `nix flake update hydrix`. A `stable` branch, advanced only when the checks and a
-machine test pass, is planned; the installer will then pin that.
+Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). The
+`stable` branch advances from `main` only when the checks and a machine test pass. Pick the
+channel with `hydrix.url` in your `flake.nix`:
+
+| `hydrix.url` | Channel |
+|---|---|
+| `github:borttappat/Hydrix/stable` | Tested releases (what the installer writes by default) |
+| `github:borttappat/Hydrix` | `main`: every change as it lands |
+
+Your config gets exactly the commit its `flake.lock` pins, until the next
+`nix flake update hydrix` (or `rebuild -u`); `hydrix-news` lists what changed.
 
 ---
 

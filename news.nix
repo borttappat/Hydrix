@@ -245,4 +245,17 @@
       (modules/breakglass.nix). Apply with hydrix-breakglass update.
     '';
   }
+  {
+    id = "2026-12-20-stable-channel";
+    date = "2026-12-20";
+    level = "info";
+    title = "Release channel: stable";
+    body = ''
+      The stable branch advances from main only when the checks and a machine
+      test pass; new installs pin it (github:borttappat/Hydrix/stable). A
+      config on github:borttappat/Hydrix follows main, every change as it
+      lands. To switch, change hydrix.url in flake.nix and run
+      nix flake update hydrix.
+    '';
+  }
 ]
