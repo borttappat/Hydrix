@@ -66,7 +66,7 @@ templates/user-config/              -> ~/hydrix-config/
 │   ├── graphical.nix, hyprland.nix UI preferences; binds (= default-binds.nix), rules
 │   ├── quickshell.nix, glitch.nix  bar, launcher, dashboard; the glitch look
 │   ├── fonts.nix                   font packages and profiles
-│   ├── sddm.nix, greetd.nix, grub-theme.nix, plymouth.nix
+│   ├── sddm.nix, grub-theme.nix, plymouth.nix
 │   ├── fish.nix, starship.nix, alacritty.nix, vim.nix, helix.nix
 │   ├── ranger.nix, zathura.nix, firefox.nix, notifications.nix
 │   └── tier-kernels.nix            optional per-tier guest kernels (off)

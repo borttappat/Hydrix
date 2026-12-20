@@ -12,7 +12,7 @@
     ./boot/runtime-colors.nix
     ./glitch
     ./quickshell
-    ./dm/greetd.nix
+    ./dm/greetd-removed.nix
     ./dm/sddm.nix
   ];
 }

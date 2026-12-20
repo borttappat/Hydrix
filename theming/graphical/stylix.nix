@@ -19,7 +19,7 @@
   ...
 }: let
   # Shared pywal->base16 conversion + vmType fallback palettes (also used by
-  # theming/boot/*.nix and theming/dm/greetd.nix for build-time colors).
+  # theming/boot/*.nix for build-time colors).
   hydrixTheme = import ../lib.nix {inherit lib pkgs;};
   inherit (hydrixTheme) pywalToBase16 vmTypeColors;
 

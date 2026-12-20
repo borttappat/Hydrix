@@ -105,4 +105,52 @@
       them and marks them read; hydrix-news --all shows every entry.
     '';
   }
+  {
+    id = "2026-12-20-profile-packages";
+    date = "2026-12-20";
+    level = "info";
+    title = "Hydrix installs profiles/<name>/packages/*.nix itself";
+    body = ''
+      A profile's packages/default.nix and the ./packages import in its
+      default.nix are no longer needed; vm-sync pull no longer writes them.
+      A config that keeps them works unchanged. To drop them: delete
+      packages/default.nix and the ./packages line in each profile.
+    '';
+  }
+  {
+    id = "2026-12-20-login-boot-assertions";
+    date = "2026-12-20";
+    level = "info";
+    title = "Clear errors for a second display manager or boot loader";
+    body = ''
+      A display manager next to Hydrix's SDDM (GDM, LightDM, ly, greetd,
+      ...) and systemd-boot or Limine on a disko install now stop the build
+      with a message saying what to turn off. Plasma next to Hydrix's SDDM
+      no longer conflicts over the SDDM package.
+    '';
+  }
+  {
+    id = "2026-12-20-dashboard-vm-graphs";
+    date = "2026-12-20";
+    level = "info";
+    title = "Dashboard VMS and NETWORK cards now show per-VM CPU, RAM and traffic graphs";
+    body = ''
+      The QuickShell dashboard combines CPU and RAM graphs into the VMS block
+      and the TRAFFIC graph into the NETWORK block. Each graph draws overlaid
+      per-VM lines (plus host on CPU and RAM) for VMs above threshold, colored
+      like window borders and following live hydrix-focus and walrgb changes.
+      Thresholds and graph height live under hydrix.quickshell.dashboard.graphs.
+    '';
+  }
+  {
+    id = "2026-12-20-greetd-removed";
+    date = "2026-12-20";
+    level = "action";
+    title = "hydrix.greetd removed; SDDM is the login manager";
+    body = ''
+      Delete modules/greetd.nix, its line in flake.nix and any hydrix.greetd
+      settings in machines/*.nix. Until then the build warns; with
+      hydrix.greetd.enable = true it fails. Use hydrix.sddm.enable = true.
+    '';
+  }
 ]

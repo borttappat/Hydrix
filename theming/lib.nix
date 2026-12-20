@@ -1,6 +1,6 @@
 # Shared colorscheme resolution — used by stylix.nix and any module that
 # needs the active base16 palette at build time (GRUB theme, Plymouth splash,
-# greetd login manager, etc.), so a machine's hydrix.colorscheme choice
+# etc.), so a machine's hydrix.colorscheme choice
 # propagates everywhere without each consumer re-implementing resolution.
 { lib, pkgs }:
 let

@@ -3483,7 +3483,7 @@
           r'pre-switch-checks|boot\.json|install-grub|initrd-|stage-1-|stage-2-|'
           r'home-manager-|hm_|user-environment|dbus-1|X-Restart-Triggers|unit-|'
           r'udev-rules|tmpfiles|hydrix-|manifest|closure-info|extra-utils|host-config|'
-          r'vm-registry|grub|plymouth|hyprland|quickshell|fish|alacritty|sddm|greetd)'
+          r'vm-registry|grub|plymouth|hyprland|quickshell|fish|alacritty|sddm)'
       )
       p = subprocess.run(["nix", "derivation", "show"] + drvs, capture_output=True, text=True)
       if p.returncode != 0:

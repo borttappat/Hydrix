@@ -1016,11 +1016,20 @@ outputs = inputs:
 That repo is now the hydrix-config: `profiles/`, `infra/` and `tasks/` can be added to it
 later, each one optional.
 
-Settings an existing system often has that conflict with Hydrix: NetworkManager or
-wpa_supplicant on the host while the router VM takes the WiFi card, another compositor or
-display manager, firewall rules on the VM bridges, and a standalone home-manager for the
-same user (Hydrix runs home-manager as a NixOS module). `system.stateVersion` stays the
-existing system's.
+Settings an existing system often has that conflict with Hydrix:
+
+- **A second display manager** (GDM, LightDM, ly, ...) next to Hydrix's SDDM: the
+  build stops with an assertion naming it. Other desktops can stay as extra sessions (Plasma
+  next to Hydrix's SDDM works).
+- **Another boot loader** (systemd-boot, Limine) on a `hydrix.disko` install: an assertion,
+  since break-glass and the installer's boot entries are GRUB entries. Without disko, the
+  config's own loader wins over Hydrix's GRUB default.
+- **NetworkManager on the host** with a router VM: Hydrix turns it off (the router VM owns
+  the WiFi card); host networking is the bridges and hostroute.
+- **Firewall rules on the VM bridges** and **a standalone home-manager for the same user**
+  (Hydrix runs home-manager as a NixOS module): not detected, remove them.
+
+`system.stateVersion` stays the existing system's.
 
 ### Generated Configuration Structure
 
@@ -1054,8 +1063,6 @@ User profiles are layered ON TOP of Hydrix base profiles. You get all base funct
 # profiles/pentest/default.nix
 { config, lib, pkgs, ... }:
 {
-  imports = [ ./packages ];
-
   # Override colorscheme (base uses nvid)
   hydrix.colorscheme = "nord";
 
@@ -4156,9 +4163,10 @@ The `vm-sync pull` command:
 3. Shows the staged `package.nix` (control characters stripped) and asks y/N, since the package
    is built on the host.
 4. Copies it to your user config's profile (never through a symlink) as
-   `packages/<name>.nix`; `packages/default.nix` imports every other `*.nix` file in that
-   directory into `environment.systemPackages`, so hand-copied package files work too.
-   Stages both for git tracking and sends `unstage` to the VM.
+   `packages/<name>.nix`. Hydrix installs every `*.nix` file in a profile's `packages/`
+   (`{pkgs}: <derivation>`), so hand-copied package files work too, once `git add`ed. A
+   `packages/default.nix` from an older config takes over that directory instead. Stages the
+   file for git tracking and sends `unstage` to the VM.
 
 When the host evaluates the package, `fetchTree` resolves the pinned nixpkgs by its hash: free
 when it is already in the store, otherwise fetched (through the builder VM in lockdown mode). A

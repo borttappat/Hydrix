@@ -74,7 +74,6 @@
         ./modules/hyprland.nix # Hyprland appearance, keybindings, rules
         ./modules/quickshell.nix # QuickShell bar, launcher, notifications, popups, dashboard
         ./modules/sddm.nix # SDDM login manager
-        ./modules/greetd.nix # Backup login manager (tuigreet/regreet)
         ./modules/grub-theme.nix # GRUB bootloader theme
         ./modules/plymouth.nix # Plymouth boot splash
         ./modules/glitch.nix # The glitch look (hydrix.glitch)

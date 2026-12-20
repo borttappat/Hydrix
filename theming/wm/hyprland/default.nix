@@ -10,7 +10,7 @@
 #
 # Use `hyprland-launch` to start Hyprland: it supervises Hyprland (restart after a
 # crash, fallback config, see hyprlandSupervise) with stdout/stderr piped to the
-# journal instead of the controlling TTY. Login managers (greetd, SDDM) exec a raw
+# journal instead of the controlling TTY. Login managers (SDDM) exec a raw
 # binary via argv with no shell, so there's no way to redirect output at the Exec=
 # level; without this, Hyprland's startup log briefly flashes on the VT before the
 # compositor takes over the display.

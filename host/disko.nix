@@ -181,6 +181,10 @@ in {
     assertions = [{
       assertion = options ? disko;
       message = "hydrix.disko.enable needs the disko flake input (inputs.disko), which hydrix.lib.mkFlake passes on when the flake declares it.";
+    } {
+      # Break-glass and the installer's chain entries are GRUB entries
+      assertion = !(config.boot.loader.systemd-boot.enable || lib.attrByPath ["boot" "loader" "limine" "enable"] false config);
+      message = "A hydrix.disko install boots with GRUB (break-glass and the installer's boot entries are GRUB entries): turn the other boot loader off.";
     }];
 
     # For dual-boot, /boot is the reused EFI partition; declare it explicitly

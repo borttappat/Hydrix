@@ -4,10 +4,6 @@
 #
 # Text, font, clock size and blur follow hydrix.graphical.lockscreen.*, colors
 # follow the active colorscheme, so login and lockscreen look the same.
-#
-# greetd (modules/greetd.nix) is the backup login manager. The two are
-# mutually exclusive: to switch, set sddm.enable = false and
-# greetd.enable = true.
 {
   lib,
   hydrix,

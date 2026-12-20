@@ -15,7 +15,7 @@
 # greeter, which this build does not ship, and silently falls back to its
 # default theme.
 #
-# Enable with:  hydrix.sddm.enable = true   (mutually exclusive with greetd)
+# Enable with:  hydrix.sddm.enable = true
 # Preview with: hydrix.sddm.preview = true, then run hydrix-sddm-preview
 #               inside a graphical session (windowed test mode, Esc quits).
 {
@@ -139,9 +139,19 @@
       DesktopNames=Hyprland
       EOF
     '';
+  # Other display managers the config enables: with SDDM on they fail with an assertion that
+  # says what to do, instead of NixOS's conflicting-definitions error or two greeters at boot.
+  otherDms = builtins.filter (p: lib.attrByPath (lib.splitString "." p) false config) [
+    "services.displayManager.gdm.enable"
+    "services.displayManager.ly.enable"
+    "services.displayManager.lemurs.enable"
+    "services.displayManager.cosmic-greeter.enable"
+    "services.xserver.displayManager.lightdm.enable"
+    "services.greetd.enable"
+  ];
 in {
   options.hydrix.sddm = {
-    enable = lib.mkEnableOption "Hydrix SDDM login manager (replaces greetd)";
+    enable = lib.mkEnableOption "Hydrix SDDM login manager";
 
     preview = lib.mkEnableOption ''
       the hydrix-sddm-preview command, which opens the theme in a window
@@ -348,8 +358,8 @@ in {
     (lib.mkIf cfg.enable {
       assertions = [
         {
-          assertion = !config.hydrix.greetd.enable;
-          message = "hydrix.sddm and hydrix.greetd are both enabled; pick one login manager.";
+          assertion = otherDms == [];
+          message = "hydrix.sddm is the login manager, so ${lib.concatStringsSep " and " otherDms} must stay off; or set hydrix.sddm.enable = false to use another one.";
         }
       ];
 
@@ -357,7 +367,7 @@ in {
 
       services.displayManager.sddm = {
         enable = true;
-        package = cfg.package;
+        package = lib.mkDefault cfg.package;
         wayland.enable = true;
         theme = "hydrix";
         # The theme's own store path, not /run/current-system/sw: Qt caches

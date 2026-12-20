@@ -267,7 +267,7 @@ in {
           "sh -c 'wal -Rnq; hypr-apply-colors'"
           "${startHypridle}"
         ]
-        ++ lib.optional (!(config.hydrix.greetd.enable || config.hydrix.sddm.enable)) "${lockScreenBin}/bin/hydrix-hypr-lock";
+        ++ lib.optional (!config.hydrix.sddm.enable) "${lockScreenBin}/bin/hydrix-hypr-lock";
     };
 
     environment.systemPackages = [
