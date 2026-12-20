@@ -280,9 +280,13 @@
       mkSystem {
         inherit system specialArgs extraInputs;
         core = false;
-        modules = _:
-          [
+        # disko: on a disko install the root filesystem (and its LUKS device) come from the
+        # machine's hydrix.disko layout, the same as for the host
+        modules = allInputs:
+          inputModule allInputs "disko" "disko"
+          ++ [
             ../host/breakglass.nix
+            ../host/disko.nix
             {hydrix.vmType = "host";}
           ]
           ++ modules;

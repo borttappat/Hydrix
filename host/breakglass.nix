@@ -50,6 +50,10 @@ in {
     boot.plymouth.enable = lib.mkForce false;
     boot.kernelParams = lib.mkForce ["loglevel=3" "plymouth.enable=0"];
     boot.initrd.kernelModules = lib.mkForce [];
+    # NixOS lists btrfs in initrd.kernelModules (emptied above); as an available module it is
+    # still in the initrd and loads when root is mounted
+    boot.initrd.availableKernelModules =
+      lib.optional (lib.any (fs: fs.fsType == "btrfs") (lib.attrValues config.fileSystems)) "btrfs";
     boot.blacklistedKernelModules = lib.mkForce [];
 
     # Ensure VFIO and Hyprland stay off even if machine hardware/common config sets them
