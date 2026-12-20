@@ -28,6 +28,9 @@
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/ipc/s1/S1.hpp>
+#include <hyprland/src/devices/IKeyboard.hpp>
+#include <hyprland/src/devices/IPointer.hpp>
+#include <linux/input-event-codes.h>
 using CgFormat = IPC::Socket1::eOutputFormat;
 #define CG_FORMAT_NORMAL IPC::Socket1::FORMAT_NORMAL
 #else
@@ -45,6 +48,10 @@ using CgFormat = eHyprCtlOutputFormat;
 #include <format>
 #include <ctime>
 #include <sys/time.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
 
 static HANDLE                                      s_handle = nullptr;
 static std::unordered_map<wl_client*, std::string>  s_clientGroup;
@@ -73,6 +80,16 @@ struct HookStats {
 };
 static HookStats s_statsData, s_statsPri, s_statsWlr, s_statsExt;
 
+// Paste-key delivery: a paste chord (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in a VM window, or a
+// middle click for the primary selection, hands that client another VM's selection. The
+// grant lives only for the synchronous resend in pasteAcrossGroups(), so the client gets the
+// offer just before the key or button event it is about to handle; focusing the VM again
+// without pasting still gets it nothing.
+static wl_client*      s_selPasteClient = nullptr;
+static WP<IDataSource> s_selPasteSource;
+static wl_client*      s_priPasteClient = nullptr;
+static WP<IDataSource> s_priPasteSource;
+
 static std::string nowTimestamp() {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
@@ -90,26 +107,8 @@ static uint64_t nowMonoMs() {
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
-struct EventEntry {
-    uint64_t    seq;
-    std::string ts;
-    std::string hook;
-    std::string srcGroup;
-    std::string dstGroup;
-    pid_t       dstPid;
-    bool        allowed;
-};
-static std::array<EventEntry, 256> s_eventLog;
-static std::atomic<uint64_t>       s_eventIdx{0};
-
-static void logEvent(const std::string& hook, const std::string& src, const std::string& dst, pid_t pid, bool allowed) {
-    auto seq = s_eventIdx.fetch_add(1);
-    s_eventLog[seq % s_eventLog.size()] = {seq, nowTimestamp(), hook, src, dst, pid, allowed};
-}
-
-// Window titles (and therefore group names, derived from a `[group] ` title
-// prefix) are attacker-controlled from inside a VM, so anything derived from
-// them needs escaping before landing in hand-built JSON debug output.
+// Group names, mime types and process names can come from a VM, so anything landing in
+// hand-built JSON is escaped, control characters included.
 static std::string jsonEscape(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -118,10 +117,138 @@ static std::string jsonEscape(const std::string& s) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             case '\n': out += "\\n"; break;
-            default:   out += c;
+            default:
+                if ((unsigned char)c < 0x20 || c == 0x7f) {
+                    char buf[8];
+                    snprintf(buf, sizeof(buf), "\\u%04x", (unsigned char)c);
+                    out += buf;
+                } else
+                    out += c;
         }
     }
     return out;
+}
+
+static std::string nowIsoTimestamp() {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    struct tm tm;
+    localtime_r(&tv.tv_sec, &tm);
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d.%03ld",
+             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_usec / 1000);
+    return buf;
+}
+
+static std::string procName(pid_t pid) {
+    if (pid <= 0)
+        return "";
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/comm", pid);
+    FILE* f = fopen(path, "r");
+    if (!f)
+        return "";
+    char buf[64] = {0};
+    if (!fgets(buf, sizeof(buf), f))
+        buf[0] = 0;
+    fclose(f);
+    std::string out = buf;
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
+        out.pop_back();
+    return out;
+}
+
+// Every event is also appended, as one JSON line, to
+// $XDG_RUNTIME_DIR/hydrix-clipguard/events.jsonl, written synchronously as the decision is
+// made, so the log is complete (no polling window, no ring buffer to overrun). The file is
+// rotated to events.jsonl.1 past LOG_ROTATE_BYTES. It holds groups, process names and mime
+// types, never clipboard contents. `lost` counts lines that could not be written, so a
+// reader can tell a complete log from one with holes.
+static constexpr off_t LOG_ROTATE_BYTES = 8 * 1024 * 1024;
+static std::string     s_logPath;
+static std::string     s_logSession;
+static uint64_t        s_logLost = 0;
+
+static void initLogFile() {
+    const char* rt = getenv("XDG_RUNTIME_DIR");
+    if (!rt || rt[0] != '/')
+        return;
+    std::string dir = std::string(rt) + "/hydrix-clipguard";
+    if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST)
+        return;
+    struct stat st;
+    if (lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid())
+        return;
+    chmod(dir.c_str(), 0700);
+    s_logPath    = dir + "/events.jsonl";
+    s_logSession = nowIsoTimestamp() + "-" + std::to_string(getpid());
+}
+
+static int openLog() {
+    return open(s_logPath.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+}
+
+static void appendLogLine(const std::string& line) {
+    if (s_logPath.empty()) {
+        s_logLost++;
+        return;
+    }
+    int fd = openLog();
+    if (fd >= 0) {
+        struct stat st;
+        if (fstat(fd, &st) == 0 && st.st_size > LOG_ROTATE_BYTES) {
+            close(fd);
+            rename(s_logPath.c_str(), (s_logPath + ".1").c_str());
+            fd = openLog();
+        }
+    }
+    if (fd < 0) {
+        s_logLost++;
+        return;
+    }
+    size_t off = 0;
+    while (off < line.size()) {
+        ssize_t n = write(fd, line.data() + off, line.size() - off);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        off += (size_t)n;
+    }
+    if (off < line.size())
+        s_logLost++;
+    close(fd);
+}
+
+struct EventEntry {
+    uint64_t    seq;
+    std::string ts;
+    std::string hook;
+    std::string srcGroup;
+    std::string dstGroup;
+    pid_t       dstPid;
+    std::string result; // allowed, blocked or info
+    std::string why;
+};
+static std::array<EventEntry, 256> s_eventLog;
+static std::atomic<uint64_t>       s_eventIdx{0};
+
+static void recordEvent(const std::string& hook, const std::string& src, const std::string& dst, pid_t pid, const std::string& result,
+                        const std::string& why) {
+    auto seq = s_eventIdx.fetch_add(1);
+    s_eventLog[seq % s_eventLog.size()] = {seq, nowTimestamp(), hook, src, dst, pid, result, why};
+    appendLogLine("{\"seq\":" + std::to_string(seq) + ",\"session\":\"" + jsonEscape(s_logSession) + "\",\"time\":\"" + nowIsoTimestamp() +
+                  "\",\"event\":\"" + jsonEscape(hook) + "\",\"result\":\"" + result + "\",\"src\":\"" + jsonEscape(src) + "\",\"dst\":\"" +
+                  jsonEscape(dst) + "\",\"pid\":" + std::to_string(pid) + ",\"proc\":\"" + jsonEscape(procName(pid)) + "\",\"why\":\"" +
+                  jsonEscape(why) + "\",\"lost\":" + std::to_string(s_logLost) + "}\n");
+}
+
+static void logEvent(const std::string& hook, const std::string& src, const std::string& dst, pid_t pid, bool allowed, const std::string& why = "") {
+    recordEvent(hook, src, dst, pid, allowed ? "allowed" : "blocked", why);
+}
+
+static void infoEvent(const std::string& hook, const std::string& src, const std::string& dst, pid_t pid, const std::string& why) {
+    recordEvent(hook, src, dst, pid, "info", why);
 }
 
 static CHyprSignalListener s_windowOpenListener;
@@ -544,6 +671,16 @@ static wl_client* clientForSource(SP<IDataSource> src) {
     return nullptr;
 }
 
+// wl-copy --sensitive (the vault) marks its source with KDE's password manager hint.
+static bool isSensitive(SP<IDataSource> src) {
+    if (!src)
+        return false;
+    for (auto const& m : src->mimes())
+        if (m == "x-kde-passwordManagerHint")
+            return true;
+    return false;
+}
+
 // A copy is either:
 //   - self-triggered: the copying client IS the focused client (a normal host
 //     app doing Ctrl+C). The intended VM isn't known yet, it's whichever window
@@ -551,30 +688,74 @@ static wl_client* clientForSource(SP<IDataSource> src) {
 //   - out-of-band: the copying client is headless/background and some other
 //     window already has focus (e.g. vault-pick invoked while a VM terminal is
 //     focused). That focused VM is the intended target, so lock it in now and
-//     don't let it replay to windows focused later.
+//     don't let it replay to windows focused later. A host window focused means
+//     a host CLI copy (wl-copy from nvim or fish): that chases focus like any
+//     host copy, unless the source is sensitive (the vault), which stays on the host.
+static std::string mimeSummary(SP<IDataSource> sel) {
+    std::string out;
+    size_t      n = 0;
+    for (auto const& m : sel->mimes()) {
+        if (n == 8) {
+            out += ", ...";
+            break;
+        }
+        out += (n++ ? ", " : "") + m.substr(0, 64);
+    }
+    return out.empty() ? "no types" : out;
+}
+
+static void logCopy(const char* hook, SP<IDataSource> sel, bool locked, const std::string& target) {
+    wl_client* srcCl = clientForSource(sel);
+    pid_t      pid   = getPid(srcCl);
+    std::string why  = mimeSummary(sel);
+    if (isSensitive(sel))
+        why += "; sensitive";
+    why += locked ? "; made for " + target : "; follows focus";
+    infoEvent(hook, srcCl ? groupForClient(srcCl) : "host", locked ? target : "-", pid, why);
+}
+
+static bool s_selLive = false;
+static bool s_priLive = false;
+
 static void seedSelSource(SP<IDataSource> sel) {
     auto prev = s_lastSelWP.lock();
+    if (!sel && s_selLive) {
+        s_selLive = false;
+        infoEvent("clear", "-", "-", 0, "clipboard emptied (owner closed or cleared it)");
+    }
     if (sel != prev) {
         s_lastSelWP = sel;
         wl_client* focusCl = currentFocusClient();
         wl_client* srcCl   = clientForSource(sel);
         s_selSourceGroup  = groupForClient(focusCl);
-        s_selTargetLocked = srcCl != nullptr && srcCl != focusCl;
+        s_selTargetLocked = srcCl != nullptr && srcCl != focusCl && (s_selSourceGroup != "host" || isSensitive(sel));
         if (s_selTargetLocked)
             s_selTargetGroup = s_selSourceGroup;
+        if (sel) {
+            s_selLive = true;
+            logCopy("copy", sel, s_selTargetLocked, s_selTargetGroup);
+        }
     }
 }
 
 static void seedPriSource(SP<IDataSource> sel) {
     auto prev = s_lastPriWP.lock();
+    if (!sel && s_priLive) {
+        s_priLive = false;
+        infoEvent("clear-pri", "-", "-", 0, "primary selection emptied");
+    }
     if (sel != prev) {
         s_lastPriWP = sel;
         wl_client* focusCl = currentFocusClient();
         wl_client* srcCl   = clientForSource(sel);
         s_priSourceGroup  = groupForClient(focusCl);
-        s_priTargetLocked = srcCl != nullptr && srcCl != focusCl;
+        s_priTargetLocked = srcCl != nullptr && srcCl != focusCl && (s_priSourceGroup != "host" || isSensitive(sel));
         if (s_priTargetLocked)
             s_priTargetGroup = s_priSourceGroup;
+        if (sel) {
+            s_priLive = true;
+            logCopy("copy-pri", sel, s_priTargetLocked, s_priTargetGroup);
+        }
     }
 }
 
@@ -589,6 +770,22 @@ static bool shouldAllow(const std::string& srcGroup, const std::string& dstGroup
     return false;
 }
 
+// The rule shouldAllow() applied, in words, for the event log.
+static std::string reasonFor(const std::string& srcGroup, const std::string& dstGroup, const std::string& targetGroup, bool locked) {
+    if (srcGroup == dstGroup)
+        return "same group";
+    if (dstGroup == "host")
+        return "anything may reach the host";
+    if (dstGroup == "unknown")
+        return "recipient is neither a host window nor a VM";
+    if (srcGroup == "host") {
+        if (dstGroup == targetGroup)
+            return locked ? "host copy made for this group" : "host copy, follows focus";
+        return locked ? "host copy made for " + targetGroup : "host copy, recipient is not focused (focus: " + targetGroup + ")";
+    }
+    return "copied in " + srcGroup + "; crosses to another VM only on a paste key or the bridge";
+}
+
 // Bridge only ever needs to be checked in shouldAllow()'s final (VM-A -> VM-B)
 // branch: srcGroup can never be "host" there, so there's no overlap with the
 // host-sourced target-lock logic above and no need to touch it.
@@ -598,6 +795,14 @@ static bool bridgeApplies(const std::string& srcGroup, const std::string& dstGro
     if (srcGroup != bridgeGroup) return false; // clipboard moved on since arming
     if (dstGroup == "host") return false;      // already unconditionally allowed
     if (dstGroup == bridgeGroup) return false; // same-group already allowed
+    return true;
+}
+
+static bool consumePasteGrant(wl_client*& grantCl, WP<IDataSource>& grantSrc, wl_client* cl, SP<IDataSource> sel) {
+    if (!grantCl || grantCl != cl || !sel || grantSrc.lock() != sel)
+        return false;
+    grantCl  = nullptr;
+    grantSrc = WP<IDataSource>{};
     return true;
 }
 
@@ -623,11 +828,11 @@ static void expireBridgesIfNeeded() {
     uint64_t now = nowMonoMs();
     if (s_selBridgeArmed && now - s_selBridgeArmedAtMs > BRIDGE_TIMEOUT_MS) {
         s_selBridgeArmed = false;
-        logEvent("bridge-expire", s_selBridgeSourceGroup, "-", 0, false);
+        infoEvent("bridge-expire", s_selBridgeSourceGroup, "-", 0, "clipboard bridge unused for 20s");
     }
     if (s_priBridgeArmed && now - s_priBridgeArmedAtMs > BRIDGE_TIMEOUT_MS) {
         s_priBridgeArmed = false;
-        logEvent("bridge-expire", s_priBridgeSourceGroup, "-", 0, false);
+        infoEvent("bridge-expire", s_priBridgeSourceGroup, "-", 0, "primary bridge unused for 20s");
     }
 }
 
@@ -656,7 +861,8 @@ static std::string handleBridgeArm(CgFormat fmt) {
     bool alreadyArmed = (selArmed && selWasArmed) || (priArmed && priWasArmed);
     std::string group = selArmed ? s_selBridgeSourceGroup : (priArmed ? s_priBridgeSourceGroup : "");
 
-    logEvent("bridge-arm", group.empty() ? "-" : group, "-", 0, armed);
+    infoEvent("bridge-arm", group.empty() ? "-" : group, "-", 0,
+              armed ? "next paste in another VM within 20s is allowed" : "refused: the focused window did not make the current copy");
 
     if (fmt == CG_FORMAT_NORMAL) {
         if (!armed)
@@ -682,21 +888,26 @@ static void hkSendSelectionToDevice(void* thisptr, SP<IDataDevice> dev, SP<IData
         std::string srcGroup = groupForSource(sel, s_selSourceGroup);
         s_selSourceGroup = srcGroup;
 
-        bool allowed = shouldAllow(srcGroup, dstGroup, effectiveTarget(s_selTargetLocked, s_selTargetGroup));
-        bool bridged = !allowed && consumeBridgeIfApplicable(s_selBridgeArmed, s_selBridgeSourceGroup,
-                                                               s_selBridgeArmedAtMs, srcGroup, dstGroup);
-        if (!allowed && !bridged) {
+        std::string target  = effectiveTarget(s_selTargetLocked, s_selTargetGroup);
+        bool        allowed = shouldAllow(srcGroup, dstGroup, target);
+        std::string why     = reasonFor(srcGroup, dstGroup, target, s_selTargetLocked);
+        bool pasted  = !allowed && consumePasteGrant(s_selPasteClient, s_selPasteSource, cl, sel);
+        bool bridged = !allowed && !pasted && consumeBridgeIfApplicable(s_selBridgeArmed, s_selBridgeSourceGroup,
+                                                                          s_selBridgeArmedAtMs, srcGroup, dstGroup);
+        if (!allowed && !bridged && !pasted) {
             s_statsData.blocked++;
-            logEvent("data", srcGroup, dstGroup, getPid(cl), false);
+            logEvent("data", srcGroup, dstGroup, getPid(cl), false, why);
             // An empty selection, not silence: a reader waiting on this device
             // (wl-paste's focus surface) gets its answer at once.
             ((tSendSelData)s_hookDataSend->m_original)(thisptr, dev, nullptr);
             return;
         }
-        if (bridged)
-            logEvent("bridge-used", srcGroup, dstGroup, getPid(cl), true);
+        if (pasted)
+            why = "paste key in " + dstGroup;
+        else if (bridged)
+            why = "bridge armed in " + srcGroup;
         s_statsData.allowed++;
-        logEvent("data", srcGroup, dstGroup, getPid(cl), true);
+        logEvent("data", srcGroup, dstGroup, getPid(cl), true, why);
     }
 
     auto orig = (tSendSelData)s_hookDataSend->m_original;
@@ -713,19 +924,24 @@ static void hkSendPrimarySelectionToDevice(void* thisptr, SP<CPrimarySelectionDe
         std::string srcGroup = groupForSource(sel, s_priSourceGroup);
         s_priSourceGroup = srcGroup;
 
-        bool allowed = shouldAllow(srcGroup, dstGroup, effectiveTarget(s_priTargetLocked, s_priTargetGroup));
-        bool bridged = !allowed && consumeBridgeIfApplicable(s_priBridgeArmed, s_priBridgeSourceGroup,
-                                                               s_priBridgeArmedAtMs, srcGroup, dstGroup);
-        if (!allowed && !bridged) {
+        std::string target  = effectiveTarget(s_priTargetLocked, s_priTargetGroup);
+        bool        allowed = shouldAllow(srcGroup, dstGroup, target);
+        std::string why     = reasonFor(srcGroup, dstGroup, target, s_priTargetLocked);
+        bool pasted  = !allowed && consumePasteGrant(s_priPasteClient, s_priPasteSource, cl, sel);
+        bool bridged = !allowed && !pasted && consumeBridgeIfApplicable(s_priBridgeArmed, s_priBridgeSourceGroup,
+                                                                          s_priBridgeArmedAtMs, srcGroup, dstGroup);
+        if (!allowed && !bridged && !pasted) {
             s_statsPri.blocked++;
-            logEvent("pri", srcGroup, dstGroup, getPid(cl), false);
+            logEvent("pri", srcGroup, dstGroup, getPid(cl), false, why);
             ((tSendPriSel)s_hookPriSend->m_original)(thisptr, dev, nullptr);
             return;
         }
-        if (bridged)
-            logEvent("bridge-used", srcGroup, dstGroup, getPid(cl), true);
+        if (pasted)
+            why = "middle click in " + dstGroup;
+        else if (bridged)
+            why = "bridge armed in " + srcGroup;
         s_statsPri.allowed++;
-        logEvent("pri", srcGroup, dstGroup, getPid(cl), true);
+        logEvent("pri", srcGroup, dstGroup, getPid(cl), true, why);
     }
 
     auto orig = (tSendPriSel)s_hookPriSend->m_original;
@@ -744,13 +960,15 @@ static void hkSendWlrSelectionToDevice(void* thisptr, SP<CWLRDataDevice> dev, SP
         std::string srcGroup = groupForSource(sel, primary ? s_priSourceGroup : s_selSourceGroup);
         (primary ? s_priSourceGroup : s_selSourceGroup) = srcGroup;
 
+        const bool        locked = primary ? s_priTargetLocked : s_selTargetLocked;
+        const std::string why    = std::string(primary ? "primary: " : "") + reasonFor(srcGroup, dstGroup, targetGroup, locked);
         if (!shouldAllow(srcGroup, dstGroup, targetGroup)) {
             s_statsWlr.blocked++;
-            logEvent("wlr", srcGroup, dstGroup, getPid(cl), false);
+            logEvent("wlr", srcGroup, dstGroup, getPid(cl), false, why);
             return;
         }
         s_statsWlr.allowed++;
-        logEvent("wlr", srcGroup, dstGroup, getPid(cl), true);
+        logEvent("wlr", srcGroup, dstGroup, getPid(cl), true, why);
     }
 
     auto orig = (tSendWlrSel)s_hookWlrSend->m_original;
@@ -769,13 +987,15 @@ static void hkSendExtSelectionToDevice(void* thisptr, SP<CExtDataDevice> dev, SP
         std::string srcGroup = groupForSource(sel, primary ? s_priSourceGroup : s_selSourceGroup);
         (primary ? s_priSourceGroup : s_selSourceGroup) = srcGroup;
 
+        const bool        locked = primary ? s_priTargetLocked : s_selTargetLocked;
+        const std::string why    = std::string(primary ? "primary: " : "") + reasonFor(srcGroup, dstGroup, targetGroup, locked);
         if (!shouldAllow(srcGroup, dstGroup, targetGroup)) {
             s_statsExt.blocked++;
-            logEvent("ext", srcGroup, dstGroup, getPid(cl), false);
+            logEvent("ext", srcGroup, dstGroup, getPid(cl), false, why);
             return;
         }
         s_statsExt.allowed++;
-        logEvent("ext", srcGroup, dstGroup, getPid(cl), true);
+        logEvent("ext", srcGroup, dstGroup, getPid(cl), true, why);
     }
 
     auto orig = (tSendExtSel)s_hookExtSend->m_original;
@@ -791,13 +1011,15 @@ static void hkExtSendInitialSelections(void* thisptr) {
 
     if (shouldAllow(s_selSourceGroup, dstGroup, effectiveTarget(s_selTargetLocked, s_selTargetGroup)) &&
         shouldAllow(s_priSourceGroup, dstGroup, effectiveTarget(s_priTargetLocked, s_priTargetGroup))) {
-        logEvent("ext-init", s_selSourceGroup, dstGroup, getPid(cl), true);
+        logEvent("ext-init", s_selSourceGroup, dstGroup, getPid(cl), true, "new clipboard manager: both selections allowed");
         auto orig = (tSendInitial)s_hookExtInit->m_original;
         orig(thisptr);
         return;
     }
     s_statsExt.blocked++;
-    logEvent("ext-init", s_selSourceGroup, dstGroup, getPid(cl), false);
+    logEvent("ext-init", s_selSourceGroup, dstGroup, getPid(cl), false,
+             "new clipboard manager: " + reasonFor(s_selSourceGroup, dstGroup, effectiveTarget(s_selTargetLocked, s_selTargetGroup), s_selTargetLocked) +
+                 " / primary: " + reasonFor(s_priSourceGroup, dstGroup, effectiveTarget(s_priTargetLocked, s_priTargetGroup), s_priTargetLocked));
 }
 
 // Hook: CWLRDataDevice::sendInitialSelections() — bypasses sendSelectionToDevice
@@ -808,14 +1030,90 @@ static void hkWlrSendInitialSelections(void* thisptr) {
 
     if (shouldAllow(s_selSourceGroup, dstGroup, effectiveTarget(s_selTargetLocked, s_selTargetGroup)) &&
         shouldAllow(s_priSourceGroup, dstGroup, effectiveTarget(s_priTargetLocked, s_priTargetGroup))) {
-        logEvent("wlr-init", s_selSourceGroup, dstGroup, getPid(cl), true);
+        logEvent("wlr-init", s_selSourceGroup, dstGroup, getPid(cl), true, "new clipboard manager: both selections allowed");
         auto orig = (tSendInitial)s_hookWlrInit->m_original;
         orig(thisptr);
         return;
     }
     s_statsWlr.blocked++;
-    logEvent("wlr-init", s_selSourceGroup, dstGroup, getPid(cl), false);
+    logEvent("wlr-init", s_selSourceGroup, dstGroup, getPid(cl), false,
+             "new clipboard manager: " + reasonFor(s_selSourceGroup, dstGroup, effectiveTarget(s_selTargetLocked, s_selTargetGroup), s_selTargetLocked) +
+                 " / primary: " + reasonFor(s_priSourceGroup, dstGroup, effectiveTarget(s_priTargetLocked, s_priTargetGroup), s_priTargetLocked));
 }
+
+#ifdef CLIPGUARD_057
+// CWLDataDeviceProtocol::updateSelection() / CPrimarySelectionProtocol::updateSelection()
+// (private): resend the current selection to the keyboard / pointer focus, through the
+// sendSelectionToDevice hooks above.
+typedef void (*tUpdateSel)(void*);
+static void* s_fnDataUpdate = nullptr;
+static void* s_fnPriUpdate  = nullptr;
+
+static CHyprSignalListener s_keyListener;
+static CHyprSignalListener s_buttonListener;
+static CHyprSignalListener s_setSelListener;
+static CHyprSignalListener s_setPriListener;
+
+// Only a selection copied in one VM and pasted in another needs this: host copies already
+// follow focus, and VM to host is always allowed.
+static void pasteAcrossGroups(bool primary) {
+    void* fn = primary ? s_fnPriUpdate : s_fnDataUpdate;
+    if (!fn)
+        return;
+    wl_client* cl = nullptr;
+    if (primary) {
+        if (auto surf = g_pSeatManager->m_state.pointerFocus.lock())
+            cl = surf->client();
+    } else
+        cl = currentFocusClient();
+    auto sel = primary ? g_pSeatManager->m_selection.currentPrimarySelection.lock() : g_pSeatManager->m_selection.currentSelection.lock();
+    if (!cl || !sel)
+        return;
+    std::string src = groupForSource(sel, primary ? s_priSourceGroup : s_selSourceGroup);
+    std::string dst = groupForRecipient(cl);
+    if (src == "host" || dst == "host" || dst == "unknown" || src == dst)
+        return;
+
+    auto& grantCl  = primary ? s_priPasteClient : s_selPasteClient;
+    auto& grantSrc = primary ? s_priPasteSource : s_selPasteSource;
+    grantCl        = cl;
+    grantSrc       = sel;
+    if (primary)
+        ((tUpdateSel)fn)(PROTO::primarySelection.get());
+    else
+        ((tUpdateSel)fn)(PROTO::data.get());
+    grantCl  = nullptr;
+    grantSrc = WP<IDataSource>{};
+}
+
+static bool isPasteChord(uint32_t keycode) {
+    auto kb = g_pSeatManager->m_keyboard.lock();
+    if (!kb)
+        return false;
+    xkb_state* st = kb->m_xkbSymState ? kb->m_xkbSymState : kb->m_xkbState;
+    if (!st)
+        return false;
+    const auto sym   = xkb_keysym_to_lower(xkb_state_key_get_one_sym(st, keycode + 8));
+    const auto mods  = static_cast<uint8_t>(kb->getModifiers());
+    const bool ctrl  = mods & static_cast<uint8_t>(Input::HL_MODIFIER_CTRL);
+    const bool shift = mods & static_cast<uint8_t>(Input::HL_MODIFIER_SHIFT);
+    if (mods & (static_cast<uint8_t>(Input::HL_MODIFIER_ALT) | static_cast<uint8_t>(Input::HL_MODIFIER_META)))
+        return false;
+    if (ctrl && sym == XKB_KEY_v)
+        return true;
+    return shift && !ctrl && (sym == XKB_KEY_Insert || sym == XKB_KEY_KP_Insert);
+}
+
+static void onKey(IKeyboard::SKeyEvent e, Event::SCallbackInfo&) {
+    if (e.state == WL_KEYBOARD_KEY_STATE_PRESSED && isPasteChord(e.keycode))
+        pasteAcrossGroups(false);
+}
+
+static void onButton(IPointer::SButtonEvent e, Event::SCallbackInfo&) {
+    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && e.button == BTN_MIDDLE)
+        pasteAcrossGroups(true);
+}
+#endif
 
 static std::string bridgeLine(bool armed, const std::string& grp, uint64_t armedAtMs) {
     if (!armed) return "disarmed";
@@ -839,7 +1137,9 @@ static std::string eventsToJson() {
              + ",\"src\":\"" + jsonEscape(e.srcGroup) + "\""
              + ",\"dst\":\"" + jsonEscape(e.dstGroup) + "\""
              + ",\"pid\":" + std::to_string(e.dstPid)
-             + ",\"allowed\":" + (e.allowed ? "true" : "false") + "}";
+             + ",\"allowed\":" + (e.result == "allowed" ? "true" : "false")
+             + ",\"result\":\"" + e.result + "\""
+             + ",\"why\":\"" + jsonEscape(e.why) + "\"}";
     }
     out += "]";
     return out;
@@ -861,6 +1161,8 @@ static std::string handleStatusDump(CgFormat fmt) {
              + (s_priTargetLocked ? s_priTargetGroup + ", locked" : "live focus, chasing") + ")\n";
         out += "  bridge (sel):     " + bridgeLine(s_selBridgeArmed, s_selBridgeSourceGroup, s_selBridgeArmedAtMs) + "\n";
         out += "  bridge (primary): " + bridgeLine(s_priBridgeArmed, s_priBridgeSourceGroup, s_priBridgeArmedAtMs) + "\n";
+        out += "  event log: " + (s_logPath.empty() ? std::string("off (no usable XDG_RUNTIME_DIR)") : s_logPath)
+             + " (" + std::to_string(s_logLost) + " lines lost)\n";
         out += "  totals: " + std::to_string(totalBlocked) + " blocked, " + std::to_string(totalAllowed) + " allowed\n";
         out += "  per-hook:\n";
         out += "    data:  " + std::to_string(s_statsData.allowed.load()) + " allowed, " + std::to_string(s_statsData.blocked.load()) + " blocked\n";
@@ -884,7 +1186,8 @@ static std::string handleStatusDump(CgFormat fmt) {
             auto& e = s_eventLog[(idx - 1 - i) % s_eventLog.size()];
             out += "    " + e.ts + " [" + e.hook + "] " + e.srcGroup + " -> " + e.dstGroup
                  + " (pid " + std::to_string(e.dstPid) + ") "
-                 + (e.allowed ? "ALLOWED" : "BLOCKED") + "\n";
+                 + (e.result == "allowed" ? "ALLOWED" : e.result == "blocked" ? "BLOCKED" : "INFO")
+                 + (e.why.empty() ? "" : ": " + e.why) + "\n";
         }
     } else {
         out = "{\"selectionSource\":\"" + jsonEscape(s_selSourceGroup) + "\","
@@ -893,6 +1196,8 @@ static std::string handleStatusDump(CgFormat fmt) {
               "\"selBridgeGroup\":\"" + jsonEscape(s_selBridgeSourceGroup) + "\","
               "\"priBridgeArmed\":" + (s_priBridgeArmed ? "true" : "false") + ","
               "\"priBridgeGroup\":\"" + jsonEscape(s_priBridgeSourceGroup) + "\","
+              "\"logPath\":\"" + jsonEscape(s_logPath) + "\","
+              "\"logLost\":" + std::to_string(s_logLost) + ","
               "\"blocked\":" + std::to_string(totalBlocked) + ","
               "\"allowed\":" + std::to_string(totalAllowed) + ","
               "\"events\":" + eventsToJson() + "}";
@@ -917,6 +1222,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     const auto ver = HyprlandAPI::getHyprlandVersion(handle);
     HyprlandAPI::addNotification(handle, "[clip-guard] loaded for Hyprland " + ver.tag, CHyprColor{0.2, 0.8, 0.4, 1.0}, 3000);
+
+    initLogFile();
+    infoEvent("start", "-", "-", getpid(), "hypr-clip-guard 0.7.0 loaded in Hyprland " + ver.tag);
 
     s_windowOpenListener  = Event::bus()->m_events.window.open.listen(onWindowOpen);
     s_windowOpenEarlyListener = Event::bus()->m_events.window.openEarly.listen(onWindowOpenEarly);
@@ -970,6 +1278,23 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         }
     }
 
+#ifdef CLIPGUARD_057
+    for (auto& m : HyprlandAPI::findFunctionsByName(handle, "updateSelection")) {
+        if (m.demangled.contains("CWLDataDeviceProtocol::updateSelection"))
+            s_fnDataUpdate = m.address;
+        if (m.demangled.contains("CPrimarySelectionProtocol::updateSelection"))
+            s_fnPriUpdate = m.address;
+    }
+    s_keyListener    = Event::bus()->m_events.input.keyboard.key.listen(onKey);
+    // Copies nobody is sent yet (no focused window with a data device) still get logged.
+    s_setSelListener = g_pSeatManager->m_events.setSelection.listen([] { seedSelSource(g_pSeatManager->m_selection.currentSelection.lock()); });
+    s_setPriListener =
+        g_pSeatManager->m_events.setPrimarySelection.listen([] { seedPriSource(g_pSeatManager->m_selection.currentPrimarySelection.lock()); });
+    s_buttonListener = Event::bus()->m_events.input.mouse.button.listen(onButton);
+    if (!s_fnDataUpdate || !s_fnPriUpdate)
+        HyprlandAPI::addNotification(handle, "[clip-guard] updateSelection not found: no paste-key delivery between VMs", CHyprColor{1.0, 0.5, 0.2, 1.0}, 5000);
+#endif
+
     int hooked = 0;
     if (s_hookDataSend) hooked++;
     if (s_hookPriSend) hooked++;
@@ -979,6 +1304,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (s_hookWlrInit) hooked++;
 
     HyprlandAPI::addNotification(handle, "[clip-guard] hooked " + std::to_string(hooked) + "/6 clipboard methods", CHyprColor{0.2, 0.8, 0.4, 1.0}, 3000);
+    infoEvent("hooks", "-", "-", 0, std::to_string(hooked) + "/6 clipboard methods hooked" + (hooked == 6 ? "" : ": isolation is incomplete"));
+    if (s_logPath.empty())
+        HyprlandAPI::addNotification(handle, "[clip-guard] no usable XDG_RUNTIME_DIR: events are not logged to a file", CHyprColor{1.0, 0.5, 0.2, 1.0}, 5000);
 
 #ifdef CLIPGUARD_057
     HyprlandAPI::registerHyprCtlCommand(handle, IPC::Socket1::SCommand{
@@ -994,7 +1322,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     });
 #endif
 
-    return {"hypr-clip-guard", "VM clipboard isolation", "hydrix", "0.6.0"};
+    return {"hypr-clip-guard", "VM clipboard isolation", "hydrix", "0.7.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
@@ -1015,6 +1343,13 @@ APICALL EXPORT void PLUGIN_EXIT() {
     s_windowOpenEarlyListener.reset();
     s_windowTitleListener.reset();
     s_windowCloseListener.reset();
+#ifdef CLIPGUARD_057
+    s_keyListener.reset();
+    s_buttonListener.reset();
+    s_setSelListener.reset();
+    s_setPriListener.reset();
+#endif
+    infoEvent("stop", "-", "-", getpid(), "hypr-clip-guard unloaded: nothing is filtered or logged from here on");
 
     for (auto& [cl, cc] : s_cleanupListeners) {
         wl_list_remove(&cc->listener.link);

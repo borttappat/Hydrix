@@ -673,29 +673,128 @@
     '
   '';
 
-  # Unlike clip-test-host (which watches the host's own clipboard content via
-  # the data-control protocol), this tails the plugin's own hook-level event
-  # log via `hyprctl -j clipguard` -- every one of the 4 hooked protocols and
-  # every allow/block/bridge decision, not just what data-control happens to
-  # see. Polling is the only option: hyprctl has no push/subscribe mode.
+  # Reads the event log hypr-clip-guard writes itself, one JSON line per decision, as it makes
+  # it ($XDG_RUNTIME_DIR/hydrix-clipguard/events.jsonl). Nothing has to run in the background:
+  # the plugin records every copy, delivery (allowed or blocked, with the rule) and paste-key
+  # grant for the whole session, and this only formats and follows the file.
+  clipLog = pkgs.writeShellApplication {
+    name = "clip-log";
+    runtimeInputs = [pkgs.jq pkgs.coreutils];
+    text = ''
+      usage() {
+        cat <<'USAGE'
+      clip-log: hypr-clip-guard's clipboard decisions, as the compositor made them
+
+        clip-log              last 50 events, then follow new ones
+        clip-log -a           everything since login (and the rotated file), then follow
+        clip-log -n N         last N events, then follow
+        clip-log --once       print and exit instead of following
+        clip-log --blocked    only blocked deliveries
+        clip-log --json       raw JSON lines
+        clip-log --path       print the log file's path
+
+      Each line: time, result, event, source -> recipient (process), and why.
+      Events: copy/copy-pri (a new selection), data (Ctrl+V clipboard),
+      pri (middle-click selection), wlr/ext (clipboard managers),
+      *-init (a clipboard manager connecting), clear, bridge-*, start, stop.
+      Lines with !! mean the log itself is incomplete.
+      USAGE
+      }
+
+      dir="''${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/hydrix-clipguard"
+      log="$dir/events.jsonl"
+      lines=50
+      all=0
+      follow=1
+      json=0
+      blocked=0
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -a | --all) all=1 ;;
+          -n) lines="''${2:?-n needs a number}"; shift ;;
+          --once) follow=0 ;;
+          --json) json=1 ;;
+          --blocked) blocked=1 ;;
+          --path) echo "$log"; exit 0 ;;
+          -h | --help) usage; exit 0 ;;
+          *) usage >&2; exit 1 ;;
+        esac
+        shift
+      done
+      case "$lines" in
+        "" | *[!0-9]*) echo "clip-log: -n takes a number" >&2; exit 1 ;;
+      esac
+
+      if [ ! -e "$log" ]; then
+        echo "clip-log: no log at $log" >&2
+        echo "hypr-clip-guard writes it from its first event; a Hyprland session started" >&2
+        echo "before the plugin had logging needs a restart (exit-wayland, log in again)." >&2
+        [ "$follow" = 1 ] || exit 1
+        echo "Waiting for it..." >&2
+      fi
+
+      source_lines() {
+        if [ "$all" = 1 ]; then
+          [ -e "$log.1" ] && cat "$log.1"
+          if [ "$follow" = 1 ]; then tail -n +1 -F "$log" 2>/dev/null; else cat "$log" 2>/dev/null; fi
+        elif [ "$follow" = 1 ]; then
+          tail -n "$lines" -F "$log" 2>/dev/null
+        else
+          tail -n "$lines" "$log" 2>/dev/null
+        fi
+      }
+
+      color=0
+      [ -t 1 ] && color=1
+
+      # Raw lines go through fromjson? so a damaged line is shown, not fatal. Across lines
+      # the filter tracks seq and lost per session: a gap or a rising lost count means the
+      # file is missing events, and says so.
+      # shellcheck disable=SC2016
+      source_lines | jq -nrR --unbuffered \
+        --argjson json "$json" --argjson blocked "$blocked" --argjson color "$color" '
+        def c($code; $s): if $color == 1 then "\u001b[\($code)m\($s)\u001b[0m" else $s end;
+        def res($r):
+          if $r == "allowed" then c("32"; "ALLOWED")
+          elif $r == "blocked" then c("1;31"; "BLOCKED")
+          else c("2"; "info   ") end;
+        def pad($n): tostring | . + (" " * ([0, $n - length] | max));
+        foreach (inputs | . as $raw | (fromjson? // {bad: $raw})) as $e (
+          {session: null, seq: null, lost: 0, out: []};
+          .out = []
+          | if $e.bad != null then .out = [c("1;33"; "!! unreadable log line: \($e.bad)")]
+            else
+              (if .session == $e.session and .seq != null and $e.seq != .seq + 1 then
+                 .out += [c("1;33"; "!! \($e.seq - .seq - 1) event(s) missing from the log before seq \($e.seq)")]
+               else . end)
+              | (if .session == $e.session and ($e.lost // 0) > .lost then
+                   .out += [c("1;33"; "!! the plugin could not write \(($e.lost) - .lost) event(s) to this file")]
+                 elif .session != $e.session and ($e.lost // 0) > 0 then
+                   .out += [c("1;33"; "!! \($e.lost) event(s) of this session were not written to the file")]
+                 else . end)
+              | (if .session != null and .session != $e.session then
+                   .out += [c("2"; "-- new Hyprland session \($e.session)")]
+                 else . end)
+              | .session = $e.session | .seq = $e.seq | .lost = ($e.lost // 0)
+              | if $blocked == 1 and $e.result != "blocked" then .
+                elif $json == 1 then .out += [$e | tojson]
+                else
+                  .out += [
+                    ($e.time | sub("T"; " ")) + "  " + res($e.result) + "  " + ($e.event | pad(9))
+                    + "  " + $e.src + " -> " + $e.dst
+                    + (if ($e.proc // "") != "" then " (\($e.proc) \($e.pid))" elif $e.pid > 0 then " (pid \($e.pid))" else "" end)
+                    + (if ($e.why // "") != "" then "  " + c("2"; $e.why) else "" end)
+                  ]
+                end
+            end;
+          .out[]
+        )'
+    '';
+  };
+
+  # Kept for muscle memory and older notes: the same log as clip-log.
   clipMonitorHost = pkgs.writeShellScriptBin "clip-monitor-host" ''
-    set -euo pipefail
-    echo "=== Host Clipboard Event Monitor (all hooks: data/pri/wlr/ext/bridge) ==="
-    echo "Press Ctrl+C to stop."
-    echo ""
-
-    LAST=$(${pkgs.hyprland}/bin/hyprctl -j clipguard 2>/dev/null | ${pkgs.jq}/bin/jq -r '[.events[]?.seq] | max // 0')
-
-    while true; do
-      RESP=$(${pkgs.hyprland}/bin/hyprctl -j clipguard 2>/dev/null || echo '{}')
-      printf '%s\n' "$RESP" | ${pkgs.jq}/bin/jq -r --argjson last "$LAST" '
-        (.events // []) | map(select(.seq > $last)) | sort_by(.seq) | .[] |
-        "[\(.ts)] [\(.hook)] \(.src) -> \(.dst) (pid \(.pid)) " + (if .allowed then "ALLOWED" else "BLOCKED" end)
-      '
-      NEW=$(printf '%s\n' "$RESP" | ${pkgs.jq}/bin/jq -r --argjson last "$LAST" '[(.events // [])[] | select(.seq > $last) | .seq] | max // $last')
-      LAST=$NEW
-      sleep 0.3
-    done
+    exec ${clipLog}/bin/clip-log "$@"
   '';
 
   vmClipBridge = pkgs.writeShellScriptBin "vm-clip-bridge" ''
@@ -880,6 +979,7 @@ in
       hyprFocusDaemon
       clipTestHost
       clipMonitorHost
+      clipLog
       vmClipBridge
       pkgs.hypridle
       pkgs.swaybg
