@@ -19,10 +19,12 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 - [Architecture Overview](#architecture-overview)
 - [Security Model](#security-model)
 - [Installation](#installation)
+  - [Running the installer](#running-the-installer)
   - [Installer Modes](#installer-modes)
-  - [Fresh Install](#fresh-install-from-live-environment)
-  - [Migration from Existing NixOS](#migration-from-existing-nixos)
+  - [A fresh install](#a-fresh-install)
+  - [First boot](#first-boot)
   - [Adding a Machine to an Existing Config](#adding-a-machine-to-an-existing-config)
+  - [Migration from Existing NixOS](#migration-from-existing-nixos)
 - [Configuration](#configuration)
 - [Colorscheme System](#colorscheme-system)
 - [VM Theme Sync](#vm-theme-sync)
@@ -61,12 +63,15 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 
 ## Quick Start
 
-Fresh install from NixOS live environment
 ```bash
-curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/install-hydrix.sh | sudo bash
+# Over SSH to the target, from any machine with Nix
+nix run github:borttappat/Hydrix#install -- remote root@<target-ip>
+# Or on the target, booted from a NixOS live ISO
+sudo nix run github:borttappat/Hydrix#install -- local
 ```
 
-After installation, your configuration lives at `~/hydrix-config/`.
+After installation, your configuration lives at `~/hydrix-config/`. See
+[Installation](#installation).
 
 ---
 
@@ -109,6 +114,27 @@ plain assignment in your config wins without `lib.mkForce`; a Hydrix setting tha
 `mkForce` to override is a bug. The template
 (`templates/user-config`) is a starter kit copied once by the installer: values and public
 options only. Hydrix never updates your copy; new defaults reach you through Hydrix itself.
+
+### News
+
+Changes you should know about come as entries in Hydrix's `news.nix`, each `info` or `action`
+(you have to do something). After every switch, `rebuild` lists the unread ones:
+
+```
+Hydrix news: 2 unread (hydrix-news to read)
+  [action] Hydrix ships the infra VMs
+  [info] mkFlake takes hosts; every directory is optional
+```
+
+| Command | Does |
+|---|---|
+| `hydrix-news` | shows the unread entries in full and marks them read |
+| `hydrix-news --all` | every entry |
+| `hydrix-news --mark-read` | marks everything read without showing it |
+
+Read state is per user, in `~/.local/state/hydrix/news-read`. So nobody has to follow Hydrix's
+history: update, rebuild, read what `rebuild` lists, act on `action` entries and on build
+warnings. Every change to the public surface above comes with an entry.
 
 ### Releases
 
@@ -843,80 +869,116 @@ All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked 
 
 ## Installation
 
+Every install goes through `hydrix-install`, packaged in this flake. It installs on a
+declarative BTRFS disk (disko), optionally inside LUKS, and leaves an isolated host that
+boots without network and still evaluates and builds offline.
+
+### Running the installer
+
+```bash
+# Over SSH, to any Linux or NixOS target (live USB of any distro, an existing OS, a NixOS ISO);
+# builds on the machine you run it from
+nix run github:borttappat/Hydrix#install -- remote root@<target-ip>
+
+# On the target itself, booted from a NixOS live ISO
+sudo nix run github:borttappat/Hydrix#install -- local
+
+# Read-only hardware and disk report (local, or a target over SSH)
+nix run github:borttappat/Hydrix#install -- probe [root@<target-ip>]
+```
+
+Add `--extra-experimental-features "nix-command flakes"` after `nix` on a system without
+flakes. Options: `--config <path-or-url>` (an existing hydrix-config, see
+[Installer Modes](#installer-modes)); for `remote`, `--port`, `-i <key>`, `--build-on
+local|remote|auto` (default `local`, which keeps the target's RAM free) and `--no-reboot`;
+for `local`, `--no-resume` (an interrupted local install otherwise resumes at its last
+finished phase).
+
 ### Installer Modes
 
-Both installer scripts (`install-hydrix.sh` for fresh installs, `setup-hydrix.sh` for migrations) support three modes:
+| Mode | When | Asks for |
+|---|---|---|
+| **fresh** | no existing hydrix-config given | everything below; the repo is created from the template |
+| **add** | `--config` given, this machine's board ID is not in it | login password, WiFi, disk; the repo's own settings stay as they are |
+| **use-existing** | `--config` given, the board ID is already in it (a reinstall) | disk only; the password hash comes back from `secrets/passwords.yaml` when present |
 
-| Mode | When it triggers | What it does |
-|------|-----------------|--------------|
-| **fresh** | No existing `hydrix-config` found | Prompts for everything: username, colorscheme, disk layout, WiFi. Generates the full config tree from templates. |
-| **add** | Existing repo detected, hardware serial not in it | Skips user/locale prompts - they're already in `modules/user.nix` and `modules/common.nix`. Only generates `machines/<serial>.nix` for the new hardware. |
-| **use-existing** | Hardware serial already in the repo | Re-runs hardware detection and regenerates the machine config. No prompts. |
+The board ID is the hardware serial (`mb-...`), confirmed at the start; it names
+`machines/<serial>.nix` and every per-machine VM.
 
-The **add** mode is the normal path when bringing a second (or third) machine into an existing `hydrix-config`. User identity, locale, colorscheme, and WM choice are already shared across machines - only hardware-specific values need to be generated.
+### A fresh install
 
-### Fresh Install (From Live Environment)
+**Questions**, in order:
+
+1. The machine ID (Enter accepts the detected serial).
+2. Config source: fresh, or an existing hydrix-config (path or git URL).
+3. Username and login password.
+4. WiFi for the router VM: the detected network, another one, or none (add networks after
+   boot with `wifi-sync`).
+5. Locale: a preset, or timezone, locale and keymaps by hand.
+6. Optional infra VMs, one question each, default yes: files (encrypted transfers between
+   VMs), gitsync (git push and pull for an isolated host), hostsync (a host inbox for those
+   transfers, only offered with files), usb-sandbox, vault (offline KeePassXC). The core
+   infra VMs are always there. Change it later in `modules/vms.nix`.
+7. Hydrix source: `github:borttappat/Hydrix` by default, or any flake URL (a fork, a branch,
+   a local `path:`).
+8. Disk and layout: `full-disk-luks` (default), `full-disk-plain`, or a dual-boot layout
+   next to an existing EFI partition.
+
+**Phase 1, nothing touched yet.** The installer copies `templates/user-config` into a
+temporary repo, fills in its placeholders, turns on the chosen infra VMs in
+`modules/vms.nix` (and `hydrix.passwords.backend = "vm"` with the vault), writes
+`machines/<serial>.nix` and `machines/<serial>-hardware.nix` (the hardware scan plus the
+VFIO, platform and disko settings), and evaluates the flake. A config that does not
+evaluate stops the install here.
+
+**Phase 2, deployment.** disko partitions and formats; `nixos-anywhere` (remote) or a phased
+`nixos-install` (local) installs the system. Then:
+
+- your password hash goes into `/etc/shadow` and, encrypted, `secrets/passwords.yaml`
+- secrets: the [master key](#secrets-management) is created behind a passphrase and
+  activated, `secrets/.sops.yaml` names it as the only recipient, the WiFi network goes into
+  `secrets/wifi.yaml`, and with gitsync chosen it offers an SSH deploy key
+  (`secrets/github.yaml`; add its public key on GitHub)
+- router-stable, builder and hostroute are built (they run from the host store, so they work
+  before any store tier exists), plus the [break-glass](#standalone-break-glass-recovery-hydrix-breakglass) entry
+- the flake inputs are fetched into the store, so the isolated host evaluates offline
+- everything is committed as the first commit of `~/hydrix-config`
+
+`system.stateVersion` is the target's NixOS release as probed (see
+[§ System State Version](#system-state-version)).
+
+### First boot
+
+The host boots isolated: one boot entry, no route out until `hostnet on`. The router VM has no
+build yet, so its autostart starts router-stable instead, which already serves WiFi. Then, as
+needed:
 
 ```bash
-# Download and run installer
-curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/install-hydrix.sh | sudo bash
+shard -b builder-infra router     # the real router, on the infra store tier
+shard -S router-stable && shard -s router
+shard -bs browsing                # profile VMs, built on demand
+shard -b files vault              # the optional infra VMs you chose
+ensure-repos                      # clone modules/repos.nix entries through the git VM
 ```
 
-The installer will:
-1. **Auto-detect hardware**: CPU (Intel/AMD), WiFi PCI address, ASUS features, hardware serial
-2. **Detect `system.stateVersion`**: read from the live ISO's own running NixOS release (`nixos-version`) - see [§ System State Version](#system-state-version)
-3. **Prompt for identity**: Username, colorscheme, disk, WiFi credentials - written to `modules/user.nix` and `modules/common.nix`
-4. **Detect locale**: Timezone, keyboard layout, and locale read from the running system - written into `modules/common.nix`
-5. **Partition disk**: GPT with EFI, optional LUKS encryption via disko
-6. **Generate config** in `~/hydrix-config/`:
-   - `flake.nix` - Main flake importing Hydrix
-   - `machines/<serial>.nix` - Hardware config (platform, VFIO, disko, display scaling, `system.stateVersion`)
-   - `modules/user.nix` - Shared identity: username, colorscheme, WM choice, services
-   - `modules/common.nix` - Shared locale, timezone, keyboard (host + all VMs)
-   - `modules/host.nix` - Shared host-only config (packages, manual services like tailscale/sshd)
-   - `profiles/`, `infra/`, `tasks/` - VM configs copied from templates (including `infra/hostroute/`)
-7. **Pre-build infrastructure VMs & break-glass recovery**: `microvm-router-stable-<serial>`, `microvm-builder`, `microvm-hostroute` (plus any non-tier `firstbootVms`), and the standalone `breakglass-<serial>` recovery entry (`/boot/hydrix-breakglass/current/` + GC root + `/var/lib/hydrix/breakglass.meta`)
-8. **Initialize secrets** (`init_sops_during_install` in the installer, chrooted into `/mnt`): on a fresh repo it generates the [master key](#secrets-management), the one sops key for every secret on every machine, asks for its passphrase, activates it in `/mnt/var/lib/sops-nix/` so secrets decrypt on the very first boot, and writes `secrets/.sops.yaml` with the master key as the only recipient. It then encrypts any WiFi credentials collected in step 3 to `secrets/wifi.yaml`, wires `hydrix.secrets` + the router's `secrets = [ "wifi" ]` into `machines/<serial>.nix`, offers (interactive `[Y/n]`, defaults yes) an SSH deploy key for gitsync, and commits everything as a standalone `feat(secrets): initialize sops for <serial>` commit. On an **add**-mode install (existing repo cloned in), it wires the machine config to the secrets already in the repo and offers to unlock the committed `secrets/master-age-key.age` right away; `.sops.yaml` is left untouched, since there is no per-machine key to add. If the master key cannot be created, it warns and leaves secrets to `hydrix-sops-setup` after first boot.
+### Adding a Machine to an Existing Config
 
-Profile VMs (browsing, pentest, dev, comms, lurking) are **not** built during install. Build them on demand after first boot:
+Run the installer on the new machine with your repo:
 
 ```bash
-shard build browsing
-shard build pentest
-# etc.
+nix run github:borttappat/Hydrix#install -- remote root@<new-machine> --config <git-url-or-path>
 ```
 
-On first boot:
-- **Router starts automatically** (controlled by `router.autostart = true`)
-- **Other VMs are declared but not started** - build them on demand
+It finds no `machines/<serial>.nix` for this board and enters **add** mode: it asks for the
+login password, WiFi and disk, generates the two machine files, and leaves everything else
+in the repo (modules, profiles, infra, tasks) untouched. Secrets need nothing per machine:
+every secret is encrypted to the repo's master key, so the installer offers to unlock
+`secrets/master-age-key.age` with its passphrase. Skipped, run `hydrix-sops-setup --unlock`
+after first boot; until then VMs start without secrets.
 
-To customize VMs per-machine, edit `machines/<serial>.nix`. Profile/task VMs are per-machine
-nixosConfigurations (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)),
-so `byName` resolves the name to this machine's VM:
-
-```nix
-{ config, ... }: {
-  hydrix.microvmHost.byName.pentest.enable = false;  # Disable if not needed
-}
-```
-
-To apply NixOS options to a specific VM only on this machine (without affecting other machines in the flake), use `profileOverrides`:
-
-```nix
-hydrix.microvmHost.profileOverrides = {
-  # Cap virtiofsd threads on lower-spec machines
-  browsing = { lib, ... }: {
-    microvm.virtiofsd.threadPoolSize = lib.mkForce 1;
-  };
-  # Pass through a webcam to the comms VM
-  comms = { ... }: {
-    microvm.qemu.extraArgs = [
-      "-device" "qemu-xhci,id=usb-ctrl"
-      "-device" "usb-host,vendorid=0x046d,productid=0x0825"
-    ];
-  };
-};
-```
+Reinstalling a machine already in the repo is the same command (**use-existing**): it keeps
+`machines/<serial>.nix`, regenerates `<serial>-hardware.nix` while keeping hand-added
+kernel modules and hardware blocks, and moves a machine installed without disko onto it.
 
 ### Migration from Existing NixOS
 
@@ -960,79 +1022,29 @@ display manager, firewall rules on the VM bridges, and a standalone home-manager
 same user (Hydrix runs home-manager as a NixOS module). `system.stateVersion` stays the
 existing system's.
 
-### Adding a Machine to an Existing Config
-
-When you have a working `hydrix-config` on one machine and want to bring a second machine in without repeating all the setup steps:
-
-1. **Boot the new machine** from the NixOS ISO
-
-2. **Run the installer** - it detects the existing repo and enters **add** mode automatically:
-
-   ```bash
-   curl -sL https://raw.githubusercontent.com/borttappat/Hydrix/main/scripts/install-hydrix.sh | sudo bash
-   # When prompted: provide your hydrix-config git URL
-   ```
-
-   The installer clones your repo, detects the hardware serial, and generates only `machines/<serial>.nix`. It does **not** prompt for username, colorscheme, or locale - those are already in `modules/user.nix` and `modules/common.nix`.
-
-   Secrets need nothing per machine: every secret is encrypted to the repo's master key only, so the installer just offers to unlock `secrets/master-age-key.age` with its passphrase. Say yes, and secrets decrypt on the very first boot. If you skip it, run `hydrix-sops-setup --unlock` after first boot; until then decrypt services warn and VMs start without secrets.
-
-**What the installer skips in add mode:**
-- Username, hostname, colorscheme prompts (already in `modules/user.nix`)
-- Locale, timezone, keyboard prompts (already in `modules/common.nix`)
-- Template provisioning (profiles/, infra/, tasks/ already exist in the repo)
-
-**What it generates:**
-- `machines/<new-serial>.nix` - hardware config: VFIO WiFi passthrough, platform, disko layout, display scaling
-
 ### Generated Configuration Structure
 
 ```
 ~/hydrix-config/
-├── flake.nix                    # Imports Hydrix, auto-discovers all VMs
+├── flake.nix                 # one hydrix.lib.mkFlake call: inputs, module lists
 ├── machines/
-│   └── <serial>.nix             # Hardware config (one per machine, named by serial)
-├── modules/                     # Settings shared across all machines
-│   ├── user.nix                 # Identity: username, colorscheme, WM, services
-│   ├── common.nix               # Locale, timezone, keyboard (host + all VMs)
-│   ├── graphical.nix            # UI: gaps, bar height, opacity, lockscreen
-│   ├── fonts.nix                # Font packages and per-app profiles
-│   ├── fish.nix                 # Shell abbreviations and functions
-│   ├── alacritty.nix            # Terminal cursor, keyboard overrides
-│   ├── notifications.nix        # Notification popups: size, sound, timeouts
-│   ├── ranger.nix               # File manager keybindings and rifle rules
-│   ├── starship.nix             # Prompt configuration
-│   ├── vim.nix                  # Editor configuration
-│   ├── firefox.nix              # Host Firefox toggle and user-agent
-│   ├── obsidian.nix             # Host Obsidian toggle and vault paths
-│   ├── vm-kernel.nix            # Trimmed guest kernel, opt-in per VM (hydrix.vmKernel)
-│   ├── host.nix                 # Shared host-only config (packages, manual sshd/tailscale)
-│   ├── breakglass.nix           # Optional: overrides for standalone break-glass recovery
-│   ├── repos.nix                # Git repos, declared once (host clones, git VM, VM views)
-│   └── vms.nix                  # Per-VM settings shared by every machine (byName)
-├── profiles/                    # Graphical VM customizations (overlay on Hydrix base)
-│   ├── browsing/
-│   │   ├── meta.nix             # CID, bridge, subnet, workspace, label, focusBorder
-│   │   ├── default.nix          # NixOS config: colorscheme, RAM, vCPUs, packages
-│   │   └── packages/            # vm-sync managed packages
-│   ├── pentest/
-│   ├── dev/
-│   ├── comms/
-│   └── lurking/
-├── infra/                       # Your settings for Hydrix's infra VMs (optional), custom infra VMs
-│   ├── router/default.nix       # Router: DNS servers, firewall, extra packages
-│   ├── builder/default.nix      # Builder: isolated-host nix build settings
-│   └── vault/default.nix        # Vault: key file
-├── tasks/
-│   └── default.nix              # Task slots: count, baseCid, base profile, secrets, shared module
-├── colorschemes/                # Custom pywal colorschemes (JSON)
-├── secrets/                     # sops-encrypted credentials
-│   ├── .sops.yaml               # Recipient list (age keys per machine + personal key)
-│   ├── wifi.yaml                # WiFi credentials (encrypted)
-│   └── github.yaml              # GitHub SSH key for the git VM only (encrypted)
-└── vpn/
-    └── mullvad.nix              # Per-bridge Mullvad exit node mapping
+│   ├── <serial>.nix          # this machine: router, VMs, graphical, secrets wiring
+│   └── <serial>-hardware.nix # hardware scan + VFIO, platform, disko
+├── modules/                  # shared by every machine (user.nix, common.nix, vms.nix,
+│                             # repos.nix, hyprland.nix, graphical.nix, fish.nix, ...)
+├── profiles/<name>/          # profile VMs: meta.nix (identity), default.nix, packages
+├── infra/                    # settings on top of Hydrix's infra VMs (router, builder, vault)
+├── tasks/default.nix         # task slots
+├── vpn/mullvad.nix           # Mullvad networks (confs in secrets/mullvad.yaml)
+├── fonts/, colorschemes/, quickshell/, wallpapers/
+├── templates/profiles/_template/   # what new-profile copies
+├── custom/                   # your own modules (empty)
+└── secrets/                  # sops: .sops.yaml, master-age-key.age, wifi.yaml,
+                              # passwords.yaml, github.yaml (with gitsync)
 ```
+
+Every file is yours to edit; Hydrix never rewrites it. The template it comes from, and what
+each file holds: Hydrix `templates/README.md`.
 
 ### Profile Customization
 
@@ -1054,9 +1066,9 @@ User profiles are layered ON TOP of Hydrix base profiles. You get all base funct
 }
 ```
 
-### Guest Kernel Hardening (`modules/vm-hardening.nix`)
+### Guest Kernel Hardening (`vm/microvm/vm-hardening.nix`)
 
-Every template profile imports `modules/vm-hardening.nix`, which hardens the stock nixpkgs
+Every profile and task VM gets Hydrix's `vm/microvm/vm-hardening.nix`, which hardens the stock nixpkgs
 kernel without compiling anything (sysctls, boot parameters and a systemd unit, so a change
 only rebuilds the runner):
 
@@ -1090,8 +1102,8 @@ sound and vendor GPU drivers, with signed modules only and kernel lockdown
 (`hydrix.vmKernel.hardened`). It compiles locally (not in any binary cache, about an hour per
 kernel update), so it is off by default and only worth it with a binary cache shared between
 machines. It is set per tier, never per VM: `enable = true` in `modules/tier-kernels.nix` makes
-the flake import `modules/vm-kernel.nix` and that file's `profile` settings into every profile
-VM and task slot, so they all share one kernel. Keep a hardware class (`wireless`,
+`mkFlake` add that file's `profile` settings to every profile VM and task slot, so they all
+share one kernel. Keep a hardware class (`wireless`,
 `usbPeripherals`, ...) in the tier kernel if any VM of the tier owns that hardware.
 
 ### Flake Location Detection
@@ -1211,13 +1223,12 @@ bumping it can silently change defaults for stateful services, so it should alwa
 when this specific machine was originally installed, not whatever release it happens to be
 running today.
 
-- **`install-hydrix.sh`** (fresh install): reads the live ISO's own running NixOS release
-  (`nixos-version`), since there's no prior install to preserve a value from.
-- **`setup-hydrix.sh`** (migrating an existing install): reads the value already declared in
-  the machine's existing `/etc/nixos/configuration.nix`, carrying it forward as-is. If that
-  file has no `system.stateVersion` line, you're prompted to enter it manually.
-- Neither script ever derives it from the framework's own currently-pinned nixpkgs channel -
-  that would defeat the purpose (a machine installed years ago on an older release must keep
+- **fresh and add installs**: `hydrix-install` probes the target's running NixOS release
+  (the live ISO's), and falls back to `26.05` on a target that is not NixOS.
+- **use-existing (reinstall)**: `machines/<serial>.nix` is kept, so its value stays.
+- **An existing system brought in** ([§ Migration](#migration-from-existing-nixos)) keeps
+  the value its own configuration already declares.
+- It is never derived from the currently pinned nixpkgs: that would defeat the purpose (a machine installed years ago on an older release must keep
   its original value even after `nix flake update` moves the whole fleet forward).
 
 **Every profile VM and task VM belonging to a machine inherits that machine's
@@ -3207,7 +3218,7 @@ on in every profile and task microVM). Per VM, first match wins:
    after a change, but every process in that VM can read it from the store (a strong password
    is what holds against offline cracking).
 3. **The machine default** `hydrix.microvmHost.sudoPasswordDefault` (a hash or `"followHost"`):
-   the installer sets it from the user password, `setup-hydrix.sh` to `followHost`.
+   the installer sets it from the user password.
 4. **None:** the user stays locked, so no sudo (fail closed). Autologin and the host's control
    over vsock (which runs as root in the VM) are unaffected.
 
@@ -5378,6 +5389,7 @@ All scripts are wrapped via Nix and available in PATH after installation.
 |---------|---------|
 | `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
 | `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
+| `hydrix-news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status

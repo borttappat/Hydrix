@@ -80,7 +80,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
 - **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
 
-- **Guest kernel hardening** - every profile VM hardens the stock kernel without a recompile: modules locked after boot, restricted kernel pointers, BPF, ptrace and io_uring, hardened allocator settings (`modules/vm-hardening.nix`)
+- **Guest kernel hardening** - every profile VM hardens the stock kernel without a recompile: modules locked after boot, restricted kernel pointers, BPF, ptrace and io_uring, hardened allocator settings (`vm/microvm/vm-hardening.nix`)
 - **Trimmed guest kernel** (opt-in, one per tier) - drops hardware classes a microVM never sees, with signed modules and lockdown; compiled locally, so off by default (`modules/tier-kernels.nix`)
 
 - **Stable fallback router** - immutable break-glass router VM for when the main router config breaks

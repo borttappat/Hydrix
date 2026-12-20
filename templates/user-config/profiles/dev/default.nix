@@ -79,7 +79,7 @@ in {
   # Tailscale VPN (run `tailscale up` after first boot to authenticate)
   services.tailscale.enable = true;
 
-  # Kernel hardening (modules/vm-hardening.nix), loosened for development: debuggers attach
+  # Kernel hardening (hydrix.vmHardening), loosened for development: debuggers attach
   # to your own processes, io_uring for root only. Docker and Tailscale modules are loaded
   # before the module lock by vm-hardening.nix.
   boot.kernel.sysctl."kernel.yama.ptrace_scope" = 1;

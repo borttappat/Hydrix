@@ -24,7 +24,7 @@ in {
   ];
 
   # Zero freed memory at once, so nothing freed lingers in RAM. Costs about 12s per boot
-  # (all guest RAM is zeroed at startup), so only this VM has it (modules/vm-hardening.nix).
+  # (all guest RAM is zeroed at startup), so only this VM has it (hydrix.vmHardening).
   boot.kernelParams = ["init_on_free=1"];
 
   # =========================================================================
