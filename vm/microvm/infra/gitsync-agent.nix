@@ -62,9 +62,26 @@
 
     case "$cmd" in
       PUSH)
-        repo_dir "$rest"
-        echo "OK pushing $rest"
-        if push; then echo "DONE"; else echo "ERROR push failed"; fi
+        # PUSH <repo> [<branch>]: a named branch goes to the same name on origin, whatever is
+        # checked out (a release branch moved with `git branch -f`). Never forced.
+        read -r repo branch extra <<< "$rest"
+        if [ -n "$extra" ]; then echo "ERROR usage: PUSH <repo> [<branch>]"; exit 0; fi
+        repo_dir "$repo"
+        if [ -z "$branch" ]; then
+          echo "OK pushing $repo"
+          if push; then echo "DONE"; else echo "ERROR push failed"; fi
+        else
+          case "$branch" in
+            -*|*[!A-Za-z0-9._/-]*) echo "ERROR invalid branch name: $branch"; exit 0 ;;
+          esac
+          if ! git check-ref-format --branch "$branch" >/dev/null 2>&1 \
+            || ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+            echo "ERROR branch not found: $branch"
+            exit 0
+          fi
+          echo "OK pushing $repo $branch"
+          if git push origin "refs/heads/$branch:refs/heads/$branch" 2>&1; then echo "DONE"; else echo "ERROR push failed"; fi
+        fi
         ;;
       PULL)
         repo_dir "$rest"

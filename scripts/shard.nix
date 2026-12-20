@@ -4458,7 +4458,7 @@
                       echo "$output" | grep -q "^ERROR" && rc=1
                       [[ $rc -eq 0 ]] && break
                       # Refusals (undeclared, not empty, not shared) will not fix themselves.
-                      echo "$output" | grep -q "^ERROR .*\(not found\|not empty\|not shared\|no URL\)" && break
+                      echo "$output" | grep -q "^ERROR .*\(not found\|not empty\|not shared\|no URL\|invalid\|usage\)" && break
                       if [[ $attempt -lt $max_attempts ]]; then
                           log "Attempt $attempt/$max_attempts failed (network likely still settling) - retrying in ''${retry_delay}s..."
                           sleep "$retry_delay"
@@ -4504,8 +4504,9 @@
 
       cmd_git_push() {
           local repo="''${1:-}"
-          [[ -z "$repo" ]] && { log_error "Usage: shard git push <repo>"; return 1; }
-          gitsync_vsock_cmd "PUSH $repo"
+          local branch="''${2:-}"
+          [[ -z "$repo" || $# -gt 2 ]] && { log_error "Usage: shard git push <repo> [branch]"; return 1; }
+          gitsync_vsock_cmd "PUSH $repo''${branch:+ $branch}"
       }
 
       cmd_git_pull() {
@@ -4551,7 +4552,9 @@
 
       ''${BOLD}COMMANDS''${NC}
           clone <repo>       Clone a declared repo into its empty host directory
-          push <repo>        Push commits to remote
+          push <repo> [branch]
+                             Push the checked-out branch, or the named local branch
+                             to the same name on the remote (never forced)
           pull <repo>        Pull changes from remote
           fetch <repo>       Fetch from all remotes
           status <repo>      Show git status and recent commits
@@ -4567,6 +4570,10 @@
 
           # Push commits (commit on host first, then push via git-sync)
           shard git push hydrix-config
+
+          # Move a release branch to master and push it, without a checkout
+          git -C ~/Hydrix branch -f stable master
+          shard git push Hydrix stable
 
           # Pull latest changes
           shard git pull Hydrix
