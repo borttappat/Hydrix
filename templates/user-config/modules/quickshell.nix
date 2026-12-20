@@ -39,11 +39,13 @@
       enable = lib.mkDefault true;
     };
 
-    # Optional left-half desktop dashboard (enable per-machine in machines/<serial>.nix):
-    # dashboard = {
-    #   enable = true;
-    #   workspace = 1;
-    #   lockscreen.enable = true;
-    # };
+    # Left-half desktop dashboard, on by default on workspace 1, with its VMS and
+    # NETWORK blocks on the lockscreen too. The weather block shows once it has locations.
+    dashboard = {
+      # enable = false;
+      # workspace = null; # every workspace instead of only workspace 1
+      # lockscreen.enable = false;
+      # weather.locations = [ { name = "Stockholm"; latitude = 59.33; longitude = 18.07; } ];
+    };
   };
 }

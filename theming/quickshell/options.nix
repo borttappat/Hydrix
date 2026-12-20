@@ -29,7 +29,11 @@ in {
     };
 
     dashboard = {
-      enable = lib.mkEnableOption "the standalone QuickShell desktop dashboard";
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "The QuickShell desktop dashboard (left half of the screen).";
+      };
 
       preview =
         lib.mkEnableOption ''
@@ -47,12 +51,12 @@ in {
 
       workspace = lib.mkOption {
         type = lib.types.nullOr lib.types.ints.positive;
-        default = null;
-        example = 1;
+        default = 1;
         description = ''
           Show the dashboard only on this workspace, on whichever monitor
           currently has it, and keep tiled windows on that workspace out of
-          the dashboard's half.
+          the dashboard's half. null: on every workspace of the monitors
+          picked by monitors.
         '';
       };
 
@@ -94,9 +98,14 @@ in {
       };
 
       lockscreen = {
-        enable = lib.mkEnableOption ''
-          the VMS and NETWORK blocks on the hyprlock lockscreen, left and right
-          of the clock on every monitor'';
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            The VMS and NETWORK blocks on the hyprlock lockscreen, left and right
+            of the clock on every monitor.
+          '';
+        };
         fontSize = lib.mkOption {
           type = lib.types.ints.positive;
           default = fontSize * 3 / 2;

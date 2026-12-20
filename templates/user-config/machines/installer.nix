@@ -316,13 +316,13 @@
 
   # QuickShell desktop dashboard (Hydrix theming/quickshell/dashboard.nix):
   # VMs, exit nodes, network, CPU, git, todo, phone, and weather in the left half
-  # of each screen, plus optional hyprlock VMS/NETWORK widgets.
+  # of each screen, plus hyprlock VMS/NETWORK widgets. On by default.
   # hydrix.quickshell.dashboard = {
-  #   enable = true;
-  #   monitors = "all";                            # DEFAULT: "internal" (eDP/LVDS/DSI panels) - or every output
-  #   workspace = 1;                               # DEFAULT: null - shown on every workspace, nothing reserved
-  #   lockscreen.enable = true;                    # DEFAULT: false - VMS and NETWORK on hyprlock
-  #   git.extraRepos.Hydrix = config.hydrix.paths.hydrixDir;
+  #   enable = false;                              # DEFAULT: true
+  #   monitors = "all";                            # DEFAULT: "internal" (eDP/LVDS/DSI panels); used when workspace = null
+  #   workspace = null;                            # DEFAULT: 1 - null shows it on every workspace, nothing reserved
+  #   lockscreen.enable = false;                   # DEFAULT: true - VMS and NETWORK on hyprlock
+  #   git.extraRepos.notes = "/home/<user>/notes"; # DEFAULT: {} - configDir and hydrix.repos entries are always listed
   #   weather.locations = [                        # DEFAULT: [] - weather block hidden
   #     { name = "Stockholm"; latitude = 59.33; longitude = 18.07; }
   #   ];
