@@ -1,0 +1,136 @@
+# Evaluation checks (`nix flake check`): each one evaluates systems to their derivations,
+# never builds them, and fails when one stops evaluating.
+#
+#   template  the template config as the installer fills it in: host, a profile VM, router
+#   minimal   an existing system brought in through mkFlake's hosts, without directories
+#   binds     the template's binds are Hydrix's default binds (default-binds.nix)
+{
+  self,
+  inputs,
+  pkgs,
+}: let
+  inherit (pkgs) lib;
+
+  # The derivation paths, without depending on them: only evaluation is checked.
+  evalCheck = name: systems:
+    pkgs.writeText "hydrix-check-${name}"
+    (lib.concatMapStringsSep "\n" (s: builtins.unsafeDiscardStringContext s.config.system.build.toplevel.drvPath) systems);
+
+  # ── template ───────────────────────────────────────────────────────────────
+  templateDir = ../templates/user-config;
+  serial = "check";
+  fill = subs: text: builtins.replaceStrings (builtins.attrNames subs) (builtins.attrValues subs) text;
+
+  # machines/<serial>-hardware.nix: the installer appends the template block to the hardware
+  # scan. Disko off: Hydrix has no disko input to evaluate it with.
+  hardware = builtins.toFile "${serial}-hardware.nix" ''
+    { config, lib, modulesPath, ... }: {
+      imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
+      fileSystems."/" = { device = "/dev/disk/by-label/nixos"; fsType = "btrfs"; };
+      fileSystems."/boot" = { device = "/dev/disk/by-label/boot"; fsType = "vfat"; };
+      nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+    ${fill {
+      "@DISKO_ENABLE@" = "false";
+      "@DEVICE@" = "/dev/nvme0n1";
+      "@SWAP_SIZE@" = "16G";
+      "@LAYOUT@" = "full-disk-luks";
+      "@EFI_PARTITION@" = "";
+      "@NIXOS_PARTITION@" = "";
+      "@PLATFORM@" = "intel";
+      "@IS_ASUS@" = "false";
+      "@VFIO_ENABLE@" = "true";
+      "@WIFI_PCI_ID@" = "8086:0000";
+      "@WIFI_PCI_ADDRESS@" = "00:14.3";
+      "@GRUB_GFXMODE@" = "auto";
+      "@EFI_BOOTLOADER_ID@" = "hydrix-${serial}";
+    } (builtins.readFile (templateDir + "/machines/installer-hardware.nix"))}
+    }
+  '';
+
+  # machines/<serial>.nix for a full-disk install, which drops the grub-entries import line
+  machine = builtins.toFile "${serial}.nix" (fill {
+      "./@SERIAL@-hardware.nix" = "${hardware}";
+      "@SERIAL@" = serial;
+      "@DATE@" = "2026-01-01 00:00";
+      "@VM_SUDO_HASH@" = "followHost";
+      "@ROUTER_TYPE@" = "microvm";
+      "@WAN_MODE@" = "pci-passthrough";
+      "@WAN_DEVICE@" = "";
+      "@STATE_VERSION@" = "26.05";
+    } (lib.concatStringsSep "\n" (builtins.filter (l: !(lib.hasInfix "grub-entries.nix" l))
+        (lib.splitString "\n" (builtins.readFile (templateDir + "/machines/installer.nix"))))));
+
+  # What the installer writes into modules/user.nix and modules/common.nix (all lib.mkDefault
+  # there, so a plain assignment stands in for the substitution).
+  identity = {
+    hydrix.username = "user";
+    hydrix.colorscheme = "hydrix";
+    time.timeZone = "Europe/Stockholm";
+    i18n.defaultLocale = "en_US.UTF-8";
+    i18n.extraLocaleSettings = {LC_TIME = "en_US.UTF-8";};
+    console.keyMap = "us";
+    services.xserver.xkb = {
+      layout = "us";
+      variant = "";
+    };
+    hydrix.graphical.keyboard = {
+      layout = "us";
+      variant = "";
+    };
+  };
+
+  # The template's own flake.nix, run with this Hydrix: its mkFlake call gets the machine
+  # above and the identity values.
+  templateHydrix =
+    self
+    // {
+      lib =
+        self.lib
+        // {
+          mkFlake = args:
+            self.lib.mkFlake (args
+              // {
+                inputs = args.inputs // {hydrix = self;};
+                hostUsername = "user";
+                sharedModules = args.sharedModules ++ [identity];
+                hosts.${serial}.modules = [machine];
+              });
+        };
+    };
+  template = (import (templateDir + "/flake.nix")).outputs {
+    self = {outPath = templateDir;};
+    hydrix = templateHydrix;
+    inherit (inputs) nixpkgs nixpkgs-unstable;
+    nixpkgs-profile = inputs.nixpkgs;
+  };
+  templateHost = template.nixosConfigurations.${serial};
+
+  # ── minimal ────────────────────────────────────────────────────────────────
+  minimal = self.lib.mkFlake {
+    inputs = {
+      hydrix = self;
+      inherit (inputs) nixpkgs;
+    };
+    hosts.box = {
+      modules = [./minimal/configuration.nix];
+      hardware = ./minimal/hardware-configuration.nix;
+    };
+  };
+
+  # ── binds ──────────────────────────────────────────────────────────────────
+  defaultBinds = import ../theming/wm/hyprland/default-binds.nix {inherit lib;};
+  templateBinds = templateHost.config.hydrix.hyprland.config;
+in {
+  template = evalCheck "template" [
+    templateHost
+    template.nixosConfigurations."microvm-browsing-${serial}"
+    template.nixosConfigurations."microvm-router-${serial}"
+  ];
+
+  minimal = evalCheck "minimal" (with minimal.nixosConfigurations; [box breakglass-box]);
+
+  binds =
+    if templateBinds.binds == defaultBinds.binds && templateBinds.submaps == defaultBinds.submaps
+    then pkgs.writeText "hydrix-check-binds" "template binds = default-binds.nix"
+    else throw "checks.binds: templates/user-config/modules/hyprland.nix and theming/wm/hyprland/default-binds.nix have different binds or submaps; keep them the same list.";
+}
