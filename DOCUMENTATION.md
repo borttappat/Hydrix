@@ -1108,6 +1108,19 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 | `hydrix.lib.mkMicrovmHostroute` | Create rootless host network gate VM (`microvm-hostroute`, CID 218) |
 | `hydrix.lib.mkMicrovmBuilder` | Create builder VM for isolated-host builds |
 
+### Checks
+
+`nix flake check` in Hydrix evaluates (never builds) three things, from `checks/`:
+
+| Check | What it covers |
+|---|---|
+| `template` | the template config as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, browsing VM, router |
+| `minimal` | an existing system through `mkFlake`'s `hosts` only: no directories, systemd-boot, no disko input |
+| `binds` | the template's Hyprland binds and submaps equal `theming/wm/hyprland/default-binds.nix` |
+
+The checks use Hydrix's own `flake.lock`; a config that follows its own `nixpkgs-unstable`
+(the template does) can differ from it.
+
 ---
 
 ## Configuration

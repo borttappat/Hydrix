@@ -211,12 +211,9 @@
       sudoPasswordDefault = "@VM_SUDO_HASH@";
       byName = {
         router = { autostart = true; };
-        # hostsync requires ~/vm-inbox on the host (created automatically when enabled).
-        # Disabled by default - enable when you need secure inter-VM file transfers.
-        hostsync.enable = false;
-        # Password vault VM (see DOCUMENTATION.md "Passwords"). Enable it together with
-        # hydrix.passwords.backend = "vm" below; the first `vault` creates the database.
-        vault.enable = false;
+        # Optional infra VMs (files, gitsync, hostsync, usb-sandbox, vault) are turned on in
+        # modules/vms.nix; hydrix.infra.<name>.enable = false; in this file keeps one off on
+        # this machine.
         # dev.coupled = true;              # e.g. keep the dev VM built with the host
         # pentest.sudoPassword = "$y$...";  # its own sudo password (mkpasswd -m yescrypt)
         # lurking.sudoPassword = "followHost";
@@ -366,7 +363,7 @@
   # hydrix.vmElastic.vms.lurking.enable = false;       # opt this VM out of elastic management entirely
 
   # Passwords (DOCUMENTATION.md "Passwords"): "vm" = KeePassXC in the offline vault VM
-  # (enable microvm-vault above), "host" = keepassxc-cli on the host, "none" = bring your own.
+  # (hydrix.infra.vault.enable in modules/vms.nix), "host" = keepassxc-cli on the host, "none" = bring your own.
   # Frontends: `vault` (TUI) and `vault-pick` (Mod+P).
   # hydrix.passwords.backend = "vm";
   # The database is ~/vault/Passwords.kdbx. To carry it between machines, keep ~/vault in
