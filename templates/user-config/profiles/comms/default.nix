@@ -17,8 +17,6 @@ in {
     ../../modules/vm-packages.nix
     # Profile-specific packages
     ./packages.nix
-    # Custom packages (added via vm-sync pull)
-    ./packages
   ];
 
   # =========================================================================

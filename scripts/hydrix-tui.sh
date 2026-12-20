@@ -1130,44 +1130,6 @@ devshells_stage() {
     log_action warn "Staging now happens inside VM"
 }
 
-# Write a profile's packages/default.nix. It imports every other *.nix file in its
-# directory itself, so the content never depends on which packages are there.
-devshells_regenerate_default() {
-    local vm_type="$1"
-    local packages_dir="$PROFILES_DIR/$vm_type/packages"
-    local default_file="$packages_dir/default.nix"
-
-    mkdir -p "$packages_dir"
-    cat > "$default_file" << 'EOF'
-# Custom packages for PROFILE profile
-#
-# Every *.nix file in this directory except this one is a package expression
-# `{ pkgs }: <derivation>`, installed in the VM. Nothing to list here: vm-sync pull drops
-# files in this directory, and a file added by hand only needs `git add` so the flake sees it.
-#
-# Workflow:
-#   1. In VM:   vm-dev build https://github.com/owner/repo
-#   2. In VM:   vm-sync push --name repo
-#   3. On host: vm-sync pull repo --target PROFILE
-#   4. Rebuild: shard -r PROFILE
-#
-{
-  lib,
-  pkgs,
-  ...
-}: let
-  packageFiles =
-    lib.filterAttrs
-    (name: type: type == "regular" && name != "default.nix" && lib.hasSuffix ".nix" name)
-    (builtins.readDir ./.);
-in {
-  environment.systemPackages =
-    lib.mapAttrsToList (name: _: import (./. + "/${name}") {inherit pkgs;}) packageFiles;
-}
-EOF
-    sed -i "s/PROFILE/$vm_type/g" "$default_file"
-}
-
 # Pull package from VM staging via vsock
 devshells_pull() {
     local entry="$1"
@@ -1223,7 +1185,6 @@ devshells_pull() {
         if [[ -f "$temp_dir/$pkg_name/package.nix" && ! -L "$temp_dir/$pkg_name/package.nix" ]]; then
             cp --no-dereference "$temp_dir/$pkg_name/package.nix" "$packages_dir/${pkg_name}.nix"
             log "Installed to $target/packages/${pkg_name}.nix"
-            devshells_regenerate_default "$target"
         else
             log_action warn "No package.nix found for $pkg_name"
         fi
@@ -1247,7 +1208,6 @@ devshells_remove() {
     local pkg_file="$PROFILES_DIR/$vm_type/packages/${pkg_name}.nix"
     if [[ -f "$pkg_file" ]]; then
         rm "$pkg_file"
-        devshells_regenerate_default "$vm_type"
         log_action ok "Removed $pkg_name from $vm_type"
     else
         log_action warn "Package file not found"

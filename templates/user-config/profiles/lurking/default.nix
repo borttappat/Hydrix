@@ -19,8 +19,6 @@ in {
     ../../modules/vm-packages.nix
     # Profile-specific packages
     ./packages.nix
-    # Custom packages (added via vm-sync pull)
-    ./packages
   ];
 
   # Zero freed memory at once, so nothing freed lingers in RAM. Costs about 12s per boot

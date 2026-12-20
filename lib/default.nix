@@ -78,10 +78,26 @@
   inputModule = allInputs: input: module:
     inputs.nixpkgs.lib.optional (allInputs ? ${input}) allInputs.${input}.nixosModules.${module};
 
-  # The user's profile directory on top of everything else, when it has one.
-  userProfileModules = userProfiles: profile:
-    inputs.nixpkgs.lib.optional (userProfiles != null && builtins.pathExists (userProfiles + "/${profile}"))
-    (userProfiles + "/${profile}");
+  # The user's profile directory on top of everything else, when it has one. Every *.nix file in
+  # its packages/ is a package expression `{pkgs}: <derivation>` (vm-sync pull, or by hand),
+  # installed in the VM; a packages/default.nix (older configs) does that itself instead.
+  userProfileModules = userProfiles: profile: let
+    inherit (inputs.nixpkgs) lib;
+    dir = userProfiles + "/${profile}";
+    packagesDir = dir + "/packages";
+    packagesModule = {pkgs, ...}: {
+      environment.systemPackages =
+        map (name: import (packagesDir + "/${name}") {inherit pkgs;})
+        (builtins.attrNames (lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".nix" name)
+            (builtins.readDir packagesDir)));
+    };
+  in
+    lib.optionals (userProfiles != null && builtins.pathExists dir) (
+      [dir]
+      ++ lib.optional
+      (builtins.pathExists packagesDir && !builtins.pathExists (packagesDir + "/default.nix"))
+      packagesModule
+    );
 
   # Headless infra VMs (router, builder, infra-base): no shared/core.
   mkInfraSystem = {
@@ -392,7 +408,7 @@ in
       inherit (import ../theming/wm/hyprland/render.nix {inherit (inputs.nixpkgs) lib;}) mkRaw mkGradient;
     };
 
-    # Files Hydrix ships for user configs to point at (wallpaper for GRUB, SDDM, greetd).
+    # Files Hydrix ships for user configs to point at (wallpaper for GRUB and SDDM).
     assets = {
       wallpaper = "${inputs.self}/theming/wallpapers/Hydrix.png";
     };
