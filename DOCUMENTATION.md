@@ -4994,17 +4994,17 @@ not the repo views mounted inside it.
 
 ### Abbreviations & Aliases
 
-The Hydrix framework provides several shell abbreviations for common commands:
+Shell abbreviations live in your config's `modules/fish.nix` (`programs.fish.shellAbbrs`), seeded
+from the template; Hydrix sets none of its own. The template's abbreviations for Hydrix commands:
 
 | Abbreviation | Expands to | Purpose |
 |--------------|------------|---------|
 | `s` | `shard` | MicroVM lifecycle CLI |
-| `za` | `zenaudio` | Audio device switcher (ASUS ZenBook) |
-| `zas` | `zenaudio speakers` | Enable internal speakers |
-| `zah` | `zenaudio headphones` | Enable headphones |
-| `zab` | `zenaudio bluetooth` | Enable Bluetooth headset |
-| `za` | `zenaudio toggle` | Toggle speakers/headphones |
-| `rvm` | `rebuildvms` | Rebuild multiple VMs at once |
+| `sb` | `shard builder` | Builder VM |
+| `sbu` | `shard builder update` | Update flake inputs through the builder |
+| `hn` | `hostnet` | Host network on/off/status |
+| `hbg` | `hydrix-breakglass` | Break-glass recovery entry |
+| `hf` | `focus` | Focus mode |
 
 **Multi-VM commands** - every word and flag form of `shard` already accepts
 multiple VM names directly, so no separate multi-VM subcommand is needed:
