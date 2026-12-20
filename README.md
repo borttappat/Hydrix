@@ -396,7 +396,7 @@ Hyprland window via waypipe.
 | Login manager | SDDM | Wal-themed with live glitch title/widgets (`hydrix.sddm.*`) |
 | Lockscreen | `hyprlock` | Wal-themed with optional glitch title & VMS/NETWORK blocks (`hydrix.hyprland.hyprlockBlocks`) |
 | Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when `bar.enable = false` |
-| Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard (VMs, exit nodes, network, traffic, CPU, git, todo, phone, weather) |
+| Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Left-half dashboard, on by default (VMs, exit nodes, network, traffic, CPU, git, todo, weather, plus your own blocks) |
 | Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Backend behind `hydrix-menu`; `hydrix-launcher` when disabled |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VM control deck, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center (`Mod+Shift+N`) | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |

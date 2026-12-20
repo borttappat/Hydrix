@@ -315,7 +315,7 @@
   };
 
   # QuickShell desktop dashboard (Hydrix theming/quickshell/dashboard.nix):
-  # VMs, exit nodes, network, CPU, git, todo, phone, and weather in the left half
+  # VMs, exit nodes, network, CPU, git, todo, weather and your own blocks in the left half
   # of each screen, plus hyprlock VMS/NETWORK widgets. On by default.
   # hydrix.quickshell.dashboard = {
   #   enable = false;                              # DEFAULT: true

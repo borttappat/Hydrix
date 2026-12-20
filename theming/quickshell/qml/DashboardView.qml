@@ -4,7 +4,7 @@ import QtQuick.Controls
 
 // Two-column dashboard:
 // Left:  VMS (host + VMs + pinned CPU & RAM graphs), EXIT NODES
-// Right: GIT, TODO, PHONE, WEATHER, NETWORK (WAN + VMs + pinned TRAFFIC graph)
+// Right: GIT, TODO, config blocks (hydrix.quickshell.dashboard.blocks), WEATHER, NETWORK (WAN + VMs + pinned TRAFFIC graph)
 Item {
     id: root
 
@@ -145,9 +145,19 @@ Item {
         [0, 1]
     )
 
+    // Config blocks sit at indices 2 .. 1 + nBlocks of the right column's height list.
+    readonly property int nBlocks: configBlocks.count
+    readonly property var configBlockSpecs: {
+        const out = [];
+        for (let i = 0; i < nBlocks; i++) {
+            const b = configBlocks.itemAt(i);
+            out.push({ visible: Boolean(b && b.visible), natural: b ? b.naturalHeight : 0, min: 0 });
+        }
+        return out;
+    }
     readonly property int rightVisCount: (gitBlock.visible ? 1 : 0)
         + (todoBlock.visible ? 1 : 0)
-        + (phoneBlock.visible ? 1 : 0)
+        + configBlockSpecs.filter(b => b.visible).length
         + (weatherBlock.visible ? 1 : 0)
         + (netBlock.visible ? 1 : 0)
     readonly property real rightAvail: Math.max(0,
@@ -156,13 +166,13 @@ Item {
     readonly property var rightHeights: allocateHeights(
         [
             { visible: gitBlock.visible, natural: gitBlock.naturalHeight, min: 0 },
-            { visible: todoBlock.visible, natural: todoBlock.naturalHeight, min: 0 },
-            { visible: phoneBlock.visible, natural: phoneBlock.naturalHeight, min: 0 },
+            { visible: todoBlock.visible, natural: todoBlock.naturalHeight, min: 0 }
+        ].concat(configBlockSpecs, [
             { visible: weatherBlock.visible, natural: weatherBlock.naturalHeight, min: 0 },
             { visible: netBlock.visible, natural: netBlock.naturalHeight, min: netBlock.minHeight }
-        ],
+        ]),
         rightAvail,
-        [1, 2, 4]
+        [1].concat(configBlockSpecs.map((_, i) => 2 + i), [3 + nBlocks])
     )
 
     Row {
@@ -772,88 +782,94 @@ Item {
                 }
             }
 
-            // PHONE
-            DashBlock {
-                id: phoneBlock
-                theme: root.theme
-                title: "PHONE"
-                aside: !store.phone.paired
-                    ? "not paired"
-                    : (!store.phone.connected
-                        ? "offline"
-                        : ((store.phone.total || 0) === 0 ? "" : (store.phone.total + " unread")))
-                width: rightCol.width
-                height: root.rightHeights[2]
-                visible: Boolean(store.phone && store.phone.up)
+            // Config blocks (hydrix.quickshell.dashboard.blocks)
+            Repeater {
+                id: configBlocks
+                model: theme.blocks
 
-                Text {
-                    visible: Boolean(store.phone.connected && (store.phone.total || 0) === 0)
-                    text: "no notifications"
-                    font.family: theme.fontFamily
-                    font.pixelSize: theme.fontSizePx
-                    color: theme.color8
-                }
+                DashBlock {
+                    id: configBlock
+                    required property var modelData
+                    required property int index
+                    readonly property var blockData: store.blocks[modelData.name] || null
+                    readonly property var items: (blockData && blockData.items) || []
+                    theme: root.theme
+                    title: modelData.title || ""
+                    aside: (blockData && blockData.aside) || ""
+                    width: rightCol.width
+                    height: root.rightHeights[2 + index] || 0
+                    visible: Boolean(blockData) && blockData.visible !== false
 
-                Repeater {
-                    model: (store.phone && store.phone.items) || []
+                    Text {
+                        visible: configBlock.items.length === 0 && Boolean(configBlock.blockData && configBlock.blockData.empty)
+                        text: (configBlock.blockData && configBlock.blockData.empty) || ""
+                        font.family: theme.fontFamily
+                        font.pixelSize: theme.fontSizePx
+                        color: theme.color8
+                    }
 
-                    RowGlitch {
-                        required property var modelData
-                        theme: root.theme
-                        changeStamp: store.phoneStamps[store.phoneKey(modelData)] || 0
-                        width: parent.width
+                    Repeater {
+                        model: configBlock.items
 
-                        Item {
+                        RowGlitch {
+                            id: blockRow
+                            required property var modelData
+                            theme: root.theme
+                            changeStamp: (store.blockStamps[configBlock.modelData.name] || {})[store.blockKey(blockRow.modelData)] || 0
                             width: parent.width
-                            implicitHeight: phoneCol.implicitHeight + 6
 
-                            Column {
-                                id: phoneCol
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.topMargin: 6
-                                spacing: 0
+                            Item {
+                                width: parent.width
+                                implicitHeight: rowCol.implicitHeight + 6
 
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 6
+                                Column {
+                                    id: rowCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 6
+                                    spacing: 0
+
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        Text {
+                                            text: blockRow.modelData.label || ""
+                                            font.family: theme.fontFamily
+                                            font.pixelSize: theme.fontSizePx
+                                            font.bold: true
+                                            color: theme.color4
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: blockRow.modelData.when || ""
+                                            font.family: theme.fontFamily
+                                            font.pixelSize: theme.fontSizePx
+                                            color: theme.color8
+                                        }
+                                    }
 
                                     Text {
-                                        text: modelData.app || ""
+                                        visible: (blockRow.modelData.title || "") !== ""
+                                        width: parent.width
+                                        text: blockRow.modelData.title || ""
                                         font.family: theme.fontFamily
                                         font.pixelSize: theme.fontSizePx
-                                        font.bold: true
-                                        color: theme.color4
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
+                                        color: theme.foreground
+                                        wrapMode: Text.WordWrap
                                     }
+
                                     Text {
-                                        text: modelData.when || ""
+                                        visible: (blockRow.modelData.text || "") !== ""
+                                        width: parent.width
+                                        text: blockRow.modelData.text || ""
                                         font.family: theme.fontFamily
                                         font.pixelSize: theme.fontSizePx
                                         color: theme.color8
+                                        wrapMode: Text.WordWrap
                                     }
-                                }
-
-                                Text {
-                                    visible: (modelData.title || "") !== ""
-                                    width: parent.width
-                                    text: modelData.title || ""
-                                    font.family: theme.fontFamily
-                                    font.pixelSize: theme.fontSizePx
-                                    color: theme.foreground
-                                    wrapMode: Text.WordWrap
-                                }
-
-                                Text {
-                                    visible: (modelData.text || "") !== ""
-                                    width: parent.width
-                                    text: modelData.text || ""
-                                    font.family: theme.fontFamily
-                                    font.pixelSize: theme.fontSizePx
-                                    color: theme.color8
-                                    wrapMode: Text.WordWrap
                                 }
                             }
                         }
@@ -868,7 +884,7 @@ Item {
                 title: "WEATHER"
                 aside: (store.weather && store.weather.stale) ? "offline" : ""
                 width: rightCol.width
-                height: root.rightHeights[3]
+                height: root.rightHeights[2 + root.nBlocks]
                 visible: Boolean(store.weather && store.weather.locations && store.weather.locations.length > 0)
 
                 Repeater {
@@ -983,7 +999,7 @@ Item {
                 expandFooter: true
                 aside: store.routerStats.current || ""
                 width: rightCol.width
-                height: root.rightHeights[4]
+                height: root.rightHeights[3 + root.nBlocks]
                 visible: ((store.routerStats.current || "") !== "")
                     || Boolean(store.netStats && store.netStats.wan && store.netStats.wan.iface !== "")
 

@@ -27,7 +27,8 @@ QtObject {
     property real shadowBlur: 0.35
     property real shadowAlpha: 0.8
     property int shadowOffsetY: 1
-    property int phoneHeight: 240
+    // hydrix.quickshell.dashboard.blocks: [{ name, title }]
+    property var blocks: []
     property int graphHeight: 72
     property var workspace: null
     property string monitors: "internal"
@@ -140,7 +141,7 @@ QtObject {
             if (c.shadowBlur !== undefined) shadowBlur = c.shadowBlur;
             if (c.shadowAlpha !== undefined) shadowAlpha = c.shadowAlpha;
             if (c.shadowOffsetY !== undefined) shadowOffsetY = c.shadowOffsetY;
-            if (c.phoneHeight !== undefined) phoneHeight = c.phoneHeight;
+            if (c.blocks !== undefined) blocks = c.blocks;
             if (c.graphHeight !== undefined) graphHeight = c.graphHeight;
             if (c.workspace !== undefined) workspace = c.workspace;
             if (c.monitors !== undefined) monitors = c.monitors;

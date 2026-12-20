@@ -219,4 +219,17 @@
       silently.
     '';
   }
+  {
+    id = "2026-12-20-dashboard-blocks";
+    date = "2026-12-20";
+    level = "info";
+    title = "Your own dashboard blocks; the PHONE block left Hydrix";
+    body = ''
+      hydrix.quickshell.dashboard.blocks adds blocks to the dashboard's right
+      column: a name, a title and a command printing JSON (aside, empty,
+      items of label, when, title, text), polled every 10 s; rows glitch
+      when they change. The PHONE block, which needed a phone VM Hydrix does
+      not ship, is gone; dashboard.phone.height only warns now.
+    '';
+  }
 ]

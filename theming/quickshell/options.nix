@@ -60,10 +60,44 @@ in {
         '';
       };
 
+      # Removed 2026-12-20 (it was never read); kept one release so setting it only warns.
       phone.height = lib.mkOption {
         type = lib.types.ints.positive;
         default = 240;
-        description = "Height in px of the phone block's notification list.";
+        visible = false;
+        description = "Removed: has no effect.";
+      };
+
+      blocks = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.strMatching "[a-z0-9][a-z0-9-]*";
+              description = "Identifier of the block (unique).";
+            };
+            title = lib.mkOption {
+              type = lib.types.str;
+              description = "Title shown in the block's header.";
+            };
+            command = lib.mkOption {
+              type = lib.types.str;
+              example = lib.literalExpression ''"''${myScript}/bin/my-block"'';
+              description = ''
+                Shell command run every 10 seconds (5 s timeout) that prints one JSON
+                object: `visible` (default true), `aside` (header text on the right),
+                `empty` (shown when there are no items) and `items`, a list of
+                `{ label, when, title, text }` (all optional strings). Rows glitch when
+                they change, like the built-in blocks. Output that is not a JSON object
+                leaves the block hidden.
+              '';
+            };
+          };
+        });
+        default = [];
+        description = ''
+          Extra dashboard blocks from the config, in the right column between TODO
+          and WEATHER, in list order.
+        '';
       };
 
       git.extraRepos = lib.mkOption {
@@ -148,8 +182,8 @@ in {
           default = gl.enable or false;
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
           description = ''
-            Glitch updated or added rows on VMS, EXIT NODES, GIT, TODO, PHONE and
-            WEATHER (NETWORK, TRAFFIC, CPU and RAM never glitch). Also respects
+            Glitch updated or added rows on VMS, EXIT NODES, GIT, TODO, config
+            blocks and WEATHER (NETWORK, TRAFFIC, CPU and RAM never glitch). Also respects
             hydrix.glitch.bursts and runtime ~/.config/hydrix/glitch.conf.
           '';
         };

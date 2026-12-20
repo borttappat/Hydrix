@@ -4,7 +4,7 @@ import Quickshell.Io
 
 // Consumes the dashboard JSON fetchers (hydrix-dash-*) and tracks per-row
 // change timestamps for the glitchable blocks (VMS, EXIT NODES, GIT, TODO,
-// PHONE, WEATHER). NETWORK, TRAFFIC, CPU and RAM intentionally do not glitch.
+// config blocks, WEATHER). NETWORK, TRAFFIC, CPU and RAM intentionally do not glitch.
 QtObject {
     id: store
 
@@ -40,7 +40,8 @@ QtObject {
     property var activeNetVms: ({})
     property var gitRepos: []
     property var todos: []
-    property var phone: ({ up: false, connected: false, paired: false, total: 0, items: [] })
+    // Config blocks (hydrix.quickshell.dashboard.blocks): name -> the JSON its command printed
+    property var blocks: ({})
     property var weather: ({ stale: false, locations: [] })
     property string loadavg: "0.00 0.00 0.00"
     property int cpuThreads: 1
@@ -52,7 +53,7 @@ QtObject {
     property var wgStamps: ({})
     property var gitStamps: ({})
     property var todoStamps: ({})
-    property var phoneStamps: ({})
+    property var blockStamps: ({})
     property var wxStamps: ({})
 
     // Previous serialized signatures & init flags so startup never glitches.
@@ -62,14 +63,13 @@ QtObject {
         wg: null,
         git: null,
         todo: null,
-        phone: null,
         wx: null
     })
 
     function diffSection(section, nextMap, oldStamps) {
         const prev = _prev[section];
         const stamps = Object.assign({}, oldStamps);
-        if (prev === null) {
+        if (prev === null || prev === undefined) {
             _prev[section] = nextMap;
             return stamps;
         }
@@ -87,8 +87,8 @@ QtObject {
         return changed ? stamps : oldStamps;
     }
 
-    function phoneKey(n) {
-        return (n.app || "") + "|" + (n.title || "") + "|" + (n.text || "") + "|" + (n.when || "");
+    function blockKey(n) {
+        return (n.label || "") + "|" + (n.title || "") + "|" + (n.text || "") + "|" + (n.when || "");
     }
 
     // Preview helper: glitches the first visible row of each glitchable block.
@@ -118,11 +118,15 @@ QtObject {
             s[String(todos[0].i)] = now;
             todoStamps = s;
         }
-        if (phone.items && phone.items.length > 0) {
-            const s = Object.assign({}, phoneStamps);
-            s[phoneKey(phone.items[0])] = now;
-            phoneStamps = s;
-        }
+        const bs = Object.assign({}, blockStamps);
+        Object.keys(blocks).forEach(name => {
+            const items = blocks[name].items || [];
+            if (items.length > 0) {
+                bs[name] = Object.assign({}, bs[name] || {});
+                bs[name][blockKey(items[0])] = now;
+            }
+        });
+        blockStamps = bs;
         if (weather.locations && weather.locations.length > 0) {
             const s = Object.assign({}, wxStamps);
             s[weather.locations[0].name] = now;
@@ -398,21 +402,24 @@ QtObject {
         }
     }
 
-    property Process _phoneProc: Process {
-        command: ["hydrix-dash-phone"]
+    property Process _blocksProc: Process {
+        command: ["hydrix-dash-blocks"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const data = JSON.parse(text.trim());
-                    const nextMap = {};
-                    const items = data.items || [];
-                    for (let i = 0; i < items.length; i++) {
-                        const k = store.phoneKey(items[i]);
-                        nextMap[k] = "1";
-                    }
-                    store.phoneStamps = store.diffSection("phone", nextMap, store.phoneStamps);
-                    store.phone = data;
+                    const stamps = {};
+                    Object.keys(data).forEach(name => {
+                        const nextMap = {};
+                        const items = data[name].items || [];
+                        for (let i = 0; i < items.length; i++) {
+                            nextMap[store.blockKey(items[i])] = "1";
+                        }
+                        stamps[name] = store.diffSection("block:" + name, nextMap, store.blockStamps[name] || {});
+                    });
+                    store.blockStamps = stamps;
+                    store.blocks = data;
                 } catch (e) {}
             }
         }
@@ -467,7 +474,7 @@ QtObject {
         onTriggered: {
             if (!store._routerProc.running) store._routerProc.running = true;
             if (!store._gcProc.running) store._gcProc.running = true;
-            if (!store._phoneProc.running) store._phoneProc.running = true;
+            if (!store._blocksProc.running) store._blocksProc.running = true;
         }
     }
 

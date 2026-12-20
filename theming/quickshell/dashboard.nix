@@ -555,23 +555,29 @@
     '';
   };
 
-  dashPhone = pkgs.writeShellApplication {
-    name = "hydrix-dash-phone";
-    runtimeInputs = [pkgs.socat pkgs.jq];
-    text = ''
-      down='{"up":false,"connected":false,"paired":false,"total":0,"items":[]}'
-      cid=$(jq -r '.phone.cid // empty' /etc/hydrix/vm-registry.json 2>/dev/null || true)
-      [ -n "$cid" ] || { echo "$down"; exit 0; }
-      out=$(printf 'LIST\n' | socat -T2 - "VSOCK-CONNECT:$cid:14519" 2>/dev/null || true)
-      [ -n "$out" ] || { echo "$down"; exit 0; }
-      jq -c '
-        (now | strflocaltime("%F")) as $today
-        | {up: true, connected, paired, total: (.items | length),
-           items: [.items[:30][] | (.time / 1000) as $t | {
-             app, title, text: (.text | if length > 140 then .[:140] + "..." else . end),
-             when: ($t | strflocaltime(if ($t | strflocaltime("%F")) == $today then "%H:%M" else "%d %b" end))}]}
-      ' <<< "$out" 2>/dev/null || echo "$down"
-    '';
+  # hydrix.quickshell.dashboard.blocks: every block's command, collected into one
+  # { <name>: <its JSON object> } (a block that fails, times out or prints anything
+  # else is left out, which hides it).
+  dashBlocks = pkgs.writeShellApplication {
+    name = "hydrix-dash-blocks";
+    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.bash];
+    text =
+      if cfg.blocks == []
+      then "echo '{}'"
+      else
+        ''
+          result='{}'
+          add() {
+            local out
+            out=$(timeout 5 bash -c "$2" 2>/dev/null) || return 0
+            jq -e 'type == "object"' >/dev/null 2>&1 <<< "$out" || return 0
+            result=$(jq -c --arg n "$1" --argjson v "$out" '. + {($n): $v}' <<< "$result")
+          }
+        ''
+        + lib.concatMapStrings (b: "add ${lib.escapeShellArg b.name} ${lib.escapeShellArg b.command}\n") cfg.blocks
+        + ''
+          echo "$result"
+        '';
   };
 
   todo = pkgs.writeShellApplication {
@@ -773,7 +779,7 @@
     shadowBlur = 0.35;
     inherit shadowAlpha;
     shadowOffsetY = 1;
-    phoneHeight = cfg.phone.height;
+    blocks = map (b: {inherit (b) name title;}) cfg.blocks;
     workspace = cfg.workspace;
     monitors = cfg.monitors;
     launcher = {
@@ -966,6 +972,10 @@
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) (
     {
+      warnings =
+        lib.optional (options.hydrix.quickshell.dashboard.phone.height.highestPrio < 1500)
+        "hydrix.quickshell.dashboard.phone.height was removed (the PHONE block left Hydrix; add your own with hydrix.quickshell.dashboard.blocks): delete the setting.";
+
       hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
           command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
           inherit x;
@@ -998,7 +1008,7 @@ in {
             dashNetStats
             dashGitStatus
             dashWeather
-            dashPhone
+            dashBlocks
             dashTodoListen
             dashFocusListen
             dashGraphHistory
