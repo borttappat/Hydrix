@@ -232,4 +232,16 @@
       not ship, is gone; dashboard.phone.height only warns now.
     '';
   }
+  {
+    id = "2026-12-20-breakglass-fzf-zoxide";
+    date = "2026-12-20";
+    level = "info";
+    title = "Break-glass shell starts without fzf and zoxide errors";
+    body = ''
+      Break-glass uses the host's home, so fish loads Hydrix's fzf and zoxide
+      integrations there; it now has both. Tools your own fish config calls
+      (eza for ls, ...) go in hydrix.breakglass.extraPackages
+      (modules/breakglass.nix). Apply with hydrix-breakglass update.
+    '';
+  }
 ]

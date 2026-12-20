@@ -149,6 +149,10 @@ in {
         htop
         fish
         bashInteractive
+        # /home is the host's, so fish loads Hydrix's fzf and zoxide integrations
+        # (theming/programs/fish.nix), which call both by name
+        fzf
+        zoxide
 
         # Hydrix microVM CLI (for emergency builder/router repairs if needed)
         shardPkg
