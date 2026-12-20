@@ -2,7 +2,7 @@
 #
 # This module generates disko.devices configuration based on the selected layout.
 # Users set simple options, module generates the full BTRFS subvolume structure.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, options, ... }:
 
 let
   cfg = config.hydrix;
@@ -57,7 +57,9 @@ let
   };
 
 in {
-  config = lib.mkIf (cfg.isHost && diskoCfg.enable) {
+  # disko.* exists only with the disko input's module (a flake without that input, e.g. one
+  # that brings its own disks through mkFlake's hosts, never sets hydrix.disko.enable).
+  config = lib.mkIf (cfg.isHost && diskoCfg.enable) (lib.optionalAttrs (options ? disko) {
     disko.devices = lib.mkMerge [
       # =========================================================================
       # FULL DISK PLAIN (no encryption)
@@ -175,6 +177,11 @@ in {
         };
       })
     ];
+  } // {
+    assertions = [{
+      assertion = options ? disko;
+      message = "hydrix.disko.enable needs the disko flake input (inputs.disko), which hydrix.lib.mkFlake passes on when the flake declares it.";
+    }];
 
     # For dual-boot, /boot is the reused EFI partition; declare it explicitly
     # since disko doesn't manage it (we avoid nodev to prevent automount conflicts).
@@ -220,5 +227,5 @@ in {
       };
       timeout = 10;
     };
-  };
+  });
 }
