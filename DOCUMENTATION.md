@@ -1165,18 +1165,19 @@ returns `nixosConfigurations`. Every directory is optional:
 
 | Directory | Read as |
 |---|---|
+| `layers/<name>.nix` | settings for a group of systems ([§ Layers](#layers)) |
 | `machines/<name>.nix` | one host each (`<name>-hardware.nix` beside it goes into its break-glass entry) |
 | `profiles/<name>/` | a profile VM per host, when it has a `meta.nix` |
 | `infra/<name>/` | settings for a Hydrix infra VM, or a custom infra VM with its own `meta.nix` |
 | `tasks/default.nix` | task slots |
 | `colorschemes/`, `vpn/mullvad.nix` | colorschemes, router VPN settings |
-| `modules/common.nix`, `modules/repos.nix`, `modules/tier-kernels.nix`, `modules/breakglass.nix` | picked up where Hydrix needs them outside `sharedModules`/`hostModules` (routers, builders, the git VM, tier kernels, break-glass) |
+| `modules/common.nix`, `modules/repos.nix`, `modules/tier-kernels.nix`, `modules/breakglass.nix` | picked up where Hydrix needs them outside the layers and `sharedModules`/`hostModules` (routers, builders, the git VM, tier kernels, break-glass); `layers/base.nix` replaces `modules/common.nix` there |
 
 ```nix
 outputs = inputs:
   inputs.hydrix.lib.mkFlake {
     inherit inputs;
-    sharedModules = [./modules/user.nix ./modules/common.nix];  # host and every VM
+    sharedModules = [./modules/user.nix ./modules/common.nix];  # hosts and profile/task VMs
     hostModules = [./modules/host.nix ./modules/vms.nix];        # hosts only
   };
 ```
@@ -1188,11 +1189,31 @@ outputs = inputs:
 | `hosts.<name>` | `{}` | hosts declared here instead of in `machines/`: `modules` (list), `hardware` (path, optional). A name in both places is an error |
 | `hostUsername` | the first host's `hydrix.username` | the user every VM and builder runs for |
 | `system` | `"x86_64-linux"` | |
-| `sharedModules`, `hostModules` | `[]` | modules for the host and every VM, and for hosts only |
+| `sharedModules`, `hostModules` | `[]` | modules for hosts and profile/task VMs, and for hosts only (the layers do the same from files) |
 | `extraInputs`, `extraSpecialArgs` | `{}` | more inputs and special args for hosts and VMs |
 | `standaloneNetworks` | `[]` | router-served networks for libvirt VMs (`br-libvirt`) |
 | `routerNameFor`, `extraRouterConfigs`, `threadRouterPersistence` | | swap or add router roles (a corp router) |
 | `extraOutputs` | `{}` | merged over the result |
+
+#### Layers
+
+Four optional files in `layers/` hold settings for a group of systems, so a setting is written
+once for every system it belongs to. Each is an ordinary NixOS module: options, packages, and
+`imports` of your own modules.
+
+| File | Reaches |
+|---|---|
+| `layers/base.nix` | every system: hosts, profile and task VMs, infra VMs, routers, builders, hostroute, break-glass |
+| `layers/common.nix` | hosts and profile/task VMs (the systems you use: shell, fonts, editor) |
+| `layers/hosts.nix` | every host |
+| `layers/guests.nix` | every profile and task VM |
+
+A machine (`machines/<name>.nix`) or profile (`profiles/<name>/`) sets what only it needs.
+Layers set values with `lib.mkDefault`, machine and profile files with a plain assignment,
+which wins. Keep `base.nix` to what every system needs (time zone, locale, console keymap,
+Nix settings): its packages land in the routers, the builders and break-glass too. Two layers
+setting the same option to different values is an evaluation error; lists such as
+`environment.systemPackages` merge. `hydrix diff` shows each setting with the file it comes from.
 
 Host and VM names follow the hosts: profile and task VMs are `microvm-<profile>-<host>`, the
 routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass

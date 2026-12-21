@@ -326,4 +326,19 @@
       It only evaluates; nothing is built. hydrix news is hydrix-news.
     '';
   }
+  {
+    id = "2026-12-21-layers";
+    date = "2026-12-21";
+    level = "info";
+    title = "Layers: settings for a group of systems";
+    body = ''
+      mkFlake reads layers/base.nix (every system, infra VMs and break-glass
+      included), layers/common.nix (hosts and profile/task VMs),
+      layers/hosts.nix (every host) and layers/guests.nix (every profile and
+      task VM), each optional. sharedModules, hostModules and
+      modules/common.nix keep working; move them over when it suits you
+      (DOCUMENTATION.md, "Layers"). A profile no longer has to import a
+      shared module itself: layers/guests.nix reaches all of them.
+    '';
+  }
 ]

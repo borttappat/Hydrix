@@ -56,6 +56,19 @@
   mullvadPath = root + "/vpn/mullvad.nix";
   commonModule = root + "/modules/common.nix";
 
+  # Layers (layers/<name>.nix, each optional): settings for a group of systems.
+  #   base    every system: host, profile and task VMs, infra VMs, routers, builders, break-glass
+  #   common  host and profile/task VMs
+  #   hosts   every machine
+  #   guests  every profile and task VM
+  layer = n: let
+    p = root + "/layers/${n}.nix";
+  in
+    lib.optional (builtins.pathExists p) p;
+  # Configs from before layers/ have modules/common.nix, which reaches the routers, builders
+  # and break-glass as base does.
+  infraBase = layer "base" ++ lib.optional (builtins.pathExists commonModule) commonModule;
+
   userColorschemesDir =
     if builtins.pathExists colorschemesDir
     then colorschemesDir
@@ -315,6 +328,9 @@
       extraInputs = hostExtraInputs;
       modules =
         host.modules
+        ++ layer "base"
+        ++ layer "common"
+        ++ layer "hosts"
         ++ sharedModules
         ++ hostModules
         ++ registryModules machineName;
@@ -445,6 +461,9 @@
           ++ lib.optional (tier != null) (tierView name)
           ++ lib.optional (tierKernels.enable or false) tierKernels.profile
           ++ map (k: overrides.${k}) (builtins.filter (k: overrides ? ${k}) (lib.optional isTask "tasks" ++ [v.key]))
+          ++ layer "base"
+          ++ layer "common"
+          ++ layer "guests"
           ++ lib.optional (vmCfg.encryption or false) {hydrix.microvm.encryption.enable = true;}
           ++ lib.optional ((vmCfg.hostRepos or {}) != {}) {
             hydrix.microvm.hostRepos =
@@ -468,6 +487,7 @@
         [
           {hydrix.username = hostUsername;}
         ]
+        ++ layer "base"
         ++ v.modules
         ++ [
           {
@@ -494,7 +514,7 @@
       profileNetworks = allProfileNetworks;
       modules =
         [{hydrix.router.microvm.infraLans = infraLans;}]
-        ++ lib.optional (builtins.pathExists commonModule) commonModule
+        ++ infraBase
         ++ roleModules mc;
     };
   };
@@ -548,7 +568,7 @@
       modules =
         [{hydrix.username = hostUsername;}]
         ++ lib.optional (host.hardware != null) host.hardware
-        ++ lib.optional (builtins.pathExists commonModule) commonModule
+        ++ infraBase
         ++ lib.optional (builtins.pathExists breakglassModule) breakglassModule;
     };
   })
@@ -561,7 +581,7 @@
       inherit system;
       name = v.vmName;
       cid = v.meta.vsockCid;
-      inherit (v) modules;
+      modules = layer "base" ++ v.modules;
     };
   }) (builtins.filter (v: v.key == "hostroute") (ofKind "infra")));
 
@@ -570,9 +590,7 @@
     name = v.vmName;
     value = hydrixLib.mkMicrovmBuilder ({
         inherit system hostUsername;
-        modules =
-          lib.optional (builtins.pathExists commonModule) commonModule
-          ++ v.modules;
+        modules = infraBase ++ v.modules;
       }
       // lib.optionalAttrs (v.meta ? buildsTier) {
         name = v.vmName;

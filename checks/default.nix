@@ -3,6 +3,7 @@
 #
 #   template  the template config as the installer fills it in: host, a profile VM, router
 #   minimal   an existing system brought in through mkFlake's hosts, without directories
+#   layers    layers/<name>.nix reach the systems they are for, and only those
 #   binds     the template's binds are Hydrix's default binds (default-binds.nix)
 {
   self,
@@ -117,6 +118,32 @@
     };
   };
 
+  # ── layers ─────────────────────────────────────────────────────────────────
+  # Each layer file of checks/layers sets an /etc marker; every system must carry exactly the
+  # markers of its layers.
+  layered = self.lib.mkFlake {
+    root = ./layers;
+    inputs = {
+      hydrix = self;
+      inherit (inputs) nixpkgs;
+    };
+    hosts.box = {
+      modules = [./minimal/configuration.nix];
+      hardware = ./minimal/hardware-configuration.nix;
+    };
+  };
+  expectedLayers = {
+    box = ["base" "common" "hosts"];
+    microvm-web-box = ["base" "common" "guests"];
+    microvm-router-box = ["base"];
+    microvm-builder = ["base"];
+    microvm-hostroute = ["base"];
+    breakglass-box = ["base"];
+  };
+  layersOf = s:
+    builtins.filter (n: s.config.environment.etc ? "hydrix-check-layer-${n}") ["base" "common" "hosts" "guests"];
+  wrongLayers = lib.filterAttrs (n: want: layersOf layered.nixosConfigurations.${n} != want) expectedLayers;
+
   # ── binds ──────────────────────────────────────────────────────────────────
   defaultBinds = import ../theming/wm/hyprland/default-binds.nix {inherit lib;};
   templateBinds = templateHost.config.hydrix.hyprland.config;
@@ -128,6 +155,12 @@ in {
   ];
 
   minimal = evalCheck "minimal" (with minimal.nixosConfigurations; [box breakglass-box]);
+
+  # Only which layers each system has: full evaluation is the template and minimal checks' job.
+  layers =
+    if wrongLayers != {}
+    then throw "checks.layers: wrong layers in ${lib.concatStringsSep ", " (lib.mapAttrsToList (n: _: "${n} (${lib.concatStringsSep " " (layersOf layered.nixosConfigurations.${n})})") wrongLayers)}"
+    else pkgs.writeText "hydrix-check-layers" (builtins.toJSON expectedLayers);
 
   binds =
     if templateBinds.binds == defaultBinds.binds && templateBinds.submaps == defaultBinds.submaps
