@@ -341,4 +341,17 @@
       shared module itself: layers/guests.nix reaches all of them.
     '';
   }
+  {
+    id = "2026-12-21-colorschemes-store-path";
+    date = "2026-12-21";
+    level = "info";
+    title = "Profile VMs no longer rebuild after unrelated config edits";
+    body = ''
+      Your colorschemes/ directory is copied into the store on its own. Before,
+      VMs referred to it inside the whole config source, so any edit to your
+      config (a comment in a host module included) changed every profile and
+      task VM. After this update each VM rebuilds once more, then only when
+      something it uses changes.
+    '';
+  }
 ]

@@ -69,9 +69,15 @@
   # and break-glass as base does.
   infraBase = layer "base" ++ lib.optional (builtins.pathExists commonModule) commonModule;
 
+  # Its own store path: a path inside root would make every system that reads a colorscheme
+  # (each profile VM) depend on the whole config source, so any edit rebuilt them all.
   userColorschemesDir =
     if builtins.pathExists colorschemesDir
-    then colorschemesDir
+    then
+      builtins.path {
+        path = colorschemesDir;
+        name = "hydrix-user-colorschemes";
+      }
     else null;
 
   # Profiles the framework's router already defines built-in bridges for;
