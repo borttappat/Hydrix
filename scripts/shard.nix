@@ -3746,9 +3746,15 @@
       # Builder: update flake inputs without host network (lockdown). The builder locks the
       # flake anew, puts the lock file in the store it shares with the host and sends its
       # path; the host checks it and writes flake.lock. The fetched sources are already in the
-      # host store, so the next evaluation works offline. Usage: builder update [input ...]
+      # host store, so the next evaluation works offline. Usage: builder update
+      # [--output-lock-file <file>] [input ...]; with --output-lock-file the lock goes to <file>
+      # and flake.lock stays as it is (`hydrix update` previews it).
       cmd_builder_update() {
-          local started=0 rc=0 lock n changes
+          local started=0 rc=0 lock n changes out=""
+          if [[ "''${1:-}" == --output-lock-file ]]; then
+              out="''${2:?--output-lock-file needs a path}"
+              shift 2
+          fi
           local log_file="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/last-build.log"
           for n in "$@"; do
               [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || { log_error "Not an input name: $n"; return 1; }
@@ -3788,6 +3794,7 @@
           if [[ -z "$lock" ]]; then
               if [[ $unchanged -eq 1 ]]; then
                   log "flake.lock is already up to date"
+                  [[ -n "$out" ]] && { install -m 644 "''${FLAKE_DIR}/flake.lock" "$out"; return 0; }
                   root_flake_inputs
                   return 0
               fi
@@ -3803,6 +3810,10 @@
                       and (.nodes[.root] | type == "object")' "$lock" >/dev/null 2>&1; then
               log_error "The builder's lock file is not a flake lock; flake.lock unchanged"
               return 1
+          fi
+          if [[ -n "$out" ]]; then
+              install -m 644 "$lock" "$out"
+              return 0
           fi
           if cmp -s "$lock" "''${FLAKE_DIR}/flake.lock"; then
               log "flake.lock is already up to date"
@@ -3896,6 +3907,7 @@
           fetch <target>     Prefetch deps in builder (don't stop, don't build on host)
           update [input...]  Update flake inputs through the builder (isolated host: no
                              host network); writes flake.lock after checking it
+                             (--output-lock-file <file>: writes <file> instead)
           start              Start builder VM (stops host nix-daemon)
           stop               Stop builder VM (restarts host nix-daemon)
           status             Show builder and nix-daemon status

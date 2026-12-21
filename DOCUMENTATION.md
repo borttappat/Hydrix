@@ -165,6 +165,32 @@ have no Hydrix default and are left out; a value without a default shows `(no de
 Values whose name contains password, hash or token print as `<redacted>`. `hydrix news` is
 `hydrix-news`.
 
+### Previewing an update
+
+`hydrix update` shows what an update of Hydrix would change before you take it. It locks the
+input anew into a temporary lock file, leaving `flake.lock` alone, evaluates your config with
+the current lock and with the new one, and prints:
+
+- the inputs that move;
+- the Hydrix news entries the new revision adds;
+- Hydrix defaults that change under options your config does not set;
+- options your config sets whose value still changes, and those that are gone;
+- options that are new, warnings that are new (renamed options among them), and assertions
+  that now fail;
+- packages whose version changes, and those added or removed.
+
+If the config no longer evaluates with the new lock, it says so with the error and writes
+nothing. On an isolated host the builder locks the inputs (`shard builder update
+--output-lock-file`), so the preview works in lockdown. Nothing is built.
+
+| Command | Does |
+|---|---|
+| `hydrix update` | the hydrix input, for this machine's host system |
+| `hydrix update <vm>` | the same for a VM, named as for `hydrix diff` |
+| `hydrix update -i <name>` | another input (repeatable, e.g. `-i nixpkgs`) |
+| `hydrix update -a` | every input |
+| `hydrix update --apply` | after the preview, write the new lock to `flake.lock`; `rebuild` then builds it |
+
 ### Releases
 
 Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). The
@@ -4772,7 +4798,9 @@ shard builder stop                  # Stop builder (restarts host nix-daemon)
 **Updating inputs while isolated.** `shard builder update [input ...]` has the builder lock
 the flake anew (`UPDATE`; `/mnt/hydrix` is read-only in the builder), add the new lock file to
 the store it shares with the host and send its path. The host checks it (a store path of that
-name holding a version 7 flake lock), writes `flake.lock` and lists the inputs that moved. The
+name holding a version 7 flake lock), writes `flake.lock` and lists the inputs that moved.
+`--output-lock-file <file>` writes the checked lock to `<file>` instead and leaves
+`flake.lock` alone (`hydrix update` uses it). The
 fetched sources are in the host store and database already, so the host evaluates offline
 afterwards. This works for a `path:` Hydrix input and for a remote one alike, and needs no
 GitHub credentials: the builder only downloads public sources (private inputs would come
@@ -5471,6 +5499,7 @@ All scripts are wrapped via Nix and available in PATH after installation.
 | `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
 | `hydrix-news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
 | `hydrix diff [target] [-r] [-f <path>] [--json]` | Settings your config sets against the value without them; `=` marks redundant ones ([§ Comparing with upstream](#comparing-with-upstream)) |
+| `hydrix update [target] [-i <input>\|-a] [--apply]` | Preview a flake update: news, changed defaults, warnings, package versions; `--apply` writes the lock ([§ Previewing an update](#previewing-an-update)) |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status

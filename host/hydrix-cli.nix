@@ -1,6 +1,8 @@
 # `hydrix`: commands about the config itself. `hydrix diff` lists the hydrix.* options the
 # config's files set, against what each would be without that file (../lib/config-diff.nix);
-# `hydrix news` is hydrix-news. Evaluation only: nothing is built or switched.
+# `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
+# with each lock (../lib/update-probe.nix); `hydrix news` is hydrix-news. Evaluation only:
+# nothing is built or switched, and flake.lock changes only with `update --apply`.
 {
   config,
   lib,
@@ -9,7 +11,7 @@
 }: let
   hydrix = pkgs.writeShellApplication {
     name = "hydrix";
-    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep];
+    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils];
     text = ''
       usage() {
         cat <<'EOF'
@@ -22,6 +24,11 @@
             -r, --redundant       only settings equal to that value (safe to delete)
             -f, --file <path>     only settings from files under <path> (modules/fish.nix)
             --json                raw JSON
+        update [target] [options] preview a flake update: the inputs that move, Hydrix
+                                  news, changed defaults, new warnings, package versions
+            -i, --input <name>    the input to update (default hydrix; repeatable)
+            -a, --all             every input
+            --apply               after the preview, write the new lock to flake.lock
         news [--all]              Hydrix news (hydrix-news)
       EOF
       }
@@ -107,8 +114,174 @@
           "\n\(length) settings, \(map(select(.status == "redundant")) | length) redundant (= : equal to the value without them, safe to delete)"' <<<"$data"
       }
 
+      # As rebuild: without host network (hostroute down), inputs are locked by the builder.
+      isolated() {
+        if [ -f /etc/HYDRIX_MODE ] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE; then
+          return 1
+        fi
+        if command -v hydrix-net-online >/dev/null 2>&1; then
+          if hydrix-net-online; then return 1; fi
+          return 0
+        fi
+        if systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null; then
+          return 1
+        fi
+      }
+
+      cmd_update() {
+        local target=host all=0 apply=0 inputs=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -i|--input) inputs+=("''${2:?--input needs a name}"); shift ;;
+            -a|--all) all=1 ;;
+            --apply) apply=1 ;;
+            -h|--help) usage; exit 0 ;;
+            -*) echo "hydrix update: unknown option $1" >&2; exit 2 ;;
+            *) target="$1" ;;
+          esac
+          shift
+        done
+        if [ "$all" = 1 ]; then
+          inputs=()
+        elif [ ''${#inputs[@]} -eq 0 ]; then
+          inputs=(hydrix)
+        fi
+        for n in "''${inputs[@]}"; do
+          [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "hydrix update: not an input name: $n" >&2; exit 2; }
+        done
+
+        local dir name offline=()
+        dir=$(flake_dir)
+        name=$(resolve_target "$target")
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        local what="''${inputs[*]:-every input}"
+
+        # A path input (a local Hydrix checkout) locks without network, so only remote ones
+        # need the builder on an isolated host.
+        local remote=1
+        if [ ''${#inputs[@]} -gt 0 ]; then
+          remote=0
+          for n in "''${inputs[@]}"; do
+            [ "$(jq -r --arg n "$n" '.nodes[.nodes[.root].inputs[$n] // ""].original.type // ""' \
+              "$dir/flake.lock")" = path ] || remote=1
+          done
+        fi
+        if isolated; then
+          offline=(--offline)
+        fi
+        if [ ''${#offline[@]} -gt 0 ] && [ "$remote" = 0 ]; then
+          echo "Locking $what..." >&2
+          quiet nix flake update "''${inputs[@]}" --offline --flake "$dir" \
+            --output-lock-file "$tmp/flake.lock"
+        elif [ ''${#offline[@]} -gt 0 ]; then
+          echo "Locking $what through the builder (host isolated)..." >&2
+          shard builder update --output-lock-file "$tmp/flake.lock" "''${inputs[@]}" >&2
+        else
+          echo "Locking $what..." >&2
+          quiet nix flake update "''${inputs[@]}" --flake "$dir" \
+            --output-lock-file "$tmp/flake.lock"
+        fi
+        if [ ! -s "$tmp/flake.lock" ] || cmp -s "$tmp/flake.lock" "$dir/flake.lock"; then
+          echo "flake.lock is already up to date."
+          return 0
+        fi
+
+        local root probe
+        root=$(quiet nix flake metadata --json --no-write-lock-file "''${offline[@]}" "$dir" | jq -r .path)
+        probe=$(cat ${../lib/update-probe.nix})
+        # One evaluation per lock: the probe's JSON, and every warning Nix printed.
+        evaluate() {
+          nix eval --json --no-write-lock-file "''${offline[@]}" --reference-lock-file "$1" \
+            "$dir#nixosConfigurations.\"$name\"" \
+            --apply "($probe) \"$root\"" >"$2.json" 2>"$2.err"
+        }
+        echo "Evaluating $name with the current lock and with the new one (no build)..." >&2
+        if ! evaluate "$dir/flake.lock" "$tmp/old"; then
+          echo "hydrix update: $name does not evaluate with the current lock:" >&2
+          grep -v -e "^GC Warning" -e "May lead to memory leak" "$tmp/old.err" | tail -n 20 >&2
+          exit 1
+        fi
+        if ! evaluate "$tmp/flake.lock" "$tmp/new"; then
+          echo "$name does NOT evaluate with the new lock. Nothing was written." >&2
+          echo "Usually an option your config sets that was removed (see hydrix news --all):" >&2
+          grep -v -e "^GC Warning" -e "May lead to memory leak" -e "^warning: Git tree" "$tmp/new.err" \
+            | tail -n 20 >&2
+          exit 1
+        fi
+        for f in old new; do
+          grep -h -E '^(trace: |evaluation warning: |warning: )' "$tmp/$f.err" \
+            | grep -v '^warning: Git tree' | sort -u | jq -R . | jq -s . >"$tmp/$f.warn"
+        done
+
+        jq -r --slurpfile prev "$dir/flake.lock" '
+          ($prev[0].nodes // {}) as $o
+          | .root as $root
+          # A node by the input name that refers to it: nixpkgs, not nixpkgs_3; nested ones as
+          # parent/input.
+          | ([.nodes | to_entries[] | .key as $p | (.value.inputs // {}) | to_entries[]
+              | select(.value | type == "string")
+              | {key: .value, value: (if $p == $root then .key else "\($p)/\(.key)" end)}]
+             | sort_by(.value | contains("/") | not) | from_entries) as $label
+          | "Inputs",
+            (.nodes | to_entries[] | select(.value.locked != null)
+             | select(($o[.key].locked // null) != .value.locked)
+             | "  \($label[.key] // .key): \(($o[.key].locked.rev // $o[.key].locked.narHash // "new")[0:12])"
+               + " -> \((.value.locked.rev // .value.locked.narHash // "?")[0:12])")' \
+          "$tmp/flake.lock" | LC_ALL=C tr -d '\000-\010\013-\037\177'
+
+        jq -r -n \
+          --slurpfile o "$tmp/old.json" --slurpfile n "$tmp/new.json" \
+          --slurpfile ow "$tmp/old.warn" --slurpfile nw "$tmp/new.warn" '
+          # Store hashes left out: a dependency rebuilt under an unchanged value is not a change.
+          def norm: tojson | gsub("/nix/store/[0-9a-z]{32}-"; "/nix/store/");
+          def short: norm | if length > 70 then .[0:67] + "..." else . end;
+          def section(title; lines): if (lines | length) > 0 then "\n\(title)", lines[] else empty end;
+          $o[0] as $o | $n[0] as $n
+          | ([($o.news // [])[].id]) as $seen
+          | section("Hydrix news";
+              [($n.news // [])[] | select(.id as $i | $seen | index($i) | not)
+               | "  \(.date)  [\(.level)]  \(.title)\n\(.body | rtrimstr("\n") | split("\n") | map("    " + .) | join("\n"))"]),
+            section("Hydrix defaults that change (options your config does not set)";
+              [$n.options | to_entries[]
+               | select(.value.set | not)
+               | select(($o.options[.key] // null) != null and ($o.options[.key].value | norm) != (.value.value | norm))
+               | "  \(.key)\n    \($o.options[.key].value | short) -> \(.value.value | short)"]),
+            section("Options your config sets whose value still changes";
+              [$n.options | to_entries[]
+               | select(.value.set and ($o.options[.key] // null) != null)
+               | select(($o.options[.key].value | norm) != (.value.value | norm))
+               | "  \(.key)\n    \($o.options[.key].value | short) -> \(.value.value | short)"]),
+            section("Options your config sets that are gone";
+              [$o.options | to_entries[] | select(.value.set) | select($n.options[.key] == null)
+               | "  \(.key)"]),
+            section("New options";
+              [$n.options | keys[] | select($o.options[.] == null) | "  \(.)"]),
+            section("New warnings";
+              [(($nw[0] + $n.warnings) - ($ow[0] + $o.warnings)) | unique[] | "  \(.)"]),
+            section("New failing assertions";
+              [($n.assertions - $o.assertions)[] | "  \(.)"]),
+            section("Packages";
+              [($o.packages | keys) + ($n.packages | keys) | unique[]
+               | . as $p | ($o.packages[$p]) as $a | ($n.packages[$p]) as $b
+               | if $a == null then "  + \($p) \($b)"
+                 elif $b == null then "  - \($p) \($a)"
+                 elif $a != $b then "  \($p): \($a) -> \($b)"
+                 else empty end])' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+
+        if [ "$apply" = 1 ]; then
+          install -m 644 "$tmp/flake.lock" "$dir/flake.lock"
+          echo
+          echo "flake.lock updated. rebuild builds it."
+        else
+          echo
+          echo "Nothing was built or written. hydrix update --apply writes this lock, then rebuild."
+        fi
+      }
+
       case "''${1:-}" in
         diff) shift; cmd_diff "$@" ;;
+        update) shift; cmd_update "$@" ;;
         news) shift; exec hydrix-news "$@" ;;
         ""|-h|--help|help) usage ;;
         *) echo "hydrix: unknown command $1" >&2; usage >&2; exit 2 ;;

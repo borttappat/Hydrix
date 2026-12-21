@@ -354,4 +354,17 @@
       something it uses changes.
     '';
   }
+  {
+    id = "2026-12-21-hydrix-update-preview";
+    date = "2026-12-21";
+    level = "info";
+    title = "hydrix update previews an update before you take it";
+    body = ''
+      hydrix update locks Hydrix anew into a temporary lock, evaluates your
+      config with the old and the new lock and lists the news, the defaults
+      that change, new warnings and package version changes. Nothing is
+      built; flake.lock changes only with --apply. -i <input> or -a covers
+      other inputs, and in lockdown the builder does the locking.
+    '';
+  }
 ]
