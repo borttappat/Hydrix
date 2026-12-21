@@ -367,4 +367,16 @@
       other inputs, and in lockdown the builder does the locking.
     '';
   }
+  {
+    id = "2026-12-21-walrgb-extra-commands";
+    date = "2026-12-21";
+    level = "info";
+    title = "hydrix.graphical.walrgbExtraCommands now runs";
+    body = ''
+      The option was declared but walrgb never ran it. walrgb and randomwalrgb
+      now run it after the colors are applied, with HEX_CODE and file_path
+      set, in a subshell so a failure does not stop walrgb. If you wrapped
+      walrgb in your own package to add steps, move them into this option.
+    '';
+  }
 ]

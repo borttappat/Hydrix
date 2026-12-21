@@ -35,6 +35,12 @@
   ...
 }: let
   cfg = config.hydrix.graphical;
+  # In a subshell: a failing or exiting extra command never stops walrgb.
+  extraCommands = lib.optionalString (cfg.walrgbExtraCommands != "") ''
+    (
+    ${cfg.walrgbExtraCommands}
+    ) || echo "walrgbExtraCommands failed" >&2
+  '';
   # When vmColors.enable is true, VMs inherit the host colorscheme for wal cache
   # consistency (matches what Stylix uses at build time)
   ownColorscheme = config.hydrix.colorscheme;
@@ -579,6 +585,10 @@
     # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
 
+    # hydrix.graphical.walrgbExtraCommands, with HEX_CODE and file_path set
+    file_path="$FILE_PATH"
+    ${extraCommands}
+
     # Pre-generate lockscreen background in background (instant lock on next use)
     if command -v generate-lockscreen >/dev/null 2>&1; then
       generate-lockscreen "$FILE_PATH" &
@@ -643,6 +653,10 @@
 
     # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
+
+    # hydrix.graphical.walrgbExtraCommands, with HEX_CODE and file_path set
+    file_path="$SELECTED_WALLPAPER"
+    ${extraCommands}
 
     # Pre-generate lockscreen background in background (instant lock on next use)
     if [ -n "$SELECTED_WALLPAPER" ] && [ -f "$SELECTED_WALLPAPER" ]; then

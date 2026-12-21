@@ -37,8 +37,9 @@ in {
       type = lib.types.lines;
       default = "";
       description = ''
-        Extra shell commands appended to walrgb after the core theming steps.
-        Runs as arbitrary bash after wal has populated ~/.cache/wal/.
+        Extra shell commands appended to walrgb and randomwalrgb after the core theming
+        steps. Runs as bash in a subshell after wal has populated ~/.cache/wal/; a failure
+        is reported and walrgb carries on.
 
         Available variables:
           HEX_CODE   — accent color (color2 from wal palette), no leading #
