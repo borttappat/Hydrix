@@ -268,8 +268,7 @@ in {
       slurp # Region select (for grim)
       libnotify # notify-send (daemon: swaync, theming/programs/swaync.nix)
 
-      # Waypipe + socat for VM app forwarding
-      waypipe
+      # socat for VM app forwarding; the patched waypipe comes from ./waypipe.nix
       socat
     ];
 
