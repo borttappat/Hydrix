@@ -313,4 +313,17 @@
       delete it, or the bindings and hints are doubled.
     '';
   }
+  {
+    id = "2026-12-21-hydrix-diff";
+    date = "2026-12-21";
+    level = "info";
+    title = "hydrix diff: what your config changes";
+    body = ''
+      hydrix diff lists every hydrix.* option your config's files set, by
+      file, with the value it would have without that file. Settings marked
+      = equal that value and can be deleted. hydrix diff <vm> checks a VM,
+      -r shows only redundant settings, -f <path> limits it to some files.
+      It only evaluates; nothing is built. hydrix news is hydrix-news.
+    '';
+  }
 ]

@@ -27,5 +27,6 @@
     ./memory-wipe.nix     # init_on_free and a free-memory wipe at shutdown
     ./pentest-lan.nix     # pentest-lan: VM access to the router uplink's LAN, port forwards
     ./news.nix            # Hydrix news: /etc/hydrix/news.json, hydrix-news
+    ./hydrix-cli.nix      # `hydrix` command: diff, news
   ];
 }

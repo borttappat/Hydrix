@@ -136,6 +136,35 @@ Read state is per user, in `~/.local/state/hydrix/news-read`. So nobody has to f
 history: update, rebuild, read what `rebuild` lists, act on `action` entries and on build
 warnings. Every change to the public surface above comes with an entry.
 
+### Comparing with upstream
+
+`hydrix diff` lists every `hydrix.*` option your config's files set, grouped by file, with the
+value each would have without that file: Hydrix's default, or what another of your files
+sets. Settings marked `=` equal that value, so deleting them changes nothing. It only
+evaluates the config; nothing is built.
+
+```
+$ hydrix diff -f modules/graphical.nix
+modules/graphical.nix
+  hydrix.graphical.lockscreen.idleTimeout
+      600  (otherwise 300)
+  hydrix.graphical.ui.gaps
+    = 8
+```
+
+| Command | Does |
+|---|---|
+| `hydrix diff` | this machine's host system |
+| `hydrix diff <vm>` | a VM by registry name (`browsing`, `router`, `pentest-task1`) or any `nixosConfigurations` name |
+| `hydrix diff -r` | only the redundant (`=`) settings |
+| `hydrix diff -f <path>` | only files under `<path>` (`modules/`, `profiles/dev`) |
+| `hydrix diff --json` | the raw list, for scripts |
+
+List options show what a file adds (`+`) and removes (`-`). Options your own modules declare
+have no Hydrix default and are left out; a value without a default shows `(no default)`.
+Values whose name contains password, hash or token print as `<redacted>`. `hydrix news` is
+`hydrix-news`.
+
 ### Releases
 
 Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). The
@@ -5420,6 +5449,7 @@ All scripts are wrapped via Nix and available in PATH after installation.
 | `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
 | `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
 | `hydrix-news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
+| `hydrix diff [target] [-r] [-f <path>] [--json]` | Settings your config sets against the value without them; `=` marks redundant ones ([§ Comparing with upstream](#comparing-with-upstream)) |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status
