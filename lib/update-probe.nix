@@ -47,8 +47,9 @@ root: system: let
     then builtins.deepSeq r.value r.value
     else "<error>";
 
+  # Hidden options left out: they include the aliases of renamed options, which warn on read.
   leaves =
-    lib.filter (opt: !(opt.internal or false) && !(lib.any mine (tryOr [] opt.declarations)))
+    lib.filter (opt: !(opt.internal or false) && (opt.visible or true) != false && !(lib.any mine (tryOr [] opt.declarations)))
     (lib.collect lib.isOption system.options.hydrix);
   options = builtins.listToAttrs (map (opt: {
       name = lib.showOption opt.loc;
