@@ -148,8 +148,8 @@ in {
         };
         opacity = lib.mkOption {
           type = lib.types.numbers.between 0 1;
-          default = 0.6;
-          description = "Opacity of the lockscreen blocks' color0 background.";
+          default = 0;
+          description = "Opacity of the lockscreen blocks' optional color0 background (0 = no background, floating text).";
         };
       };
 

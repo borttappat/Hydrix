@@ -128,8 +128,8 @@
 
   # Renders the lockscreen blocks while hyprlock runs, into
   # $XDG_RUNTIME_DIR/hyprlock: every block command's pango markup becomes a
-  # PNG with a rounded color0 background (hyprlock labels cannot have one).
-  # Exits with the lock session that started it.
+  # PNG (transparent by default; optional rounded color0 background when
+  # opacity > 0). Exits with the lock session that started it.
   lockWidgetsConfig = pkgs.writeText "hyprlock-widgets.json" (builtins.toJSON {
     canvas = blockCanvas;
     radius = lk.rounding;
@@ -188,8 +188,10 @@
             layout.set_markup(markup, -1)
         except GLib.Error:
             layout.set_text(markup, -1)
-        em = block["fontSize"] * 4 / 3
-        return layout, round(em * 1.2), round(em * 0.8)
+        if block["opacity"] > 0:
+            em = block["fontSize"] * 4 / 3
+            return layout, round(em * 1.2), round(em * 0.8)
+        return layout, 0, 0
 
 
     def measure(block, markup):
@@ -214,15 +216,16 @@
             top = {"top": 0, "center": (size - h * scale) / 2}.get(block["align"], size - h * scale)
             ctx.translate((size - w * scale) / 2, top)
             ctx.scale(scale, scale)
-            r = min(cfg["radius"], w / 2, h / 2)
-            ctx.new_sub_path()
-            ctx.arc(w - r, r, r, -1.5708, 0)
-            ctx.arc(w - r, h - r, r, 0, 1.5708)
-            ctx.arc(r, h - r, r, 1.5708, 3.1416)
-            ctx.arc(r, r, r, 3.1416, 4.7124)
-            ctx.close_path()
-            ctx.set_source_rgba(*rgb(bg), block["opacity"])
-            ctx.fill()
+            if block["opacity"] > 0:
+                r = min(cfg["radius"], w / 2, h / 2)
+                ctx.new_sub_path()
+                ctx.arc(w - r, r, r, -1.5708, 0)
+                ctx.arc(w - r, h - r, r, 0, 1.5708)
+                ctx.arc(r, h - r, r, 1.5708, 3.1416)
+                ctx.arc(r, r, r, 3.1416, 4.7124)
+                ctx.close_path()
+                ctx.set_source_rgba(*rgb(bg), block["opacity"])
+                ctx.fill()
             ctx.set_source_rgb(*rgb(fg))
             ctx.move_to(px - text.x, py - text.y)
             PangoCairo.show_layout(ctx, layout)

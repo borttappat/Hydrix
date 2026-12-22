@@ -5459,7 +5459,8 @@ from the glitch geometry, so it is not a forkable component: change it through t
 your own `hyprlockBlocks` and `hyprlockExtraConfig`.
 
 ```nix
-hydrix.quickshell.dashboard.lockscreen.enable = false; # VMS & NETWORK blocks are on by default
+hydrix.quickshell.dashboard.lockscreen.enable = false;  # VMS & NETWORK blocks are on by default
+hydrix.quickshell.dashboard.lockscreen.opacity = 0.6;   # default 0 (floating text); > 0 adds a color0 box
 ```
 
 ---

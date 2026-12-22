@@ -535,6 +535,20 @@
     '';
   }
   {
+    id = "2026-12-22-lockscreen-transparent-blocks";
+    date = "2026-12-22";
+    level = "info";
+    title = "Lockscreen blocks no longer draw a background box by default";
+    body = ''
+      Lockscreen blocks (VMS, NETWORK, BATTERY) now default to opacity 0,
+      rendering floating text directly over the blurred lockscreen instead of
+      inside a translucent color0 box. Set
+      hydrix.quickshell.dashboard.lockscreen.opacity or
+      hydrix.hyprland.hyprlockBlocks.<name>.opacity above 0 (e.g. 0.6) to
+      restore a background box.
+    '';
+  }
+  {
     id = "2026-12-22-helix-default-editor";
     date = "2026-12-22";
     level = "info";

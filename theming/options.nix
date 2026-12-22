@@ -1427,8 +1427,8 @@ in {
           };
           opacity = lib.mkOption {
             type = lib.types.numbers.between 0 1;
-            default = 0.6;
-            description = "Opacity of the rounded color0 background.";
+            default = 0;
+            description = "Opacity of the optional rounded color0 background (0 = no background, floating text).";
           };
           glitch = lib.mkOption {
             type = lib.types.bool;
