@@ -16,10 +16,11 @@ What follows is for working on the template in Hydrix.
   assignment.
 - **The template is a suggestion.** Keybinds, colours, profile VMs and aliases are the user's
   to change; Hydrix's own defaults live in Hydrix, not here.
-- **`modules/hyprland.nix` binds = `theming/wm/hyprland/default-binds.nix`.** Hydrix falls
-  back to that list when a config sets no binds; change both together.
+- **Binds live in Hydrix** (`theming/wm/hyprland/default-binds.nix`, `hydrix.hyprland.binds`);
+  `modules/hyprland.nix` only shows how to change, drop or add one by name.
 - **`nix flake check` must pass.** Its `template` check evaluates this template as the
-  installer fills it in, and `binds` compares the two bind lists (Hydrix `checks/`).
+  installer fills it in, and `binds` checks the template sets no old-style bind list and no
+  two default binds share keys (Hydrix `checks/`).
 - **A new placeholder** needs three places: the installer's substitution (`repo.py` or
   `hw_merge.py`), the sample value in `checks/default.nix`, and the table below.
 

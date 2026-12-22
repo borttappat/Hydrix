@@ -10,7 +10,7 @@
 #       hydrix.graphical.*), framework exec-once, VM rules, rules for Hydrix surfaces
 #   ~/.config/hypr/hyprland.lua           - user layer, editable freely
 #       requires hydrix-generated; rest written by modules/hyprland.nix; binds from
-#       default-binds.nix when the user sets none
+#       hydrix.hyprland.binds (default-binds.nix, changed by name)
 #   ~/.config/hypr/hyprlock.conf          - lockscreen, editable freely
 #       written by modules/hyprland.nix
 #
@@ -198,12 +198,36 @@
           or (throw "hydrix.hyprland: the bind ${combo} uses unknown action \"${name}\"; known actions: ${lib.concatStringsSep ", " (builtins.attrNames actions)}");
       }
     else b;
+  # hydrix.hyprland.binds by name, as the renderer's list. A list in
+  # hydrix.hyprland.config.binds (the old interface) replaces all of them.
+  bindCombo = b: lib.concatStringsSep " + " (b.mods ++ [b.key]);
+  keyedBinds = lib.mapAttrsToList (name: b: {
+    inherit (b) mods key locked repeating mouse release;
+    dispatch =
+      if b.dispatch != null
+      then b.dispatch
+      else if b.exec != null
+      then {inherit (b) exec;}
+      else if b.action != null
+      then {inherit (b) action;}
+      else throw "hydrix.hyprland.binds.${name} (${bindCombo b}) needs action, exec or dispatch";
+  }) (lib.filterAttrs (_: b: b.enable) config.hydrix.hyprland.binds);
+  listBinds = config.hydrix.hyprland.config.binds;
+  sharedCombos = let
+    enabled = lib.filterAttrs (_: b: b.enable) config.hydrix.hyprland.binds;
+    byCombo = lib.groupBy (n: bindCombo enabled.${n}) (builtins.attrNames enabled);
+  in
+    lib.filterAttrs (_: names: builtins.length names > 1) byCombo;
   userModel = let
     m = config.hydrix.hyprland.config;
   in
     m
     // {
-      binds = map resolveBind m.binds;
+      binds = map resolveBind (
+        if listBinds != []
+        then listBinds
+        else keyedBinds
+      );
       submaps = lib.mapAttrs (_: map resolveBind) m.submaps;
     };
 
@@ -947,12 +971,16 @@ in
   lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # The user layer (hydrix.hyprland.config, set in the user's modules) loads the
     # framework layer first.
-    # Default binds when the config sets none: any bind list a user sets replaces it.
+    # Default binds, each field a default a config changes by name.
     hydrix.hyprland.config = {
       preamble = lib.mkBefore "require(\"hydrix-generated\")\n";
-      binds = lib.mkOptionDefault defaultBinds.binds;
       submaps = lib.mkOptionDefault defaultBinds.submaps;
     };
+    hydrix.hyprland.binds = lib.mapAttrs (_: lib.mapAttrs (_: lib.mkDefault)) defaultBinds.binds;
+
+    warnings =
+      lib.optional (listBinds != []) "hydrix.hyprland.config.binds is set: that list replaces every bind, Hydrix's defaults included, and hydrix.hyprland.binds is ignored. Move your binds to hydrix.hyprland.binds, changing or adding only the ones that differ from Hydrix's (hydrix news, 2026-12-22-keyed-binds)."
+      ++ lib.optional (listBinds == [] && sharedCombos != {}) "hydrix.hyprland.binds: binds on the same keys, all of which fire: ${lib.concatStringsSep "; " (lib.mapAttrsToList (c: ns: "${c} (${lib.concatStringsSep ", " ns})") sharedCombos)}. Set enable = false on the ones you don't want.";
 
     hydrix.hyprland.actions = lib.mapAttrs (_: lib.mkDefault) defaultActions;
 

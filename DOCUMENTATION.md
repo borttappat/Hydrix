@@ -1269,7 +1269,7 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 |---|---|
 | `template` | the template config as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, browsing VM, router |
 | `minimal` | an existing system through `mkFlake`'s `hosts` only: no directories, systemd-boot, no disko input |
-| `binds` | the template's Hyprland binds and submaps equal `theming/wm/hyprland/default-binds.nix` |
+| `binds` | the template sets no old-style bind list, and no two default binds share keys |
 
 The checks use Hydrix's own `flake.lock`; a config that follows its own `nixpkgs-unstable`
 (the template does) can differ from it.
@@ -5418,21 +5418,61 @@ hydrix.quickshell.dashboard.lockscreen.enable = false; # VMS & NETWORK blocks ar
 
 ## Keybindings
 
-Keybindings are yours: they live in `modules/hyprland.nix` in your hydrix-config, seeded once
-from the template and never changed by Hydrix afterwards. The template ships Hyprland's stock
-binds plus one bind per Hydrix function. Where both want a key, the Hydrix function keeps it
-(`Mod+Q` closes, `Mod+M` is the VM menu, `Mod+P` the vault, `Mod+R` resize); Hyprland's
+Hydrix ships a default bind set: Hyprland's stock binds plus one bind per Hydrix function
+(`theming/wm/hyprland/default-binds.nix`). Where both want a key, the Hydrix function keeps
+it (`Mod+Q` closes, `Mod+M` is the VM menu, `Mod+P` the vault, `Mod+R` resize); Hyprland's
 exit lives only on `Mod+Ctrl+Shift+E`, and its pseudotile and toggle-split binds are left out.
-Hydrix keeps the same set in `theming/wm/hyprland/default-binds.nix` and uses it when a
-config sets no binds at all, so a config without `modules/hyprland.nix` still has a working
-desktop. Any bind list you set replaces the whole default set.
+
+Every bind has a name in `hydrix.hyprland.binds`, and Hydrix sets each field as a default, so
+your config holds only what differs:
+
+```nix
+# modules/hyprland.nix (or any module in layers/hosts.nix)
+hydrix.hyprland.binds = {
+  browser.key = "W";                  # move a default bind
+  todo.enable = false;                # drop one
+  nixSearch = {                       # add your own
+    mods = ["SUPER"];
+    key = "N";
+    exec = "hypr-ws-app firefox https://search.nixos.org";
+  };
+};
+```
+
+A bind runs `dispatch` (a Hyprland dispatcher by its Lua name, see `render.nix`), else `exec`
+(a command), else `action` (a [named action](#named-actions)). Setting `exec` on a default
+action bind replaces the action; to give a default `exec` bind an action, also set
+`exec = null;`. Other fields: `mods`, `key`, `locked`, `repeating`, `mouse`, `release`. Binds
+on the same keys all fire, and a build warning names them: turn the one you don't want off.
+Submaps (the resize mode) stay in `hydrix.hyprland.config.submaps`.
+
+Binds for a Hydrix function are named after the action (table below). The others:
+
+| Name | Key | Does |
+|---|---|---|
+| `close` | `Mod+Q` | Close window |
+| `fullscreen` | `Mod+F` | Fullscreen |
+| `float` | `Mod+Shift+Space` | Toggle floating |
+| `resizeMode` | `Mod+R` | Resize mode (arrows or hjkl, Escape/Return leaves) |
+| `focusLeft`, `focusDown`, `focusUp`, `focusRight` | `Mod+arrows` | Focus direction |
+| `workspace1` to `workspace10` | `Mod+1-0` | Switch workspace |
+| `moveToWorkspace1` to `moveToWorkspace10` | `Mod+Shift+1-0` | Move window to workspace |
+| `toggleSpecial` / `moveToSpecial` | `Mod+minus` / `Mod+Shift+minus` | Special workspace / move window there |
+| `screenshot` | `Mod+F12` | Screenshot to `~/screenshots` |
+| `mouseMove` / `mouseResize` | `Mod+left/right mouse` | Drag / resize |
+| `workspaceNext` / `workspacePrev` | `Mod+scroll` | Scroll through workspaces |
+
+**The old list.** `hydrix.hyprland.config.binds` (a list of binds) still works: when set, it
+replaces every bind, Hydrix's defaults included, and `hydrix.hyprland.binds` is ignored. A build
+warning says so. To move over, delete the list and keep only the binds that differ from the
+defaults, by name.
 
 ### Named actions
 
 A Hydrix function is bound by name, not by script:
 
 ```nix
-(bind ["SUPER"] "P" {action = "vault";})   # template helper: (act M "P" "vault")
+hydrix.hyprland.binds.vault = { mods = ["SUPER"]; key = "P"; action = "vault"; };  # Hydrix's default
 ```
 
 `hydrix.hyprland.actions` maps each name to the command that currently implements it, so a
@@ -5444,7 +5484,7 @@ your own command, or add your own name:
 hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
 ```
 
-| Action | Template key | Does |
+| Action (and bind name) | Key | Does |
 |---|---|---|
 | `terminal` | `Mod+Return` | Terminal in the workspace's VM, else on the host |
 | `hostTerminal` | `Mod+Shift+Return` | Terminal on the host |
@@ -5471,20 +5511,6 @@ hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
 | `wallpaper` / `wallpaperBlack` | `Mod+W` / `Mod+Shift+W` | Wallpaper picker / black wallpaper |
 | `lock` / `suspend` / `powerMenu` | `Mod+Shift+E/S/Q` | Session |
 | `exit` | `Mod+Ctrl+Shift+E` | End the session |
-
-### Stock binds in the template
-
-| Key | Action |
-|-----|--------|
-| `Mod+Q` | Close window |
-| `Mod+F` | Fullscreen |
-| `Mod+Shift+Space` | Toggle floating |
-| `Mod+R` | Resize mode (arrows or hjkl, Escape/Return leaves) |
-| `Mod+arrows` | Focus direction |
-| `Mod+1-0` / `Mod+Shift+1-0` | Switch to / move window to workspace |
-| `Mod+minus` / `Mod+Shift+minus` | Special workspace / move window there |
-| `Mod+F12` | Screenshot to `~/screenshots` |
-| `Mod+mouse` | Drag (left), resize (right), scroll workspaces |
 
 ---
 
@@ -5980,7 +6006,7 @@ clip-monitor-host           # host: live-tails the event log by polling hyprctl 
 
 ### Keybindings
 
-User keybindings live in `modules/hyprland.nix` in your hydrix-config.
+Binds by name in `hydrix.hyprland.binds`, over Hydrix's defaults: see [Keybindings](#keybindings).
 
 ### Internal Display Scaling (Wayland)
 

@@ -145,8 +145,14 @@
   wrongLayers = lib.filterAttrs (n: want: layersOf layered.nixosConfigurations.${n} != want) expectedLayers;
 
   # ── binds ──────────────────────────────────────────────────────────────────
-  defaultBinds = import ../theming/wm/hyprland/default-binds.nix {inherit lib;};
-  templateBinds = templateHost.config.hydrix.hyprland.config;
+  # The template uses Hydrix's keyed binds (no old-style list), and no two default binds
+  # share keys. The template check renders them, so each one's dispatcher resolves.
+  defaultBinds = (import ../theming/wm/hyprland/default-binds.nix {inherit lib;}).binds;
+  bindCombo = b: lib.concatStringsSep " + " ((b.mods or []) ++ [b.key]);
+  sharedDefaultCombos = lib.filterAttrs (_: ns: builtins.length ns > 1) (
+    lib.groupBy (n: bindCombo defaultBinds.${n}) (builtins.attrNames defaultBinds)
+  );
+  templateList = templateHost.config.hydrix.hyprland.config.binds;
 in {
   template = evalCheck "template" [
     templateHost
@@ -163,7 +169,9 @@ in {
     else pkgs.writeText "hydrix-check-layers" (builtins.toJSON expectedLayers);
 
   binds =
-    if templateBinds.binds == defaultBinds.binds && templateBinds.submaps == defaultBinds.submaps
-    then pkgs.writeText "hydrix-check-binds" "template binds = default-binds.nix"
-    else throw "checks.binds: templates/user-config/modules/hyprland.nix and theming/wm/hyprland/default-binds.nix have different binds or submaps; keep them the same list.";
+    if templateList != []
+    then throw "checks.binds: templates/user-config/modules/hyprland.nix sets hydrix.hyprland.config.binds; use hydrix.hyprland.binds."
+    else if sharedDefaultCombos != {}
+    then throw "checks.binds: default binds on the same keys: ${builtins.toJSON sharedDefaultCombos}"
+    else pkgs.writeText "hydrix-check-binds" "${toString (builtins.length (builtins.attrNames defaultBinds))} default binds, unique keys";
 }

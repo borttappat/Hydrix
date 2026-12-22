@@ -18,7 +18,7 @@ in {
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" "computed"] "Read hydrix.graphical.ui.* directly; panelRadius and shadowFor moved there.")
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "font" "standaloneRelations"] "Unused option removed; use hydrix.graphical.font.relations or overrides.")
       (lib.mkRemovedOptionModule ["hydrix" "hyprland" "configFormat"] "Hyprland is Lua-only (0.57+).")
-      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "extraBinds"] "Hyprland is Lua-only; use hydrix.hyprland.config.binds or hydrix.hyprland.config.raw.")
+      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "extraBinds"] "Hyprland is Lua-only; use hydrix.hyprland.binds or hydrix.hyprland.config.raw.")
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "bluelight"] "X11 blugon is gone; configure services.wlsunset in modules/hyprland.nix instead.")
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "keyboard" "xmodmap"] "X11 xmodmap is gone; use hydrix.graphical.keyboard.xkbFile / layout / xkbOptions.")
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "barPadding"] "Unused option removed; the QuickShell bar derives pill padding from hydrix.graphical.ui.gaps.")
@@ -1441,6 +1441,8 @@ in {
         description = "Commands run once when Hyprland starts.";
       };
       binds = list ''
+        Superseded by hydrix.hyprland.binds (binds by name, over Hydrix's defaults). A list
+        set here replaces every bind there, Hydrix's defaults included, with a warning.
         Binds, `{ mods ? []; key; dispatch; locked; repeating; mouse; release; replace; }`;
         `dispatch` is one dispatcher by its Lua name (theming/wm/hyprland/render.nix lists
         them) or `{ action = "<name>"; }` for a hydrix.hyprland.actions entry,
@@ -1458,6 +1460,73 @@ in {
         default = [];
         description = "Plugin libraries to load (paths to `.so` files).";
       };
+    };
+
+    binds = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = let
+          flag = desc:
+            lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = desc;
+            };
+        in {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Whether the bind is active; false drops it, a Hydrix default included.";
+          };
+          mods = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [];
+            example = ["SUPER" "SHIFT"];
+            description = "Modifier keys.";
+          };
+          key = lib.mkOption {
+            type = lib.types.str;
+            example = "Return";
+            description = "The key (`mouse:272` for a mouse button).";
+          };
+          action = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = "A hydrix.hyprland.actions name; used when exec and dispatch are null.";
+          };
+          exec = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = "A command to run; used when dispatch is null, so it overrides action.";
+          };
+          dispatch = lib.mkOption {
+            type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+            default = null;
+            example = lib.literalExpression ''{ "window.move".workspace = 3; }'';
+            description = "One dispatcher by its Lua name (theming/wm/hyprland/render.nix lists them); overrides exec and action.";
+          };
+          locked = flag "Also active while the screen is locked.";
+          repeating = flag "Repeats while held.";
+          mouse = flag "A mouse bind (drag or resize).";
+          release = flag "Fires on release.";
+        };
+      });
+      default = {};
+      description = ''
+        Hyprland binds by name. Hydrix sets its default set here
+        (theming/wm/hyprland/default-binds.nix), each field with mkDefault, so a config
+        changes one bind by name (`browser.key = "W";`), drops one (`todo.enable = false;`)
+        or adds its own under a new name. A bind for a Hydrix function is named after its
+        action. The dispatcher is `dispatch`, else `exec`, else `action`: setting `exec` on a
+        default action bind replaces its action; to give a default exec bind an action, also
+        set `exec = null;`. Ignored while hydrix.hyprland.config.binds is set.
+      '';
+      example = lib.literalExpression ''
+        {
+          nixSearch = { mods = [ "SUPER" ]; key = "N"; exec = "hypr-ws-app firefox https://search.nixos.org"; };
+          browser.key = "W";
+          todo.enable = false;
+        }
+      '';
     };
 
     actions = lib.mkOption {

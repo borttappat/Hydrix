@@ -394,4 +394,19 @@
       Keeping them changes nothing as long as the values match meta.nix.
     '';
   }
+  {
+    id = "2026-12-22-keyed-binds";
+    date = "2026-12-22";
+    level = "action";
+    title = "Hyprland binds by name: keep only the ones you change";
+    body = ''
+      Hydrix's default binds are now named entries in hydrix.hyprland.binds,
+      each field a default. Change one by name (browser.key = "W"), drop one
+      (todo.enable = false) or add your own under a new name; the list is in
+      DOCUMENTATION.md, "Keybindings". A list in hydrix.hyprland.config.binds
+      still replaces every bind, with a build warning: delete it and keep only
+      the binds that differ from Hydrix's. Binds on the same keys now warn
+      instead of needing replace = true.
+    '';
+  }
 ]
