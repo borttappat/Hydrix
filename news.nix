@@ -409,4 +409,21 @@
       instead of needing replace = true.
     '';
   }
+  {
+    id = "2026-12-22-components";
+    date = "2026-12-22";
+    level = "info";
+    title = "Hyprland preferences and binds are forkable components";
+    body = ''
+      Hydrix now ships the Hyprland preferences the template used to copy
+      (layout, blur, input, animations, window rules, wlsunset) as the
+      component hyprland-settings, and the default binds as hyprland-binds.
+      Your modules/hyprland.nix only needs what differs: settings, curves,
+      animations, window rules and wlsunset equal to the template's can go.
+      To take a whole component over: hydrix fork <name> copies it into
+      local/<name>/, which replaces Hydrix's; hydrix diff <name>, merge,
+      restore and unfork manage it, and hydrix update lists forked components
+      an update changes. DOCUMENTATION.md, "Components".
+    '';
+  }
 ]

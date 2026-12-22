@@ -191,6 +191,44 @@ nothing. On an isolated host the builder locks the inputs (`shard builder update
 | `hydrix update -a` | every input |
 | `hydrix update --apply` | after the preview, write the new lock to `flake.lock`; `rebuild` then builds it |
 
+### Components
+
+Some parts of Hydrix are components: one directory you can take over whole when changing
+single values is not enough.
+
+| Component | Holds |
+|---|---|
+| `hyprland-settings` | Hyprland preferences: layout, blur, input feel, animations, window rules, wlsunset |
+| `hyprland-binds` | the default bind set ([§ Keybindings](#keybindings)) and the resize submap |
+
+A component holds values only. The options it sets stay declared by Hydrix, so a fork can
+change or drop any value without breaking the rest of Hydrix or your config. What follows
+Hydrix's options (gaps, borders, opacity, keyboard, colours) is not in a component: change the
+options.
+
+```
+$ hydrix fork hyprland-settings     # copy it into local/hyprland-settings/
+$ git add local && rebuild           # from now on your copy replaces Hydrix's
+```
+
+| Command | Does |
+|---|---|
+| `hydrix fork` | list the components and which ones you forked |
+| `hydrix fork <name>` | copy the component from the Hydrix your config is locked to into `local/<name>/`; `local/.base/<name>/` keeps that copy as the base for later merges, `.hydrix-fork` records its revision |
+| `hydrix diff <name>` | your edits since you forked it |
+| `hydrix diff <name> --upstream` | what Hydrix changed since then |
+| `hydrix merge <name>` | three-way merge of Hydrix's changes into your fork (`git merge-file`); where both changed the same lines it leaves `<<<<<<< yours` / `>>>>>>> hydrix` blocks to resolve; the fork before the merge goes to `local/<name>.bak` |
+| `hydrix restore <name>` | replace your fork with Hydrix's copy now and stay forked (old fork to `.bak`) |
+| `hydrix unfork <name>` | go back to Hydrix's copy (the fork moves to `.bak`) |
+
+`mkFlake` uses `local/<name>/` whenever that directory has a `default.nix`: the directory is the
+switch, since an option cannot choose which file gets imported. Backups are numbered
+(`.bak`, `.bak-1`, ...) and ignored; delete them once you no longer need them. Run
+`hydrix update` before taking a Hydrix update to see which forked components it changes, then
+`hydrix diff <name> --upstream` and `hydrix merge <name>` after updating the lock. Your
+config is a git flake, so `git add local` after every fork command: an untracked file is
+invisible to the build.
+
 ### Releases
 
 Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). The
@@ -5419,7 +5457,7 @@ hydrix.quickshell.dashboard.lockscreen.enable = false; # VMS & NETWORK blocks ar
 ## Keybindings
 
 Hydrix ships a default bind set: Hyprland's stock binds plus one bind per Hydrix function
-(`theming/wm/hyprland/default-binds.nix`). Where both want a key, the Hydrix function keeps
+(component `hyprland-binds`, `theming/wm/hyprland/components/hyprland-binds/`). Where both want a key, the Hydrix function keeps
 it (`Mod+Q` closes, `Mod+M` is the VM menu, `Mod+P` the vault, `Mod+R` resize); Hyprland's
 exit lives only on `Mod+Ctrl+Shift+E`, and its pseudotile and toggle-split binds are left out.
 
@@ -5527,6 +5565,7 @@ All scripts are wrapped via Nix and available in PATH after installation.
 | `hydrix-news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
 | `hydrix diff [target] [-r] [-f <path>] [--json]` | Settings your config sets against the value without them; `=` marks redundant ones ([§ Comparing with upstream](#comparing-with-upstream)) |
 | `hydrix update [target] [-i <input>\|-a] [--apply]` | Preview a flake update: news, changed defaults, warnings, package versions; `--apply` writes the lock ([§ Previewing an update](#previewing-an-update)) |
+| `hydrix fork [name]`, `unfork`, `merge`, `restore`, `diff <name> [--upstream]` | Take a component local, go back, merge Hydrix's changes into it, start over from Hydrix's copy, compare ([§ Components](#components)) |
 | `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status

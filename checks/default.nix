@@ -4,7 +4,7 @@
 #   template  the template config as the installer fills it in: host, a profile VM, router
 #   minimal   an existing system brought in through mkFlake's hosts, without directories
 #   layers    layers/<name>.nix reach the systems they are for, and only those
-#   binds     the template's binds are Hydrix's default binds (default-binds.nix)
+#   binds     the template sets no old-style bind list; no two default binds share keys
 {
   self,
   inputs,
@@ -147,7 +147,7 @@
   # ── binds ──────────────────────────────────────────────────────────────────
   # The template uses Hydrix's keyed binds (no old-style list), and no two default binds
   # share keys. The template check renders them, so each one's dispatcher resolves.
-  defaultBinds = (import ../theming/wm/hyprland/default-binds.nix {inherit lib;}).binds;
+  defaultBinds = (import ../theming/wm/hyprland/components/hyprland-binds/binds.nix {inherit lib;}).binds;
   bindCombo = b: lib.concatStringsSep " + " ((b.mods or []) ++ [b.key]);
   sharedDefaultCombos = lib.filterAttrs (_: ns: builtins.length ns > 1) (
     lib.groupBy (n: bindCombo defaultBinds.${n}) (builtins.attrNames defaultBinds)

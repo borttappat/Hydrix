@@ -1513,7 +1513,7 @@ in {
       default = {};
       description = ''
         Hyprland binds by name. Hydrix sets its default set here
-        (theming/wm/hyprland/default-binds.nix), each field with mkDefault, so a config
+        (component hyprland-binds, theming/wm/hyprland/components/), each field with mkDefault, so a config
         changes one bind by name (`browser.key = "W";`), drops one (`todo.enable = false;`)
         or adds its own under a new name. A bind for a Hydrix function is named after its
         action. The dispatcher is `dispatch`, else `exec`, else `action`: setting `exec` on a

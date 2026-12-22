@@ -215,7 +215,17 @@
     exit "$rc"
   '';
 in {
-  imports = [./hyprland.nix ./session.nix ./hyprimate.nix ./lockscreen.nix ./launcher.nix ./waypipe.nix];
+  # components/: the parts a config can fork (`hydrix fork <name>`, ../../../lib/components.nix).
+  imports = [
+    ./hyprland.nix
+    ./session.nix
+    ./hyprimate.nix
+    ./lockscreen.nix
+    ./launcher.nix
+    ./waypipe.nix
+    ./components/hyprland-settings
+    ./components/hyprland-binds
+  ];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so

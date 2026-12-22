@@ -8,7 +8,8 @@
 #   env         [ { name; value; } ]
 #   monitors    [ { output; mode ? "preferred"; position ? "auto"; scale ? "1"; } ]
 #   curves      { name = [ x1 y1 x2 y2 ]; }
-#   animations  [ { leaf; enabled ? true; speed; curve ? "default"; style ? null; } ]
+#   animations  [ { leaf; enabled ? true; speed; curve ? "default"; style ? null; } ], exact
+#               duplicates dropped (as for windowRules)
 #   execOnce    [ "cmd" ]
 #   binds       [ bind ]
 #   submaps     { name = [ bind ]; }
@@ -195,7 +196,7 @@
           enabled = a.enabled or true;
           bezier = a.curve or "default";
         }
-        // lib.optionalAttrs ((a.style or null) != null) {inherit (a) style;})})\n") (field m "animations" []))
+        // lib.optionalAttrs ((a.style or null) != null) {inherit (a) style;})})\n") (lib.unique (field m "animations" [])))
       (optionalString ((field m "execOnce" []) != []) (concatStrings [
         "hl.on(\"hyprland.start\", function()\n"
         (concatMapStrings (c: "  hl.exec_cmd(${luaStr c})\n") (field m "execOnce" []))
@@ -203,7 +204,7 @@
       ]))
       (concatMapStrings (luaBind "") (liveBinds m))
       (concatStrings (mapAttrsToList (n: bs: "hl.define_submap(${luaStr n}, function()\n${concatMapStrings (luaBind "  ") bs}end)\n") (field m "submaps" {})))
-      (luaRules "hl.window_rule" (field m "windowRules" []))
+      (luaRules "hl.window_rule" (lib.unique (field m "windowRules" [])))
       (luaRules "hl.layer_rule" (field m "layerRules" []))
       (field m "raw" "")
     ];

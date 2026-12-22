@@ -9,8 +9,8 @@
 #       colors preamble, monitor, keyboard, gaps/border/rounding/opacity/shadow (from
 #       hydrix.graphical.*), framework exec-once, VM rules, rules for Hydrix surfaces
 #   ~/.config/hypr/hyprland.lua           - user layer, editable freely
-#       requires hydrix-generated; rest written by modules/hyprland.nix; binds from
-#       hydrix.hyprland.binds (default-binds.nix, changed by name)
+#       requires hydrix-generated; preferences from components/hyprland-settings and
+#       the config; binds from hydrix.hyprland.binds (components/hyprland-binds)
 #   ~/.config/hypr/hyprlock.conf          - lockscreen, editable freely
 #       written by modules/hyprland.nix
 #
@@ -103,7 +103,6 @@
   # ── Generated config file (framework layer) ───────────────────────────────
   # Always regenerated on rebuild. User should not edit this file; edit hyprland.lua instead.
   render = import ./render.nix {inherit lib;};
-  defaultBinds = import ./default-binds.nix {inherit lib;};
 
   # ── Named actions ─────────────────────────────────────────────────────────
   # The stable names user binds point at (`dispatch = { action = "vault"; }`); the
@@ -971,12 +970,8 @@ in
   lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
     # The user layer (hydrix.hyprland.config, set in the user's modules) loads the
     # framework layer first.
-    # Default binds, each field a default a config changes by name.
-    hydrix.hyprland.config = {
-      preamble = lib.mkBefore "require(\"hydrix-generated\")\n";
-      submaps = lib.mkOptionDefault defaultBinds.submaps;
-    };
-    hydrix.hyprland.binds = lib.mapAttrs (_: lib.mapAttrs (_: lib.mkDefault)) defaultBinds.binds;
+    # The default binds and preferences: components/hyprland-binds, components/hyprland-settings.
+    hydrix.hyprland.config.preamble = lib.mkBefore "require(\"hydrix-generated\")\n";
 
     warnings =
       lib.optional (listBinds != []) "hydrix.hyprland.config.binds is set: that list replaces every bind, Hydrix's defaults included, and hydrix.hyprland.binds is ignored. Move your binds to hydrix.hyprland.binds, changing or adding only the ones that differ from Hydrix's (hydrix news, 2026-12-22-keyed-binds)."

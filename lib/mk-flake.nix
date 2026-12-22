@@ -69,6 +69,18 @@
   # and break-glass as base does.
   infraBase = layer "base" ++ lib.optional (builtins.pathExists commonModule) commonModule;
 
+  # Forked components (`hydrix fork <name>`): local/<name>/ replaces Hydrix's copy, by the
+  # directory's existence (an option cannot choose an import). Other names under local/ are
+  # the config's own; a .bak copy (unfork, restore) is ignored.
+  components = import ./components.nix;
+  localDir = root + "/local";
+  localComponents =
+    lib.mapAttrsToList (name: upstream: {
+      disabledModules = [upstream];
+      imports = [(localDir + "/${name}")];
+    })
+    (lib.filterAttrs (name: _: builtins.pathExists (localDir + "/${name}/default.nix")) components);
+
   # Its own store path: a path inside root would make every system that reads a colorscheme
   # (each profile VM) depend on the whole config source, so any edit rebuilt them all.
   userColorschemesDir =
@@ -338,6 +350,7 @@
         ++ layer "base"
         ++ layer "common"
         ++ layer "hosts"
+        ++ localComponents
         ++ sharedModules
         ++ hostModules
         ++ registryModules machineName;

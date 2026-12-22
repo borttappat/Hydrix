@@ -16,7 +16,7 @@ What follows is for working on the template in Hydrix.
   assignment.
 - **The template is a suggestion.** Keybinds, colours, profile VMs and aliases are the user's
   to change; Hydrix's own defaults live in Hydrix, not here.
-- **Binds live in Hydrix** (`theming/wm/hyprland/default-binds.nix`, `hydrix.hyprland.binds`);
+- **Binds live in Hydrix** (component `hyprland-binds`, `theming/wm/hyprland/components/`; `hydrix.hyprland.binds`);
   `modules/hyprland.nix` only shows how to change, drop or add one by name.
 - **`nix flake check` must pass.** Its `template` check evaluates this template as the
   installer fills it in, and `binds` checks the template sets no old-style bind list and no
@@ -64,7 +64,7 @@ templates/user-config/              -> ~/hydrix-config/
 │   ├── repos.nix                   git repos: host clones, the git VM, VM views
 │   ├── host.nix, host-packages.nix host-only services and packages
 │   ├── shell-packages.nix, vm-packages.nix
-│   ├── graphical.nix, hyprland.nix UI preferences; binds (= default-binds.nix), rules
+│   ├── graphical.nix, hyprland.nix UI preferences; examples for binds and settings
 │   ├── quickshell.nix, glitch.nix  bar, launcher, dashboard; the glitch look
 │   ├── fonts.nix                   font packages and profiles
 │   ├── sddm.nix, grub-theme.nix, plymouth.nix

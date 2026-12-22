@@ -1,17 +1,25 @@
 # `hydrix`: commands about the config itself. `hydrix diff` lists the hydrix.* options the
 # config's files set, against what each would be without that file (../lib/config-diff.nix);
 # `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
-# with each lock (../lib/update-probe.nix); `hydrix news` is hydrix-news. Evaluation only:
-# nothing is built or switched, and flake.lock changes only with `update --apply`.
+# with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
+# components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news.
+# Nothing is built or switched; flake.lock changes only with `update --apply`.
 {
   config,
   lib,
   pkgs,
   ...
 }: let
+  # Each component's path inside the Hydrix source, for the Hydrix the config is locked to.
+  components = import ../lib/components.nix;
+  componentCases = lib.concatStrings (lib.mapAttrsToList (name: path: ''
+      ${name}) echo "${lib.removePrefix "${toString ../.}/" (toString path)}" ;;
+    '')
+    components);
+
   hydrix = pkgs.writeShellApplication {
     name = "hydrix";
-    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils];
+    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils pkgs.git pkgs.findutils];
     text = ''
       usage() {
         cat <<'EOF'
@@ -29,6 +37,16 @@
             -i, --input <name>    the input to update (default hydrix; repeatable)
             -a, --all             every input
             --apply               after the preview, write the new lock to flake.lock
+        diff <component> [--upstream]
+                                  a forked component: your edits since you forked it, or
+                                  (--upstream) what Hydrix changed since then
+        fork [component]          copy a Hydrix component into local/<component>/, which
+                                  then replaces it; without a name, list the components
+        unfork <component>        go back to Hydrix's copy (the fork moves to .bak)
+        merge <component>         three-way merge of Hydrix's changes into your fork
+                                  (conflict markers where both changed; old fork in .bak)
+        restore <component>       replace the fork with Hydrix's copy now, stay forked
+                                  (old fork in .bak)
         news [--all]              Hydrix news (hydrix-news)
       EOF
       }
@@ -64,6 +82,10 @@
       }
 
       cmd_diff() {
+        if [ -n "''${1:-}" ] && component_path "$1" >/dev/null 2>&1; then
+          cmd_component_diff "$@"
+          return
+        fi
         local target=host mode=all file="" json=0
         while [ $# -gt 0 ]; do
           case "$1" in
@@ -269,6 +291,20 @@
                  elif $a != $b then "  \($p): \($a) -> \($b)"
                  else empty end])' | LC_ALL=C tr -d '\000-\010\013-\037\177'
 
+        # Forked components the new Hydrix changes: its copy against the fork's base.
+        local new_src="" n changed=""
+        new_src=$(hydrix_source_for_lock "$tmp/flake.lock" || true)
+        if [ -n "$new_src" ]; then
+          for n in $(component_names); do
+            [ -d "$dir/local/$n" ] && [ -d "$dir/local/.base/$n" ] || continue
+            diff -rq "$dir/local/.base/$n" "$new_src/$(component_path "$n")" >/dev/null 2>&1 \
+              || changed+="  $n: hydrix diff $n --upstream and hydrix merge $n after --apply"$'\n'
+          done
+        fi
+        if [ -n "$changed" ]; then
+          printf '\nForked components Hydrix changes\n%s' "$changed"
+        fi
+
         if [ "$apply" = 1 ]; then
           install -m 644 "$tmp/flake.lock" "$dir/flake.lock"
           echo
@@ -279,8 +315,209 @@
         fi
       }
 
+      # ── Components ───────────────────────────────────────────────────────────
+      component_path() {
+        case "$1" in
+      ${componentCases}    *) echo "hydrix: unknown component $1 (hydrix fork lists them)" >&2; return 1 ;;
+        esac
+      }
+      component_names() {
+        echo "${lib.concatStringsSep " " (builtins.attrNames components)}"
+      }
+
+      # The Hydrix source the config is locked to, and its revision (rev or narHash).
+      hydrix_source() {
+        quiet nix eval --raw --impure --expr "(builtins.getFlake \"$1\").inputs.hydrix.outPath"
+      }
+      hydrix_revision() {
+        jq -r '.nodes[.nodes[.root].inputs.hydrix].locked | (.rev // .narHash // "unknown")' "$1/flake.lock"
+      }
+
+      # The hydrix input's source in the store for a lock file (it is there once locked).
+      hydrix_source_for_lock() {
+        local nar h p
+        nar=$(jq -r '.nodes[.nodes[.root].inputs.hydrix].locked.narHash // empty' "$1")
+        [ -n "$nar" ] || return 1
+        h=$(nix --extra-experimental-features nix-command hash convert --hash-algo sha256 --to nix32 "$nar")
+        p=$(nix-store --print-fixed-path --recursive sha256 "$h" source)
+        [ -d "$p" ] && echo "$p"
+      }
+
+      # Copy a store directory writable, without the store's read-only modes.
+      copy_tree() {
+        mkdir -p "$(dirname "$2")"
+        cp -r --no-preserve=mode,ownership "$1" "$2"
+      }
+
+      # Free name for a backup: <path>.bak, else <path>.bak-1, -2, ...
+      backup_name() {
+        local b="$1.bak" n=1
+        while [ -e "$b" ]; do
+          b="$1.bak-$n"
+          n=$((n + 1))
+        done
+        echo "$b"
+      }
+
+      # diff -ruN with short labels: base/ (what you forked), yours/, hydrix/ (Hydrix now).
+      labelled_diff() {
+        local t
+        t=$(mktemp -d)
+        ln -s "$base" "$t/base"
+        ln -s "$fork" "$t/yours"
+        ln -s "$upstream" "$t/hydrix"
+        (cd "$t" && diff -ruN --exclude=.hydrix-fork "$1/" "$2/") || true
+        rm -rf "$t"
+      }
+
+      write_fork_record() {
+        printf 'component=%s\npath=%s\nbase=%s\ndate=%s\n' "$2" "$3" "$4" "$(date -I)" >"$1/.hydrix-fork"
+      }
+
+      # Sets name, rel, dir, fork, base, and upstream (Hydrix's copy now).
+      component_setup() {
+        name="''${1:?component name needed (hydrix fork lists them)}"
+        rel=$(component_path "$name")
+        dir=$(flake_dir)
+        fork="$dir/local/$name"
+        base="$dir/local/.base/$name"
+        echo "Resolving the locked Hydrix..." >&2
+        upstream="$(hydrix_source "$dir")/$rel"
+        [ -d "$upstream" ] || { echo "hydrix: $rel is not in the locked Hydrix" >&2; exit 1; }
+      }
+      require_fork() {
+        [ -d "$fork" ] || { echo "hydrix: $name is not forked (hydrix fork $name)" >&2; exit 1; }
+        [ -d "$base" ] || { echo "hydrix: local/.base/$name is missing: no base to compare with" >&2; exit 1; }
+      }
+
+      cmd_fork() {
+        local name rel dir fork base upstream n
+        if [ -z "''${1:-}" ]; then
+          dir=$(flake_dir)
+          for n in $(component_names); do
+            if [ -d "$dir/local/$n" ]; then
+              echo "$n  forked (base $(sed -n 's/^base=//p' "$dir/local/$n/.hydrix-fork" 2>/dev/null | cut -c1-12))"
+            else
+              echo "$n  Hydrix's"
+            fi
+          done
+          return
+        fi
+        component_setup "$1"
+        [ -e "$fork" ] && { echo "hydrix: local/$name exists already" >&2; exit 1; }
+        copy_tree "$upstream" "$fork"
+        rm -rf "$base"
+        copy_tree "$upstream" "$base"
+        write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
+        echo "Forked $name into local/$name (Hydrix's copy is no longer used)."
+        echo "Edit it, then: git add local && rebuild"
+      }
+
+      cmd_unfork() {
+        local name rel dir fork base upstream bak
+        name="''${1:?component name needed}"
+        component_path "$name" >/dev/null
+        dir=$(flake_dir)
+        fork="$dir/local/$name"
+        [ -d "$fork" ] || { echo "hydrix: $name is not forked" >&2; exit 1; }
+        bak=$(backup_name "$fork")
+        mv "$fork" "$bak"
+        rm -rf "$dir/local/.base/$name"
+        echo "Back to Hydrix's $name; your fork is in ''${bak#"$dir"/}."
+        echo "Then: git add -A local && rebuild"
+      }
+
+      cmd_component_diff() {
+        local name rel dir fork base upstream show_upstream=0
+        component_setup "$1"
+        [ "''${2:-}" = --upstream ] && show_upstream=1
+        require_fork
+        if [ "$show_upstream" = 1 ]; then
+          echo "Hydrix's changes to $name since your fork:"
+          labelled_diff base hydrix
+        else
+          echo "Your edits to $name since you forked it:"
+          labelled_diff base yours
+        fi
+      }
+
+      # Three-way merge of every file: base (what you forked), upstream (Hydrix now), fork.
+      merge_into() {
+        local into="$1" rel f b u conflicts=0 notes=""
+        while IFS= read -r rel; do
+          f="$into/$rel"
+          b="$base/$rel"
+          u="$upstream/$rel"
+          if [ -f "$b" ] && [ -f "$u" ] && [ -f "$f" ]; then
+            if ! git merge-file -L yours -L base -L hydrix "$f" "$b" "$u"; then
+              conflicts=$((conflicts + 1))
+              notes+="  conflict: $rel"$'\n'
+            fi
+          elif [ ! -e "$b" ] && [ -f "$u" ] && [ ! -e "$f" ]; then
+            mkdir -p "$(dirname "$f")"
+            cp --no-preserve=mode,ownership "$u" "$f"
+            notes+="  added by Hydrix: $rel"$'\n'
+          elif [ ! -e "$b" ] && [ -f "$u" ] && [ -f "$f" ]; then
+            if ! cmp -s "$u" "$f" && ! git merge-file -L yours -L base -L hydrix "$f" /dev/null "$u"; then
+              conflicts=$((conflicts + 1))
+              notes+="  conflict (added by both): $rel"$'\n'
+            fi
+          elif [ -f "$b" ] && [ ! -e "$u" ] && [ -f "$f" ]; then
+            if cmp -s "$b" "$f"; then
+              rm "$f"
+              notes+="  removed by Hydrix: $rel"$'\n'
+            else
+              notes+="  removed by Hydrix, kept your edited copy: $rel"$'\n'
+            fi
+          elif [ -f "$b" ] && [ -f "$u" ] && [ ! -e "$f" ] && ! cmp -s "$b" "$u"; then
+            notes+="  changed by Hydrix, deleted by you (left deleted): $rel"$'\n'
+          fi
+        done < <( (cd "$base" && find . -type f; cd "$upstream" && find . -type f; cd "$into" && find . -type f -not -name .hydrix-fork) | sed 's|^\./||' | sort -u)
+        printf '%s' "$notes"
+        return "$conflicts"
+      }
+
+      cmd_merge() {
+        local name rel dir fork base upstream bak conflicts=0
+        component_setup "$1"
+        require_fork
+        if diff -rq "$base" "$upstream" >/dev/null; then
+          echo "$name: Hydrix has not changed it since your fork; nothing to merge."
+          return
+        fi
+        bak=$(backup_name "$fork")
+        cp -r "$fork" "$bak"
+        merge_into "$fork" || conflicts=$?
+        rm -rf "$base"
+        copy_tree "$upstream" "$base"
+        write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
+        echo "Merged Hydrix's changes into local/$name; the fork before the merge is in ''${bak#"$dir"/}."
+        if [ "$conflicts" -gt 0 ]; then
+          echo "$conflicts file(s) with conflicts: resolve the <<<<<<< yours / >>>>>>> hydrix blocks."
+        fi
+        echo "Check with hydrix diff $name, then: git add -A local && rebuild"
+      }
+
+      cmd_restore() {
+        local name rel dir fork base upstream bak
+        component_setup "$1"
+        [ -d "$fork" ] || { echo "hydrix: $name is not forked (hydrix fork $name)" >&2; exit 1; }
+        bak=$(backup_name "$fork")
+        mv "$fork" "$bak"
+        copy_tree "$upstream" "$fork"
+        rm -rf "$base"
+        copy_tree "$upstream" "$base"
+        write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
+        echo "local/$name is Hydrix's copy again (still forked); your old fork is in ''${bak#"$dir"/}."
+        echo "Then: git add -A local && rebuild"
+      }
+
       case "''${1:-}" in
         diff) shift; cmd_diff "$@" ;;
+        fork) shift; cmd_fork "$@" ;;
+        unfork) shift; cmd_unfork "$@" ;;
+        merge) shift; cmd_merge "$@" ;;
+        restore) shift; cmd_restore "$@" ;;
         update) shift; cmd_update "$@" ;;
         news) shift; exec hydrix-news "$@" ;;
         ""|-h|--help|help) usage ;;
