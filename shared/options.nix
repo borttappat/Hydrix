@@ -166,8 +166,12 @@ in {
 
     editor = lib.mkOption {
       type = lib.types.str;
-      default = "vim";
-      description = "Default text editor (sets EDITOR/VISUAL env vars)";
+      default =
+        if config.hydrix.graphical.enable && config.hydrix.graphical.helix.enable
+        then "hx"
+        else "vim";
+      defaultText = lib.literalExpression ''if graphical.enable && graphical.helix.enable then "hx" else "vim"'';
+      description = "Default text editor (sets EDITOR/VISUAL). Helix where Hydrix installs it, vim (installed everywhere) otherwise.";
     };
 
     fileManager = lib.mkOption {

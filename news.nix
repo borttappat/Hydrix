@@ -534,4 +534,15 @@
       the old fixed values, so nothing changes unless you set them.
     '';
   }
+  {
+    id = "2026-12-22-helix-default-editor";
+    date = "2026-12-22";
+    level = "info";
+    title = "Helix is the default editor";
+    body = ''
+      hydrix.editor (EDITOR/VISUAL) now defaults to hx on systems where Hydrix
+      installs Helix (graphical, hydrix.graphical.helix.enable), vim elsewhere.
+      vim stays installed. Set hydrix.editor = "vim" to keep the old default.
+    '';
+  }
 ]

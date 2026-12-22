@@ -23,8 +23,8 @@
   # Safe to change at any time: volumes, MAC, and LUKS key off storeName, not hostname.
   # hydrix.vm.hostname = "my-comms";
 
-  # Colorscheme for this VM
-  hydrix.colorscheme = "hydrix";
+  # Colorscheme for this VM (default: the host\'s; see colorschemes/):
+  # hydrix.colorscheme = "hydrix";
 
   # Firefox user-agent: avoid standing out on messaging platforms.
   # Presets: "edge-windows" | "chrome-windows" | "chrome-mac" | "safari-mac" | "firefox-windows"
@@ -38,8 +38,7 @@
     # firefox-extension-add <slug> (prints the registry entry for hydrix.graphical.firefox.extensionRegistry).
   ];
 
-  # Inherit host colors for consistent look
-  hydrix.vmColors.enable = true;
+  # Host color inheritance is on by default (hydrix.vmColors.enable = false to opt out)
 
   # MicroVM storage (CID, network and resources come from meta.nix)
   hydrix.microvm = {

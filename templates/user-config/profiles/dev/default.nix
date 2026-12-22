@@ -23,8 +23,8 @@
   # Safe to change at any time: volumes, MAC, and LUKS key off storeName, not hostname.
   # hydrix.vm.hostname = "my-dev";
 
-  # Colorscheme for this VM
-  hydrix.colorscheme = "hydrix";
+  # Colorscheme for this VM (default: the host\'s; see colorschemes/):
+  # hydrix.colorscheme = "hydrix";
 
   # Firefox user-agent: unset (null) keeps the real UA — useful when testing
   # web apps where accurate browser detection matters.
@@ -38,8 +38,7 @@
     # firefox-extension-add <slug> (prints the registry entry for hydrix.graphical.firefox.extensionRegistry).
   ];
 
-  # Inherit host colors for consistent look
-  hydrix.vmColors.enable = true;
+  # Host color inheritance is on by default (hydrix.vmColors.enable = false to opt out)
 
   # Repos: this VM clones nothing and holds no GitHub key. Declare repos in
   # layers/hosts.nix (hydrix.repos.entries) and share them with this VM from there

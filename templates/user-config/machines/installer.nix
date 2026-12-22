@@ -51,7 +51,7 @@
     # ─────────────────────────────────────────────────────────────────────
     # shell    = "fish";   # DEFAULT: "fish"    options: "fish" | "bash" | "zsh"
     # terminal = "alacritty";                 # DEFAULT: "alacritty"
-    # editor   = "vim";                       # DEFAULT: "vim" (sets EDITOR/VISUAL)
+    # editor   = "vim";                       # DEFAULT: "hx" where Helix is installed, "vim" elsewhere
 
     hyprland.enable = true;   # Wayland/Hyprland stack - start with: hyprland-launch
     # hyprland.hideBorderOnSingleWindow = true;  # DEFAULT: false - hide border when a workspace has one tiled window

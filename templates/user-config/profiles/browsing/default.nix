@@ -23,8 +23,8 @@
   # Safe to change at any time: volumes, MAC, and LUKS key off storeName, not hostname.
   # hydrix.vm.hostname = "my-browsing";
 
-  # Colorscheme for this VM (see colorschemes/ in Hydrix repo)
-  hydrix.colorscheme = "hydrix";
+  # Colorscheme for this VM (default: the host\'s; see colorschemes/):
+  # hydrix.colorscheme = "hydrix";
 
   # Firefox user-agent: blend in with the dominant browser/OS fingerprint.
   # Presets: "edge-windows" | "chrome-windows" | "chrome-mac" | "safari-mac" | "firefox-windows"
@@ -52,9 +52,7 @@
     };
   };
 
-  # Inherit host colors for consistent look
-  # full = use all host colors | dynamic = host bg + vm text | none = ignore host
-  hydrix.vmColors.enable = true;
+  # Host color inheritance is on by default (hydrix.vmColors.enable = false to opt out)
 
   # =========================================================================
   # VPN ROUTING

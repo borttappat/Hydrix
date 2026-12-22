@@ -29,8 +29,8 @@
   # Note: this VM is ephemeral — no persistent volume to orphan.
   # hydrix.vm.hostname = "my-lurking";
 
-  # Colorscheme for this VM
-  hydrix.colorscheme = "hydrix";
+  # Colorscheme for this VM (default: the host\'s; see colorschemes/):
+  # hydrix.colorscheme = "hydrix";
 
   # Firefox user-agent: "firefox-windows" matches the Tor Browser UA, maximising
   # anonymity set when browsing over Tor (all Tor Browser users look identical).
@@ -63,8 +63,7 @@
     };
   };
 
-  # Inherit host colors for consistent look
-  hydrix.vmColors.enable = true;
+  # Host color inheritance is on by default (hydrix.vmColors.enable = false to opt out)
 
   # MicroVM storage (ephemeral, no persistence; CID, network and resources come from meta.nix)
   hydrix.microvm = {

@@ -22,8 +22,7 @@
   # VM IDENTITY & COLORS
   # =========================================================================
 
-  # VM type (must match profile name for auto-include modules)
-  hydrix.vmType = "__NAME__";
+  # VM type: defaults to the profile's directory name (auto-include modules key on it)
 
   # Custom hostname (default: __NAME__). Safe to change at any time: volumes, MAC and LUKS
   # are named after the VM's store name, not its hostname.
@@ -63,9 +62,7 @@
     # docker.enable = true; # data on its own volume, or inside the encrypted home
   };
 
-  # Inherit host colors for consistent look
-  # full = use all host colors | dynamic = host bg + vm text | none = ignore host
-  hydrix.vmColors.enable = true;
+  # Host color inheritance is on by default (hydrix.vmColors.enable = false to opt out)
 
   # =========================================================================
   # VPN ROUTING (optional)

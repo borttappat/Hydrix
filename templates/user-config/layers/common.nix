@@ -14,8 +14,8 @@
   # Background opacity of terminals, bar, launcher, dashboard and notifications:
   # hydrix.graphical.ui.opacity.overlay = lib.mkDefault 0.85;
 
-  # Editor for EDITOR/VISUAL:
-  # hydrix.editor = lib.mkDefault "hx";
+  # Editor for EDITOR/VISUAL (default: hx where Helix is installed, vim elsewhere):
+  # hydrix.editor = lib.mkDefault "vim";
 
   # Packages everywhere (added to Hydrix's own; hydrix.packages.defaults.enable = false
   # starts from nothing):

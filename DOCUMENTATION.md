@@ -1404,7 +1404,7 @@ The installer detects and populates these from your current system during a fres
     terminal = "alacritty";
     shell = "fish";                  # fish, bash, or zsh
     browser = "firefox";
-    editor = "vim";
+    editor = "hx";                   # DEFAULT: hx where Helix is installed, vim elsewhere
     fileManager = "ranger";
     imageViewer = "feh";
     mediaPlayer = "mpv";
