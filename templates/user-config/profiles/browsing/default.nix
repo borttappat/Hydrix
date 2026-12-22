@@ -9,9 +9,7 @@
   lib,
   pkgs,
   ...
-}: let
-  meta = import ./meta.nix;
-in {
+}: {
   imports = [
     # Core VM packages (editors, shell, utils)
     ../../modules/vm-packages.nix
@@ -48,10 +46,6 @@ in {
   # the virtiofsd thread pool to reduce idle host threads (default = host CPU count):
   # microvm.virtiofsd.threadPoolSize = lib.mkForce 1;
   hydrix.microvm = {
-    # Forward VM notifications to a host popup, tagged with the VM name.
-    # Toggle via notifyForward in meta.nix (also gates the host listener).
-    notifyForward.enable = meta.notifyForward;
-    inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
@@ -59,7 +53,6 @@ in {
       homeSize = 10240; # 10GB
     };
   };
-  hydrix.networking.vmSubnet = meta.subnet;
 
   # Inherit host colors for consistent look
   # full = use all host colors | dynamic = host bg + vm text | none = ignore host

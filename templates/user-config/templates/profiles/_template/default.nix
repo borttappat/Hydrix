@@ -6,7 +6,6 @@
 # This profile adds: packages, colorscheme, resource sizing.
 #
 { config, lib, pkgs, ... }:
-let meta = import ./meta.nix; in
 {
   imports = [
     # Core VM packages (editors, shell, utils), shared across all VMs
@@ -57,8 +56,6 @@ let meta = import ./meta.nix; in
   #   memoryReclaim.compactRetrySec = 60; # sooner when a compaction left too much behind
   #   memoryReclaim.reportingOrder = 5; # smallest free block reported (128KB), null: kernel default
   hydrix.microvm = {
-    notifyForward.enable = meta.notifyForward;
-    inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
@@ -67,7 +64,6 @@ let meta = import ./meta.nix; in
     };
     # docker.enable = true; # data on its own volume, or inside the encrypted home
   };
-  hydrix.networking.vmSubnet = meta.subnet;
 
   # Inherit host colors for consistent look
   # full = use all host colors | dynamic = host bg + vm text | none = ignore host

@@ -9,9 +9,7 @@
   lib,
   pkgs,
   ...
-}: let
-  meta = import ./meta.nix;
-in {
+}: {
   imports = [
     # Core VM packages (editors, shell, utils)
     ../../modules/vm-packages.nix
@@ -51,12 +49,8 @@ in {
   # editable, with .git and secrets read-only, so the host commits and the git VM pushes.
   # "ro" shares it read-only.
 
-  # MicroVM resources (must match CID in host scripts)
+  # MicroVM storage (CID, network and resources come from meta.nix)
   hydrix.microvm = {
-    # Forward VM notifications to a host popup, tagged with the VM name.
-    # Toggle via notifyForward in meta.nix (also gates the host listener).
-    notifyForward.enable = meta.notifyForward;
-    inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
@@ -66,7 +60,6 @@ in {
     # Docker on demand (sudo systemctl start docker), images on a 20GB volume
     docker.enable = true;
   };
-  hydrix.networking.vmSubnet = meta.subnet;
 
   # =========================================================================
   # SERVICES

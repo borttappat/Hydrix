@@ -496,15 +496,16 @@ machine-specific to isolate.
 
 ### VM Static IP Scheme
 
-Profile VMs use a static `<subnet>.<CID>` IP on their bridge (e.g. `192.168.102.102`). Using the CID rather than a fixed last octet keeps VMs that share a subnet (pentest and its task slots) on distinct addresses. The IP is **automatically derived** from `hydrix.networking.vmSubnet`, which every profile sets from its own `meta.nix`:
+Profile VMs use a static `<subnet>.<CID>` IP on their bridge (e.g. `192.168.102.102`). Using the CID rather than a fixed last octet keeps VMs that share a subnet (pentest and its task slots) on distinct addresses. The IP is **automatically derived** from `hydrix.networking.vmSubnet`, which `mkFlake` sets from the profile's `meta.nix`:
 
 ```nix
-# In profiles/<name>/default.nix, this one line drives everything
-hydrix.networking.vmSubnet = meta.subnet;  # e.g. "192.168.102"
+# profiles/<name>/meta.nix
+subnet = "192.168.102";
+# -> hydrix.networking.vmSubnet = "192.168.102" (mkFlake)
 # -> staticIp auto-set to "192.168.102.102" by microvm-profile-base.nix
 ```
 
-`microvm-profile-base.nix` sets `hydrix.microvm.staticIp = lib.mkDefault "${vmSubnet}.${vsockCid}"` whenever `vmSubnet` is non-empty. No explicit `staticIp` declaration is needed in profile modules - the template includes the `vmSubnet` line and that is sufficient.
+`microvm-profile-base.nix` sets `hydrix.microvm.staticIp = lib.mkDefault "${vmSubnet}.${vsockCid}"` whenever `vmSubnet` is non-empty. A profile's `default.nix` declares neither. `mkFlake` applies these `meta.nix` fields to every profile and task VM: `vsockCid`, `bridge`, `tapId`, `subnet` and `notifyForward` as set (the host reads the same values from the registry, so a profile that sets a different value fails evaluation with a conflict), and `mem`, `vcpu` and the four elastic floors as defaults the profile's `default.nix` may override. A task slot gets its own identity and its base profile's resources.
 
 The table below shows the Hydrix built-in profile **defaults**, your `meta.nix` values take precedence automatically:
 
@@ -3498,7 +3499,7 @@ The `tor-hardening.nix` module provides Tor anonymity hardening for VMs. Import 
 
 ```nix
 # profiles/lurking/packages.nix
-{ config, lib, pkgs, ... }: let meta = import ./meta.nix; in {
+{ config, lib, pkgs, ... }: {
   imports = [
     ../../modules/tor-hardening.nix  # Tor hardening module
   ];
@@ -5634,7 +5635,7 @@ From the files VM console (`shard console microvm-files`), ping the target VM:
 ```bash
 ping 192.168.102.10   # Replace with target subnet
 ```
-If unreachable, the profile VM may have the wrong IP. Verify `hydrix.networking.vmSubnet = meta.subnet` is set in `profiles/<name>/default.nix`, that line drives static IP derivation automatically. Rebuild and restart the profile VM if it was missing.
+If unreachable, the profile VM may have the wrong IP. Check `subnet` in `profiles/<name>/meta.nix` (`mkFlake` sets `hydrix.networking.vmSubnet` from it, and the static IP follows), then rebuild and restart the profile VM.
 
 **Check 3 - Files-agent responding on profile VM:**
 ```bash

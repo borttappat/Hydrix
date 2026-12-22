@@ -379,4 +379,19 @@
       walrgb in your own package to add steps, move them into this option.
     '';
   }
+  {
+    id = "2026-12-21-profile-meta";
+    date = "2026-12-21";
+    level = "info";
+    title = "Profiles no longer repeat their meta.nix in default.nix";
+    body = ''
+      mkFlake sets each profile VM's vsockCid, bridge, tapId, subnet and
+      notifyForward from its meta.nix, and mem, vcpu and the elastic floors
+      as defaults. In profiles/<name>/default.nix you can delete
+      "inherit (meta) vsockCid bridge ...", "notifyForward.enable =
+      meta.notifyForward" and "hydrix.networking.vmSubnet = meta.subnet",
+      and the "meta = import ./meta.nix" binding if nothing else uses it.
+      Keeping them changes nothing as long as the values match meta.nix.
+    '';
+  }
 ]

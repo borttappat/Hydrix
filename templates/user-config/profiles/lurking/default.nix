@@ -11,9 +11,7 @@
   lib,
   pkgs,
   ...
-}: let
-  meta = import ./meta.nix;
-in {
+}: {
   imports = [
     # Core VM packages (editors, shell, utils)
     ../../modules/vm-packages.nix
@@ -70,14 +68,12 @@ in {
   # Inherit host colors for consistent look
   hydrix.vmColors.enable = true;
 
-  # MicroVM resources (ephemeral - no persistence)
+  # MicroVM storage (ephemeral, no persistence; CID, network and resources come from meta.nix)
   hydrix.microvm = {
-    inherit (meta) vsockCid bridge tapId mem vcpu memLowFloorMb memFloorMb cpuLowFloorPct cpuFloorPct;
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence.enable = false;
   };
-  hydrix.networking.vmSubnet = meta.subnet;
 
   # =========================================================================
   # SERVICES

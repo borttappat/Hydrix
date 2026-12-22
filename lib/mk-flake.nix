@@ -106,14 +106,15 @@
       profile = "pentest";
       secrets = [];
     };
+  taskBaseMeta =
+    profileMetaByName.${taskCfg.profile}
+    or (throw "tasks/default.nix: profile \"${taskCfg.profile}\" has no profiles/${taskCfg.profile}/meta.nix");
   discoveredTasks =
     if hasTasks
     then
       import ./task-slots.nix {
         cfg = taskCfg;
-        base =
-          profileMetaByName.${taskCfg.profile}
-          or (throw "tasks/default.nix: profile \"${taskCfg.profile}\" has no profiles/${taskCfg.profile}/meta.nix");
+        base = taskBaseMeta;
       }
     else [];
 
@@ -455,12 +456,35 @@
             }
             {hydrix.microvm.audio.enable = m.audio or false;}
           ]
-          ++ lib.optionals isTask [
+          # meta.nix: identity as set there (the host reads the same values from the
+          # registry, so the VM must agree), resources as defaults the profile may change. A
+          # task slot has its own identity and its base profile's resources.
+          ++ [
             {
-              hydrix.microvm = {inherit (m) vsockCid bridge tapId;};
-              hydrix.microvm.notifyForward.enable = m.notifyForward;
-              hydrix.networking.vmSubnet = m.subnet;
+              hydrix.microvm =
+                builtins.intersectAttrs {
+                  vsockCid = null;
+                  bridge = null;
+                  tapId = null;
+                }
+                m
+                // lib.mapAttrs (_: lib.mkDefault) (builtins.intersectAttrs {
+                    mem = null;
+                    vcpu = null;
+                    memLowFloorMb = null;
+                    memFloorMb = null;
+                    cpuLowFloorPct = null;
+                    cpuFloorPct = null;
+                  } (
+                    if isTask
+                    then taskBaseMeta
+                    else m
+                  ))
+                // lib.optionalAttrs (m ? notifyForward) {notifyForward.enable = m.notifyForward;};
+              hydrix.networking = lib.optionalAttrs (m ? subnet) {vmSubnet = m.subnet;};
             }
+          ]
+          ++ lib.optionals isTask [
             (taskCfg.module or {})
             (taskCfg.overrides.${m.name} or {})
           ]
