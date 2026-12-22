@@ -8,16 +8,12 @@
 #     audio (Mod+Shift+A), wallpaper (Mod+W), vault (Mod+P), vms (Mod+M),
 #     files (Mod+O), power (Mod+Shift+Q)
 #
-# Customizing QML templates:
-#   Editable copies of all QML files live in ../quickshell/. Uncomment
-#   `overrideDir = ../quickshell;` below to overlay your edits on top of
-#   Hydrix's defaults (or keep only the files you modify). Test edits live
-#   without rebuilding via `hydrix-qs-<name> --live ~/hydrix-config/quickshell`.
+# Customizing the QML: `hydrix fork quickshell` copies Hydrix's QML into
+#   ../local/quickshell/, which then replaces it file by file (`hydrix merge quickshell`
+#   brings later Hydrix changes in). Test edits live without rebuilding via
+#   `hydrix-qs-<name> --live ~/hydrix-config/local/quickshell`.
 {lib, ...}: {
   hydrix.quickshell = {
-    # Uncomment to use your modified QML templates in ../quickshell/:
-    # overrideDir = ../quickshell;
-
     bar = {
       enable = lib.mkDefault true;
       barType = lib.mkDefault "monobar"; # "monobar" | "dualbar"

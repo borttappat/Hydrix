@@ -12,8 +12,8 @@
 }: let
   # Each component's path inside the Hydrix source, for the Hydrix the config is locked to.
   components = import ../lib/components.nix;
-  componentCases = lib.concatStrings (lib.mapAttrsToList (name: path: ''
-      ${name}) echo "${lib.removePrefix "${toString ../.}/" (toString path)}" ;;
+  componentCases = lib.concatStrings (lib.mapAttrsToList (name: c: ''
+      ${name}) echo "${lib.removePrefix "${toString ../.}/" (toString c.path)}" ;;
     '')
     components);
 

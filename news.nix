@@ -438,4 +438,19 @@
       Rebuilds now reload Hyprland whenever its config changed.
     '';
   }
+  {
+    id = "2026-12-22-quickshell-component";
+    date = "2026-12-22";
+    level = "info";
+    title = "QuickShell QML is a forkable component";
+    body = ''
+      hydrix fork quickshell copies Hydrix's QML (bar, dashboard, launcher,
+      notifications, popups) into local/quickshell/, which then replaces
+      Hydrix's file by file; hydrix merge quickshell brings later changes in.
+      The template no longer ships QML copies. If your config has a
+      quickshell/ copy and sets hydrix.quickshell.overrideDir = ../quickshell,
+      it keeps working; files you never edited are frozen at the version you
+      copied, so delete those (or move to the fork) to get Hydrix's updates.
+    '';
+  }
 ]

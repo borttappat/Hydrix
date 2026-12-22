@@ -75,11 +75,15 @@
   components = import ./components.nix;
   localDir = root + "/local";
   localComponents =
-    lib.mapAttrsToList (name: upstream: {
-      disabledModules = [upstream];
-      imports = [(localDir + "/${name}")];
-    })
-    (lib.filterAttrs (name: _: builtins.pathExists (localDir + "/${name}/default.nix")) components);
+    lib.mapAttrsToList (name: c:
+      c.use or (dir: {
+        disabledModules = [c.path];
+        imports = [dir];
+      }) (localDir + "/${name}"))
+    (lib.filterAttrs (name: c:
+      builtins.pathExists (localDir + "/${name}")
+      && (c ? use || builtins.pathExists (localDir + "/${name}/default.nix")))
+    components);
 
   # Its own store path: a path inside root would make every system that reads a colorscheme
   # (each profile VM) depend on the whole config source, so any edit rebuilt them all.

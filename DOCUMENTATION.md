@@ -200,8 +200,9 @@ single values is not enough.
 |---|---|
 | `hyprland-settings` | Hyprland preferences: layout, blur, input feel, animations, window rules, wlsunset |
 | `hyprland-binds` | the default bind set ([§ Keybindings](#keybindings)) and the resize submap |
+| `quickshell` | the QuickShell QML: bar, dashboard, launcher, notifications, popups ([§ Customizing the QML](#customizing-the-qml)) |
 
-A component holds values only. The options it sets stay declared by Hydrix, so a fork can
+A component holds values or, for `quickshell`, QML only. The options it sets stay declared by Hydrix, so a fork can
 change or drop any value without breaking the rest of Hydrix or your config. What follows
 Hydrix's options (gaps, borders, opacity, keyboard, colours) is not in a component: change the
 options.
@@ -2222,7 +2223,7 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 
 The bar is QuickShell's (`hydrix.quickshell.bar`, Hydrix `theming/quickshell/bar.nix`, pills in
 `qml/bar/BarView.qml`). `hydrix.quickshell.bar.barType` (`"monobar"` or `"dualbar"`) is the
-layout switch; `hydrix.quickshell.overrideDir` replaces individual QML files.
+layout switch; `hydrix fork quickshell` takes the QML over ([§ Customizing the QML](#customizing-the-qml)).
 
 ### Status Bar VM Integration
 
@@ -2936,13 +2937,15 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
 | Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, WEATHER, plus config blocks from `dashboard.blocks`: a title and a command printing `{ aside, empty, items: [{ label, when, title, text }] }` as JSON, polled every 10 s) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
 
-### Customizing QML without Forking Hydrix
+### Customizing the QML
 
-Point `hydrix.quickshell.overrideDir` at a directory in your `hydrix-config` (e.g.
-`../quickshell`, seeded by the user-config template): any `.qml` file present there replaces
-the built-in Hydrix copy at build time. Preview commands (`bar.preview`, `dashboard.preview`,
-`launcher.preview`, `notifications.preview`) also support `--live <dir>` for editing QML
-without rebuilding.
+The QML is the component `quickshell` ([§ Components](#components)): `hydrix fork quickshell`
+copies Hydrix's `theming/quickshell/qml/` into your `local/quickshell/`, where every file
+replaces Hydrix's at build time (a file you delete falls back to Hydrix's), and `hydrix merge
+quickshell` brings Hydrix's later changes in. The preview commands (`bar.preview`,
+`dashboard.preview`, `launcher.preview`, `notifications.preview`) take `--live
+~/hydrix-config/local/quickshell` for editing without rebuilding. Without a fork,
+`hydrix.quickshell.overrideDir` still overlays any directory of QML files the same way.
 
 ---
 

@@ -408,13 +408,12 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
     if not tmpl_root.is_dir():
         raise InstallerError(f"Hydrix templates directory missing: {tmpl_root}")
 
-    # Copy all template directories (including tasks/ and quickshell/)
+    # Copy all template directories (the QML is Hydrix's: `hydrix fork quickshell` takes it over)
     dir_names = (
         "infra",
         "profiles",
         "modules",
         "tasks",
-        "quickshell",
         "fonts",
         "templates",
         "vpn",
@@ -485,7 +484,7 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
         u = u.replace("@USERNAME@", cfg.username).replace("@COLORSCHEME@", cfg.colorscheme)
         user_nix.write_text(u, encoding="utf-8")
 
-    log.ok("Provisioned all Hydrix user-config templates (incl. tasks/, quickshell/, wallpapers/)")
+    log.ok("Provisioned all Hydrix user-config templates (incl. tasks/, wallpapers/)")
 
 
 def generate_grub_entries_nix(config_dir: Path, cfg: InstallConfig) -> Path:

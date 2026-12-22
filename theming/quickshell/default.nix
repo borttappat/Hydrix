@@ -7,8 +7,8 @@
 #   - Unified floating popup suite (help, todo, bluetooth, audio, wallpaper, vault, vms, files, power)
 #   - Optional left-half desktop dashboard + lockscreen widgets
 #
-# Users can override any QML file without forking Hydrix by setting:
-#   hydrix.quickshell.overrideDir = ../quickshell;
+# The QML (./qml) is the forkable component `quickshell`: `hydrix fork quickshell` copies it
+# into the config's local/quickshell/, which mkFlake sets as hydrix.quickshell.overrideDir.
 {...}: {
   imports = [
     ./dashboard.nix

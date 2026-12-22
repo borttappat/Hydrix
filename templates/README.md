@@ -82,7 +82,6 @@ templates/user-config/              -> ~/hydrix-config/
 ├── vpn/mullvad.nix                 Mullvad networks (confs live in secrets/mullvad.yaml)
 ├── fonts/                          per-font size profiles
 ├── colorschemes/                   hydrix.json, an example custom scheme
-├── quickshell/                     editable QML for the bar, dashboard and popups
 └── templates/profiles/_template/   what new-profile copies
 ```
 

@@ -22,9 +22,9 @@ in {
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        Optional directory of user-modified QML files overlaid on top of Hydrix's
-        built-in QuickShell QML suite (e.g. `../quickshell` from the user-config
-        template). Any file present here replaces the corresponding default QML file.
+        Optional directory of QML files overlaid on top of Hydrix's built-in QuickShell
+        QML suite: any file present here replaces the corresponding default QML file.
+        `hydrix fork quickshell` sets it to the config's local/quickshell/.
       '';
     };
 
