@@ -216,6 +216,7 @@ def build_hardware_nix(
         "@VFIO_ENABLE@": "true" if cfg.vfio_enable else "false",
         "@WIFI_PCI_ID@": cfg.wifi_pci_id,
         "@WIFI_PCI_ADDRESS@": cfg.wifi_pci_address,
+        "@WIFI_DRIVERS@": f' "{cfg.wifi_driver}" ' if cfg.wifi_driver else "",
         "@GRUB_GFXMODE@": gfxmode,
         "@EFI_BOOTLOADER_ID@": cfg.efi_bootloader_id,
     }

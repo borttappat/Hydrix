@@ -15,6 +15,9 @@ in {
       "iommu=pt"
     ] ++ (map (id: "vfio-pci.ids=${id}") vfioCfg.pciIds);
 
+    # vfio-pci in the initrd claims the pciIds devices before their drivers can load
+    boot.initrd.kernelModules = ["vfio_pci" "vfio" "vfio_iommu_type1"];
+
     # VFIO kernel modules
     boot.kernelModules = [
       "vfio"
@@ -23,8 +26,8 @@ in {
       "br_netfilter"
     ];
 
-    # Blacklist WiFi driver (passed to router VM)
-    boot.blacklistedKernelModules = [ "iwlwifi" ];
+    # The passed-through card's own driver (passed to router VM)
+    boot.blacklistedKernelModules = vfioCfg.blacklistedModules;
 
     # Disable bridge netfilter (prevents VM traffic being filtered by host iptables)
     boot.kernel.sysctl = {

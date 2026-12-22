@@ -136,6 +136,7 @@ class HardwareProbe:
     wan_device: str = ""
     wifi_pci_address: str = ""
     wifi_pci_id: str = ""
+    wifi_driver: str = ""
     wifi_ssid: str = ""
     wifi_password: str = ""
     grub_gfxmode: str = "auto"
@@ -185,6 +186,7 @@ class InstallConfig:
     vfio_enable: bool = True
     wifi_pci_address: str = ""
     wifi_pci_id: str = ""
+    wifi_driver: str = ""
     wan_mode: str = "pci-passthrough"
     wan_device: str = ""
     wifi_ssid: str = ""

@@ -497,4 +497,41 @@
       The installer no longer writes platform or isAsus.
     '';
   }
+  {
+    id = "2026-12-22-vfio-initrd";
+    date = "2026-12-22";
+    level = "action";
+    title = "VFIO binds the WiFi card in the initrd; iwlwifi is no longer blacklisted for you";
+    body = ''
+      vfio-pci now loads in the initrd and claims the pciIds devices before
+      their drivers load. The host driver blacklist is
+      hydrix.hardware.vfio.blacklistedModules, empty by default (it was
+      iwlwifi for everyone); the installer writes the driver it detects. With
+      an Intel card passed to the router, add blacklistedModules = [ "iwlwifi" ]
+      to the vfio block in your hardware file to keep the old behaviour.
+    '';
+  }
+  {
+    id = "2026-12-22-no-netcat-gnu";
+    date = "2026-12-22";
+    level = "info";
+    title = "The host's nc is NixOS's own (OpenBSD netcat)";
+    body = ''
+      Hydrix's host package set no longer adds netcat-gnu, which collided
+      with the OpenBSD nc NixOS installs everywhere (libressl). Add
+      netcat-gnu yourself if you need its flags.
+    '';
+  }
+  {
+    id = "2026-12-22-lockscreen-background";
+    date = "2026-12-22";
+    level = "info";
+    title = "Lockscreen background and grace are options";
+    body = ''
+      hydrix.graphical.lockscreen.blur now also applies to hyprlock (it was
+      SDDM only), and the new .brightness (0.5) and .grace (5 s) set the
+      screenshot's brightness and the input-unlocks window. The defaults are
+      the old fixed values, so nothing changes unless you set them.
+    '';
+  }
 ]

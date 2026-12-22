@@ -258,6 +258,7 @@ def _run_install_flow(
         cfg.wan_device = probe.wan_device
         cfg.wifi_pci_address = probe.wifi_pci_address
         cfg.wifi_pci_id = probe.wifi_pci_id
+        cfg.wifi_driver = probe.wifi_driver
         cfg.wifi_ssid = probe.wifi_ssid
         cfg.wifi_password = probe.wifi_password
         cfg.grub_gfxmode = probe.grub_gfxmode

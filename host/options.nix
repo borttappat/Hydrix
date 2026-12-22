@@ -370,6 +370,18 @@ in {
           example = ["8086:a840" "10de:1b80"];
         };
 
+        blacklistedModules = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [];
+          description = ''
+            Host kernel modules kept from loading: the passed-through card's own driver,
+            so the host never touches it. vfio-pci binds the card in the initrd, before
+            any driver loads, so this is a second guard. The installer writes the driver
+            it detects (`modprobe -R "$(cat /sys/bus/pci/devices/0000:<address>/modalias)"`).
+          '';
+          example = ["iwlwifi"];
+        };
+
         wifiPciAddress = lib.mkOption {
           type = lib.types.str;
           default = "";

@@ -235,15 +235,19 @@
     source = /home/${username}/.config/hypr/colors-lock.conf
 
     general {
-      grace = 5
+      grace = ${toString lk.grace}
       hide_cursor = true
     }
 
     background {
       path = screenshot
-      blur_passes = 2
+      blur_passes = ${
+      if lk.blur
+      then "2"
+      else "0"
+    }
       blur_size = 5
-      brightness = 0.5
+      brightness = ${builtins.toJSON lk.brightness}
       vibrancy = 0.2
     }
 

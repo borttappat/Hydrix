@@ -41,6 +41,7 @@
       "@NIXOS_PARTITION@" = "";
       "@VFIO_ENABLE@" = "true";
       "@WIFI_PCI_ID@" = "8086:0000";
+      "@WIFI_DRIVERS@" = "";
       "@WIFI_PCI_ADDRESS@" = "00:14.3";
       "@GRUB_GFXMODE@" = "auto";
       "@EFI_BOOTLOADER_ID@" = "hydrix-${serial}";

@@ -62,7 +62,6 @@
     iptables
     nftables
     tcpdump
-    netcat-gnu
     socat
     bind.dnsutils
     rsync

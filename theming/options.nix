@@ -1300,7 +1300,19 @@ in {
       blur = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Apply blur effect";
+        description = "Blur the screen behind the lockscreen (hyprlock) and the login screen (SDDM)";
+      };
+
+      brightness = lib.mkOption {
+        type = lib.types.numbers.between 0 1;
+        default = 0.5;
+        description = "Brightness of the screenshot behind the lockscreen (1 = unchanged)";
+      };
+
+      grace = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 5;
+        description = "Seconds after locking in which any input unlocks without the password (0 = none)";
       };
 
       rounding = lib.mkOption {

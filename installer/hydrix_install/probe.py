@@ -95,6 +95,18 @@ if [ -z "$wifi_pci_addr" ]; then
   done
 fi
 
+# The card's host driver (for hydrix.hardware.vfio.blacklistedModules): the bound one, or,
+# when vfio-pci already holds it, what its modalias resolves to
+wifi_driver=""
+if [ -n "$wifi_pci_addr" ]; then
+  wifi_driver=$(basename "$(readlink -f "/sys/bus/pci/devices/$wifi_pci_addr/driver/module" 2>/dev/null)" 2>/dev/null || true)
+  case "$wifi_driver" in
+    vfio_pci|vfio-pci|module|.|"")
+      wifi_driver=$(modprobe -R "$(cat "/sys/bus/pci/devices/$wifi_pci_addr/modalias" 2>/dev/null)" 2>/dev/null | grep -v '^vfio' | head -1 || true)
+      ;;
+  esac
+fi
+
 # Display resolution from DRM sysfs (works on TTY/Wayland/SSH without xrandr)
 drm_res=""
 for status_f in /sys/class/drm/card*-*/status; do
@@ -157,6 +169,7 @@ printf 'virt=%s\n' "$virt"
 printf 'wan_device=%s\n' "$wan_device"
 printf 'wifi_pci_addr=%s\n' "$wifi_pci_addr"
 printf 'wifi_pci_id=%s\n' "$wifi_pci_id"
+printf 'wifi_driver=%s\n' "$wifi_driver"
 printf 'drm_res=%s\n' "$drm_res"
 printf 'wifi_ssid=%s\n' "$wifi_ssid"
 printf 'wifi_pass=%s\n' "$wifi_pass"
@@ -346,6 +359,7 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
         wan_device=wan_device,
         wifi_pci_address=wifi_pci,
         wifi_pci_id=wifi_id,
+        wifi_driver=kv.get("wifi_driver", ""),
         wifi_ssid=kv.get("wifi_ssid", ""),
         wifi_password=kv.get("wifi_pass", ""),
         grub_gfxmode=drm_res,
@@ -360,7 +374,7 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
     log.info(f"  Board ID  : {probe.serial}")
     log.info(f"  Platform  : {probe.platform} ({probe.virt})")
     if probe.vfio_enable:
-        log.info(f"  WiFi PCI  : {probe.wifi_pci_address} ({probe.wifi_pci_id})")
+        log.info(f"  WiFi PCI  : {probe.wifi_pci_address} ({probe.wifi_pci_id}, driver {probe.wifi_driver or 'unknown'})")
     else:
         log.info(f"  WAN       : {probe.wan_device} ({probe.wan_mode})")
     log.info(f"  Display   : {probe.grub_gfxmode}")

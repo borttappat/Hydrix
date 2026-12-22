@@ -1422,6 +1422,7 @@ The installer detects and populates these from your current system during a fres
       enable = true;                 # Enable VFIO for PCI passthrough
       pciIds = [ "8086:a840" ];      # PCI vendor:device IDs to bind to vfio-pci
       wifiPciAddress = "00:14.3";    # PCI address of WiFi card for passthrough
+      blacklistedModules = [ "iwlwifi" ]; # the card's host driver (installer detects it)
     };
 
     grub.gfxmodeEfi = "1920x1200";  # GRUB EFI graphics mode
@@ -1435,7 +1436,8 @@ config, imported by the machine file: GPU video drivers (`hardware.graphics.extr
 e.g. `intel-media-driver`), laptop tools such as `services.asusd.enable` and `asusctl`,
 power profiles and battery charge thresholds (`charge_control_end_threshold` under
 `/sys/class/power_supply/BAT*`). VFIO turns the IOMMU on itself (`intel_iommu=on iommu=pt`;
-AMD's is on by default).
+AMD's is on by default) and loads vfio-pci in the initrd, so it claims the `pciIds` devices
+before their drivers load.
 
 Intel integrated graphics (i915/xe) keep freed GPU buffer pages in a TTM pool, up to half
 of RAM, and `MemAvailable` never counts them: on a busy Hyprland/waypipe desktop several
@@ -2031,12 +2033,12 @@ daemon's logic runs unaffected.
     lockscreen = {
       idleTimeout = 600;             # Seconds before auto-lock (null to disable)
       font = "CozetteVector";
-      fontSize = 143;
       clockSize = 104;
       text = "Enter password";
       wrongText = "Ah ah ah! You didn't say the magic word!!";
-      verifyText = "Verifying...";
-      blur = true;
+      blur = true;                   # Blur behind the lockscreen and SDDM
+      brightness = 0.5;              # Screenshot brightness behind the lockscreen
+      grace = 5;                     # Seconds in which any input unlocks
     };
 
     # Stylix opt-in (see "Stylix (Opt-in Theming)") -- only meaningful if your
@@ -5442,7 +5444,18 @@ hydrix.graphical.lockscreen = {
   idleTimeout = 300;               # seconds before auto-lock
   battery.enable = true;           # show battery block on lockscreen
   dim.timeout = 60;                # dim display after 60s while locked
+  blur = true;                     # blur the screenshot behind it (SDDM too)
+  brightness = 0.5;                # its brightness (1 = unchanged)
+  grace = 5;                       # seconds after locking in which any input unlocks
 };
+hydrix.hyprland.hyprlockExtraConfig = "...";            # raw hyprlock.conf sections
+```
+
+The layout itself (field, clock, date and the block row, stacked at equal gaps) is computed
+from the glitch geometry, so it is not a forkable component: change it through these options,
+your own `hyprlockBlocks` and `hyprlockExtraConfig`.
+
+```nix
 hydrix.quickshell.dashboard.lockscreen.enable = false; # VMS & NETWORK blocks are on by default
 ```
 

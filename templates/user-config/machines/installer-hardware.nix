@@ -9,6 +9,7 @@
         enable = @VFIO_ENABLE@;
         pciIds = [ "@WIFI_PCI_ID@" ];
         wifiPciAddress = "@WIFI_PCI_ADDRESS@";
+        blacklistedModules = [@WIFI_DRIVERS@]; # the card's host driver, detected
       };
 
       # bluetooth.enable = true;     # DEFAULT: true - Bluetooth + Blueman
