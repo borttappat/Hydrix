@@ -541,21 +541,81 @@ in {
       };
 
       # 8. VM-local-cache scripts; refresh-colors replaces the theming/graphical one
-      environment.systemPackages = [
-        # wal-sync: pull host colors into VM's local cache (manual trigger)
-        (pkgs.writeShellScriptBin "wal-sync" ''
-          WAL_DIR="$HOME/.cache/wal"
-          if ! ${pkgs.util-linux}/bin/mountpoint -q /mnt/wal-cache 2>/dev/null; then
-            echo "Host wal cache not mounted at /mnt/wal-cache — run walrgb on the host first"
-            exit 1
-          fi
-          mkdir -p "$WAL_DIR"
-          ${pkgs.coreutils}/bin/cp -f /mnt/wal-cache/* "$WAL_DIR/" 2>/dev/null || true
-          echo "Host colors synced to VM cache"
-          refresh-colors
-        '')
+      environment.systemPackages =
+        [
+          # wal-sync: pull host colors into VM's local cache (manual trigger)
+          (pkgs.writeShellScriptBin "wal-sync" ''
+            WAL_DIR="$HOME/.cache/wal"
+            if ! ${pkgs.util-linux}/bin/mountpoint -q /mnt/wal-cache 2>/dev/null; then
+              echo "Host wal cache not mounted at /mnt/wal-cache — run walrgb on the host first"
+              exit 1
+            fi
+            mkdir -p "$WAL_DIR"
+            ${pkgs.coreutils}/bin/cp -f /mnt/wal-cache/* "$WAL_DIR/" 2>/dev/null || true
+            echo "Host colors synced to VM cache"
+            refresh-colors
+          '')
 
-        # write-alacritty-colors: regenerate colors-runtime.toml from local wal cache
+          # refresh-color-apps: reload the slower color-aware apps from the local
+          # wal cache. The vsock REFRESH handler runs only this, having done the
+          # TOML, terminal sequences and GTK colors itself.
+          (pkgs.writeShellScriptBin "refresh-color-apps" ''
+            export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
+
+            # pywalfox
+            if command -v pywalfox >/dev/null 2>&1; then
+              pywalfox update 2>/dev/null || true
+            fi
+
+            # Zathura
+            if command -v zathura-reload-colors >/dev/null 2>&1; then
+              zathura-reload-colors 2>/dev/null || true
+            fi
+
+            # Multiplexer (zellij): regenerate themed config; relaunch (zj) repaints.
+            if command -v zellij-apply-colors >/dev/null 2>&1; then
+              zellij-apply-colors 2>/dev/null || true
+            fi
+
+            # Notifications
+            if command -v swaync-apply-colors >/dev/null 2>&1; then
+              swaync-apply-colors 2>/dev/null || true
+            fi
+          '')
+
+          # refresh-colors: full manual refresh (TOML, terminal sequences, GTK, apps).
+          (lib.hiPrio (pkgs.writeShellScriptBin "refresh-colors" ''
+            export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
+            WAL_COLORS="$HOME/.cache/wal/colors.json"
+            if [ ! -f "$WAL_COLORS" ]; then
+              echo "No wal colors at $WAL_COLORS"
+              exit 1
+            fi
+
+            # Regenerate colors-runtime.toml so new terminals get the right colors
+            write-alacritty-colors
+
+            # Push wal sequences to all owned terminal pts devices
+            WAL_SEQUENCES="$HOME/.cache/wal/sequences"
+            if [ -f "$WAL_SEQUENCES" ]; then
+              for pts in /dev/pts/[0-9]*; do
+                if [ -O "$pts" ] 2>/dev/null; then
+                  { ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES"; printf '\033]112\007'; } > "$pts" 2>/dev/null || true
+                fi
+              done
+            fi
+
+            # GTK wal colors
+            if command -v generate-gtk-colors >/dev/null 2>&1; then
+              generate-gtk-colors 2>/dev/null || true
+            fi
+
+            refresh-color-apps
+          ''))
+        ]
+        # write-alacritty-colors: regenerate colors-runtime.toml from the local wal cache. A
+        # graphical VM has it from theming/graphical/scripts.nix already.
+        ++ lib.optional (!config.hydrix.graphical.enable)
         (pkgs.writeShellScriptBin "write-alacritty-colors" ''
           WAL_COLORS="''${1:-$HOME/.cache/wal/colors.json}"
           ALACRITTY_COLORS="$HOME/.config/alacritty/colors-runtime.toml"
@@ -589,65 +649,7 @@ in {
             ${import ../theming/programs/alacritty-runtime-colors.nix "(.special.background // .colors.color0)"}
           ' "$WAL_COLORS" > "$ALACRITTY_COLORS.tmp" && \
           ${pkgs.coreutils}/bin/mv "$ALACRITTY_COLORS.tmp" "$ALACRITTY_COLORS"
-        '')
-
-        # refresh-color-apps: reload the slower color-aware apps from the local
-        # wal cache. The vsock REFRESH handler runs only this, having done the
-        # TOML, terminal sequences and GTK colors itself.
-        (pkgs.writeShellScriptBin "refresh-color-apps" ''
-          export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
-
-          # pywalfox
-          if command -v pywalfox >/dev/null 2>&1; then
-            pywalfox update 2>/dev/null || true
-          fi
-
-          # Zathura
-          if command -v zathura-reload-colors >/dev/null 2>&1; then
-            zathura-reload-colors 2>/dev/null || true
-          fi
-
-          # Multiplexer (zellij): regenerate themed config; relaunch (zj) repaints.
-          if command -v zellij-apply-colors >/dev/null 2>&1; then
-            zellij-apply-colors 2>/dev/null || true
-          fi
-
-          # Notifications
-          if command -v swaync-apply-colors >/dev/null 2>&1; then
-            swaync-apply-colors 2>/dev/null || true
-          fi
-        '')
-
-        # refresh-colors: full manual refresh (TOML, terminal sequences, GTK, apps).
-        (lib.hiPrio (pkgs.writeShellScriptBin "refresh-colors" ''
-          export PATH="/run/current-system/sw/bin:/etc/profiles/per-user/${username}/bin:/nix/var/nix/profiles/default/bin:''${PATH:-}"
-          WAL_COLORS="$HOME/.cache/wal/colors.json"
-          if [ ! -f "$WAL_COLORS" ]; then
-            echo "No wal colors at $WAL_COLORS"
-            exit 1
-          fi
-
-          # Regenerate colors-runtime.toml so new terminals get the right colors
-          write-alacritty-colors
-
-          # Push wal sequences to all owned terminal pts devices
-          WAL_SEQUENCES="$HOME/.cache/wal/sequences"
-          if [ -f "$WAL_SEQUENCES" ]; then
-            for pts in /dev/pts/[0-9]*; do
-              if [ -O "$pts" ] 2>/dev/null; then
-                { ${pkgs.coreutils}/bin/cat "$WAL_SEQUENCES"; printf '\033]112\007'; } > "$pts" 2>/dev/null || true
-              fi
-            done
-          fi
-
-          # GTK wal colors
-          if command -v generate-gtk-colors >/dev/null 2>&1; then
-            generate-gtk-colors 2>/dev/null || true
-          fi
-
-          refresh-color-apps
-        ''))
-      ];
+        '');
 
       # 10. Disable init-wal-cache — it rm -rf's ~/.cache/wal and regenerates
       # from the VM's own colorscheme, overwriting the host colors we copied in
