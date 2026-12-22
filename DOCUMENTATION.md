@@ -123,15 +123,19 @@ Changes you should know about come as entries in Hydrix's `news.nix`, each `info
 
 ```
 Hydrix news: 2 unread (hydrix-news to read)
-  [action] Hydrix ships the infra VMs
-  [info] mkFlake takes hosts; every directory is optional
+  2026-12-19  [action] Hydrix ships the infra VMs
+  2026-12-20  [info] mkFlake takes hosts; every directory is optional
 ```
 
 | Command | Does |
 |---|---|
 | `hydrix-news` | shows the unread entries in full and marks them read |
 | `hydrix-news --all` | every entry |
+| `hydrix-news --list` | one line per entry (date, level, title), newest first |
 | `hydrix-news --mark-read` | marks everything read without showing it |
+| `... --since 2026-12-01` or `--since 14d` | any of the above, only entries from that day on |
+
+Each entry's `date` (`YYYY-MM-DD`) starts its id, which the build checks.
 
 Read state is per user, in `~/.local/state/hydrix/news-read`. So nobody has to follow Hydrix's
 history: update, rebuild, read what `rebuild` lists, act on `action` entries and on build

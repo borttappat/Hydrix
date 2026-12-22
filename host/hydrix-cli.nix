@@ -47,7 +47,7 @@
                                   (conflict markers where both changed; old fork in .bak)
         restore <component>       replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
-        news [--all]              Hydrix news (hydrix-news)
+        news [--all|--list]       Hydrix news (hydrix-news; --since DATE|Nd filters)
       EOF
       }
 

@@ -583,4 +583,15 @@
       the one vm-sync, hydrix-tui and the bar use). Rebuild your profile VMs.
     '';
   }
+  {
+    id = "2026-12-22-news-dates";
+    date = "2026-12-22";
+    level = "info";
+    title = "hydrix-news filters by date";
+    body = ''
+      hydrix-news --since 2026-12-01 (or --since 14d) limits any view to
+      entries from that day on, --list prints one line per entry, newest
+      first, and the summary after rebuild shows each entry's date.
+    '';
+  }
 ]
