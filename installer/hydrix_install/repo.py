@@ -190,12 +190,16 @@ def list_existing_machines(config_dir: Path) -> list[str]:
 
 
 def detect_existing_username(config_dir: Path) -> str:
-    user_nix = config_dir / "modules" / "user.nix"
-    if not user_nix.is_file():
-        return ""
-    m = re.search(r'hydrix\.username\s*=\s*(?:lib\.mkDefault\s+)?"([^"]+)"', user_nix.read_text(encoding="utf-8"))
-    if m and not m.group(1).startswith("@"):
-        return m.group(1)
+    # flake.nix's hostUsername; configs from before the slim skeleton set it in modules/user.nix
+    for rel, pattern in (
+        ("flake.nix", r'hostUsername\s*=\s*"([^"]+)"'),
+        ("modules/user.nix", r'hydrix\.username\s*=\s*(?:lib\.mkDefault\s+)?"([^"]+)"'),
+    ):
+        f = config_dir / rel
+        if f.is_file():
+            m = re.search(pattern, f.read_text(encoding="utf-8"))
+            if m and not m.group(1).startswith("@"):
+                return m.group(1)
     return ""
 
 
@@ -402,27 +406,25 @@ def handle_local_hydrix_path(config_dir: Path, cfg: InstallConfig, log: Logger) 
 
 
 def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
-    """Single source of truth for provisioning EVERY template directory from Hydrix."""
+    """Write the config skeleton: flake.nix, layers/, the picked profiles, wallpapers."""
     src_root = hydrix_src_dir()
     tmpl_root = src_root / "templates" / "user-config"
     if not tmpl_root.is_dir():
         raise InstallerError(f"Hydrix templates directory missing: {tmpl_root}")
 
-    # Copy all template directories (the QML is Hydrix's: `hydrix fork quickshell` takes it over)
-    dir_names = (
-        "infra",
-        "profiles",
-        "modules",
-        "tasks",
-        "fonts",
-        "templates",
-        "vpn",
-        "colorschemes",
-    )
-    for d in dir_names:
+    # The skeleton: layers, the new-profile scaffold, the VPN example, and the profile VMs
+    # picked during install. Everything else is Hydrix's default.
+    for d in ("layers", "templates", "vpn"):
         src = tmpl_root / d
         if src.is_dir():
             shutil.copytree(src, config_dir / d, dirs_exist_ok=True, symlinks=True)
+    for name in cfg.profiles:
+        src = tmpl_root / "profiles" / name
+        if src.is_dir():
+            shutil.copytree(src, config_dir / "profiles" / name, dirs_exist_ok=True, symlinks=True)
+    # Task slots build on the pentest profile
+    if "pentest" in cfg.profiles:
+        shutil.copytree(tmpl_root / "tasks", config_dir / "tasks", dirs_exist_ok=True, symlinks=True)
 
     (config_dir / "custom").mkdir(exist_ok=True)
     (config_dir / "secrets").mkdir(exist_ok=True)
@@ -454,10 +456,12 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
     )
     (config_dir / "flake.nix").write_text(flake_rendered, encoding="utf-8")
 
-    # Substitute modules/common.nix & modules/user.nix placeholders
-    common_nix = config_dir / "modules" / "common.nix"
-    if common_nix.is_file():
-        c = common_nix.read_text(encoding="utf-8")
+    def fill(rel: str, edit) -> None:
+        f = config_dir / rel
+        if f.is_file():
+            f.write_text(edit(f.read_text(encoding="utf-8")), encoding="utf-8")
+
+    def base(text: str) -> str:
         for k, v in (
             ("@TIMEZONE@", cfg.timezone),
             ("@LOCALE@", cfg.locale),
@@ -465,26 +469,25 @@ def provision_user_config_templates(config_dir: Path, cfg: InstallConfig, log: L
             ("@XKB_LAYOUT@", cfg.xkb_layout),
             ("@XKB_VARIANT@", cfg.xkb_variant),
         ):
-            c = c.replace(k, v)
-        common_nix.write_text(c, encoding="utf-8")
+            text = text.replace(k, v)
+        return text
 
-    # Turn on the optional infra VMs chosen during install (commented lines in modules/vms.nix)
-    vms_nix = config_dir / "modules" / "vms.nix"
-    if vms_nix.is_file() and cfg.infra_vms:
-        v = vms_nix.read_text(encoding="utf-8")
+    # The optional infra VMs chosen during install, and the dev VM's view of this config
+    # (commented lines in layers/hosts.nix)
+    def hosts(text: str) -> str:
         for name in cfg.infra_vms:
-            v = re.sub(rf"^(\s*)# ({re.escape(name)}\.enable = lib\.mkDefault true;)", r"\1\2", v, count=1, flags=re.M)
+            text = re.sub(rf"^(\s*)# ({re.escape(name)}\.enable = lib\.mkDefault true;)", r"\1\2", text, count=1, flags=re.M)
         if "vault" in cfg.infra_vms:
-            v = re.sub(r'^(\s*)# (hydrix\.passwords\.backend = lib\.mkDefault "vm";)', r"\1\2", v, count=1, flags=re.M)
-        vms_nix.write_text(v, encoding="utf-8")
+            text = re.sub(r'^(\s*)# (hydrix\.passwords\.backend = lib\.mkDefault "vm";)', r"\1\2", text, count=1, flags=re.M)
+        if "dev" in cfg.profiles:
+            text = re.sub(r'^(\s*)# (dev\.repos = \{hydrix-config = "rw";\};)', r"\1\2", text, count=1, flags=re.M)
+        return text
 
-    user_nix = config_dir / "modules" / "user.nix"
-    if user_nix.is_file():
-        u = user_nix.read_text(encoding="utf-8")
-        u = u.replace("@USERNAME@", cfg.username).replace("@COLORSCHEME@", cfg.colorscheme)
-        user_nix.write_text(u, encoding="utf-8")
+    fill("layers/base.nix", base)
+    fill("layers/common.nix", lambda t: t.replace("@COLORSCHEME@", cfg.colorscheme))
+    fill("layers/hosts.nix", hosts)
 
-    log.ok("Provisioned all Hydrix user-config templates (incl. tasks/, wallpapers/)")
+    log.ok(f"Provisioned the Hydrix config skeleton (profiles: {', '.join(cfg.profiles) or 'none'})")
 
 
 def generate_grub_entries_nix(config_dir: Path, cfg: InstallConfig) -> Path:

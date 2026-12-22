@@ -206,7 +206,7 @@ in {
           };
           enableDhcpLogging = lib.mkOption {
             type = lib.types.bool;
-            default = true;
+            default = false;
             description = "Enable dnsmasq log-dhcp (verbose DHCP event logging).";
           };
         };
@@ -290,14 +290,17 @@ in {
 
           processScript = lib.mkOption {
             type = lib.types.lines;
-            default = "cat";
+            default = ''
+              sed -e '/^\[Interface\]/a Table = off' -e '/^Address/s/,.*$//' -e '/^DNS/d'
+            '';
             description = ''
               Shell filter run on the router for each delivered conf before it is
               installed as /etc/wireguard/wg-<network>.conf: the conf on stdin, the
-              result on stdout, the network name in $NETWORK. Use it to add
-              Table = off, strip DNS or IPv6 addresses. A "# Server: <name>" line in
+              result on stdout, the network name in $NETWORK. A "# Server: <name>" line in
               the conf names the exit node in the exit-nodes widget.
-              Default: the conf unchanged.
+              Default: Table = off (the router routes per network itself), the IPv4
+              address only (the router has no IPv6), no DNS (dnsmasq and the in-tunnel
+              resolver answer instead). "cat" installs the conf unchanged.
             '';
             example = lib.literalExpression ''
               '''

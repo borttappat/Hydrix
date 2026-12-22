@@ -8,8 +8,6 @@
 { config, lib, pkgs, ... }:
 {
   imports = [
-    # Core VM packages (editors, shell, utils), shared across all VMs
-    ../../modules/vm-packages.nix
     # Profile-specific packages
     ./packages.nix
     # Note: waypipe-vm.nix is auto-included by the Hydrix framework (microvm-profile-base.nix)

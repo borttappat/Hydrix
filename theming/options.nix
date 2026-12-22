@@ -97,24 +97,26 @@ in {
       description = "Wallpaper directories to pre-cache; missing ones are skipped. Defaults match randomwalrgb's.";
     };
 
-    starship.enable = lib.mkEnableOption ''
-      the starship prompt in fish. Its init script is generated at build time (no
-      `starship init` per shell) and starship.config is written to
-      ~/.config/starship.toml as a plain, editable file (rebuild restores it)'';
+    starship.enable =
+      lib.mkEnableOption ''
+        the starship prompt in fish. Its init script is generated at build time (no
+        `starship init` per shell) and starship.config is written to
+        ~/.config/starship.toml as a plain, editable file (rebuild restores it)''
+      // {default = true;};
 
     starship.config = lib.mkOption {
       type = lib.types.lines;
-      default = "";
+      default = builtins.readFile ./programs/starship.toml;
+      defaultText = lib.literalMD "Hydrix's prompt, `theming/programs/starship.toml`";
       description = "Contents of ~/.config/starship.toml (TOML); empty uses starship's defaults.";
     };
 
     firefox.hostEnable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
-        Install Firefox on the host system. Default false since browsing
-        typically happens inside VMs. Set to true in administrative mode
-        or wherever host-level Firefox is needed.
+        Install Firefox on the host system. Set to false to keep browsing in VMs only
+        (the host is offline unless `hostnet on`).
       '';
     };
 
@@ -186,10 +188,10 @@ in {
 
     firefox.extensions = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [];
+      default = ["ublock-origin" "pywalfox" "vimium-ff"];
       description = ''
         Firefox extensions to force-install, by name from firefox.extensionRegistry.
-        None by default; set per profile in profiles/<name>/default.nix.
+        A profile's own list (profiles/<name>/default.nix) replaces this one.
       '';
       example = ["ublock-origin" "pywalfox" "vimium-ff"];
     };
@@ -422,7 +424,7 @@ in {
     };
 
     helix = {
-      enable = lib.mkEnableOption "Helix editor with Hydrix wal theme integration";
+      enable = lib.mkEnableOption "Helix editor with Hydrix wal theme integration" // {default = true;};
       package = lib.mkOption {
         type = lib.types.package;
         default = pkgs.helix;
@@ -436,8 +438,19 @@ in {
       };
       configText = lib.mkOption {
         type = lib.types.nullOr lib.types.lines;
-        default = null;
+        default = builtins.readFile ./programs/helix.toml;
+        defaultText = lib.literalMD "Hydrix's config, `theming/programs/helix.toml`";
         description = "Writable ~/.config/helix/config.toml contents written on home-manager activation. Null leaves config.toml unmanaged.";
+      };
+    };
+
+    vim = {
+      enable = lib.mkEnableOption "vim with a wal-colored ~/.vimrc" // {default = true;};
+      vimrc = lib.mkOption {
+        type = lib.types.lines;
+        default = builtins.readFile ./programs/vimrc;
+        defaultText = lib.literalMD "Hydrix's vimrc, `theming/programs/vimrc`";
+        description = "Contents of ~/.vimrc, written as a plain, editable file on activation (rebuild restores it).";
       };
     };
 
@@ -636,6 +649,71 @@ in {
       description = "Enable vi key bindings in fish shell.";
     };
 
+    fish.abbreviations = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = let
+        dir = cfg.paths.configDir;
+      in
+        {
+          nf = "nix search nixpkgs";
+          nfu = "nix flake update --flake ${dir}";
+          nfuh = "nix flake update --flake ${dir} hydrix";
+          ncg = "sudo nix-collect-garbage -d";
+          hyd = "cd ${dir} && git status";
+          s = "shard";
+          sb = "shard builder";
+          sbu = "shard builder update";
+          hn = "hostnet";
+          hbg = "hydrix-breakglass";
+          hf = "focus";
+        }
+        // lib.optionalAttrs cfg.isHost {rb = "rebuild";};
+      defaultText = lib.literalMD "abbreviations for Hydrix's commands (`s` for shard, `rb` for rebuild, ...)";
+      description = ''
+        fish abbreviations Hydrix adds. Setting this replaces the whole set ({} for none);
+        programs.fish.shellAbbrs in home-manager adds to it, and a name set there wins.
+      '';
+    };
+
+    fish.theme = lib.mkOption {
+      type = lib.types.lines;
+      default = ''
+        set -g fish_color_autosuggestion 555 brblack
+        set -g fish_color_cancel -r
+        set -g fish_color_command blue
+        set -g fish_color_comment red
+        set -g fish_color_cwd green
+        set -g fish_color_cwd_root red
+        set -g fish_color_end green
+        set -g fish_color_error brred
+        set -g fish_color_escape brcyan
+        set -g fish_color_history_current --bold
+        set -g fish_color_host normal
+        set -g fish_color_host_remote yellow
+        set -g fish_color_normal normal
+        set -g fish_color_operator brcyan
+        set -g fish_color_param cyan
+        set -g fish_color_quote yellow
+        set -g fish_color_redirection cyan --bold
+        set -g fish_color_search_match --background=111
+        set -g fish_color_selection white --bold --background=brblack
+        set -g fish_color_status red
+        set -g fish_color_user brgreen
+        set -g fish_color_valid_path --underline
+        set -g fish_pager_color_completion normal
+        set -g fish_pager_color_description B3A06D yellow -i
+        set -g fish_pager_color_prefix cyan --bold --underline
+        set -g fish_pager_color_progress brwhite --background=cyan
+        set -g fish_pager_color_selected_background -r
+
+        set fish_cursor_default underscore blink
+        set fish_cursor_insert underscore blink
+        set fish_cursor_replace_one underscore blink
+        set fish_cursor_visual underscore blink
+      '';
+      description = "fish syntax colors (terminal palette names, so wal colors them) and vi-mode cursor shapes; empty keeps fish's own.";
+    };
+
     standalone = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -737,32 +815,59 @@ in {
 
       packages = lib.mkOption {
         type = lib.types.listOf lib.types.package;
-        default = [];
+        default = with pkgs; [iosevka-normal cozette tamzen monocraft miracode];
+        defaultText = lib.literalExpression "with pkgs; [iosevka-normal cozette tamzen monocraft miracode]";
         description = "Font packages to install on the host graphical environment";
       };
 
       packageMap = lib.mkOption {
         type = lib.types.attrsOf lib.types.package;
-        default = {};
+        default = with pkgs; {
+          "Iosevka" = iosevka-normal;
+          "JetBrains Mono" = jetbrains-mono;
+          "Hack" = hack-font;
+          "Tamzen" = tamzen;
+          "CozetteVector" = cozette;
+          "Cozette" = cozette;
+          "Terminus" = terminus_font;
+          "Fira Code" = fira-code;
+          "Monocraft" = monocraft;
+          "Miracode" = miracode;
+        };
+        defaultText = lib.literalMD "the families Hydrix has font profiles for, and a few common ones";
         description = "Map font family names to nix packages (used by Stylix)";
       };
 
       extraPackages = lib.mkOption {
         type = lib.types.listOf lib.types.package;
-        default = [];
+        default = with pkgs; [dejavu_fonts noto-fonts-color-emoji];
+        defaultText = lib.literalExpression "with pkgs; [dejavu_fonts noto-fonts-color-emoji]";
         description = "Additional font packages always installed (emoji, serif fallbacks)";
       };
 
       vmPackages = lib.mkOption {
         type = lib.types.listOf lib.types.package;
-        default = [];
+        default = with pkgs; [iosevka-normal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji];
+        defaultText = lib.literalExpression "with pkgs; [iosevka-normal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji]";
         description = "Font packages to install in microVMs";
       };
 
       profileMap = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
-        default = {};
-        description = "Map font family names to profile names for auto-detection";
+        default = {
+          "Iosevka" = "iosevka";
+          "Tamzen" = "tamzen";
+          "tamzen" = "tamzen";
+          "CozetteVector" = "cozette";
+          "Cozette" = "cozette";
+          "JetBrains Mono" = "iosevka";
+          "Hack" = "iosevka";
+          "Fira Code" = "iosevka";
+          "Terminus" = "iosevka";
+          "Monocraft" = "monocraft";
+          "Miracode" = "miracode";
+        };
+        description = "Map font family names to profile names (theming/fonts/<profile>.nix) for auto-detection";
       };
     };
 
@@ -942,13 +1047,13 @@ in {
       opacity = {
         active = lib.mkOption {
           type = lib.types.float;
-          default = 1.0;
+          default = 0.95;
           description = "Active window opacity (1.0 = no transparency)";
         };
 
         inactive = lib.mkOption {
           type = lib.types.float;
-          default = 1.0;
+          default = 0.95;
           description = "Inactive window opacity (1.0 = no transparency)";
         };
 
@@ -1221,7 +1326,7 @@ in {
       dim = {
         timeout = lib.mkOption {
           type = lib.types.nullOr lib.types.ints.positive;
-          default = null;
+          default = 120;
           description = ''
             Seconds without input on the lockscreen before the internal
             panel's backlight dims, counted from the lock or the last input.
@@ -1265,7 +1370,8 @@ in {
   options.hydrix.hyprland = {
     enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = config.hydrix.isHost && config.hydrix.graphical.enable;
+      defaultText = lib.literalExpression "config.hydrix.isHost && config.hydrix.graphical.enable";
       description = ''
         Enable the Hyprland/Wayland window manager stack.
         Activates: Hyprland, the QuickShell shell, hypridle, hyprlock, hypr-focus-daemon.

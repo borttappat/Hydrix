@@ -1179,7 +1179,10 @@ EOF
 
 in {
   options.hydrix.plymouth = {
-    enable = lib.mkEnableOption "Hydrix Plymouth boot animation";
+    enable = lib.mkEnableOption "Hydrix Plymouth boot animation" // {
+      default = config.hydrix.isHost;
+      defaultText = lib.literalExpression "config.hydrix.isHost";
+    };
 
     title = lib.mkOption {
       type    = lib.types.str;
@@ -1188,7 +1191,7 @@ in {
 
     showMessages = lib.mkOption {
       type    = lib.types.bool;
-      default = false;
+      default = true;
       description = "Show systemd boot messages during boot";
     };
 
@@ -1250,7 +1253,8 @@ in {
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.iosevka;
+      default = config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka;
+      defaultText = lib.literalExpression ''config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka'';
       description = ''
         Package providing the boot font, under share/fonts/truetype as named by
         fontFileNames. The boot font is a deliberate identity choice independent

@@ -11,8 +11,6 @@
   ...
 }: {
   imports = [
-    # Core VM packages (editors, shell, utils)
-    ../../modules/vm-packages.nix
     # Profile-specific packages
     ./packages.nix
   ];
@@ -38,7 +36,7 @@
     "pywalfox"
     "vimium-ff"
     # More: any name in hydrix.graphical.firefox.extensionRegistry; add others with
-    # firefox-extension-add <slug> (prints the registry entry for modules/firefox.nix).
+    # firefox-extension-add <slug> (prints the registry entry for hydrix.graphical.firefox.extensionRegistry).
   ];
 
   # MicroVM resources (must match CID in host scripts)

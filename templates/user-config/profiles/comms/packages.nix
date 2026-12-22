@@ -1,7 +1,7 @@
 # Comms Profile Packages
 #
 # Minimal communication toolkit.
-# Core VM packages are in modules/vm-packages.nix.
+# Core VM packages come from Hydrix (hydrix.packages.defaults) and layers/guests.nix.
 #
 { config, lib, pkgs, ... }:
 

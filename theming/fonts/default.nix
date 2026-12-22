@@ -1,14 +1,16 @@
 # Font Profile Loader
 #
-# Auto-selects a font profile based on font.family.
-# Each profile provides per-app sizes, family overrides, and UI adjustments
-# using lib.mkDefault so user config in machines/<serial>.nix always wins.
+# Auto-selects a font profile based on font.family (hydrix.graphical.font.profileMap).
+# Each profile (<name>.nix here) provides per-app sizes, family overrides and UI
+# adjustments one step below lib.mkDefault, so any value a config sets wins.
 #
-# To add a new font: create <name>.nix, add to imports and familyToProfile.
-
-{ config, lib, ... }:
-
-let
+# To add a font: a profile module of your own that checks _resolvedProfile, plus its
+# family in profileMap.
+{
+  config,
+  lib,
+  ...
+}: let
   cfg = config.hydrix.graphical;
 
   # Map font family names to profile names (populated by hydrix.graphical.font.profileMap option)
@@ -19,8 +21,7 @@ let
     then cfg.font.profile
     else familyToProfile.${cfg.font.family} or "iosevka";
 in {
-  # Font profiles are now defined in user-config (hydrix-config/fonts/)
-  # and loaded via hydrix.graphical.font.profileMap
+  imports = [./iosevka.nix ./tamzen.nix ./cozette.nix ./miracode.nix ./monocraft.nix];
 
   # Options defined here rather than in modules/options.nix because they
   # are internal to the font profile subsystem

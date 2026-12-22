@@ -38,7 +38,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
 - [x] **Builder build progress**: builds in the builder and the tier builders stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` while isolated, `shard builder build X`); errors show without attaching to the builder, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
 - [x] **Legacy bash installers retired**: `install-hydrix.sh` and `setup-hydrix.sh` are replaced by the Nix-packaged `hydrix-install` CLI (`nix run github:borttappat/Hydrix#install`), supporting both remote `nixos-anywhere` deployments and local live-ISO installs on declarative BTRFS + disko.
-- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: `modules/user.nix` sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
+- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: Hydrix (`hydrix.gitIdentity`) sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
 - [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
 - [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation, grouping VM clients by their host-side waypipe process. VM windows also cannot fullscreen, maximize, focus themselves or grab host keybinds.
 
@@ -91,7 +91,7 @@ Some more visual/graphical features:
 - **Hyprland 0.57+ (Lua-only)** - the only supported compositor, configured via the structured `hydrix.hyprland.config` model rendered to Lua (`hydrix.hyprland.fromUnstable` defaults to `true` until stable nixpkgs ships 0.57+). VM apps are forwarded as native windows via waypipe over vsock, and `hyprland-launch` supervises restarts with a minimal fallback config after repeated crashes.
 - **QuickShell UI suite** (`hydrix.quickshell.*`, on by default) - unified QML desktop shell for Hyprland: status bar (`monobar`/`dualbar`), launcher/dmenu (`hydrix-qs-launcher` behind `hydrix-menu`), floating notification center (`Mod+Shift+N`), floating popup suite (help, bluetooth, audio, wallpaper picker, vault, VM control deck, files, power), and optional desktop dashboard (`hydrix.quickshell.dashboard.enable`), all live-themed in wal colors and customizable by forking the QML (`hydrix fork quickshell`). See [DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite)
 - **SDDM & hyprlock** - themed SDDM login manager and `hyprlock` lockscreen (with `hydrix.quickshell.dashboard.lockscreen` VMS/NETWORK blocks and glitch bursts).
-- **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `modules/vm-packages.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
+- **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `layers/guests.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
 - **VM metrics polling** - QuickShell status bar and dashboard pull live CPU, RAM, disk, uptime, and router/VPN status via vsock
 - **Notification forwarding** - VM desktop notifications shown as tagged host popups over vsock, opt-in per VM via `hydrix.microvm.notifyForward.enable`; payloads are treated as untrusted (escaped, rate-limited, urgency capped)
 - **Glitch look** (`hydrix.glitch`, on by default) - one look across Plymouth boot splash (rendered by Rust `hydrix-glitch frames`), SDDM, `hyprlock`, QuickShell bar/dashboard/launcher/popups, notifications, workspace/VM console indicator, and optional GPU window open/close animations via `hyprimate` (`hydrix.glitch.windows.hyprimate.enable`), all in wal colors. `hydrix.glitch.enable = false` disables glitching; `hydrix-glitch off` drops bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
@@ -118,7 +118,7 @@ hydrix-breakglass status   # Show installed break-glass slots
 hydrix-breakglass update   # Build/update standalone break-glass recovery entry
 ```
 
-Shared host-only config (packages, manual services like `tailscale` or `sshd`) goes in `hydrix-config/modules/host.nix`, and per-machine overrides go in `machines/<serial>.nix`. Optional break-glass overrides go in `modules/breakglass.nix`.
+Shared host-only config (packages, manual services like `tailscale` or `sshd`) goes in `hydrix-config/layers/hosts.nix`, and per-machine overrides go in `machines/<serial>.nix`. Optional break-glass overrides go in `modules/breakglass.nix`.
 
 ---
 
@@ -130,8 +130,8 @@ installer creates `hydrix-config` as your own repo, which pins Hydrix as a flake
 relies on the `hydrix.*` options, `hydrix.lib` (`mkFlake` and friends) and the named Hyprland
 actions, never on Hydrix file paths. A public name that changes keeps working for a release,
 with a warning. Hydrix defaults are low priority, so a plain assignment in your config wins.
-Keybinds, colours, profile VMs and the like are yours; Hydrix ships working defaults and a
-template to start from. An existing NixOS system comes in as its own module list. Details:
+Keybinds, colours, profile VMs and the like are yours; Hydrix ships working defaults, and a
+fresh config holds only the layer files, the machines and the profiles you picked. An existing NixOS system comes in as its own module list. Details:
 [DOCUMENTATION.md, "Hydrix and Your Config"](DOCUMENTATION.md#hydrix-and-your-config).
 
 ---
@@ -419,7 +419,7 @@ plugins (`hy3`, `hypr-clip-guard`, `hyprimate`), and `xdg-desktop-portal-hyprlan
 See [DOCUMENTATION.md § Wayland Stack](DOCUMENTATION.md#wayland-stack-hyprland) and
 [DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite).
 
-Keybindings live in `modules/hyprland.nix`.
+Keybindings are Hydrix's (`hydrix.hyprland.binds`); change one by name in `layers/hosts.nix`, or `hydrix fork hyprland-binds` for the whole set.
 
 ### How VM windows reach the host (waypipe)
 
@@ -497,7 +497,7 @@ User-defined colorschemes in `hydrix-config/colorschemes/` (pywal JSON format) t
 
 ### Shared packages (all machines and VMs)
 
-Add to `modules/common.nix`:
+Add to `layers/common.nix` (Hydrix's default set stays; `hydrix.packages.defaults.enable = false` starts from nothing):
 
 ```nix
 environment.systemPackages = with pkgs; [ ripgrep fd ];
@@ -505,7 +505,7 @@ environment.systemPackages = with pkgs; [ ripgrep fd ];
 
 ### Host-only packages
 
-Add to `modules/host.nix` (shared across all machines, using `lib.mkDefault` where appropriate) or `machines/<serial>.nix` (this machine only):
+Add to `layers/hosts.nix` (shared across all machines) or `machines/<serial>.nix` (this machine only):
 
 ```nix
 environment.systemPackages = with pkgs; [ wireshark ];

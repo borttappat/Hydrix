@@ -163,7 +163,10 @@ THEME
 
 in {
   options.hydrix.grub.theme = {
-    enable = lib.mkEnableOption "Hydrix-themed GRUB bootloader";
+    enable = lib.mkEnableOption "Hydrix-themed GRUB bootloader" // {
+      default = config.hydrix.isHost;
+      defaultText = lib.literalExpression "config.hydrix.isHost";
+    };
 
     fontSize = lib.mkOption {
       type    = lib.types.int;
@@ -189,13 +192,15 @@ in {
 
     background = lib.mkOption {
       type    = lib.types.nullOr lib.types.path;
-      default = null;
+      default = ../wallpapers/Hydrix.png;
+      defaultText = lib.literalMD "Hydrix's wallpaper";
       description = "Wallpaper path for GRUB background. null = solid color.";
     };
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.iosevka;
+      default = config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka;
+      defaultText = lib.literalExpression ''config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka'';
       description = ''
         Package providing the boot font, under share/fonts/truetype as named by
         fontFileNames. The boot font is a deliberate identity choice independent

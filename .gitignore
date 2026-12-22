@@ -11,6 +11,7 @@ comms-vm-image*
 # See templates/local/ for examples
 local/
 !local/.gitkeep
+!checks/forked/local/
 
 # Sensitive files
 *credentials.env

@@ -1,9 +1,12 @@
 # Hydrix Templates
 
-`templates/user-config/` is the starter kit the installer (`hydrix-install`, run with
-`nix run github:borttappat/Hydrix#install`) copies into a new `~/hydrix-config/`. After that
-copy the repo is the user's own: Hydrix never updates it, and upstream changes arrive through
-Hydrix itself (`nix flake update hydrix`). See DOCUMENTATION.md, "Hydrix and Your Config".
+`templates/user-config/` is the skeleton the installer (`hydrix-install`, run with
+`nix run github:borttappat/Hydrix#install`) writes into a new `~/hydrix-config/`: a flake, four
+layer files with commented examples, the machine files and the profile VMs picked during
+install. Everything else is Hydrix's default and arrives with `nix flake update hydrix`; a
+copied file would freeze those defaults at install time. After the install the repo is the
+user's own and Hydrix never updates it. `hydrix diff` shows what it changes. See
+DOCUMENTATION.md, "Hydrix and Your Config".
 
 What follows is for working on the template in Hydrix.
 
@@ -12,23 +15,24 @@ What follows is for working on the template in Hydrix.
 - **Values and public options only.** No logic a user would have to maintain, no imports of
   Hydrix file paths (`${hydrix}/...`). Anything a template needs from Hydrix gets a
   `hydrix.*` option or a `hydrix.lib` entry.
+- **Defaults belong in Hydrix.** A value every fresh install should get is a Hydrix default
+  (an option's `default`, or `lib.mkDefault` one step lower); the layers only show, commented,
+  how to change one.
 - **Shared values use `lib.mkDefault`**, so a machine file overrides them with a plain
   assignment.
-- **The template is a suggestion.** Keybinds, colours, profile VMs and aliases are the user's
-  to change; Hydrix's own defaults live in Hydrix, not here.
-- **Binds live in Hydrix** (component `hyprland-binds`, `theming/wm/hyprland/components/`; `hydrix.hyprland.binds`);
-  `modules/hyprland.nix` only shows how to change, drop or add one by name.
+- **Profiles are suggestions.** Each one picked is copied whole and is the user's from then on.
 - **`nix flake check` must pass.** Its `template` check evaluates this template as the
-  installer fills it in, and `binds` checks the template sets no old-style bind list and no
-  two default binds share keys (Hydrix `checks/`).
-- **A new placeholder** needs three places: the installer's substitution (`repo.py` or
-  `hw_merge.py`), the sample value in `checks/default.nix`, and the table below.
+  installer fills it in and fails on a layer placeholder the installer does not fill;
+  `binds` checks no two default binds share keys (Hydrix `checks/`).
+- **A new placeholder** needs four places: the installer's substitution (`repo.py` or
+  `hw_merge.py`), `installerPlaceholders` and the sample value in `checks/default.nix`, and
+  the table below.
 
 ## How the installer uses it
 
 | Mode | When | Template use |
 |---|---|---|
-| fresh | no existing hydrix-config | copies everything below, fills in the placeholders, generates `machines/<serial>.nix` and `<serial>-hardware.nix`, asks which optional infra VMs to turn on |
+| fresh | no existing hydrix-config | writes the skeleton below, fills in the placeholders, generates `machines/<serial>.nix` and `<serial>-hardware.nix`, asks which optional infra VMs and which profile VMs to have |
 | add | existing hydrix-config, new machine | the repo is cloned as is; only the machine files are generated from `machines/` |
 | use-existing | the machine is already in the repo | the repo is used as is; `<serial>-hardware.nix` is regenerated, keeping hand edits |
 
@@ -42,9 +46,9 @@ password hash, an optional gitsync deploy key); nothing in `secrets/` comes from
 | File | Placeholders | Filled with |
 |---|---|---|
 | `flake.nix` | `@HYDRIX_URL@`, `@USERNAME@` | the chosen Hydrix source, the username |
-| `modules/user.nix` | `@USERNAME@`, `@COLORSCHEME@` | prompts |
-| `modules/common.nix` | `@TIMEZONE@`, `@LOCALE@`, `@CONSOLE_KEYMAP@`, `@XKB_LAYOUT@`, `@XKB_VARIANT@` | read from the running system |
-| `modules/vms.nix` | commented `hydrix.infra.<name>.enable` lines | uncommented for each optional infra VM chosen; vault also uncomments `hydrix.passwords.backend = "vm"` |
+| `layers/base.nix` | `@TIMEZONE@`, `@LOCALE@`, `@CONSOLE_KEYMAP@`, `@XKB_LAYOUT@`, `@XKB_VARIANT@` | read from the running system |
+| `layers/common.nix` | `@COLORSCHEME@` | prompt |
+| `layers/hosts.nix` | commented `hydrix.infra.<name>.enable` lines, `hydrix.passwords.backend`, `dev.repos` | uncommented for each optional infra VM chosen; vault also uncomments the password backend, the dev profile its view of the config |
 | `machines/installer.nix` → `machines/<serial>.nix` | `@SERIAL@`, `@DATE@`, `@STATE_VERSION@`, `@VM_SUDO_HASH@`, `@ROUTER_TYPE@`, `@WAN_MODE@`, `@WAN_DEVICE@` | probe and prompts; full-disk layouts drop the `grub-entries.nix` import |
 | `machines/installer-hardware.nix` → appended to `<serial>-hardware.nix` | `@PLATFORM@`, `@IS_ASUS@`, `@VFIO_ENABLE@`, `@WIFI_PCI_ID@`, `@WIFI_PCI_ADDRESS@`, `@GRUB_GFXMODE@`, `@DISKO_ENABLE@`, `@DEVICE@`, `@SWAP_SIZE@`, `@LAYOUT@`, `@EFI_PARTITION@`, `@NIXOS_PARTITION@`, `@EFI_BOOTLOADER_ID@` | the hardware probe and disk choices, appended to the `nixos-generate-config` scan |
 | `templates/profiles/_template/` | `__NAME__`, `__CID__`, `__BRIDGE__`, `__SUBNET__`, `__WORKSPACE__`, ... | filled later by `new-profile <name>`, not by the installer |
@@ -53,40 +57,26 @@ password hash, an optional gitsync deploy key); nothing in `secrets/` comes from
 
 ```
 templates/user-config/              -> ~/hydrix-config/
-├── flake.nix                       one hydrix.lib.mkFlake call: inputs and module lists
+├── flake.nix                       one hydrix.lib.mkFlake call
 ├── .gitignore
+├── layers/                         found by mkFlake (DOCUMENTATION.md, "Layers")
+│   ├── base.nix                    every system: time zone, locale, keymap
+│   ├── common.nix                  host and profile/task VMs: colorscheme, examples
+│   ├── hosts.nix                   every machine: optional infra VMs, per-VM settings
+│   └── guests.nix                  every profile/task VM: examples
 ├── machines/
 │   ├── installer.nix               generator for machines/<serial>.nix
 │   └── installer-hardware.nix      generator for the hydrix.hardware/disko block
-├── modules/                        shared settings, listed in flake.nix
-│   ├── user.nix, common.nix        identity; locale and keyboard (host and VMs)
-│   ├── vms.nix                     optional infra VMs, per-VM settings by name
-│   ├── repos.nix                   git repos: host clones, the git VM, VM views
-│   ├── host.nix, host-packages.nix host-only services and packages
-│   ├── shell-packages.nix, vm-packages.nix
-│   ├── graphical.nix, hyprland.nix UI preferences; examples for binds and settings
-│   ├── quickshell.nix, glitch.nix  bar, launcher, dashboard; the glitch look
-│   ├── fonts.nix                   font packages and profiles
-│   ├── sddm.nix, grub-theme.nix, plymouth.nix
-│   ├── fish.nix, starship.nix, alacritty.nix, vim.nix, helix.nix
-│   ├── zathura.nix, firefox.nix, notifications.nix
-│   └── tier-kernels.nix            optional per-tier guest kernels (off)
-├── profiles/                       suggested profile VMs: browsing, comms, dev, lurking, pentest
-│   └── <name>/                     meta.nix (identity, read by mkFlake), default.nix,
-│                                   packages.nix, packages/ (vm-sync pulls)
-├── infra/                          settings on top of Hydrix's infra VMs (all optional)
-│   ├── router/default.nix          DNS, firewall, packages
-│   ├── builder/default.nix         localInputs for a path: Hydrix
-│   └── vault/default.nix           the vault key file
-├── tasks/default.nix               task slots: count, baseCid, base profile, module
+├── profiles/                       suggested profile VMs, only the picked ones copied:
+│   └── <name>/                     browsing, comms, dev, lurking, pentest; meta.nix (identity,
+│                                   read by mkFlake), default.nix, packages.nix
+├── tasks/default.nix               task slots on the pentest profile (copied with pentest)
 ├── vpn/mullvad.nix                 Mullvad networks (confs live in secrets/mullvad.yaml)
-├── fonts/                          per-font size profiles
-├── colorschemes/                   hydrix.json, an example custom scheme
 └── templates/profiles/_template/   what new-profile copies
 ```
 
 Hydrix builds the infra VMs itself (`vm/microvm/infra/builtin.nix`): core ones always,
-optional ones (files, gitsync, hostsync, usb-sandbox, vault) when `modules/vms.nix` turns
+optional ones (files, gitsync, hostsync, usb-sandbox, vault) when `layers/hosts.nix` turns
 them on. An `infra/<name>/` directory only adds settings; one with its own `meta.nix` under a
 new name is a custom infra VM. Every directory is optional to `mkFlake`
 (DOCUMENTATION.md, "`hydrix.lib.mkFlake`").

@@ -453,4 +453,29 @@
       copied, so delete those (or move to the fork) to get Hydrix's updates.
     '';
   }
+  {
+    id = "2026-12-22-slim-skeleton";
+    date = "2026-12-22";
+    level = "info";
+    title = "A fresh config is a skeleton; the template's values are Hydrix defaults";
+    body = ''
+      A fresh install writes flake.nix, layers/ (base, common, hosts,
+      guests, with commented examples), the machine files and the profile
+      VMs you pick; it no longer copies modules/, fonts/, infra/ or
+      colorschemes/. What those carried is now Hydrix's default: the starship
+      prompt, helix and vim configs, fish colors, Hydrix-command
+      abbreviations and a few functions (hydrix.graphical.fish.abbreviations,
+      .theme), host and VM package sets (hydrix.packages.defaults.enable),
+      EDITOR from hydrix.editor, the font profiles and packages, Firefox on
+      the host with uBlock, pywalfox and vimium, window opacity 0.95, lock
+      dimming after 120 s, Hyprland and SDDM on graphical hosts, the GRUB
+      theme (with Hydrix's wallpaper) and Plymouth, the router's Mullvad conf
+      filter and quiet DHCP log, and the config repo's entry and git
+      identity (hydrix.gitIdentity). Configs from the template set these
+      themselves and see no change; hydrix diff marks the lines that now
+      repeat a default. A config that relied on an old default sets it:
+      hydrix.sddm.enable = false, hydrix.grub.theme.background = null, and
+      so on. Repos declared outside modules/repos.nix now reach the git VM.
+    '';
+  }
 ]

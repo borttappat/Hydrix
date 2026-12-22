@@ -10,6 +10,7 @@
 #   taskSlots    expanded task slots (lib/task-slots.nix)
 #   present      name -> bool: whether that infra VM is built
 #   reposModule  the hydrix-config's modules/repos.nix (the git VM's repos), or null
+#   repos        without that file: the machines' hydrix.repos.entries, merged
 {
   lib,
   profiles,
@@ -17,6 +18,7 @@
   taskSlots,
   present,
   reposModule,
+  repos ? {},
 }: let
   abbrev4 = n: builtins.substring 0 4 n;
   filesProfiles = lib.filterAttrs (_: m: m.filesAccess or true) profiles;
@@ -187,7 +189,10 @@
     };
 
     gitsync = {
-      imports = lib.optional (reposModule != null) reposModule;
+      imports =
+        if reposModule != null
+        then [reposModule]
+        else [{hydrix.repos.entries = lib.mapAttrs (_: lib.mkDefault) repos;}];
       microvm.vsock.cid = meta.gitsync.vsockCid;
       microvm.interfaces = [
         {

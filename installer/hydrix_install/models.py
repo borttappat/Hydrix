@@ -151,8 +151,10 @@ class HardwareProbe:
 @dataclasses.dataclass
 class InstallConfig:
     mode: str = "fresh"  # fresh | add | use-existing
-    # Optional Hydrix infra VMs turned on in modules/vms.nix (fresh installs; hydrix.infra.<name>.enable)
+    # Optional Hydrix infra VMs turned on in layers/hosts.nix (fresh installs; hydrix.infra.<name>.enable)
     infra_vms: list[str] = dataclasses.field(default_factory=list)
+    # Profile VMs copied from Hydrix's suggestions into profiles/ (fresh installs)
+    profiles: list[str] = dataclasses.field(default_factory=list)
     username: str = "user"
     hostname: str = "hydrix"
     serial: str = ""

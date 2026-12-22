@@ -111,9 +111,10 @@ what to change: renamed and removed options through `lib.mkRenamedOptionModule` 
 
 Hydrix sets its defaults at low priority (`lib.mkOptionDefault` or `lib.mkDefault`), so a
 plain assignment in your config wins without `lib.mkForce`; a Hydrix setting that needs
-`mkForce` to override is a bug. The template
-(`templates/user-config`) is a starter kit copied once by the installer: values and public
-options only. Hydrix never updates your copy; new defaults reach you through Hydrix itself.
+`mkForce` to override is a bug. A fresh install writes only a skeleton
+(`templates/user-config`): `flake.nix`, the four layer files with commented examples, the
+machine files and the profile VMs you picked. Every other setting is a Hydrix default, so new
+defaults reach you through Hydrix itself; `hydrix diff` shows what your config changes.
 
 ### News
 
@@ -1001,7 +1002,7 @@ finished phase).
 
 | Mode | When | Asks for |
 |---|---|---|
-| **fresh** | no existing hydrix-config given | everything below; the repo is created from the template |
+| **fresh** | no existing hydrix-config given | everything below; the repo is created from the skeleton |
 | **add** | `--config` given, this machine's board ID is not in it | login password, WiFi, disk; the repo's own settings stay as they are |
 | **use-existing** | `--config` given, the board ID is already in it (a reinstall) | disk only; the password hash comes back from `secrets/passwords.yaml` when present |
 
@@ -1021,15 +1022,19 @@ The board ID is the hardware serial (`mb-...`), confirmed at the start; it names
 6. Optional infra VMs, one question each, default yes: files (encrypted transfers between
    VMs), gitsync (git push and pull for an isolated host), hostsync (a host inbox for those
    transfers, only offered with files), usb-sandbox, vault (offline KeePassXC). The core
-   infra VMs are always there. Change it later in `modules/vms.nix`.
-7. Hydrix source: `github:borttappat/Hydrix` by default, or any flake URL (a fork, a branch,
+   infra VMs are always there. Change it later in `layers/hosts.nix`.
+7. Profile VMs, one question each, default yes: browsing, comms, dev, lurking, pentest (with
+   its task slots). Each one picked is copied into `profiles/<name>/`; `new-profile` adds
+   more later.
+8. Hydrix source: `github:borttappat/Hydrix` by default, or any flake URL (a fork, a branch,
    a local `path:`).
-8. Disk and layout: `full-disk-luks` (default), `full-disk-plain`, or a dual-boot layout
+9. Disk and layout: `full-disk-luks` (default), `full-disk-plain`, or a dual-boot layout
    next to an existing EFI partition.
 
-**Phase 1, nothing touched yet.** The installer copies `templates/user-config` into a
-temporary repo, fills in its placeholders, turns on the chosen infra VMs in
-`modules/vms.nix` (and `hydrix.passwords.backend = "vm"` with the vault), writes
+**Phase 1, nothing touched yet.** The installer writes the skeleton from
+`templates/user-config` into a temporary repo (`flake.nix`, `layers/`, the picked profiles),
+fills in its placeholders, turns on the chosen infra VMs in `layers/hosts.nix` (and
+`hydrix.passwords.backend = "vm"` with the vault), writes
 `machines/<serial>.nix` and `machines/<serial>-hardware.nix` (the hardware scan plus the
 VFIO, platform and disko settings), and evaluates the flake. A config that does not
 evaluate stops the install here.
@@ -1088,7 +1093,7 @@ kernel modules and hardware blocks, and moves a machine installed without disko 
 An existing system comes in as what it already is, a list of NixOS modules. Nothing has to
 be rewritten, and its plain assignments win over Hydrix's defaults.
 
-**`/etc/nixos/configuration.nix`** (no flake): copy the template's `flake.nix` and `modules/`
+**`/etc/nixos/configuration.nix`** (no flake): copy the template's `flake.nix` and `layers/`
 into a new repo, put the old files next to them and import them from a machine file:
 
 ```nix
@@ -1302,12 +1307,14 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 
 ### Checks
 
-`nix flake check` in Hydrix evaluates (never builds) three things, from `checks/`:
+`nix flake check` in Hydrix evaluates (never builds) these, from `checks/`:
 
 | Check | What it covers |
 |---|---|
-| `template` | the template config as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, browsing VM, router |
+| `template` | the skeleton as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, browsing VM, router; it fails on a layer placeholder the installer does not fill |
 | `minimal` | an existing system through `mkFlake`'s `hosts` only: no directories, systemd-boot, no disko input |
+| `layers` | each `layers/<name>.nix` reaches the systems it is for, and only those |
+| `forked` | a config's `local/<component>/` replaces Hydrix's component |
 | `binds` | the template sets no old-style bind list, and no two default binds share keys |
 
 The checks use Hydrix's own `flake.lock`; a config that follows its own `nixpkgs-unstable`
@@ -1375,10 +1382,10 @@ config to protect from drifting.
 
 ### Locale and Timezone
 
-Locale is standard NixOS, configure it once in `modules/common.nix` and it applies to the host and all VMs automatically:
+Locale is standard NixOS, configure it once in `layers/base.nix` and it applies to the host and all VMs automatically:
 
 ```nix
-# modules/common.nix
+# layers/base.nix
 time.timeZone                 = "America/New_York";
 i18n.defaultLocale            = "en_US.UTF-8";
 i18n.extraLocaleSettings      = { LC_ALL = "en_US.UTF-8"; };
@@ -2159,9 +2166,11 @@ The framework auto-generates a CSS snippet from the active colorscheme and font 
 
 #### repos.nix
 
-Every repo is declared once, in `modules/repos.nix` (options in Hydrix `shared/repos-options.nix`).
-The flake imports it for every machine, and `infra/gitsync/default.nix` imports it for the git VM,
-which is not built per machine. The git boundary:
+Every repo is declared once, in `hydrix.repos` (options in Hydrix `shared/repos-options.nix`),
+usually in `layers/hosts.nix`. The config repo itself (`hydrix-config`, at
+`hydrix.paths.configDir`) is always declared. The git VM, which is not built per machine, gets
+the entries the machines declare; a config with `modules/repos.nix` gives it that file instead,
+as before. The git boundary:
 
 | Who | Does | From |
 |---|---|---|
@@ -2170,12 +2179,11 @@ which is not built per machine. The git boundary:
 | Other VMs | Edit working trees, cannot commit | `microvmHost.vms.<vm>.repos` in the machine config |
 
 ```nix
-# modules/repos.nix
+# layers/hosts.nix
 hydrix.repos = {
-  enable = true;
   owner = "youruser";            # default url github.com/<owner>/<name>, sshUrl to match
-  entries = {
-    hydrix-config = {};          # path defaults to ~/<name>
+  entries = {                    # hydrix-config is declared by Hydrix
+    # path defaults to ~/<name>
     notes = { description = "Personal notes"; };
     site = { url = "https://github.com/youruser/site.git"; path = "/home/youruser/www"; };
     vault = { clone = false; };  # no remote yet: shared and pushable, not cloned
@@ -2186,7 +2194,7 @@ hydrix.repos = {
 # machines/<serial>.nix
 hydrix.secrets.githubSecretsFile = ../secrets/github.yaml;   # key goes to the git VM only
 
-# modules/vms.nix (shared by every machine)
+# layers/hosts.nix (shared by every machine)
 hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 ```
 
@@ -3131,21 +3139,24 @@ vmPackages = with pkgs; [ iosevka tamzen scientifica gohufont ];
 
 ### Adding Custom Font Profiles
 
-Font profiles live in `~/hydrix-config/fonts/`. Each profile sets per-app sizes, relations, and overrides that activate when `hydrix.graphical.font.family` matches. To add a new font:
+Hydrix ships profiles for Iosevka, Tamzen, Cozette, Miracode and Monocraft (`theming/fonts/`),
+one step below `lib.mkDefault`, so any size or relation your config sets wins. Each sets
+per-app sizes, relations and overrides that apply when `hydrix.graphical.font.family` maps to
+it. To add a font:
 
-1. Create `fonts/myfont.nix` using an existing profile as a template (e.g. `fonts/iosevka.nix`)
-2. Import it in `fonts/default.nix` and add the family → profile mapping:
+1. Write a profile module in your config (e.g. `fonts/myfont.nix`, imported from
+   `layers/common.nix`), using Hydrix's `theming/fonts/iosevka.nix` as the pattern: it checks
+   `config.hydrix.graphical.font._resolvedProfile == "myfont"`.
+2. Map the family to it and give its package:
    ```nix
-   imports = [ ./iosevka.nix ./tamzen.nix ./myfont.nix ];
-   config.hydrix.graphical.font.profileMap = {
-     "MyFont" = "myfont";
-     # ...
-   };
+   hydrix.graphical.font.profileMap.MyFont = "myfont";
+   hydrix.graphical.font.packageMap.MyFont = pkgs.myfont;
+   hydrix.graphical.font.packages = [ pkgs.myfont ];
    ```
-3. Add the package to `modules/fonts.nix` under `packages` and `packageMap`
-4. Set `hydrix.graphical.font.family = "MyFont"` in your machine config
+3. Set `hydrix.graphical.font.family = "MyFont"`.
 
-The profile activates automatically, no other wiring needed.
+Setting `profileMap`, `packageMap` or `packages` replaces Hydrix's default for that option;
+list the families you still use alongside your own.
 
 ### Live Switch (shard switch)
 
@@ -4381,8 +4392,7 @@ through its secrets share, like WiFi credentials.
 
 At boot, `hydrix-mullvad-from-sops` on the router runs each conf through
 `hydrix.router.vpn.mullvad.processScript` (a shell filter, conf on stdin, result on stdout,
-the network in `$NETWORK`; the template's `infra/router/default.nix` adds `Table = off` and
-strips IPv6 and DNS) into `/etc/wireguard/wg-<network>.conf` on the router's tmpfs root.
+the network in `$NETWORK`; the default adds `Table = off` and strips IPv6 and DNS) into `/etc/wireguard/wg-<network>.conf` on the router's tmpfs root.
 
 ### How It Works
 
@@ -5060,17 +5070,17 @@ Fish shell with babelfish for fast environment variable sourcing.
 Shell integrations are generated at build time and sourced, instead of running a program in
 every new shell: fzf (`fzf --fish`) and zoxide (`zoxide init fish`) in Hydrix
 `theming/programs/fish.nix`, following `programs.fzf`/`programs.zoxide`, and starship
-(`starship init fish --print-full-init`) in the template's `modules/starship.nix`. Each of those
+(`starship init fish --print-full-init`) in `theming/programs/starship.nix`. Each of those
 starts is slow over a VM's virtiofs store, so this mostly speeds up VM terminals.
 
 ### VM Terminal Speed (opt-in settings)
 
 Two VM options make terminals in VMs open faster. Both are **off in the framework**; the
-template's `modules/vm-packages.nix` (imported by every profile VM) lists them commented out,
-so a new config decides for itself:
+template's `layers/guests.nix` (every profile VM) lists them commented out, so a new config
+decides for itself:
 
 ```nix
-# modules/vm-packages.nix: every profile VM (lib.mkDefault, so a profile can override)
+# layers/guests.nix: every profile VM (lib.mkDefault, so a profile can override)
 hydrix.microvm.terminalDaemon.enable = lib.mkDefault true;
 hydrix.microvm.storeCache = lib.mkDefault "always";
 ```
@@ -5122,8 +5132,14 @@ not the repo views mounted inside it.
 
 ### Abbreviations & Aliases
 
-Shell abbreviations live in your config's `modules/fish.nix` (`programs.fish.shellAbbrs`), seeded
-from the template; Hydrix sets none of its own. The template's abbreviations for Hydrix commands:
+Hydrix sets abbreviations for its own commands (`hydrix.graphical.fish.abbreviations`; set it
+to `{}` for none, or to your own set to replace them). Your own go in
+`programs.fish.shellAbbrs` (home-manager), which adds to them and wins on a shared name. Also
+`nf`, `nfu`/`nfuh` (flake update of this config, all inputs or Hydrix), `ncg`, `hyd` (cd into
+the config, `git status`) and, on the host, `rb` for `rebuild`. Hydrix's fish setup also has
+`hydrix.graphical.fish.theme` (syntax colors in palette names, vi cursor shapes), Ctrl+Z
+(`fg`), double Escape (the last command with sudo), directory restore, and the functions
+`mkcd`, `extract`, `toggle_vim_mode`. The command abbreviations:
 
 | Abbreviation | Expands to | Purpose |
 |--------------|------------|---------|

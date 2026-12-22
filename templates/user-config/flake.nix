@@ -1,7 +1,9 @@
 # Hydrix User Configuration
 #
 # Manages all your Hydrix machines from a single flake. Each machine has its own
-# file in machines/<serial>.nix (named by hardware serial).
+# file in machines/<serial>.nix (named by hardware serial); settings shared between
+# systems go in layers/ (base, common, hosts, guests), profile VMs in profiles/<name>/.
+# Everything else is Hydrix's default: `hydrix diff` shows what this config changes.
 #
 # Usage:
 #   rebuild                    # Rebuild host (auto-detects machine by serial)
@@ -48,35 +50,6 @@
       root = ./.;
       inherit inputs;
       hostUsername = "@USERNAME@";
-
-      # Imported on BOTH the host and every profile/task VM
-      sharedModules = [
-        ./modules/common.nix # Locale, timezone, scaling
-        ./modules/user.nix # Username, colorscheme, git identity
-        ./modules/fonts.nix # Font packages and profiles
-        ./modules/vim.nix # Vim and .vimrc
-        ./modules/starship.nix # Starship prompt
-        ./modules/fish.nix # Shell abbreviations + functions
-        ./modules/alacritty.nix # Terminal cursor, keyboard overrides
-        ./modules/notifications.nix # Notification preferences
-        ./modules/helix.nix # Helix editor config
-        ./modules/zathura.nix # PDF viewer settings
-        ./modules/firefox.nix # Shared Firefox defaults (extensions, UA, UI prefs)
-      ];
-
-      # Imported on hosts ONLY
-      hostModules = [
-        ./modules/host.nix # Shared host packages & services
-        ./modules/repos.nix # Declarative git repos (host clones, git VM, VM views)
-        ./modules/vms.nix # Per-VM settings shared across machines (byName)
-        ./modules/graphical.nix # UI preferences (opacity, shadows, lockscreen)
-        ./modules/hyprland.nix # Hyprland appearance, keybindings, rules
-        ./modules/quickshell.nix # QuickShell bar, launcher, notifications, popups, dashboard
-        ./modules/sddm.nix # SDDM login manager
-        ./modules/grub-theme.nix # GRUB bootloader theme
-        ./modules/plymouth.nix # Plymouth boot splash
-        ./modules/glitch.nix # The glitch look (hydrix.glitch)
-      ];
 
       # Router-served networks for standalone libvirt VMs (pair with hydrix.libvirt.defaultBridge)
       standaloneNetworks = [

@@ -153,6 +153,17 @@ in {
       description = "Default user shell";
     };
 
+    packages.defaults.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Install Hydrix's default packages (shared/core/packages.nix): the shell tools fish
+        uses, a host set (editors, network, disk and nix tools) and a lighter profile VM set,
+        and set EDITOR/VISUAL. Your own environment.systemPackages adds to them; false starts
+        from nothing.
+      '';
+    };
+
     editor = lib.mkOption {
       type = lib.types.str;
       default = "vim";

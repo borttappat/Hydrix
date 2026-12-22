@@ -18,7 +18,7 @@
   homeDir = "/home/${config.hydrix.username}";
 in {
   options.hydrix.repos = {
-    enable = lib.mkEnableOption "the ensure-repos command (clone hydrix.repos.entries through the git VM)";
+    enable = lib.mkEnableOption "the ensure-repos command (clone hydrix.repos.entries through the git VM)" // {default = true;};
 
     owner = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -119,4 +119,8 @@ in {
       '';
     };
   };
+
+  # The config repo itself, always declared: cloned by ensure-repos and pushed through the
+  # git VM like any other entry.
+  config.hydrix.repos.entries.hydrix-config.path = lib.mkDefault config.hydrix.paths.configDir;
 }

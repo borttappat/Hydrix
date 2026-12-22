@@ -1,9 +1,11 @@
 # Evaluation checks (`nix flake check`): each one evaluates systems to their derivations,
 # never builds them, and fails when one stops evaluating.
 #
-#   template  the template config as the installer fills it in: host, a profile VM, router
+#   template  the config skeleton as the installer fills it in: host, a profile VM, router;
+#             its placeholders are exactly the ones the installer substitutes
 #   minimal   an existing system brought in through mkFlake's hosts, without directories
 #   layers    layers/<name>.nix reach the systems they are for, and only those
+#   forked    a config's local/<component>/ replaces Hydrix's component
 #   binds     the template sets no old-style bind list; no two default binds share keys
 {
   self,
@@ -61,8 +63,9 @@
     } (lib.concatStringsSep "\n" (builtins.filter (l: !(lib.hasInfix "grub-entries.nix" l))
         (lib.splitString "\n" (builtins.readFile (templateDir + "/machines/installer.nix"))))));
 
-  # What the installer writes into modules/user.nix and modules/common.nix (all lib.mkDefault
-  # there, so a plain assignment stands in for the substitution).
+  # What the installer writes into layers/base.nix and layers/common.nix (all lib.mkDefault
+  # there, so a plain assignment stands in for the substitution; the router keeps the
+  # placeholders, which evaluate).
   identity = {
     hydrix.username = "user";
     hydrix.colorscheme = "hydrix";
@@ -93,7 +96,7 @@
               // {
                 inputs = args.inputs // {hydrix = self;};
                 hostUsername = "user";
-                sharedModules = args.sharedModules ++ [identity];
+                sharedModules = (args.sharedModules or []) ++ [identity];
                 hosts.${serial}.modules = [machine];
               });
         };
@@ -105,6 +108,16 @@
     nixpkgs-profile = inputs.nixpkgs;
   };
   templateHost = template.nixosConfigurations.${serial};
+
+  # The placeholders installer/hydrix_install/repo.py substitutes in layers/
+  installerPlaceholders = ["@TIMEZONE@" "@LOCALE@" "@CONSOLE_KEYMAP@" "@XKB_LAYOUT@" "@XKB_VARIANT@" "@COLORSCHEME@"];
+  layerPlaceholders = lib.unique (lib.concatMap (f:
+    lib.concatMap (m:
+      if builtins.isList m
+      then m
+      else []) (builtins.split "(@[A-Z_]+@)" (builtins.readFile (templateDir + "/layers/${f}"))))
+  (builtins.attrNames (builtins.readDir (templateDir + "/layers"))));
+  unknownPlaceholders = lib.subtractLists installerPlaceholders layerPlaceholders;
 
   # ── minimal ────────────────────────────────────────────────────────────────
   minimal = self.lib.mkFlake {
@@ -144,6 +157,22 @@
     builtins.filter (n: s.config.environment.etc ? "hydrix-check-layer-${n}") ["base" "common" "hosts" "guests"];
   wrongLayers = lib.filterAttrs (n: want: layersOf layered.nixosConfigurations.${n} != want) expectedLayers;
 
+  # ── forked ─────────────────────────────────────────────────────────────────
+  # checks/forked/local/hyprland-settings sets one blur value and nothing else: with
+  # Hydrix's copy replaced, its other settings are gone.
+  forked = self.lib.mkFlake {
+    root = ./forked;
+    inputs = {
+      hydrix = self;
+      inherit (inputs) nixpkgs;
+    };
+    hosts.box = {
+      modules = [./minimal/configuration.nix];
+      hardware = ./minimal/hardware-configuration.nix;
+    };
+  };
+  forkedSettings = forked.nixosConfigurations.box.config.hydrix.hyprland.config.settings;
+
   # ── binds ──────────────────────────────────────────────────────────────────
   # The template uses Hydrix's keyed binds (no old-style list), and no two default binds
   # share keys. The template check renders them, so each one's dispatcher resolves.
@@ -154,11 +183,15 @@
   );
   templateList = templateHost.config.hydrix.hyprland.config.binds;
 in {
-  template = evalCheck "template" [
-    templateHost
-    template.nixosConfigurations."microvm-browsing-${serial}"
-    template.nixosConfigurations."microvm-router-${serial}"
-  ];
+  template =
+    if unknownPlaceholders != []
+    then throw "checks.template: templates/user-config/layers has placeholders the installer does not fill: ${toString unknownPlaceholders}"
+    else
+      evalCheck "template" [
+        templateHost
+        template.nixosConfigurations."microvm-browsing-${serial}"
+        template.nixosConfigurations."microvm-router-${serial}"
+      ];
 
   minimal = evalCheck "minimal" (with minimal.nixosConfigurations; [box breakglass-box]);
 
@@ -168,9 +201,14 @@ in {
     then throw "checks.layers: wrong layers in ${lib.concatStringsSep ", " (lib.mapAttrsToList (n: _: "${n} (${lib.concatStringsSep " " (layersOf layered.nixosConfigurations.${n})})") wrongLayers)}"
     else pkgs.writeText "hydrix-check-layers" (builtins.toJSON expectedLayers);
 
+  forked =
+    if forkedSettings.decoration.blur.size or null != 7 || forkedSettings ? input
+    then throw "checks.forked: local/hyprland-settings did not replace Hydrix's component (blur ${builtins.toJSON (forkedSettings.decoration.blur or null)}, input set: ${lib.boolToString (forkedSettings ? input)})"
+    else pkgs.writeText "hydrix-check-forked" "local/hyprland-settings replaces the component";
+
   binds =
     if templateList != []
-    then throw "checks.binds: templates/user-config/modules/hyprland.nix sets hydrix.hyprland.config.binds; use hydrix.hyprland.binds."
+    then throw "checks.binds: the template sets hydrix.hyprland.config.binds; use hydrix.hyprland.binds."
     else if sharedDefaultCombos != {}
     then throw "checks.binds: default binds on the same keys: ${builtins.toJSON sharedDefaultCombos}"
     else pkgs.writeText "hydrix-check-binds" "${toString (builtins.length (builtins.attrNames defaultBinds))} default binds, unique keys";

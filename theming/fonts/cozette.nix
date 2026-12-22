@@ -1,17 +1,18 @@
 # CozetteVector Font Profile
 #
-# Cozette is a bitmap-style vector font — main size 13 at 96 DPI.
-
-{ config, lib, ... }:
-
-let
+# Cozette is a bitmap-style vector font: main size 13 at 96 DPI.
+{
+  config,
+  lib,
+  ...
+}: let
   isActive = config.hydrix.graphical.font._resolvedProfile == "cozette";
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && isActive) {
     hydrix.graphical.font = {
-      size = lib.mkDefault 13;
+      size = lib.mkOverride 1100 13;
 
-      relations = lib.mkDefault {
+      relations = lib.mkOverride 1100 {
         notifications = 1.0;
         launcher = 1.2;
         firefox = 1.2;
@@ -19,6 +20,6 @@ in {
       };
     };
 
-    hydrix.graphical.lockscreen.font = lib.mkDefault "CozetteVector";
+    hydrix.graphical.lockscreen.font = lib.mkOverride 1100 "CozetteVector";
   };
 }

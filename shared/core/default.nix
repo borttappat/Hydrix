@@ -10,5 +10,6 @@
     ./packages.nix
     ./audio.nix
     ./shell.nix
+    ./git-identity.nix
   ];
 }

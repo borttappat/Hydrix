@@ -4,8 +4,10 @@
 # vi key bindings (gated by hydrix.graphical.fish.viKeyBindings),
 # lockdown git wrapper (host only), and the __save_last_dir plumbing.
 #
-# All abbreviations, colors, cursor settings, and user functions live in
-# hydrix-config/modules/fish.nix.
+# Defaults a config replaces or adds to: abbreviations (hydrix.graphical.fish.abbreviations),
+# colors and cursor (hydrix.graphical.fish.theme), a few functions (mkcd, extract,
+# toggle_vim_mode), Ctrl+Z (fg), double Escape (sudo the last command), and on the host the
+# Hyprland session from a tty1 login.
 {
   config,
   lib,
@@ -16,8 +18,14 @@
   vmType = config.hydrix.vmType;
   isHost = config.hydrix.isHost;
   fishCfg = config.hydrix.graphical.fish;
+  hyprlandSession = isHost && config.hydrix.hyprland.enable;
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
+    # No completions generated from man pages at build time: one derivation per system package,
+    # rebuilt whenever fish, python or stdenv changes. fish_update_completions brings the rest
+    # back at runtime, into ~/.cache.
+    programs.fish.generateCompletions = lib.mkOverride 1100 false;
+
     home-manager.users.${username} = {
       pkgs,
       config,
@@ -36,6 +44,14 @@ in {
     in {
       programs.fish = {
         enable = lib.mkDefault true;
+
+        shellAbbrs = lib.mapAttrs (_: lib.mkDefault) fishCfg.abbreviations;
+
+        loginShellInit = lib.mkIf hyprlandSession ''
+          if test "$XDG_VTNR" = "1"
+            exec hyprland-launch
+          end
+        '';
 
         shellInit = ''
           # Disable greeting
@@ -74,6 +90,21 @@ in {
             functions -q __save_last_dir; or source ~/.config/fish/functions/__save_last_dir.fish
 
             ${lib.optionalString fishCfg.viKeyBindings "fish_vi_key_bindings"}
+
+            ${fishCfg.theme}
+
+            # Ctrl+Z: bring the last job back to the foreground
+            bind \cz 'fg 2>/dev/null; commandline -f repaint'
+
+            # Double Escape: the last command again, with sudo
+            bind \e\e sudo_last_command
+            bind -M insert \e\e sudo_last_command
+
+            # Start in the directory the last shell left (__save_last_dir)
+            if test -f /tmp/last_fish_dir
+              read -l last_dir < /tmp/last_fish_dir
+              test -d "$last_dir"; and cd "$last_dir"
+            end
 
             # Source fzf bindings explicitly to ensure Ctrl+R is available
             if test -f ${pkgs.fzf}/share/fish/vendor_functions.d/fzf_key_bindings.fish
@@ -119,8 +150,41 @@ in {
               onVariable = "PWD";
             };
 
-            # Used by double-Escape bind in user config
+            # Used by the double-Escape bind
             sudo_last_command = "commandline -r \"sudo $history[1]\"";
+
+            mkcd = lib.mkDefault "mkdir -p $argv[1] && cd $argv[1]";
+
+            toggle_vim_mode = lib.mkDefault ''
+              if test "$fish_key_bindings" = "fish_vi_key_bindings"
+                fish_default_key_bindings
+                echo "Switched to default (emacs) key bindings"
+              else
+                fish_vi_key_bindings
+                echo "Switched to vi key bindings"
+              end
+            '';
+
+            extract = lib.mkDefault ''
+              if test -f $argv[1]
+                switch $argv[1]
+                  case '*.tar.bz2' ; tar xjf $argv[1]
+                  case '*.tar.gz'  ; tar xzf $argv[1]
+                  case '*.tar.xz'  ; tar xJf $argv[1]
+                  case '*.bz2'     ; bunzip2 $argv[1]
+                  case '*.gz'      ; gunzip $argv[1]
+                  case '*.tar'     ; tar xf $argv[1]
+                  case '*.tbz2'    ; tar xjf $argv[1]
+                  case '*.tgz'     ; tar xzf $argv[1]
+                  case '*.zip'     ; unzip $argv[1]
+                  case '*.Z'       ; uncompress $argv[1]
+                  case '*.7z'      ; 7z x $argv[1]
+                  case '*'         ; echo "Cannot extract '$argv[1]'"
+                end
+              else
+                echo "'$argv[1]' is not a valid file"
+              end
+            '';
           }
           // lib.optionalAttrs isHost {
             # Router console shortcut (host-only infrastructure)

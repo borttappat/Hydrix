@@ -106,7 +106,7 @@ OPTIONAL_INFRA = (
 
 def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
     print("")
-    log.info("=== Optional infra VMs (change later in modules/vms.nix) ===")
+    log.info("=== Optional infra VMs (change later in layers/hosts.nix) ===")
     chosen: list[str] = []
     for name, desc in OPTIONAL_INFRA:
         if name == "hostsync" and "files" not in chosen:
@@ -114,6 +114,23 @@ def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
         if prompt_confirm(f"{desc}?", default=True):
             chosen.append(name)
     cfg.infra_vms = chosen
+
+
+# Profile VMs Hydrix suggests, asked on a fresh install. Each picked one is copied into
+# profiles/<name>/ and is yours from then on; new-profile adds more later.
+SUGGESTED_PROFILES = (
+    ("browsing", "Browsing VM: isolated web browsing (workspace 3)"),
+    ("comms", "Comms VM: messaging, ephemeral home (workspace 4)"),
+    ("dev", "Dev VM: development, can edit this config through a view (workspace 5)"),
+    ("lurking", "Lurking VM: Tor browsing, ephemeral, maximum privacy (workspace 6)"),
+    ("pentest", "Pentest VM: security testing toolkit, plus engagement task slots (workspace 2)"),
+)
+
+
+def _gather_profiles(cfg: InstallConfig, log: Logger) -> None:
+    print("")
+    log.info("=== Profile VMs (add more later with new-profile) ===")
+    cfg.profiles = [name for name, desc in SUGGESTED_PROFILES if prompt_confirm(f"{desc}?", default=True)]
 
 
 def _gather_wifi(cfg: InstallConfig, log: Logger) -> None:
@@ -290,10 +307,11 @@ def _run_install_flow(
         if cfg.mode != "use-existing":
             _gather_wifi(cfg, log)
 
-        # Only a fresh repo gets locale and infra answers written (modules/common.nix, vms.nix)
+        # Only a fresh repo gets locale, infra and profile answers written (layers/, profiles/)
         if cfg.mode == "fresh":
             _gather_locale(cfg, log)
             _gather_infra(cfg, log)
+            _gather_profiles(cfg, log)
             select_hydrix_source(cfg, log)
 
         disk = select_disk_and_layout(target, probe, cfg, log, preserved=preserved)
@@ -311,6 +329,7 @@ def _run_install_flow(
         if cfg.mode == "fresh":
             print(f"  Hydrix   : {cfg.hydrix_url}")
             print(f"  Infra VMs: {', '.join(cfg.infra_vms) or 'core only'}")
+            print(f"  Profiles : {', '.join(cfg.profiles) or 'none'}")
         if preserved and preserved.was_non_disko:
             print("  Migration: setup-hydrix (non-disko) -> declarative BTRFS disko (hardware tweaks preserved)")
         print("")

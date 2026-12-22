@@ -1,0 +1,44 @@
+# Every machine (the host itself): desktop, host packages and the infra VMs it runs.
+# One machine's own settings go in machines/<serial>.nix.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: {
+  # Optional Hydrix infra VMs, all off unless turned on here (the router, router-stable,
+  # hostroute and the builders are always there). Settings for one of them go in
+  # infra/<name>/default.nix.
+  hydrix.infra = {
+    # files.enable = lib.mkDefault true;        # encrypted transfers between VMs (shard files)
+    # gitsync.enable = lib.mkDefault true;      # git push/pull with the GitHub key (shard git)
+    # hostsync.enable = lib.mkDefault true;     # files VM -> ~/vm-inbox on the host (needs files)
+    # usb-sandbox.enable = lib.mkDefault true;  # USB storage goes here, never to the host
+    # vault.enable = lib.mkDefault true;        # offline KeePassXC (hydrix.passwords.backend = "vm")
+  };
+  # With the vault VM: frontends `vault` and `vault-pick` (Mod+P) open the database there.
+  # hydrix.passwords.backend = lib.mkDefault "vm";
+
+  # Per-VM settings by name (enable, autostart, secrets, encryption, repos, sudoPassword).
+  # The dev VM edits this config through a view: .git and secrets read-only, no credential;
+  # you review and commit on the host, the git VM pushes.
+  hydrix.microvmHost.byName = {
+    # dev.repos = {hydrix-config = "rw";};
+    # comms.encryption = lib.mkDefault true;
+  };
+
+  # More repos for ensure-repos and the git VM (this config is declared already):
+  # hydrix.repos.owner = "your-github-user";
+  # hydrix.repos.entries.notes = {};
+
+  # Hyprland binds by name, changed or added without forking (hydrix fork hyprland-binds
+  # takes the whole set):
+  # hydrix.hyprland.binds.nixSearch = {
+  #   mods = ["SUPER"];
+  #   key = "N";
+  #   exec = "firefox https://search.nixos.org";
+  # };
+
+  # Host-only packages (added to Hydrix's):
+  # environment.systemPackages = with pkgs; [ krita ];
+}

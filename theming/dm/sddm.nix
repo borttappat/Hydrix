@@ -151,7 +151,12 @@
   ];
 in {
   options.hydrix.sddm = {
-    enable = lib.mkEnableOption "Hydrix SDDM login manager";
+    enable =
+      lib.mkEnableOption "Hydrix SDDM login manager"
+      // {
+        default = config.hydrix.hyprland.enable;
+        defaultText = lib.literalExpression "config.hydrix.hyprland.enable";
+      };
 
     preview = lib.mkEnableOption ''
       the hydrix-sddm-preview command, which opens the theme in a window

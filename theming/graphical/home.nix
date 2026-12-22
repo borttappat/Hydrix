@@ -37,6 +37,7 @@ in {
     ../programs/starship.nix
     ../programs/ranger.nix
     ../programs/helix.nix
+    ../programs/vim.nix
     ../programs/gtk.nix
     ../programs/zellij.nix
   ];

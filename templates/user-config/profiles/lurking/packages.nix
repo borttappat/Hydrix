@@ -2,7 +2,7 @@
 #
 # Tor-focused browsing toolkit for darknet access.
 # Minimal footprint, maximum privacy.
-# Core VM packages are in modules/vm-packages.nix.
+# Core VM packages come from Hydrix (hydrix.packages.defaults) and layers/guests.nix.
 #
 { config, lib, pkgs, ... }:
 

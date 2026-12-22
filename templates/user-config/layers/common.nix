@@ -1,0 +1,34 @@
+# The host and every profile/task VM: what you see and type in, everywhere you work.
+# Everything not set here is Hydrix's default; `hydrix diff` lists what this config changes.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: {
+  hydrix.colorscheme = lib.mkDefault "@COLORSCHEME@";
+
+  # Font family (Iosevka, Tamzen, Cozette, Monocraft, Miracode have tuned profiles):
+  # hydrix.graphical.font.family = lib.mkDefault "Tamzen";
+
+  # Background opacity of terminals, bar, launcher, dashboard and notifications:
+  # hydrix.graphical.ui.opacity.overlay = lib.mkDefault 0.85;
+
+  # Editor for EDITOR/VISUAL:
+  # hydrix.editor = lib.mkDefault "hx";
+
+  # Packages everywhere (added to Hydrix's own; hydrix.packages.defaults.enable = false
+  # starts from nothing):
+  # environment.systemPackages = with pkgs; [ ripgrep ];
+
+  # Your own fish abbreviations (added to Hydrix's: hydrix.graphical.fish.abbreviations):
+  # home-manager.users.${config.hydrix.username}.programs.fish.shellAbbrs = {
+  #   gs = "git status";
+  # };
+
+  # Shell commands after every walrgb (HEX_CODE and WALLPAPER are set, all 16 colors are in
+  # ~/.cache/wal/colors.json):
+  # hydrix.graphical.walrgbExtraCommands = ''
+  #   openrgb --device 0 --mode static --color "$HEX_CODE" || true
+  # '';
+}

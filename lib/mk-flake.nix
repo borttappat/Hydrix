@@ -163,6 +163,9 @@
       if builtins.pathExists (root + "/modules/repos.nix")
       then root + "/modules/repos.nix"
       else null;
+    # Repos declared anywhere else (layers/hosts.nix): what the machines evaluate, so the git
+    # VM, which is not built per machine, shares the same entries.
+    repos = lib.foldl' (a: b: a // b) {} (map (host: (mkMachine host (_: [])).config.hydrix.repos.entries) hosts);
   };
   isOptionalInfra = n: builtins.elem n builtinInfra.optional;
   # An old hydrix-config that still declares a built-in VM itself (infra/<name>/meta.nix):

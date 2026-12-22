@@ -5,7 +5,7 @@
 # Config file is named by hardware serial for automatic reinstall detection.
 # The visual hostname is always "hydrix".
 #
-# Shared UI prefs: modules/graphical.nix; override here with plain assignment.
+# Shared settings: layers/*.nix; override here with plain assignment.
 # All hydrix.graphical.* options listed there with lib.mkDefault values.
 #
 # Single boot entry per generation:
@@ -24,7 +24,7 @@
     ./@SERIAL@-grub-entries.nix
   ];
 
-  # Machine-local packages/apps go directly here (shared host config lives in modules/host.nix).
+  # Machine-local packages/apps go directly here (shared host config lives in layers/hosts.nix).
   # Users who want custom NixOS `specialisation.<name>` entries can declare them freely.
 
   # Prevent hibernation exposing decrypted LUKS contents (already set by Hydrix
@@ -44,7 +44,7 @@
     # ─────────────────────────────────────────────────────────────────────
     # IDENTITY
     # ─────────────────────────────────────────────────────────────────────
-    # username, hostname, colorscheme live in modules/user.nix (shared)
+    # colorscheme lives in layers/common.nix (shared), the username in flake.nix
 
     # ─────────────────────────────────────────────────────────────────────
     # ENVIRONMENT DEFAULTS
@@ -150,7 +150,7 @@
     #
     # The GitHub key goes to the git VM (microvm-gitsync) only, automatically
     # (hydrix.secrets.github.vms). The host commits, the git VM pushes, other VMs edit repos
-    # through views without a credential (modules/repos.nix, vms.<vm>.repos below). Listing
+    # through views without a credential (hydrix.repos in layers/hosts.nix, vms.<vm>.repos below). Listing
     # "github" in a VM's own secrets is a build error.
     #
     # For WiFi credentials:
@@ -190,7 +190,7 @@
       vmNames.routerStable = "microvm-router-stable-@SERIAL@";
       # Per-VM settings for this machine, by VM name (router, dev, pentest, gitsync, vault,
       # ...): each name resolves to this machine's VM. Settings every machine shares live in
-      # modules/vms.nix; a plain assignment here overrides them.
+      # layers/hosts.nix; a plain assignment here overrides them.
       #
       # Options per VM (combine freely): enable, autostart, secrets, encryption, coupled, repos
       #   secrets: named secrets delivered into the VM (e.g. "wifi"; never "github", which
@@ -198,7 +198,7 @@
       #   encryption: LUKS-encrypted home volume, set up on the VM's first `shard -b`
       #   coupled: build the VM with every `rebuild` (profile/task VMs are built separately,
       #     with `shard -b <name>`, by default)
-      #   repos: declared repos (modules/repos.nix) shared as host views, each "rw" (editable
+      #   repos: declared repos (hydrix.repos.entries) shared as host views, each "rw" (editable
       #     working tree, .git and secrets read-only, so the VM never commits or pushes) or
       #     "ro" (read only)
       #   sudoPassword: this VM's sudo password hash (mkpasswd -m yescrypt), or "followHost"
@@ -212,7 +212,7 @@
       byName = {
         router = { autostart = true; };
         # Optional infra VMs (files, gitsync, hostsync, usb-sandbox, vault) are turned on in
-        # modules/vms.nix; hydrix.infra.<name>.enable = false; in this file keeps one off on
+        # layers/hosts.nix; hydrix.infra.<name>.enable = false; in this file keeps one off on
         # this machine.
         # dev.coupled = true;              # e.g. keep the dev VM built with the host
         # pentest.sudoPassword = "$y$...";  # its own sudo password (mkpasswd -m yescrypt)
@@ -248,7 +248,7 @@
     # ─────────────────────────────────────────────────────────────────────
     # GRAPHICAL
     # ─────────────────────────────────────────────────────────────────────
-    # Shared UI preferences live in modules/graphical.nix (imported for all machines).
+    # Shared UI preferences live in layers/hosts.nix, or are Hydrix defaults.
     # All options listed there; override here with plain assignment (no mkForce needed).
     graphical = {
       enable = true; # DEFAULT: false; required now (no longer auto-enabled for hosts)
@@ -275,7 +275,7 @@
       # scaling.hyprInternalOutput = "eDP-1";   # DEFAULT: "eDP-1" (run: hyprctl monitors)
 
       # ─── Hyprland keyboard remapping ───────────────────────────────────
-      # Custom xkb keymap: takes precedence over layout/variant from modules/common.nix.
+      # Custom xkb keymap: takes precedence over layout/variant from layers/base.nix.
       # Use for key remapping (e.g. § -> ~, CapsLock -> Ctrl).
       # keyboard.xkbFile = pkgs.writeText "my-keymap" ''
       #   xkb_keymap {
@@ -363,10 +363,10 @@
   # hydrix.vmElastic.vms.lurking.enable = false;       # opt this VM out of elastic management entirely
 
   # Passwords (DOCUMENTATION.md "Passwords"): "vm" = KeePassXC in the offline vault VM
-  # (hydrix.infra.vault.enable in modules/vms.nix), "host" = keepassxc-cli on the host, "none" = bring your own.
+  # (hydrix.infra.vault.enable in layers/hosts.nix), "host" = keepassxc-cli on the host, "none" = bring your own.
   # Frontends: `vault` (TUI) and `vault-pick` (Mod+P).
   # hydrix.passwords.backend = "vm";
   # The database is ~/vault/Passwords.kdbx. To carry it between machines, keep ~/vault in
-  # your own PRIVATE git repo and declare it in modules/repos.nix (`vault = {};`): ensure-repos
+  # your own PRIVATE git repo and declare it in layers/hosts.nix (hydrix.repos.entries: `vault = {};`): ensure-repos
   # clones it into an empty ~/vault, `shard git push vault` / `shard git pull vault` move it.
 }
