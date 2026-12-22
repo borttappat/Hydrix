@@ -6,13 +6,12 @@
 let
   cfg = config.hydrix;
   vfioCfg = cfg.hardware.vfio;
-  platform = cfg.hardware.platform;
 in {
   config = lib.mkIf (cfg.isHost && vfioCfg.enable) {
     # IOMMU kernel parameters
     boot.kernelParams = [
-      # Platform-specific IOMMU
-      (if platform == "intel" then "intel_iommu=on" else "amd_iommu=on")
+      # Intel's IOMMU is off unless asked for; AMD's is on by itself and ignores this
+      "intel_iommu=on"
       "iommu=pt"
     ] ++ (map (id: "vfio-pci.ids=${id}") vfioCfg.pciIds);
 

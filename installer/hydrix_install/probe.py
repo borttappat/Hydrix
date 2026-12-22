@@ -39,13 +39,6 @@ elif grep -q "AuthenticAMD" /proc/cpuinfo 2>/dev/null; then
   cpu_vendor="amd"
 fi
 
-# ASUS
-is_asus="false"
-if [ -d /sys/module/asus_wmi ] || [ -d /sys/module/asus_nb_wmi ] \
-   || printf '%s %s' "$board_vendor" "$sys_vendor" | grep -qi "asus"; then
-  is_asus="true"
-fi
-
 # Virtualization & physical ethernet interface
 virt="bare-metal"
 wan_device=""
@@ -160,7 +153,6 @@ printf 'board_name=%s\n' "$board_name"
 printf 'product_name=%s\n' "$product_name"
 printf 'sys_vendor=%s\n' "$sys_vendor"
 printf 'cpu_vendor=%s\n' "$cpu_vendor"
-printf 'is_asus=%s\n' "$is_asus"
 printf 'virt=%s\n' "$virt"
 printf 'wan_device=%s\n' "$wan_device"
 printf 'wifi_pci_addr=%s\n' "$wifi_pci_addr"
@@ -348,7 +340,6 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
     probe = HardwareProbe(
         serial=serial,
         platform=kv.get("cpu_vendor", "intel"),
-        is_asus=kv.get("is_asus") == "true",
         virt=virt,
         vfio_enable=vfio_enable,
         wan_mode=wan_mode,
@@ -367,7 +358,7 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
     )
 
     log.info(f"  Board ID  : {probe.serial}")
-    log.info(f"  Platform  : {probe.platform} ({probe.virt}, ASUS={probe.is_asus})")
+    log.info(f"  Platform  : {probe.platform} ({probe.virt})")
     if probe.vfio_enable:
         log.info(f"  WiFi PCI  : {probe.wifi_pci_address} ({probe.wifi_pci_id})")
     else:

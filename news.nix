@@ -478,4 +478,23 @@
       so on. Repos declared outside modules/repos.nix now reach the git VM.
     '';
   }
+  {
+    id = "2026-12-22-no-hardware-modules";
+    date = "2026-12-22";
+    level = "action";
+    title = "Hydrix no longer configures CPU vendors or ASUS laptops";
+    body = ''
+      The Intel, AMD and ASUS modules are gone, with hydrix.hardware.platform,
+      .isAsus, .asus and hydrix.power.defaultProfile, .chargeLimit and
+      .chargeStartLimit (a warning names each one still set; delete the
+      lines). That removes asusd, supergfxd, power-mode, power-profile, the
+      battery threshold service, the Intel and AMD VA-API drivers and the
+      ASUS/OpenRGB step in walrgb. Microcode still comes from your hardware
+      scan, and VFIO still enables the IOMMU. If you used any of it, add it
+      to your own config: services.asusd.enable and asusctl,
+      hardware.graphics.extraPackages, and RGB through
+      hydrix.graphical.walrgbExtraCommands ($HEX_CODE is the accent colour).
+      The installer no longer writes platform or isAsus.
+    '';
+  }
 ]

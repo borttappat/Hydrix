@@ -253,7 +253,6 @@ def _run_install_flow(
         probe = probe_target(target, log)
         cfg.serial = probe.serial
         cfg.platform = probe.platform
-        cfg.is_asus = probe.is_asus
         cfg.vfio_enable = probe.vfio_enable
         cfg.wan_mode = probe.wan_mode
         cfg.wan_device = probe.wan_device
@@ -284,8 +283,6 @@ def _run_install_flow(
         if cfg.mode == "use-existing" and cloned_dir is not None:
             hw_path = cloned_dir / "machines" / f"{cfg.serial}-hardware.nix"
             preserved = inspect_existing_hardware(hw_path)
-            if preserved.existing_platform and preserved.existing_platform != cfg.platform:
-                log.warn(f"Platform mismatch: config={preserved.existing_platform}, detected={cfg.platform}")
             if preserved.existing_wifi_pci and cfg.vfio_enable and preserved.existing_wifi_pci != cfg.wifi_pci_address:
                 log.warn(f"WiFi PCI mismatch: config={preserved.existing_wifi_pci}, detected={cfg.wifi_pci_address}")
 
@@ -372,7 +369,7 @@ def _cmd_probe(args: argparse.Namespace, log: Logger) -> None:
         print(f"Firmware     : {'UEFI' if probe.is_efi else 'BIOS (unsupported)'}")
         print(f"OS           : {'NixOS ' + probe.state_version if probe.is_nixos else 'Non-NixOS Linux (kexec-capable)'}")
         print(f"Board ID     : {probe.serial}")
-        print(f"Platform     : {probe.platform} ({probe.virt}, ASUS={probe.is_asus})")
+        print(f"Platform     : {probe.platform} ({probe.virt})")
         print(f"RAM / CPUs   : {probe.mem_total_mb / 1024:.1f} GB / {probe.cpu_count} threads")
         print(f"Display      : {probe.grub_gfxmode}")
         if probe.vfio_enable:

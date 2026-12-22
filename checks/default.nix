@@ -39,8 +39,6 @@
       "@LAYOUT@" = "full-disk-luks";
       "@EFI_PARTITION@" = "";
       "@NIXOS_PARTITION@" = "";
-      "@PLATFORM@" = "intel";
-      "@IS_ASUS@" = "false";
       "@VFIO_ENABLE@" = "true";
       "@WIFI_PCI_ID@" = "8086:0000";
       "@WIFI_PCI_ADDRESS@" = "00:14.3";

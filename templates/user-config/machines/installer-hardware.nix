@@ -5,8 +5,6 @@
   # ─────────────────────────────────────────────────────────────────────
   hydrix = {
     hardware = {
-      platform = "@PLATFORM@";
-      isAsus = @IS_ASUS@;
       vfio = {
         enable = @VFIO_ENABLE@;
         pciIds = [ "@WIFI_PCI_ID@" ];

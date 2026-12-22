@@ -50,7 +50,7 @@ password hash, an optional gitsync deploy key); nothing in `secrets/` comes from
 | `layers/common.nix` | `@COLORSCHEME@` | prompt |
 | `layers/hosts.nix` | commented `hydrix.infra.<name>.enable` lines, `hydrix.passwords.backend`, `dev.repos` | uncommented for each optional infra VM chosen; vault also uncomments the password backend, the dev profile its view of the config |
 | `machines/installer.nix` → `machines/<serial>.nix` | `@SERIAL@`, `@DATE@`, `@STATE_VERSION@`, `@VM_SUDO_HASH@`, `@ROUTER_TYPE@`, `@WAN_MODE@`, `@WAN_DEVICE@` | probe and prompts; full-disk layouts drop the `grub-entries.nix` import |
-| `machines/installer-hardware.nix` → appended to `<serial>-hardware.nix` | `@PLATFORM@`, `@IS_ASUS@`, `@VFIO_ENABLE@`, `@WIFI_PCI_ID@`, `@WIFI_PCI_ADDRESS@`, `@GRUB_GFXMODE@`, `@DISKO_ENABLE@`, `@DEVICE@`, `@SWAP_SIZE@`, `@LAYOUT@`, `@EFI_PARTITION@`, `@NIXOS_PARTITION@`, `@EFI_BOOTLOADER_ID@` | the hardware probe and disk choices, appended to the `nixos-generate-config` scan |
+| `machines/installer-hardware.nix` → appended to `<serial>-hardware.nix` | `@VFIO_ENABLE@`, `@WIFI_PCI_ID@`, `@WIFI_PCI_ADDRESS@`, `@GRUB_GFXMODE@`, `@DISKO_ENABLE@`, `@DEVICE@`, `@SWAP_SIZE@`, `@LAYOUT@`, `@EFI_PARTITION@`, `@NIXOS_PARTITION@`, `@EFI_BOOTLOADER_ID@` | the hardware probe and disk choices, appended to the `nixos-generate-config` scan |
 | `templates/profiles/_template/` | `__NAME__`, `__CID__`, `__BRIDGE__`, `__SUBNET__`, `__WORKSPACE__`, ... | filled later by `new-profile <name>`, not by the installer |
 
 ## Layout

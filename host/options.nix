@@ -1,6 +1,6 @@
 # Hydrix Host Options
 #
-# Hardware, router, virtualisation, disko, power, builder, gitsync, microvmHost.
+# Hardware (VFIO, GRUB mode), router, virtualisation, disko, power, builder, gitsync, microvmHost.
 # Host machines import this.
 {
   config,
@@ -9,6 +9,23 @@
   ...
 }: let
   cfg = config.hydrix;
+
+  # A removed option that warns instead of failing: installer outputs set these, so
+  # every installed config would stop evaluating with mkRemovedOptionModule.
+  dropped = path: msg: {options, ...}: let
+    full = ["hydrix"] ++ path;
+  in {
+    options = lib.setAttrByPath full (lib.mkOption {
+      type = lib.types.anything;
+      visible = false;
+      description = "Removed, see the warning.";
+    });
+    config.warnings =
+      lib.optional (lib.getAttrFromPath full options).isDefined
+      "${lib.concatStringsSep "." full} no longer does anything and can be deleted. ${msg}";
+  };
+  hardwareGone = "Hydrix ships no CPU or vendor modules: nixos-generate-config sets microcode, and GPU drivers (hardware.graphics.extraPackages) or ASUS tools (services.asusd.enable, asusctl) go in your own config.";
+  powerGone = "Power profiles and battery charge thresholds were part of the ASUS module; set them in your own config (charge_control_end_threshold under /sys/class/power_supply/BAT*).";
 in {
   imports =
     map (o:
@@ -17,6 +34,8 @@ in {
     ++ map (o:
       lib.mkRemovedOptionModule ["hydrix" "router" "vpn" "mullvad" o]
       "Mullvad WireGuard confs hold private keys and no longer go through the Nix store. Run setup-mullvad-secrets (Hydrix scripts/setup-mullvad-secrets.sh, which also runs before the rebuild) to create secrets/mullvad.yaml, then list the network names in hydrix.router.vpn.mullvad.networks, use processScript (a shell filter) instead of processConfig, and add \"mullvad\" to the router's secrets.") ["bridges" "processConfig"]
+    ++ map (o: dropped ["hardware" o] hardwareGone) ["platform" "isAsus" "asus"]
+    ++ map (o: dropped ["power" o] powerGone) ["defaultProfile" "chargeLimit" "chargeStartLimit"]
     ++ [
       (lib.mkRemovedOptionModule ["hydrix" "libvirt" "console" "menuKey"]
         "The chromeless virt-manager patch (host/libvirt/virt-manager-chromeless.patch) is self-contained and always toggles the menus with Left Alt. Change _HYDRIX_MENU_KEY in the patch to use another key.")
@@ -329,50 +348,6 @@ in {
     # =========================================================================
 
     hardware = {
-      platform = lib.mkOption {
-        type = lib.types.enum ["intel" "amd" "generic"];
-        default = "intel";
-        description = "CPU platform (affects microcode, iommu settings)";
-      };
-
-      isAsus = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "ASUS system (enables asus-linux tools)";
-      };
-
-      asus = {
-        acProfile = lib.mkOption {
-          type = lib.types.enum ["Quiet" "Balanced" "Performance"];
-          default = "Balanced";
-          description = ''
-            ASUS platform profile when on AC power. Controls fan curves and TDP limits.
-
-            - Quiet: Conservative fan curves, lower performance, quietest operation
-            - Balanced: Normal operation (default)
-            - Performance: Aggressive cooling, highest performance, loudest fans
-
-            Applied at boot and persisted in asusd configuration.
-          '';
-          example = "Balanced";
-        };
-
-        batteryProfile = lib.mkOption {
-          type = lib.types.enum ["Quiet" "Balanced" "Performance"];
-          default = "Quiet";
-          description = ''
-            ASUS platform profile when on battery power. Controls fan curves and TDP limits.
-
-            - Quiet: Conservative fan curves, maximum battery life (default)
-            - Balanced: Normal operation
-            - Performance: Aggressive cooling, highest performance drain
-
-            Applied at boot and persisted in asusd configuration.
-          '';
-          example = "Quiet";
-        };
-      };
-
       vfio = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -580,58 +555,6 @@ in {
     # =========================================================================
 
     power = {
-      defaultProfile = lib.mkOption {
-        type = lib.types.enum ["powersave" "balanced" "performance" "cooldown"];
-        default = "balanced";
-        description = ''
-          Default power profile applied at boot.
-
-          - powersave: Stops auto-cpufreq, sets powersave governor, disables turbo.
-            Maximum battery life, reduced performance.
-          - balanced (default): Auto-cpufreq manages CPU dynamically based on load
-            and power source (battery vs AC).
-          - performance: Stops auto-cpufreq, sets performance governor, enables turbo.
-            Maximum performance, higher power consumption.
-          - cooldown: Throttles CPU like powersave but runs fans at maximum.
-            Actively reduces temperature when machine is running hot.
-
-          Can be changed at runtime with: power-mode <powersave|balanced|performance|cooldown>
-        '';
-        example = "powersave";
-      };
-
-      chargeLimit = lib.mkOption {
-        type = lib.types.nullOr (lib.types.ints.between 20 100);
-        default = null;
-        description = ''
-          Battery charge limit percentage (20-100). Set to preserve battery longevity
-          by stopping charge at this threshold. Applied at boot and on charger hotplug
-          via sysfs (charge_control_end_threshold).
-
-          Common values:
-          - 60: Recommended for always-plugged-in laptops
-          - 80: Good balance for mixed use
-          - 100 or null: No limit (full charge)
-        '';
-        example = 60;
-      };
-
-      chargeStartLimit = lib.mkOption {
-        type = lib.types.nullOr (lib.types.ints.between 1 99);
-        default = null;
-        description = ''
-          Battery charge resume threshold percentage. Charging resumes when battery
-          drops below this value. Must be less than chargeLimit.
-
-          Applied via sysfs (charge_control_start_threshold) - only effective on
-          hardware that exposes this node (check: ls /sys/class/power_supply/BAT0/).
-          Silently ignored if the node is absent.
-
-          Example: chargeLimit = 60; chargeStartLimit = 40; - charges 40-60% range.
-        '';
-        example = 40;
-      };
-
       autoCpuFreq = lib.mkOption {
         type = lib.types.bool;
         default = false; # HWP (balance_power EPP) handles scaling - no polling daemon needed

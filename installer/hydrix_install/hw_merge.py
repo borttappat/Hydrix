@@ -2,7 +2,7 @@
 
 Enables zero-config reinstalls of machines originally enrolled via setup-hydrix
 (e.g. ext4 + hydrix.disko.enable = false) onto declarative BTRFS + disko while
-preserving hand-maintained hardware tweaks (extra kernel modules, ASUS profiles,
+preserving hand-maintained hardware tweaks (extra kernel modules,
 explicit grub.gfxmodeEfi, etc.).
 """
 from __future__ import annotations
@@ -25,9 +25,7 @@ class PreservedHardware:
     kernel_modules: list[str] = dataclasses.field(default_factory=list)
     extra_hardware_blocks: list[str] = dataclasses.field(default_factory=list)
     explicit_gfxmode: str = ""
-    existing_platform: str = ""
     existing_wifi_pci: str = ""
-    existing_is_asus: str = ""
 
 
 def _extract_nix_string_list(text: str, attr_path: str) -> list[str]:
@@ -116,18 +114,14 @@ def inspect_existing_hardware(hw_file: Path) -> PreservedHardware:
 
     hw_block = _extract_attr_block(text, "hardware") or ""
     hw_uncommented = "\n".join(line.split("#", 1)[0] for line in hw_block.splitlines())
-    if m := re.search(r'\bplatform\s*=\s*"([^"]+)"', hw_uncommented):
-        info.existing_platform = m.group(1)
     if m := re.search(r'\bwifiPciAddress\s*=\s*"([^"]+)"', hw_uncommented):
         info.existing_wifi_pci = m.group(1)
-    if m := re.search(r'\bisAsus\s*=\s*(true|false)', hw_uncommented):
-        info.existing_is_asus = m.group(1)
     if m := re.search(r'\bgrub\.gfxmodeEfi\s*=\s*"([^"]+)"', hw_uncommented):
         if m.group(1) != "auto":
             info.explicit_gfxmode = m.group(1)
 
-    # Preserve hand-added sub-blocks inside hydrix.hardware (e.g. asus, bluetooth, i2c, touchpad)
-    for sub in ("asus", "bluetooth", "i2c", "touchpad"):
+    # Preserve hand-added sub-blocks inside hydrix.hardware (e.g. bluetooth, i2c, touchpad)
+    for sub in ("bluetooth", "i2c", "touchpad"):
         sub_block = _extract_attr_block(hw_block, sub)
         if sub_block is not None:
             # Ignore commented-only lines (already guaranteed because _extract_attr_block matches start-of-line)
@@ -219,8 +213,6 @@ def build_hardware_nix(
         "@LAYOUT@": cfg.layout,
         "@EFI_PARTITION@": cfg.efi_partition_id or cfg.efi_partition_dev,
         "@NIXOS_PARTITION@": cfg.nixos_partition_id or cfg.nixos_partition_dev,
-        "@PLATFORM@": cfg.platform,
-        "@IS_ASUS@": "true" if cfg.is_asus else "false",
         "@VFIO_ENABLE@": "true" if cfg.vfio_enable else "false",
         "@WIFI_PCI_ID@": cfg.wifi_pci_id,
         "@WIFI_PCI_ADDRESS@": cfg.wifi_pci_address,
@@ -231,14 +223,15 @@ def build_hardware_nix(
     for k, v in subs.items():
         rendered_block = rendered_block.replace(k, v)
 
-    # Inject any preserved sub-blocks (e.g. hydrix.hardware.asus = { ... };) right after isAsus
+    # Inject any preserved sub-blocks (e.g. hydrix.hardware.bluetooth = { ... };) before grub
     if extra_blocks:
-        injected = "\n\n" + "\n\n".join(extra_blocks)
+        injected = "\n\n".join(extra_blocks) + "\n\n"
         rendered_block = re.sub(
-            r"(isAsus\s*=\s*(?:true|false)\s*;)",
-            lambda m: m.group(1) + injected,
+            r"^([ \t]*grub\.gfxmodeEfi\s*=)",
+            lambda m: injected + m.group(1),
             rendered_block,
             count=1,
+            flags=re.MULTILINE,
         )
 
     # Insert rendered_block right before the final closing '}' of raw_scan_nix

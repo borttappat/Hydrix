@@ -548,26 +548,8 @@
     mkdir -p "$(dirname "$WAL_ACTIVE")"
     touch "$WAL_ACTIVE"
 
-    # RGB Control (ASUS / OpenRGB) - suppress verbose output
+    # Colour for RGB hooks in walrgbExtraCommands
     HEX_CODE=$(sed -n '2p' ~/.cache/wal/colors | sed 's/#//')
-
-    if command -v asusctl >/dev/null 2>&1 && asusctl -v >/dev/null 2>&1; then
-      echo "ASUS hardware detected, checking for AURA support..."
-      # Check if AURA interface is available (asusctl -s outputs "No aura interface found" if not supported)
-      if ! asusctl -s 2>&1 | grep -v '^\[INFO' | grep -q "No aura interface found"; then
-        echo "AURA lighting supported, setting RGB color..."
-        asusctl aura static -c "$HEX_CODE" >/dev/null 2>&1
-        asusctl -k >/dev/null 2>&1
-        echo "ASUS backlight set"
-      else
-        echo "AURA lighting not supported on this device, skipping RGB"
-      fi
-    elif command -v openrgb >/dev/null 2>&1; then
-      if openrgb --list-devices 2>/dev/null | grep -q "Device"; then
-        echo "Setting OpenRGB..."
-        openrgb --device 0 --mode static --color "$HEX_CODE" 2>/dev/null || true
-      fi
-    fi
 
     # Set and persist wallpaper
     if [ -f "$FILE_PATH" ]; then
@@ -621,26 +603,8 @@
     mkdir -p "$(dirname "$WAL_ACTIVE")"
     touch "$WAL_ACTIVE"
 
-    # RGB Control (ASUS / OpenRGB) - suppress verbose output
+    # Colour for RGB hooks in walrgbExtraCommands
     HEX_CODE=$(sed -n '2p' ~/.cache/wal/colors | sed 's/#//')
-
-    if command -v asusctl >/dev/null 2>&1 && asusctl -v >/dev/null 2>&1; then
-      echo "ASUS hardware detected, checking for AURA support..."
-      # Check if AURA interface is available (asusctl -s outputs "No aura interface found" if not supported)
-      if ! asusctl -s 2>&1 | grep -v '^\[INFO' | grep -q "No aura interface found"; then
-        echo "AURA lighting supported, setting RGB color..."
-        asusctl aura static -c "$HEX_CODE" >/dev/null 2>&1
-        asusctl -k >/dev/null 2>&1
-        echo "ASUS backlight set"
-      else
-        echo "AURA lighting not supported on this device, skipping RGB"
-      fi
-    elif command -v openrgb >/dev/null 2>&1; then
-      if openrgb --list-devices 2>/dev/null | grep -q "Device"; then
-        echo "Setting OpenRGB..."
-        openrgb --device 0 --mode static --color "$HEX_CODE" 2>/dev/null || true
-      fi
-    fi
 
     # Set and persist wallpaper (pywal saves the selected wallpaper path in ~/.cache/wal/wal)
     SELECTED_WALLPAPER=$(cat "$HOME/.cache/wal/wal" 2>/dev/null)

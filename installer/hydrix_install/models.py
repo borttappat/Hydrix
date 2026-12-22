@@ -129,8 +129,7 @@ class DiskInfo:
 @dataclasses.dataclass
 class HardwareProbe:
     serial: str = ""
-    platform: str = "intel"
-    is_asus: bool = False
+    platform: str = "intel"  # CPU vendor, for the synthesized hardware scan only
     virt: str = "bare-metal"  # bare-metal | vmware | qemu
     vfio_enable: bool = True
     wan_mode: str = "pci-passthrough"  # pci-passthrough | macvtap
@@ -182,8 +181,7 @@ class InstallConfig:
     xkb_variant: str = ""
 
     # Hardware
-    platform: str = "intel"
-    is_asus: bool = False
+    platform: str = "intel"  # CPU vendor, for the synthesized hardware scan only
     vfio_enable: bool = True
     wifi_pci_address: str = ""
     wifi_pci_id: str = ""

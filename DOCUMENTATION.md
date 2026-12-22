@@ -1418,9 +1418,6 @@ The installer detects and populates these from your current system during a fres
 ```nix
 {
   hydrix.hardware = {
-    platform = "intel";              # "intel", "amd", or "generic"
-    isAsus = false;                  # ASUS-specific features (aura, power-profile)
-
     vfio = {
       enable = true;                 # Enable VFIO for PCI passthrough
       pciIds = [ "8086:a840" ];      # PCI vendor:device IDs to bind to vfio-pci
@@ -1431,6 +1428,14 @@ The installer detects and populates these from your current system during a fres
   };
 }
 ```
+
+Hydrix ships no CPU or vendor modules. `nixos-generate-config` (the installer runs it) sets
+microcode and the KVM module; everything else belongs to your hardware and goes in your own
+config, imported by the machine file: GPU video drivers (`hardware.graphics.extraPackages`,
+e.g. `intel-media-driver`), laptop tools such as `services.asusd.enable` and `asusctl`,
+power profiles and battery charge thresholds (`charge_control_end_threshold` under
+`/sys/class/power_supply/BAT*`). VFIO turns the IOMMU on itself (`intel_iommu=on iommu=pt`;
+AMD's is on by default).
 
 Intel integrated graphics (i915/xe) keep freed GPU buffer pages in a TTM pool, up to half
 of RAM, and `MemAvailable` never counts them: on a busy Hyprland/waypipe desktop several
@@ -2266,41 +2271,11 @@ The host queries the snapshot via vsock on demand,the VM only writes to `/run/vm
 
 ### Power Management
 
-```nix
-{
-  hydrix.power = {
-    defaultProfile = "balanced";     # "powersave", "balanced", or "performance"
-    chargeLimit = null;              # Battery charge limit % (20-100, null = no limit)
-  };
-}
-```
-
-Change at runtime: `power-mode <powersave|balanced|performance>`
-
-ASUS laptops also have `power-profile` which coordinates both the ASUS platform profile (fan curves) and CPU power mode together:
-
-```bash
-power-profile quiet        # ASUS Quiet + CPU powersave
-power-profile balanced     # ASUS Balanced + CPU balanced
-power-profile performance  # ASUS Performance + CPU performance
-power-profile status       # Show both profiles
-```
-
-#### What Each Mode Does
-
-| Setting | Powersave | Balanced | Performance |
-|---------|-----------|----------|-------------|
-| **Governor** | `powersave` | `powersave` (HWP) | `performance` |
-| **Max Frequency** | 60% cap | 100% | 100% |
-| **Turbo Boost** | Disabled | Enabled | Enabled |
-| **EPP** | `power` | `balance_power` | `performance` |
-| **auto-cpufreq** | Stopped | Stopped | Stopped |
-
-- **Powersave**: Hard-caps CPU at 60% max frequency via `intel_pstate/max_perf_pct`, disables turbo boost, and sets EPP to `power`. Useful for battery life but can feel sluggish under load.
-- **Balanced**: Sets governor to `powersave` with EPP `balance_power`. On Intel CPUs with Hardware P-states (HWP), the hardware scales frequency autonomously in microseconds based on load, no userspace daemon needed. `auto-cpufreq` is not used; its 2-second polling loop was causing periodic CPU spikes with no benefit on HWP hardware.
-- **Performance**: Locks governor to `performance`, enables turbo, and sets EPP to `performance`. Maximum speed at the cost of power and thermals.
-
-The status bar PWR module shows the current mode (SAVE/AUTO/PERF) and left-clicking cycles through all three modes.
+`hydrix.power.autoCpuFreq` turns on auto-cpufreq (off by default: on CPUs with hardware
+P-states the hardware scales frequency itself). Power profiles and charge thresholds are
+hardware-specific and live in your own config (see "Hardware"). The bar's PWR pill shows
+`/run/hydrix/power-mode-state` when a script of yours writes it, otherwise
+`powerprofilesctl get` or the ACPI platform profile.
 
 ### Bar Layout
 
@@ -2647,7 +2622,7 @@ On the host (after `walrgb` / `randomwalrgb` / `restore-colorscheme`):
 - **Zathura**  already-open windows updated live via D-Bus; new windows always open with current colors regardless
 - **swaync**  notification colors and per-sender borders
 - **Firefox**  via pywalfox extension
-- **RGB lighting**  ASUS Aura / OpenRGB
+- **RGB lighting**  whatever `hydrix.graphical.walrgbExtraCommands` runs (`HEX_CODE` holds the accent colour)
 
 See "Stylix (Opt-in Theming)" below for how this list changes if Stylix is enabled.
 
@@ -5649,12 +5624,6 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `vpn-status` | Show all bridge assignments and tunnel state |
 
 See [Mullvad VPN](#mullvad-vpn) for full setup instructions.
-
-### Power
-
-| Command | Purpose |
-|---------|---------|
-| `power-mode <profile>` | Switch power profile (powersave/balanced/performance) |
 
 ### Utilities
 

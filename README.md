@@ -33,7 +33,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [ ] **Dual-boot**: single-boot installs work; dual-boot broken
 - [ ] **Router VM in VM installations**: works on real laptop hardware; breaks when Hydrix is running inside a VM (for testing purposes)
 - [ ] **Desktop / USB WiFi**: designed for laptops with native WiFi cards; desktops without one are untested; USB WiFi card behaviour unknown
-- [ ] **AMD hardware**: currently Intel/ASUS-specific (VFIO, ASUS driver); needs AMD parity and hardware testing
+- [ ] **AMD hardware**: VFIO passthrough untested on AMD
 - [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; `hydrix.microvmHost.byName.<name>.encryption = true` works for any profile, task slots set `hydrix.microvm.encryption.enable` directly. The first `shard -b` creates the container at the VM's own `homeSize`. `shard -p` deletes it; `shard -s` then fails fast and points at `shard -b <name>` to provision a new one.
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
 - [x] **Builder build progress**: builds in the builder and the tier builders stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` while isolated, `shard builder build X`); errors show without attaching to the builder, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
@@ -148,7 +148,7 @@ Run from any machine that has Nix (another Hydrix machine, Linux, macOS, or a VM
 nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hydrix#install -- remote root@<target-ip>
 ```
 
-The installer probes the target hardware over SSH (board serial, CPU, ASUS, WiFi PCI, display, disks), generates or reconciles your `hydrix-config`, validates the flake before touching the disk, builds on your controller (avoiding live-ISO OOMs), runs `nixos-anywhere` (`kexec` + declarative `disko` BTRFS + `--extra-files`), sets `/etc/shadow`, and prebuilds + links `firstbootVms` and flake inputs so the target reboots straight into an isolated host with working VM networking and offline evaluation.
+The installer probes the target hardware over SSH (board serial, CPU, WiFi PCI, display, disks), generates or reconciles your `hydrix-config`, validates the flake before touching the disk, builds on your controller (avoiding live-ISO OOMs), runs `nixos-anywhere` (`kexec` + declarative `disko` BTRFS + `--extra-files`), sets `/etc/shadow`, and prebuilds + links `firstbootVms` and flake inputs so the target reboots straight into an isolated host with working VM networking and offline evaluation.
 
 ### Local install (Single machine booted from a stock NixOS live ISO)
 
