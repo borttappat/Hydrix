@@ -508,11 +508,12 @@
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
     # hyprimate-sync applies its values live (hyprctl eval), no reload needed for them.
     if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then hydrix-hyprimate-sync || true; fi
-    # Reload only when a file hyprland.lua sources changed: every reload re-lays out the
-    # monitors and makes plugins rebuild their state, a visible hitch for nothing when
-    # the colours are the same (every login, re-applying the current scheme).
+    # Reload only when a file hyprland.lua sources changed, or the caller says a config file
+    # changed (HYDRIX_HYPR_RELOAD, the rebuild): every reload re-lays out the monitors and
+    # makes plugins rebuild their state, a visible hitch for nothing when the colours are
+    # the same (every login, re-applying the current scheme).
     _sum_after=$(_sum_sourced)
-    if [ "$_sum_before" != "$_sum_after" ]; then
+    if [ "$_sum_before" != "$_sum_after" ] || [ -n "''${HYDRIX_HYPR_RELOAD:-}" ]; then
       ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true
     fi
   '';
@@ -1094,7 +1095,7 @@ in
               echo "Hyprland ''${_ver:-?} is running, ${hyprlandPkg.version} was built: log in again for the new config"
               continue
             fi
-            HYPRLAND_INSTANCE_SIGNATURE="$_sig" ${hyprApplyColors}/bin/hypr-apply-colors 2>/dev/null || true
+            HYPRLAND_INSTANCE_SIGNATURE="$_sig" HYDRIX_HYPR_RELOAD=1 ${hyprApplyColors}/bin/hypr-apply-colors 2>/dev/null || true
           done || true
         fi
       '';

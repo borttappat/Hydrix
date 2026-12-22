@@ -426,4 +426,16 @@
       an update changes. DOCUMENTATION.md, "Components".
     '';
   }
+  {
+    id = "2026-12-22-hyprland-reload";
+    date = "2026-12-22";
+    level = "info";
+    title = "A rebuild applies Hyprland config changes again";
+    body = ''
+      After a rebuild that changed hyprland.lua or hydrix-generated.lua,
+      Hyprland kept running its old config until the next login or a manual
+      hyprctl reload: the reload only happened when the colours changed.
+      Rebuilds now reload Hyprland whenever its config changed.
+    '';
+  }
 ]
