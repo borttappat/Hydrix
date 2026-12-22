@@ -251,7 +251,7 @@
     # mkMicrovmRouter - Create the MicroVM router
     # =========================================================================
     # wifiPciAddress: PCI address of WiFi card for VFIO passthrough (e.g., "00:14.3")
-    #                 Detected by setup-hydrix.sh and stored in machine config.
+    #                 Detected by the installer and stored in machine config.
     #                 Pass it here so the router VM can use it for PCI passthrough.
     mkMicrovmRouter = {
       system ? "x86_64-linux",

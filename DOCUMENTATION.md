@@ -378,7 +378,7 @@ TAPs are created by QEMU itself (TUNSETIFF), then bridged by the tap script QEMU
 
 ### TAP-to-Bridge Assignment
 
-All `mv-*` TAP interfaces are assigned to their correct bridge by two complementary mechanisms, both defined in `modules/base/microvm-host.nix`:
+All `mv-*` TAP interfaces are assigned to their correct bridge by two complementary mechanisms, both defined in `host/microvm/default.nix`:
 
 **1. udev catch-all rule (primary)**
 
@@ -738,7 +738,7 @@ are actually missing:
    derivations. When every missing derivation is pure local NixOS/Home-Manager assembly
    (no FODs, no uncached upstream packages), the host skips stopping `nix-daemon` and skips
    booting `microvm-builder` completely, building directly offline (`nix build <drv>^* --offline`)
-   and saving ~20–30 s per rebuild.
+   and saving about 20 to 30 s per rebuild.
 3. **Fetch (only when upstream paths are missing)**: the builder starts and gets
    `FETCHDRV <drv>`, fetching substitutes and building only fixed-output source derivations.
 4. **Build**: the builder stops, the host builds the rest offline (`nix build <drv>^*`).
@@ -1990,7 +1990,7 @@ daemon's logic runs unaffected.
       # [--width W] [--password]` and `drun`/`run` (print the command, hydrix-menu starts it).
       # launcher.menu = "${myLauncher}/bin/my-launcher";
 
-      # Notifications (swaync, see "Notifications" below)
+      # Notification sizes (see "Notifications" below)
       notifications = {
         width = 300;
         offset = 5;                  # Clearance past a tiled window's edge, both axes
@@ -2057,7 +2057,7 @@ daemon's logic runs unaffected.
 
 ### Graphical Package Tiers
 
-`modules/graphical/packages.nix` and `modules/graphical/home.nix` install different sets of packages depending on the system type, controlled by two derived booleans:
+`theming/graphical/packages.nix` and `theming/graphical/home.nix` install different sets of packages depending on the system type, controlled by two derived booleans:
 
 ```nix
 isHost    = vmType == null || vmType == "host";
@@ -2283,8 +2283,8 @@ The host queries the snapshot via vsock on demand,the VM only writes to `/run/vm
 `hydrix.power.autoCpuFreq` turns on auto-cpufreq (off by default: on CPUs with hardware
 P-states the hardware scales frequency itself). Power profiles and charge thresholds are
 hardware-specific and live in your own config (see "Hardware"). The bar's PWR pill shows
-`/run/hydrix/power-mode-state` when a script of yours writes it, otherwise
-`powerprofilesctl get` or the ACPI platform profile.
+`powerprofilesctl get` or the ACPI platform profile, or the output of
+`hydrix.quickshell.bar.powerProfileCommand` when you set one.
 
 ### Bar Layout
 
@@ -2593,13 +2593,13 @@ walrgb / randomwalrgb / restore-colorscheme (on host)
        VM handler (as root): cp /mnt/wal-cache/* ~/.cache/wal/
                               regenerates colors-runtime.toml (new terminals)
                               pushes sequences to all user /dev/pts/* (running terminals)
-                              sudo -u user refresh-colors (pywalfox, swaync, xsetroot)
+                              sudo -u user refresh-colors (pywalfox, GTK, notifications)
 
 walrgb / wal-sync / restore-colorscheme (inside VM - fully contained)
   -> updates VM's own ~/.cache/wal/ only, never touches host
   -> refresh-colors: regenerates colors-runtime.toml
                      pushes sequences to all owned /dev/pts/*
-                     updates pywalfox, swaync, xsetroot
+                     updates pywalfox, GTK, notifications
 ```
 
 This eliminates ~500ms color flash on VM startup, keeps all VMs in sync with the host wallpaper in real time, and ensures VM color changes are fully contained.
@@ -2619,7 +2619,6 @@ Inside VMs (on REFRESH from host or after `walrgb`/`wal-sync` inside VM):
 - **Starship / fastfetch**  pick up updated ANSI palette in running terminals
 - **GTK apps**  `gtk-wal.css` regenerated and re-imported (file pickers, virt-manager, etc.)
 - **Zathura**  already-open windows updated live via D-Bus; new windows always open with current colors regardless
-- **swaync**  notification colors (libvirt Hyprland VMs)
 - **Firefox**  via pywalfox
 
 On the host (after `walrgb` / `randomwalrgb` / `restore-colorscheme`):
@@ -2856,7 +2855,7 @@ regardless of any of this.
 The notification daemon runs with the Hyprland stack (`hydrix.hyprland.enable`), so microVMs
 never run one. By default it is the `hydrix-glitch` indicator (`hydrix.glitch.notifications`,
 see [Glitch](#glitch)): host notifications bottom right, VM ones top right, history in
-`hydrix-glitch notify list` and `hydrix-notify-panel`, no panel or actions. It sets
+`hydrix-glitch notify list` and the QuickShell notification center (`Mod+Shift+N`), no actions. It sets
 `notifications.daemon = "none"`, so the rest of this section, swaync, applies only with
 `hydrix.glitch.enable` or `hydrix.glitch.notifications.enable` off. The summary rules and the
 VM relay below hold for both.
@@ -4905,7 +4904,7 @@ shard builder build host   (rebuild while isolated)
 
 1. Host evaluates the toplevel .drv (pure eval, nix-daemon still runs)
 2. Local-cache fast path: if every missing .drv is local assembly, build
-   directly offline on host and skip steps 3–5 (~20–30 s saved)
+   directly offline on host and skip steps 3 to 5 (about 20 to 30 s saved)
 3. Otherwise: host nix-daemon stops, builder starts
 4. FETCHDRV <drv>: builder fetches substitutes and builds source fetches only
 5. Builder stops, host nix-daemon restarts
@@ -6158,7 +6157,7 @@ VM app calls notify-send / Notification API
                                                     │
                                     Host vm-notify-relay user service
                                       socat VSOCK-LISTEN:14518 → vm-notify-forward
-                                        (authorize by peer CID, sanitize) → notify-send (host swaync)
+                                        (authorize by peer CID, sanitize) → notify-send (host notification daemon)
 ```
 
 **Host side (`theming/wm/hyprland/waypipe.nix`):**
@@ -6366,7 +6365,7 @@ unchanged.
 ### Multiplexer (zellij)
 
 zellij is the framework multiplexer (`hydrix.zellij.enable`, a `theming/programs/zellij.nix`
-module gated on graphical; enabled config-wide in `modules/common.nix`), themed from wal.
+module, on by default for graphical systems), themed from wal.
 `zellij-apply-colors` regenerates `~/.config/zellij/config.kdl` (options plus an inline
 `hydrix` theme from `~/.cache/wal/colors.json`), and `refresh-colors` calls it on every
 colorscheme change, so both bare `zellij` and `zj` read wal-themed config. zellij has no live

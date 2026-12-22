@@ -16,7 +16,7 @@ Discl **AI** mer - **AI** was used in setting this project up, do not use unless
 
 The installer produces a working system on the Intel laptops it has been tested on; AMD hardware is still untested (testers needed).
 
-Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hostnet on` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge — and `hostnet off` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix-breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
+Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hostnet on` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hostnet off` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix-breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
 
 Hydrix is not Qubes. There is no Xen: VMs run under KVM on a NixOS host that also runs the compositor, so the host stays the single point of trust. Expect to read through the code and tune it to your own threat model. The heavy lifting is done by [microvm.nix](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro.
 
@@ -222,8 +222,8 @@ hostname and it's buildable and reachable through the router with no
 individually tweaked per engagement; write your own profile for either.) Each is usable from a plain terminal with no window manager at all:
 `shard app <name> <cmd>` (e.g. `shard app microvm-browsing firefox`) launches an app
 inside it and forwards its window via waypipe to *any* running Wayland compositor; it
-has no Hyprland dependency. `shard console <name>` gives a real serial-console login
-with no compositor required at all.
+has no Hyprland dependency. `shard console router` (and the other infra VMs) gives a
+serial-console login with no compositor; a profile VM's console is output only.
 
 The router's console (`shard console router`) logs in automatically as your user with
 passwordless `sudo`; use `sudo` for privileged commands. The account password, only asked

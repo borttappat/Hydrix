@@ -656,7 +656,7 @@ in {
           vms.<vm>.sudoPassword here nor hydrix.user.hashedPassword in its config). The
           installer sets it from your user password; give VMs that run untrusted code their
           own (vms.<vm>.sudoPassword). "followHost": the host user's current hash (what
-          setup-hydrix.sh sets, since it cannot read your hash). null: those VMs have no sudo.
+          the installer sets, since it cannot read your hash). null: those VMs have no sudo.
         '';
       };
 
