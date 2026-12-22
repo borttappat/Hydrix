@@ -224,6 +224,17 @@ in {
         the hydrix-qs-bar-preview command to test bar changes without
         restarting the live bar'';
 
+      powerProfileCommand = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "power-mode get";
+        description = ''
+          Command printing the current power profile for the PWR pill: performance, balanced,
+          powersave, cooldown, or any other name (shown in capitals). null reads
+          powerprofilesctl, then the ACPI platform profile.
+        '';
+      };
+
       barType = lib.mkOption {
         type = lib.types.enum ["monobar" "dualbar"];
         default = "monobar";

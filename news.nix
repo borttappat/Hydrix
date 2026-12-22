@@ -545,4 +545,16 @@
       vim stays installed. Set hydrix.editor = "vim" to keep the old default.
     '';
   }
+  {
+    id = "2026-12-22-bar-power-command";
+    date = "2026-12-22";
+    level = "info";
+    title = "The bar's PWR pill reads a command you choose";
+    body = ''
+      The PWR pill no longer reads /run/hydrix/power-mode-state. It shows
+      powerprofilesctl or the ACPI platform profile, or the output of
+      hydrix.quickshell.bar.powerProfileCommand when you set one (for example
+      a power-mode script of your own).
+    '';
+  }
 ]

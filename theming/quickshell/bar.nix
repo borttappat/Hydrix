@@ -328,12 +328,11 @@
       uptimeMono=""
       [ "$up_secs" -ge 86400 ] && uptimeMono="$uptime"
 
-      STATE_FILE="/run/hydrix/power-mode-state"
-      if [ -f "$STATE_FILE" ]; then
-        profile=$(cat "$STATE_FILE")
-      else
-        profile=$(powerprofilesctl get 2>/dev/null || cat /sys/firmware/acpi/platform_profile 2>/dev/null || echo "?")
-      fi
+      ${
+        if cfg.powerProfileCommand != null
+        then ''profile=$(${cfg.powerProfileCommand} 2>/dev/null || echo "?")''
+        else ''profile=$(powerprofilesctl get 2>/dev/null || cat /sys/firmware/acpi/platform_profile 2>/dev/null || echo "?")''
+      }
       case "$profile" in
         performance) power="PWR PERF" ;;
         balanced|auto) power="PWR BAL" ;;

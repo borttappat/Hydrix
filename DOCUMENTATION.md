@@ -2239,6 +2239,9 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 The bar is QuickShell's (`hydrix.quickshell.bar`, Hydrix `theming/quickshell/bar.nix`, pills in
 `qml/bar/BarView.qml`). `hydrix.quickshell.bar.barType` (`"monobar"` or `"dualbar"`) is the
 layout switch; `hydrix fork quickshell` takes the QML over ([§ Customizing the QML](#customizing-the-qml)).
+The PWR pill shows `powerprofilesctl`'s profile, or the ACPI platform profile; set
+`hydrix.quickshell.bar.powerProfileCommand` to a command that prints the profile name when your
+machine switches profiles some other way (a vendor tool, your own script).
 
 ### Status Bar VM Integration
 
