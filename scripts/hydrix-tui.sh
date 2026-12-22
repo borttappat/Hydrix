@@ -225,6 +225,10 @@ microvm_state() {
 }
 
 microvm_cid() {
+    local cid=""
+    [[ -f "$VM_REGISTRY" ]] && cid=$(jq -r --arg v "$1" \
+        'first(.[] | select(.vmName == $v) | .cid) // empty' "$VM_REGISTRY" 2>/dev/null || true)
+    [[ -n "$cid" ]] && { echo "$cid"; return; }
     nix eval --json "$FLAKE_DIR#nixosConfigurations.${1}.config.hydrix.microvm.vsockCid" 2>/dev/null || echo ""
 }
 
@@ -847,58 +851,23 @@ devshells_fetch_package() {
 # Print VM-authored text without terminal control characters.
 show_untrusted() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
 
-# Get running microVMs with type info
-# Returns: vmname:vmtype:cid
+# Running profile and task VMs from the registry (task slots count as their
+# base profile). Returns: vmname:vmtype:cid
 devshells_get_running_vms() {
-    # Get all declared microVMs (both new short names and legacy)
-    local declared
-    local all_vms
-    all_vms=$(nix eval "$FLAKE_DIR#nixosConfigurations" --apply 'builtins.attrNames' --json 2>/dev/null | jq -r '.[]' | \
-        grep '^microvm-' || true)
-    if [[ -f "$VM_REGISTRY" ]]; then
-        # Registry keys are bare type names (e.g. "browsing", "pentest-task1") — profile
-        # and task VMs are now per-machine nixosConfigurations ("microvm-browsing-<serial>"),
-        # so each alternative needs this machine's own "-<serial>" suffix to still match (and
-        # to exclude other machines' VMs from the same flake). A plain "microvm-" + key exact
-        # match only ever matches machine-less infra VMs; an unscoped wildcard suffix would
-        # pull in every machine's VMs indiscriminately.
-        local known_pattern
-        known_pattern=$(jq -r --arg suf "$MACHINE_SERIAL" \
-            'keys[] | "microvm-" + . + (if $suf != "" then "(-" + $suf + ")?" else "(-[A-Za-z0-9_-]+)?" end)' \
-            "$VM_REGISTRY" 2>/dev/null | paste -sd '|')
-        declared=$(echo "$all_vms" | grep -E "^(${known_pattern})$" || true)
-    else
-        declared=$(echo "$all_vms" | grep -E '^microvm-(browsing|pentest|dev|comms|lurking)' || true)
-    fi
-
-    while IFS= read -r vm; do
-        [[ -z "$vm" ]] && continue
-        # Check if running
-        if systemctl is-active --quiet "microvm@${vm}.service" 2>/dev/null; then
-            local cid
-            cid=$(microvm_cid "$vm")
-            [[ -z "$cid" ]] && continue
-            # Extract type from name
-            # Extract type from microvm-<type> pattern
-            local vm_type
-            case "$vm" in
-                microvm-browsing*) vm_type="browsing" ;;
-                microvm-pentest*)  vm_type="pentest" ;;
-                microvm-dev*)      vm_type="dev" ;;
-                microvm-comms*)    vm_type="comms" ;;
-                microvm-lurking*)  vm_type="lurking" ;;
-                microvm-*)         vm_type=$(echo "$vm" | sed 's/microvm-//' | sed 's/-test$//' | sed 's/-[0-9]*$//') ;;
-                *)                 vm_type="unknown" ;;
-            esac
-            echo "${vm}:${vm_type}:${cid}"
-        fi
-    done <<< "$declared"
+    [[ -f "$VM_REGISTRY" ]] || return 0
+    local key vm cid vm_type
+    while IFS=$'\t' read -r key vm cid; do
+        vm_type="$key"
+        [[ "$key" =~ ^(.+)-task[0-9]+$ ]] && vm_type="${BASH_REMATCH[1]}"
+        [[ -d "$PROFILES_DIR/$vm_type" ]] || continue
+        systemctl is-active --quiet "microvm@${vm}.service" 2>/dev/null || continue
+        echo "${vm}:${vm_type}:${cid}"
+    done < <(jq -r 'to_entries[] | "\(.key)\t\(.value.vmName)\t\(.value.cid)"' "$VM_REGISTRY" 2>/dev/null)
 }
 
 # Get development packages (from running VMs via vsock)
 devshells_get_dev() {
-    local running_vms
-    running_vms=$(devshells_get_running_vms)
+    local running_vms="${DEVSHELLS_RUNNING-$(devshells_get_running_vms)}"
 
     while IFS=':' read -r vm_name vm_type cid; do
         [[ -z "$vm_name" ]] && continue
@@ -918,8 +887,7 @@ devshells_get_dev() {
 
 # Get staged packages (from running VMs via vsock)
 devshells_get_staged() {
-    local running_vms
-    running_vms=$(devshells_get_running_vms)
+    local running_vms="${DEVSHELLS_RUNNING-$(devshells_get_running_vms)}"
 
     while IFS=':' read -r vm_name vm_type cid; do
         [[ -z "$vm_name" ]] && continue
@@ -955,6 +923,8 @@ devshells_get_installed() {
 # Collect all packages, deduplicated with priority: ins > stg > dev
 devshells_collect_all() {
     declare -A seen
+    local DEVSHELLS_RUNNING
+    DEVSHELLS_RUNNING=$(devshells_get_running_vms)
 
     # First pass: installed packages (highest priority)
     while IFS= read -r entry; do
@@ -1043,67 +1013,6 @@ devshells_list_raw() {
     done <<< "$packages"
 }
 
-# Extract derivation from flake.nix and create package.nix
-devshells_extract_derivation() {
-    local flake_path="$1"
-    local pkg_name="$2"
-
-    python3 << EOF
-import re
-import sys
-
-with open("$flake_path", "r") as f:
-    content = f.read()
-
-# Find the package definition
-pkg_name = "$pkg_name"
-
-# Match: pkg_name = <derivation>;
-pattern = rf'{pkg_name}\s*=\s*'
-match = re.search(pattern, content)
-if not match:
-    sys.exit(1)
-
-start = match.end()
-# Find the complete derivation (handle nested braces)
-depth = 0
-in_string = False
-escape_next = False
-end = start
-
-for i, char in enumerate(content[start:], start):
-    if escape_next:
-        escape_next = False
-        continue
-    if char == '\\\\':
-        escape_next = True
-        continue
-    if char == '"' and not in_string:
-        in_string = True
-        continue
-    if char == '"' and in_string:
-        in_string = False
-        continue
-    if in_string:
-        continue
-
-    if char == '{':
-        depth += 1
-    elif char == '}':
-        depth -= 1
-    elif char == ';' and depth == 0:
-        end = i
-        break
-
-derivation = content[start:end].strip()
-
-# Create standalone package.nix
-print("{ pkgs }:")
-print("")
-print(derivation)
-EOF
-}
-
 # Stage a package - now done inside VM via vm-sync push
 # This function shows instructions to the user
 devshells_stage() {
@@ -1130,12 +1039,11 @@ devshells_stage() {
     log_action warn "Staging now happens inside VM"
 }
 
-# Pull package from VM staging via vsock
+# Pull and remove go through vm-sync: review (y/N), git add, unstage, and
+# the guard against replacing a hand-edited package file.
 devshells_pull() {
     local entry="$1"
     shift
-    local targets=("$@")
-
     local stage vm_type pkg_name source
     IFS=':' read -r stage vm_type pkg_name source <<< "$entry"
 
@@ -1144,57 +1052,11 @@ devshells_pull() {
         return 1
     fi
 
-    # source contains the VM name (e.g., microvm-browsing)
-    local vm_name="$source"
-
-    # Get CID for the VM
-    local cid
-    cid=$(microvm_cid "$vm_name")
-    if [[ -z "$cid" ]]; then
-        log_action err "Cannot get CID for $vm_name"
-        return 1
-    fi
-
-    # Check if VM is running
-    if ! systemctl is-active --quiet "microvm@${vm_name}.service" 2>/dev/null; then
-        log_action err "VM $vm_name is not running"
-        return 1
-    fi
-
-    # If no targets specified, use the source VM type
-    if [[ ${#targets[@]} -eq 0 ]]; then
-        targets=("$vm_type")
-    fi
-
-    # Pull via vsock
-    log "Pulling $pkg_name from $vm_name..."
-    local temp_dir
-    temp_dir=$(mktemp -d)
-
-    if ! devshells_fetch_package "$cid" "$pkg_name" "$temp_dir"; then
-        rm -rf "$temp_dir"
-        log_action err "Failed to pull package from VM (missing, or failed the archive checks)"
-        return 1
-    fi
-
-    # Copy to profiles
-    for target in "${targets[@]}"; do
-        local packages_dir="$PROFILES_DIR/$target/packages"
-        mkdir -p "$packages_dir"
-
-        if [[ -f "$temp_dir/$pkg_name/package.nix" && ! -L "$temp_dir/$pkg_name/package.nix" ]]; then
-            cp --no-dereference "$temp_dir/$pkg_name/package.nix" "$packages_dir/${pkg_name}.nix"
-            log "Installed to $target/packages/${pkg_name}.nix"
-        else
-            log_action warn "No package.nix found for $pkg_name"
-        fi
-    done
-
-    rm -rf "$temp_dir"
-    log_action ok "Pulled $pkg_name to: ${targets[*]}"
+    local targets=("$@")
+    [[ ${#targets[@]} -eq 0 ]] && targets=("$vm_type")
+    vm-sync pull "$pkg_name" --from "$source" --target "${targets[@]}" || true
 }
 
-# Remove package from profile
 devshells_remove() {
     local entry="$1"
     local stage vm_type pkg_name source
@@ -1204,14 +1066,7 @@ devshells_remove() {
         log_action warn "Package is not installed"
         return 1
     fi
-
-    local pkg_file="$PROFILES_DIR/$vm_type/packages/${pkg_name}.nix"
-    if [[ -f "$pkg_file" ]]; then
-        rm "$pkg_file"
-        log_action ok "Removed $pkg_name from $vm_type"
-    else
-        log_action warn "Package file not found"
-    fi
+    vm-sync remove "$pkg_name" --target "$vm_type" || true
 }
 
 # Get list of profiles that have been modified

@@ -52,13 +52,15 @@ log() { echo -e "$*"; }
 error() { echo -e "${RED}Error: $*${NC}" >&2; exit 1; }
 success() { echo -e "${GREEN}$*${NC}"; }
 
-# Get vsock CID - registry lookup, fallback to nix eval
+# Get vsock CID: registry key (dev), key with prefix (microvm-dev) or full
+# VM name (microvm-dev-<serial>); falls back to nix eval
 get_cid() {
     local vm_name="$1"
     if [[ -f "$VM_REGISTRY" ]]; then
-        local profile="${vm_name#microvm-}"
         local cid
-        cid=$(jq -r --arg p "$profile" '.[$p].cid // empty' "$VM_REGISTRY" 2>/dev/null || echo "")
+        cid=$(jq -r --arg n "$vm_name" --arg p "${vm_name#microvm-}" \
+            '(.[$n].cid // .[$p].cid // ([.[] | select(.vmName == $n) | .cid] | first)) // empty' \
+            "$VM_REGISTRY" 2>/dev/null || echo "")
         [[ -n "$cid" ]] && echo "$cid" && return
     fi
     nix eval --json "$PROJECT_DIR#nixosConfigurations.${vm_name}.config.hydrix.microvm.vsockCid" 2>/dev/null || echo ""
@@ -117,6 +119,25 @@ fetch_package() {
 
 # Print VM-authored text without terminal control characters.
 show_untrusted() { LC_ALL=C tr -d '\000-\010\013-\037\177' < "$1"; }
+
+# A pulled file starts with this marker and the sha256 of the rest, so a
+# later pull can tell an untouched file from one edited by hand.
+readonly PULL_MARKER="# hydrix-package: pulled"
+body_sha() { sha256sum | cut -d' ' -f1; }
+
+# 0 when $1 does not exist or is exactly what an earlier pull wrote.
+untouched_since_pull() {
+    local f="$1" first
+    [[ -e "$f" ]] || return 0
+    first=$(head -n1 "$f")
+    [[ "$first" == "$PULL_MARKER "* ]] || return 1
+    [[ "${first#"$PULL_MARKER "}" == "$(tail -n +2 "$f" | body_sha)" ]]
+}
+
+# Write a pulled package.nix ($1) to $2 with the marker line.
+write_pulled() {
+    { echo "$PULL_MARKER $(body_sha < "$1")"; cat "$1"; } > "$2"
+}
 
 # Get list of running microVMs
 get_running_vms() {
@@ -267,13 +288,19 @@ find_vm_with_package() {
 cmd_pull() {
     local pkg_name=""
     local from_vm=""
+    local force=false
     local targets=()
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --from|-f)
+                [[ $# -ge 2 ]] || error "--from needs a VM name"
                 from_vm="$2"
                 shift 2
+                ;;
+            --force)
+                force=true
+                shift
                 ;;
             --target|-t)
                 shift
@@ -289,7 +316,7 @@ cmd_pull() {
         esac
     done
 
-    [[ -z "$pkg_name" ]] && error "Usage: vm-sync pull <pkg> [--from <vm>] [--target <type>...]"
+    [[ -z "$pkg_name" ]] && error "Usage: vm-sync pull <pkg> [--from <vm>] [--target <type>...] [--force]"
     valid_pkg_name "$pkg_name" || error "Invalid package name: $pkg_name"
 
     # Find VM with package
@@ -329,10 +356,29 @@ cmd_pull() {
         error "Failed to pull package from VM (missing, or failed the archive checks)"
     fi
 
+    # Refuse to replace a package file edited by hand since it was pulled
+    # (or written by hand), unless --force.
+    local new="$temp_dir/$pkg_name/package.nix" target edited=() existing=""
+    for target in "${targets[@]}"; do
+        local f="$PROFILES_DIR/$target/packages/${pkg_name}.nix"
+        [[ -e "$f" && -z "$existing" ]] && existing="$f"
+        untouched_since_pull "$f" || edited+=("profiles/$target/packages/${pkg_name}.nix")
+    done
+    if [[ ${#edited[@]} -gt 0 && "$force" != true ]]; then
+        rm -rf "$temp_dir"
+        error "Edited since the last pull (or written by hand): ${edited[*]}. Pass --force to replace."
+    fi
+
     # The package is built on the host: show it and confirm before it enters the repo.
     log ""
-    log "${BOLD}package.nix from $from_vm:${NC}"
-    show_untrusted "$temp_dir/$pkg_name/package.nix"
+    if [[ -n "$existing" ]]; then
+        log "${BOLD}Changes from $from_vm against ${existing#"$PROJECT_DIR"/}:${NC}"
+        diff -u <(sed "1{/^$PULL_MARKER /d}" "$existing") <(show_untrusted "$new") \
+            --label current --label "$from_vm" || true
+    else
+        log "${BOLD}package.nix from $from_vm:${NC}"
+        show_untrusted "$new"
+    fi
     log ""
     local answer
     read -rp "Add this package to ${targets[*]}? [y/N] " answer
@@ -353,8 +399,9 @@ cmd_pull() {
         local packages_dir="$PROFILES_DIR/$target/packages"
         mkdir -p "$packages_dir"
 
-        if [[ -f "$temp_dir/$pkg_name/package.nix" && ! -L "$temp_dir/$pkg_name/package.nix" ]]; then
-            cp --no-dereference "$temp_dir/$pkg_name/package.nix" "$packages_dir/${pkg_name}.nix"
+        if [[ -f "$new" && ! -L "$new" ]]; then
+            rm -f "$packages_dir/${pkg_name}.nix"
+            write_pulled "$new" "$packages_dir/${pkg_name}.nix"
             log "  Copied to ${CYAN}profiles/$target/packages/${pkg_name}.nix${NC}"
             # Track in git so Nix flake can see it
             git -C "$PROJECT_DIR" add "$packages_dir/${pkg_name}.nix" 2>/dev/null || true
@@ -413,9 +460,22 @@ cmd_remove() {
 
 # Show staged package content
 cmd_show() {
-    local pkg_name="${1:-}"
-    local from_vm="${2:-}"
+    local pkg_name="" from_vm=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --from|-f)
+                [[ $# -ge 2 ]] || error "--from needs a VM name"
+                from_vm="$2"
+                shift 2
+                ;;
+            *)
+                [[ -z "$pkg_name" ]] && pkg_name="$1"
+                shift
+                ;;
+        esac
+    done
     [[ -z "$pkg_name" ]] && error "Usage: vm-sync show <pkg> [--from <vm>]"
+    valid_pkg_name "$pkg_name" || error "Invalid package name: $pkg_name"
 
     # Find VM with package
     if [[ -z "$from_vm" ]]; then
@@ -451,7 +511,8 @@ Commands:
   list                          List staged packages from running VMs
   dev                           List dev packages (not yet staged)
   pull <pkg> [--from <vm>]      Pull package from VM to profile(s)
-      [--target <types>]
+      [--target <types>]          (y/N after a diff against the current file)
+      [--force]                   Replace a file edited since the last pull
   remove <pkg> --target <types> Remove from profile(s)
   status                        Show installed packages per profile
   show <pkg> [--from <vm>]      Show staged package content
@@ -464,7 +525,7 @@ Workflow (in VM):
 Workflow (on host):
   vm-sync list
   vm-sync pull repo --target browsing
-  shard build microvm-browsing
+  shard -r browsing
 
 EOF
 }

@@ -594,4 +594,19 @@
       first, and the summary after rebuild shows each entry's date.
     '';
   }
+  {
+    id = "2026-12-22-vm-sync-pull-guard";
+    date = "2026-12-22";
+    level = "info";
+    title = "vm-sync pull keeps hand-edited packages; vm-sync-tui is gone";
+    body = ''
+      vm-sync pull now shows a diff when the profile already has the package
+      and will not replace a package file edited by hand without --force.
+      Pulled files start with a "# hydrix-package: pulled" line for this;
+      files pulled before it need --force once. vm-sync show --from works,
+      and hydrix-tui's package menu (now quick to open) pulls and removes
+      through vm-sync. The
+      unused vm-sync-tui was removed (use hydrix-tui, then d).
+    '';
+  }
 ]

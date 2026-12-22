@@ -4292,10 +4292,12 @@ The `vm-sync pull` command:
 2. Checks the archive before extracting: only regular files and directories under `<package>/`
    (no links, special files, absolute paths or `..`), extracted without owners or permissions.
    Anything else is refused.
-3. Shows the staged `package.nix` (control characters stripped) and asks y/N, since the package
-   is built on the host.
+3. Shows the staged `package.nix` (control characters stripped), as a diff when the profile
+   already has the package, and asks y/N, since the package is built on the host.
 4. Copies it to your user config's profile (never through a symlink) as
-   `packages/<name>.nix`. Hydrix installs every `*.nix` file in a profile's `packages/`
+   `packages/<name>.nix`, starting with a `# hydrix-package: pulled <sha256>` line. A later pull
+   replaces the file only while that hash still matches; a file edited by hand since (or written
+   by hand, or pulled before the line existed) needs `--force`. Hydrix installs every `*.nix` file in a profile's `packages/`
    (`{pkgs}: <derivation>`), so hand-copied package files work too, once `git add`ed. A
    `packages/default.nix` from an older config takes over that directory instead. Stages the
    file for git tracking and sends `unstage` to the VM.
@@ -5618,9 +5620,10 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | Command | Purpose |
 |---------|---------|
 | `vm-sync list` | List staged packages from running VMs |
-| `vm-sync pull <pkg> --target <type>` | Pull to profile packages |
+| `vm-sync pull <pkg> --target <type>` | Pull to profile packages (`--force` replaces a hand-edited file) |
+| `vm-sync show <pkg> [--from <vm>]` | Show a staged package |
 | `vm-sync status` | Show packages per profile |
-| `vm-sync-tui` | Interactive package sync TUI |
+| `hydrix-tui`, then `d` | Package sync menu (pull and remove run `vm-sync`) |
 
 ### Colorscheme
 

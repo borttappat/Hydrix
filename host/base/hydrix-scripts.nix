@@ -39,8 +39,7 @@
 #     vm-sync list            List staged packages from VMs
 #     vm-sync pull <pkg>      Pull package to profile
 #     vm-sync status          Show packages per profile
-#   vm-sync-tui               Interactive package sync TUI
-#                             Hotkeys: [s]tage, [p]ull, [x]remove, [R]ebuild
+#   hydrix-tui, then d        Package sync menu (pull and remove call vm-sync)
 #
 # COLORSCHEME & THEMING
 # ---------------------
@@ -133,7 +132,6 @@
 
     # ===== PACKAGE SYNC =====
     vm-sync = "vm-sync.sh";
-    vm-sync-tui = "vm-sync-tui.sh";
 
     # ===== COLORSCHEME & THEMING =====
     save-colorscheme = "save-colorscheme.sh";
@@ -180,6 +178,10 @@ in {
         # Backwards compatibility alias
         (pkgs.writeShellScriptBin "nixbuild" ''
           exec rebuild "$@"
+        '')
+        (pkgs.writeShellScriptBin "vm-sync-tui" ''
+          echo "vm-sync-tui was removed: use hydrix-tui (d) or vm-sync" >&2
+          exit 1
         '')
       ];
   };
