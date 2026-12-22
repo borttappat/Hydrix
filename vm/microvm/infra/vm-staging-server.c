@@ -26,8 +26,14 @@
  *   info <pkg>      -> {"name":...,"size":N,"vm":...,"type":...}
  *   get <pkg>       -> raw tar stream of the package directory
  *   unstage <pkg>   -> {"ok":true,"unstaged":"<pkg>"} or {"error":"not found"}
+ *
+ * A package name is one path component: [A-Za-z0-9][A-Za-z0-9._+-]*, at most
+ * 100 characters. Anything else is refused, and directories with other names
+ * are left out of `list` and `dev`, so no request reaches outside staging_dir
+ * and every name in a reply is safe to embed in JSON.
  */
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +47,7 @@
 #define AF_VSOCK 40
 #endif
 #define VMADDR_CID_ANY ((unsigned int)-1U)
-#define VSOCK_PORT 14502
+#define DEFAULT_PORT 14502
 
 struct sockaddr_vm {
     unsigned short svm_family;
@@ -55,6 +61,16 @@ static char staging_dir[512];
 static char dev_dir[512];
 static char vm_name[128];
 static char vm_type[64];
+
+static int valid_name(const char *s) {
+    size_t n = strlen(s);
+    if (n == 0 || n > 100 || !isalnum((unsigned char)s[0])) return 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!isalnum(c) && c != '.' && c != '_' && c != '+' && c != '-') return 0;
+    }
+    return strstr(s, "..") == NULL;
+}
 
 static int has_file(const char *dir, const char *name) {
     char path[2048];
@@ -119,7 +135,7 @@ static void cmd_list(int fd) {
     if (d) {
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
-            if (ent->d_name[0] == '.') continue;
+            if (!valid_name(ent->d_name)) continue;
             char sub[1024];
             snprintf(sub, sizeof(sub), "%s/%s", staging_dir, ent->d_name);
             if (!has_file(sub, "package.nix")) continue;
@@ -144,7 +160,7 @@ static void cmd_dev(int fd) {
     if (d) {
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
-            if (ent->d_name[0] == '.') continue;
+            if (!valid_name(ent->d_name)) continue;
             char sub[1024];
             snprintf(sub, sizeof(sub), "%s/%s", dev_dir, ent->d_name);
             if (!has_file(sub, "flake.nix")) continue;
@@ -223,6 +239,9 @@ static void handle_conn(int cfd) {
         cmd_list(cfd);
     } else if (!strcmp(buf, "dev")) {
         cmd_dev(cfd);
+    } else if ((!strcmp(buf, "info") || !strcmp(buf, "get") || !strcmp(buf, "unstage"))
+               && (!arg || !valid_name(arg))) {
+        send_str(cfd, "{\"error\":\"invalid package name\"}");
     } else if (!strcmp(buf, "info") && arg) {
         cmd_info(cfd, arg);
     } else if (!strcmp(buf, "get") && arg) {
@@ -237,13 +256,17 @@ static void handle_conn(int cfd) {
 
 int main(int argc, char *argv[]) {
     if (argc < 4) {
-        fprintf(stderr, "usage: %s <staging_dir> <dev_dir> <vm_name> [vm_type]\n", argv[0]);
+        fprintf(stderr, "usage: %s <staging_dir> <dev_dir> <vm_name> [vm_type] [port]\n", argv[0]);
         return 1;
     }
     snprintf(staging_dir, sizeof(staging_dir), "%s", argv[1]);
     snprintf(dev_dir, sizeof(dev_dir), "%s", argv[2]);
     snprintf(vm_name, sizeof(vm_name), "%s", argv[3]);
     snprintf(vm_type, sizeof(vm_type), "%s", argc > 4 ? argv[4] : "");
+    unsigned int port = argc > 5 ? (unsigned int)strtoul(argv[5], NULL, 10) : DEFAULT_PORT;
+    if (!valid_name(vm_name) || (vm_type[0] && !valid_name(vm_type))) {
+        fprintf(stderr, "invalid vm name or type\n"); return 1;
+    }
 
     int lfd = socket(AF_VSOCK, SOCK_STREAM, 0);
     if (lfd < 0) { perror("vsock socket"); return 1; }
@@ -255,7 +278,7 @@ int main(int argc, char *argv[]) {
     memset(&addr, 0, sizeof(addr));
     addr.svm_family = AF_VSOCK;
     addr.svm_cid    = VMADDR_CID_ANY;
-    addr.svm_port   = VSOCK_PORT;
+    addr.svm_port   = port;
 
     if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         perror("vsock bind"); return 1;
@@ -264,7 +287,7 @@ int main(int argc, char *argv[]) {
         perror("vsock listen"); return 1;
     }
 
-    fprintf(stderr, "vm-staging-server listening on vsock:%d\n", VSOCK_PORT);
+    fprintf(stderr, "vm-staging-server listening on vsock:%u\n", port);
 
     for (;;) {
         int cfd = accept(lfd, NULL, NULL);

@@ -443,7 +443,7 @@
           systemctl is-active --quiet "microvm@$vm_name.service" 2>/dev/null || continue
           cid=$(jq -r --arg p "$profile" '.[$p].cid // empty' "$VM_REGISTRY" 2>/dev/null || true)
           [ -z "$cid" ] && continue
-          resp=$(echo "list" | timeout 2 socat - "VSOCK-CONNECT:$cid:14502" 2>/dev/null || true)
+          resp=$(echo "list" | timeout 2 socat - "VSOCK-CONNECT:$cid:${toString config.hydrix.networking.vsockPorts.staging}" 2>/dev/null || true)
           [ -z "$resp" ] && continue
           n=$(jq -r '.packages | length' <<< "$resp" 2>/dev/null || echo 0)
           scount=$((scount + n))

@@ -571,4 +571,16 @@
       a power-mode script of your own).
     '';
   }
+  {
+    id = "2026-12-22-staging-server-hardened";
+    date = "2026-12-22";
+    level = "info";
+    title = "The VM staging server (vm-sync) runs as your VM user";
+    body = ''
+      vm-staging in profile VMs no longer runs as root, may write only
+      ~/staging, and refuses package names that are not one plain path
+      component. hydrix.networking.vsockPorts.staging now sets its port (and
+      the one vm-sync, hydrix-tui and the bar use). Rebuild your profile VMs.
+    '';
+  }
 ]

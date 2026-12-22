@@ -23,7 +23,7 @@ fi
 
 # User packages go in user's profiles directory
 readonly PROFILES_DIR="$PROJECT_DIR/profiles"
-readonly STAGING_PORT=14502
+readonly STAGING_PORT="${HYDRIX_STAGING_PORT:-14502}"
 
 # VM types: profile keys from the registry (i.e. those with a profiles/<key> dir),
 # excluding infra/task VMs which never have packages to sync. Falls back to

@@ -106,6 +106,7 @@
     pkgs.writeShellScriptBin name ''
       HYDRIX_FLAKE_DIR="$HOME/hydrix-config"
       export HYDRIX_FLAKE_DIR
+      export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
       cd "$HYDRIX_FLAKE_DIR"
 
       # User override: scripts placed in ~/hydrix-config/scripts/ take priority

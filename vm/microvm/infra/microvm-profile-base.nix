@@ -460,11 +460,20 @@ in {
       # `get` execs tar by name; the default unit PATH has coreutils but no tar
       path = [pkgs.gnutar];
 
+      # As the VM user, writing only ~/staging (`unstage`); the rest of the system read-only.
       serviceConfig = {
         Type = "simple";
-        ExecStart = "${stagingServerBin}/bin/vm-staging-server /home/${config.hydrix.username}/staging /home/${config.hydrix.username}/dev/packages ${vmName} ${config.hydrix.vmType}";
+        ExecStart = "${stagingServerBin}/bin/vm-staging-server /home/${config.hydrix.username}/staging /home/${config.hydrix.username}/dev/packages ${vmName} ${config.hydrix.vmType} ${toString config.hydrix.networking.vsockPorts.staging}";
         Restart = "always";
         RestartSec = 5;
+        User = config.hydrix.username;
+        Group = "users";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = ["-/home/${config.hydrix.username}/staging"];
+        PrivateTmp = true;
+        PrivateDevices = true;
+        RestrictAddressFamilies = ["AF_VSOCK" "AF_UNIX"];
       };
     };
 

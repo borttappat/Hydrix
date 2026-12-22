@@ -812,7 +812,7 @@ for pkg in found_packages:
 }
 
 # Vsock staging server port
-readonly STAGING_PORT=14502
+readonly STAGING_PORT="${HYDRIX_STAGING_PORT:-14502}"
 
 # Query a VM's staging server via vsock
 # Usage: devshells_query_vm <cid> <command>
