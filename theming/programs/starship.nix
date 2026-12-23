@@ -24,12 +24,10 @@ in {
         lib.mkAfter "source ${starshipInit}";
 
       # A plain file, not a store symlink, so it can be edited between rebuilds.
-      home.activation.starshipConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config"
-        mkdir -p "$_dir"
-        [ -L "$_dir/starship.toml" ] && rm -f "$_dir/starship.toml"
-        cat ${starshipToml} > "$_dir/starship.toml"
-      '';
+      hydrix.configFiles.files.".config/starship.toml" = {
+        source = starshipToml;
+        app = "starship";
+      };
     };
   };
 }

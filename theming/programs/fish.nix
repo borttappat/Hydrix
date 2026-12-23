@@ -41,6 +41,12 @@ in {
         ${lib.optionalString config.programs.zoxide.enable
           "${lib.getExe config.programs.zoxide.package} init fish ${lib.escapeShellArgs config.programs.zoxide.options} >> $out"}
       '';
+
+      # Plain writable files (hydrix.configFiles), not home-manager's store symlinks.
+      fishFileNames =
+        ["fish/config.fish"]
+        ++ map (n: "fish/functions/${n}.fish")
+        (builtins.attrNames config.programs.fish.functions);
     in {
       programs.fish = {
         enable = lib.mkDefault true;
@@ -221,24 +227,16 @@ in {
 
       # Plain writable config.fish and functions/*.fish (editable between rebuilds;
       # rebuild restores them from the declared configuration).
-      xdg.configFile = let
-        fishFileNames =
-          ["fish/config.fish"]
-          ++ map (n: "fish/functions/${n}.fish")
-          (builtins.attrNames config.programs.fish.functions);
-      in
-        lib.genAttrs fishFileNames (_: {enable = lib.mkForce false;});
+      xdg.configFile = lib.genAttrs fishFileNames (_: {enable = lib.mkForce false;});
 
-      home.activation.fishConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        ${lib.concatStringsSep "\n" (map (name: ''
-            _dest="$HOME/.config/${name}"
-            mkdir -p "$(dirname "$_dest")"
-            [ -L "$_dest" ] && rm -f "$_dest"
-            cat ${config.xdg.configFile.${name}.source} > "$_dest"
-          '') (["fish/config.fish"]
-            ++ map (n: "fish/functions/${n}.fish")
-            (builtins.attrNames config.programs.fish.functions)))}
-      '';
+      hydrix.configFiles.files = lib.listToAttrs (map (name: {
+          name = ".config/${name}";
+          value = {
+            source = config.xdg.configFile.${name}.source;
+            app = "fish";
+          };
+        })
+        fishFileNames);
     };
   };
 }

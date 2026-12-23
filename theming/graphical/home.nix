@@ -27,6 +27,7 @@
     else "Mod4";
 in {
   imports = [
+    ../programs/config-files.nix
     ../programs/alacritty.nix
     ../programs/alacritty-nav.nix
     ../programs/fish.nix

@@ -381,7 +381,7 @@
   # The runtime settings, active as declared.
   localTemplate = pkgs.writeText "glitch.conf" ''
     # Runtime glitch settings, the values active now. Rewritten from hydrix.glitch
-    # at every rebuild and boot (the replaced file is kept as glitch.conf.prev).
+    # at every home-manager activation (an edited file is kept as glitch.conf.bak).
     # Edits apply without a rebuild: the menu reads this at every open, the
     # hydrix-glitch service whenever it changes. "declared" is what your config
     # sets (hydrix.glitch.<option>): to keep a tweak, set it there.
@@ -560,21 +560,20 @@ in {
       home-manager.users.${config.hydrix.username}.home.packages = [cli];
     })
 
-    # Back to the declared values; when that changes `bursts`, onToggle follows.
-    # Function form so `lib` is home-manager's (lib.hm.dag).
+    # Back to the declared values (hydrix.configFiles keeps an edited file as .bak); when that
+    # changes `bursts`, onToggle follows. Function form so `lib` is home-manager's (lib.hm.dag).
     (lib.mkIf (desktop && cfg.localSettings) {
       home-manager.users.${config.hydrix.username} = {lib, ...}: {
-        home.activation.hydrixGlitchConf = lib.hm.dag.entryAfter ["writeBoundary"] ''
-          conf="''${XDG_CONFIG_HOME:-$HOME/.config}/hydrix/glitch.conf"
-          if ! ${pkgs.diffutils}/bin/cmp -s ${localTemplate} "$conf"; then
-            was=$(${pkgs.gnused}/bin/sed -n 's/^bursts *= *\([a-z0-9]*\).*/\1/p' "$conf" 2>/dev/null)
-            run mkdir -p "$(dirname "$conf")"
-            [ -e "$conf" ] && run cp "$conf" "$conf.prev"
-            run install -m 644 ${localTemplate} "$conf"
-            state=${onOff cfg.bursts}
-            if [ -n "$was" ] && [ "$was" != "$state" ]; then
-              ${hooks}
-            fi
+        hydrix.configFiles.files.".config/hydrix/glitch.conf" = {
+          source = localTemplate;
+          app = "glitch";
+        };
+        home.activation.hydrixGlitchConfBefore = lib.hm.dag.entryBefore ["hydrixConfigFiles"] ''
+          _glitch_bursts_was=$(${pkgs.gnused}/bin/sed -n 's/^bursts *= *\([a-z0-9]*\).*/\1/p' "$HOME/.config/hydrix/glitch.conf" 2>/dev/null || true)
+        '';
+        home.activation.hydrixGlitchConf = lib.hm.dag.entryAfter ["hydrixConfigFiles"] ''
+          if [ -n "$_glitch_bursts_was" ] && [ "$_glitch_bursts_was" != ${onOff cfg.bursts} ]; then
+            ${hooks}
           fi
         '';
       };

@@ -337,7 +337,7 @@ in {
         notifications' times, the notification size, launcher and window strengths,
         frames and shape, the move time. Each line notes its declared value. Edits
         (by hand or `hydrix-glitch set KEY VALUE`) apply without a rebuild and last
-        until the next activation, which keeps the replaced file as glitch.conf.prev.
+        until the next activation, which keeps an edited file as glitch.conf.bak.
         Off: the declared values only, and `hydrix-glitch on|off` has no file to write.
       '';
     };

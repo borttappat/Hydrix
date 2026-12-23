@@ -17,6 +17,10 @@
   # Editor for EDITOR/VISUAL (default: hx where Helix is installed, vim elsewhere):
   # hydrix.editor = lib.mkDefault "vim";
 
+  # Config files Hydrix writes (helix, ...) are rewritten when home-manager activates; a copy you edited
+  # is kept once as <file>.bak (listed in ~/.local/state/hydrix/config-backups). Off: no copy.
+  # hydrix.configFiles.backup = lib.mkDefault false;
+
   # Packages everywhere (added to Hydrix's own; hydrix.packages.defaults.enable = false
   # starts from nothing):
   # environment.systemPackages = with pkgs; [ ripgrep ];

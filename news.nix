@@ -641,4 +641,23 @@
       is no longer created at boot.
     '';
   }
+  {
+    id = "2026-12-23-config-backups";
+    date = "2026-12-23";
+    level = "info";
+    title = "Edited config files are kept as .bak on rebuild";
+    body = ''
+      Home-manager still rewrites the config files Hydrix manages (at boot
+      and on a rebuild that changes your home config), but a copy you
+      edited is now kept once as <file>.bak first, and
+      ~/.local/state/hydrix/config-backups lists what the last activation
+      backed up. This covers fish, starship, alacritty, helix, vim,
+      ranger, zathura, hyprlock and swaync's config files, and glitch.conf,
+      whose old copy is now glitch.conf.bak instead of glitch.conf.prev
+      (delete a leftover glitch.conf.prev). hyprland.lua is still only
+      rewritten when its declared version changes, and keeps an edit it
+      replaces as hyprland.lua.bak.
+      hydrix.configFiles.backup = false turns the copies off.
+    '';
+  }
 ]

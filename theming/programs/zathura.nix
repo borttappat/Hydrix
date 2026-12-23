@@ -205,13 +205,11 @@ in {
     }))
 
     (lib.mkIf (config.hydrix.graphical.enable && !handOffToStylix) {
-      home-manager.users.${username} = { lib, ... }: {
-        home.activation.zathuraConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-          _dir="$HOME/.config/zathura"
-          mkdir -p "$_dir"
-          [ -L "$_dir/zathurarc" ] && rm -f "$_dir/zathurarc"
-          cat ${zathurarc} > "$_dir/zathurarc"
-        '';
+      home-manager.users.${username} = {lib, ...}: {
+        hydrix.configFiles.files.".config/zathura/zathurarc" = {
+          source = zathurarc;
+          app = "zathura";
+        };
 
         # Watch the wal cache directly from the user session so open zathura
         # windows update live on both host and VMs whenever colors.json changes

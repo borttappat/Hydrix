@@ -43,16 +43,24 @@
       xdg.configFile."ranger/rc.conf".enable = lib.mkForce false;
       xdg.configFile."ranger/rifle.conf" = lib.mkIf hasRifle {enable = lib.mkForce false;};
 
-      home.activation.hydrixRangerConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config/ranger"
-        mkdir -p "$_dir"
-        [ -L "$_dir/rc.conf" ] && rm -f "$_dir/rc.conf"
-        [ -L "$_dir/rifle.conf" ] && rm -f "$_dir/rifle.conf"
-        cat ${hmArgs.config.xdg.configFile."ranger/rc.conf".source} > "$_dir/rc.conf"
-        ${lib.optionalString hasRifle ''cat ${hmArgs.config.xdg.configFile."ranger/rifle.conf".source} > "$_dir/rifle.conf"''}
-        rm -f "$_dir/scope.sh"
-        install -m 755 ${scope} "$_dir/scope.sh"
-      '';
+      hydrix.configFiles.files =
+        {
+          ".config/ranger/rc.conf" = {
+            source = hmArgs.config.xdg.configFile."ranger/rc.conf".source;
+            app = "ranger";
+          };
+          ".config/ranger/scope.sh" = {
+            source = scope;
+            app = "ranger";
+            executable = true;
+          };
+        }
+        // lib.optionalAttrs hasRifle {
+          ".config/ranger/rifle.conf" = {
+            source = hmArgs.config.xdg.configFile."ranger/rifle.conf".source;
+            app = "ranger";
+          };
+        };
     };
   };
 }

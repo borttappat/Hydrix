@@ -12,12 +12,11 @@ in {
     environment.systemPackages = [pkgs.vim];
 
     home-manager.users.${config.hydrix.username} = {lib, ...}: {
-      # A plain file, not a store symlink, so it can be edited between rebuilds. mkDefault: a
-      # config's own vimConfig step replaces this one.
-      home.activation.vimConfig = lib.mkDefault (lib.hm.dag.entryAfter ["writeBoundary"] ''
-        [ -L "$HOME/.vimrc" ] && rm -f "$HOME/.vimrc"
-        cat ${vimrc} > "$HOME/.vimrc"
-      '');
+      # A plain file, not a store symlink, so it can be edited between rebuilds.
+      hydrix.configFiles.files.".vimrc" = {
+        source = vimrc;
+        app = "vim";
+      };
     };
   };
 }

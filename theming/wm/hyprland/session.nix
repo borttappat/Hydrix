@@ -314,11 +314,25 @@ in {
         [ -f "$_dir/monitor-layout.lua" ] || echo "-- monitor-layout: no saved positions yet" > "$_dir/monitor-layout.lua"
       '';
 
-      home.activation.hyprlandConfig = lib.hm.dag.entryBetween ["reloadHyprland"] ["hyprlandKeymap"] ''
+      # Rewritten only when the declared file changes (so a live edit lasts until then). An edit
+      # is kept as hyprland.lua.bak and listed with the other config backups: the file differs
+      # from the version last written, named by the stamp (or, once that is collected, from the
+      # new one). After hydrixConfigFiles, which starts the list.
+      home.activation.hyprlandConfig = lib.hm.dag.entryBetween ["reloadHyprland"] ["hyprlandKeymap" "hydrixConfigFiles"] ''
         _dir="$HOME/.config/hypr"
         [ -L "$_dir/hyprland.lua" ] && rm -f "$_dir/hyprland.lua"
         _stamp="$_dir/.hyprland-lua-stamp"
         if [ "$(cat "$_stamp" 2>/dev/null)" != "${hyprlandConf}" ] || [ ! -e "$_dir/hyprland.lua" ]; then
+          ${lib.optionalString config.hydrix.configFiles.backup ''
+          _last=$(cat "$_stamp" 2>/dev/null || true)
+          [ -f "$_last" ] || _last=${hyprlandConf}
+          if [ -f "$_dir/hyprland.lua" ] && ! ${pkgs.diffutils}/bin/cmp -s "$_last" "$_dir/hyprland.lua"; then
+            cp --remove-destination "$_dir/hyprland.lua" "$_dir/hyprland.lua.bak"
+            _list="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-backups"
+            mkdir -p "$(dirname "$_list")"
+            echo .config/hypr/hyprland.lua >> "$_list"
+          fi
+        ''}
           cat ${hyprlandConf} > "$_dir/hyprland.lua"
           echo "${hyprlandConf}" > "$_stamp"
           hydrixHyprReload=1
@@ -345,12 +359,10 @@ in {
         fi
       '';
 
-      home.activation.hyprlandLockConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config/hypr"
-        mkdir -p "$_dir"
-        [ -L "$_dir/hyprlock.conf" ] && rm -f "$_dir/hyprlock.conf"
-        cat ${hyprlockConf} > "$_dir/hyprlock.conf"
-      '';
+      hydrix.configFiles.files.".config/hypr/hyprlock.conf" = {
+        source = hyprlockConf;
+        app = "hyprlock";
+      };
 
       systemd.user.targets.hyprland-session = {
         Unit = {

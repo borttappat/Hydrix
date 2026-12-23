@@ -352,12 +352,10 @@ in {
 
       xdg.configFile."alacritty/alacritty.toml".enable = lib.mkForce false;
 
-      home.activation.alacrittyConfig = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config/alacritty"
-        mkdir -p "$_dir"
-        [ -L "$_dir/alacritty.toml" ] && rm -f "$_dir/alacritty.toml"
-        cat ${hmArgs.config.xdg.configFile."alacritty/alacritty.toml".source} > "$_dir/alacritty.toml"
-      '';
+      hydrix.configFiles.files.".config/alacritty/alacritty.toml" = {
+        source = hmArgs.config.xdg.configFile."alacritty/alacritty.toml".source;
+        app = "alacritty";
+      };
     };
   };
 }

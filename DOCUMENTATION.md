@@ -235,6 +235,25 @@ switch, since an option cannot choose which file gets imported. Backups are numb
 config is a git flake, so `git add local` after every fork command: an untracked file is
 invisible to the build.
 
+### Config files
+
+Hydrix writes some programs' config files into your home as plain, writable files, from
+their options: fish (`config.fish`, `functions/`), starship, alacritty, helix, vim, ranger,
+zathura, hyprlock, swaync's `config.json`/`style.css` and `~/.config/hydrix/glitch.conf`. They are written again whenever home-manager activates: at boot, and on a `rebuild`
+that changes your home configuration (a rebuild that changes nothing there skips it; `sudo
+systemctl restart home-manager-$USER` runs it on demand). So the declared version wins. A copy
+you edited is not lost: when the file on disk differs from the new one, it is kept as
+`<file>.bak` first (one per file, replacing the previous `.bak`), and
+`~/.local/state/hydrix/config-backups` lists the files backed up by the last activation. To keep
+a change, put it in the option. `hydrix.configFiles.backup = false` overwrites without a copy.
+
+`~/.config/hypr/hyprland.lua` keeps its own rule: it is rewritten only when its declared
+version changes (and Hyprland reloads), so a live edit lasts until then; an edit it replaces is
+kept as `hyprland.lua.bak` and listed the same way.
+
+Colour files written from wal (`colors.lua`, `colors-runtime.toml`, ...) and seeded files
+(gaps, monitor layout) are not config in this sense and are left as they are.
+
 ### Releases
 
 Hydrix is developed on `main` and checked with `nix flake check` ([§ Checks](#checks)). The
@@ -3046,8 +3065,8 @@ naming its declared value and option (`windows.unit = 80  # declared: 60 (window
 every open, the service before anything it shows. Edit it by hand or with `hydrix-glitch set`
 (`hydrix-glitch notify size +|-` for the notification size), then move the values worth keeping
 into the config: with `localSettings` (default on) every home-manager activation (rebuild,
-boot) writes it from the declared values again, keeping the replaced file as
-`glitch.conf.prev`. What is switched on (surfaces, window kinds) stays declared.
+boot) writes it from the declared values again, keeping an edited file as `glitch.conf.bak`
+([§ Config files](#config-files)). What is switched on (surfaces, window kinds) stays declared.
 
 **Bursts at runtime.** `hydrix-glitch off` writes `bursts = off`: workspace names,
 notifications, the menu and whole-window openings keep their timing and fades with clean

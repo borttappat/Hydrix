@@ -83,12 +83,12 @@ in {
     environment.systemPackages = [wrappedPkg];
 
     home-manager.users.${username} = {lib, ...}: {
-      home.activation.helixConfig = lib.mkIf (configFile != null) (lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config/helix"
-        mkdir -p "$_dir"
-        [ -L "$_dir/config.toml" ] && rm -f "$_dir/config.toml"
-        cat ${configFile} > "$_dir/config.toml"
-      '');
+      hydrix.configFiles.files = lib.mkIf (configFile != null) {
+        ".config/helix/config.toml" = {
+          source = configFile;
+          app = "helix";
+        };
+      };
 
       systemd.user.services.helix-wal-theme = lib.mkIf cfg.walTheme.enable {
         Unit.Description = "Regenerate the Helix theme from wal colors";

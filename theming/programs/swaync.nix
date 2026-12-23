@@ -232,11 +232,19 @@ in {
     ];
 
     home-manager.users.${username} = {lib, ...}: {
-      home.activation.writeSwaync = lib.hm.dag.entryAfter ["writeBoundary"] ''
-        _dir="$HOME/.config/swaync"
-        mkdir -p "$_dir"
-        cp ${swayncConfig} "$_dir/config.json" && chmod 644 "$_dir/config.json"
-        cp ${swayncStyle} "$_dir/style.css" && chmod 644 "$_dir/style.css"
+      hydrix.configFiles.files = {
+        ".config/swaync/config.json" = {
+          source = swayncConfig;
+          app = "swaync";
+        };
+        ".config/swaync/style.css" = {
+          source = swayncStyle;
+          app = "swaync";
+        };
+      };
+
+      # After the files above are written.
+      home.activation.writeSwaync = lib.hm.dag.entryAfter ["hydrixConfigFiles"] ''
         ${swayncApplyColors}/bin/swaync-apply-colors
 
         # try-restart is a no-op when swaync is not running yet (first boot).
