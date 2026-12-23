@@ -712,4 +712,15 @@
       behaviour.
     '';
   }
+  {
+    id = "2026-12-24-breakglass-editor";
+    date = "2026-12-24";
+    level = "info";
+    title = "Break-glass uses hydrix.editor (vim) instead of nano";
+    body = ''
+      The break-glass recovery entry sets EDITOR and VISUAL from
+      hydrix.editor, which is vim there (helix needs the graphical stack).
+      It used NixOS's default, nano. Run hydrix-breakglass update to get it.
+    '';
+  }
 ]

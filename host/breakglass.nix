@@ -77,6 +77,13 @@ in {
     users.mutableUsers = true;
     programs.fish.enable = true;
 
+    # shared/core/packages.nix is not imported here; hydrix.editor (vim here, helix needs
+    # the graphical stack) still sets the editor, just above NixOS's mkDefault "nano".
+    environment.variables = {
+      EDITOR = lib.mkOverride 999 cfg.editor;
+      VISUAL = lib.mkDefault cfg.editor;
+    };
+
     users.users.${cfg.username} = {
       isNormalUser = true;
       description = cfg.user.description;
