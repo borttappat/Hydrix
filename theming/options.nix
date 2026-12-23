@@ -1375,6 +1375,27 @@ in {
     '';
   };
 
+  options.hydrix.zellij.configText = lib.mkOption {
+    type = lib.types.lines;
+    default = ''
+      show_startup_tips false
+      pane_frames false
+      mouse_mode true
+      copy_on_select true
+      copy_command "wl-copy"
+      scroll_buffer_size 100000
+      session_serialization true
+      serialize_pane_viewport true
+      scrollback_lines_to_serialize 10000
+      default_layout "compact"
+      theme "hydrix"
+    '';
+    description = ''
+      ~/.config/zellij/config.kdl. The colors are not in it: `theme "hydrix"` is the theme
+      zellij-apply-colors writes from wal to ~/.config/zellij/themes/hydrix.kdl.
+    '';
+  };
+
   # =========================================================================
   # WINDOW MANAGER OPTIONS
   # =========================================================================

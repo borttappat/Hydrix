@@ -673,4 +673,18 @@
       next rebuild on. rebuild now ends with the files it backed up.
     '';
   }
+  {
+    id = "2026-12-23-zellij-config";
+    date = "2026-12-23";
+    level = "info";
+    title = "zellij's config.kdl is a managed config file";
+    body = ''
+      zellij's settings come from hydrix.zellij.configText and are written
+      like the other config files (edits kept as config.kdl.bak, hydrix
+      config adopt zellij keeps yours). The wal colors moved to
+      ~/.config/zellij/themes/hydrix.kdl, which config.kdl names with
+      theme "hydrix". The first rebuild keeps the old generated config.kdl
+      as config.kdl.bak.
+    '';
+  }
 ]

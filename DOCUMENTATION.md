@@ -239,7 +239,8 @@ invisible to the build.
 
 Hydrix writes some programs' config files into your home as plain, writable files, from
 their options: fish (`config.fish`, `functions/`), starship, alacritty, helix, vim, ranger,
-zathura, hyprlock, swaync's `config.json`/`style.css` and `~/.config/hydrix/glitch.conf`. They are written again whenever home-manager activates: at boot, and on a `rebuild`
+zathura, zellij (`config.kdl`, `hydrix.zellij.configText`), hyprlock, swaync's
+`config.json`/`style.css` and `~/.config/hydrix/glitch.conf`. They are written again whenever home-manager activates: at boot, and on a `rebuild`
 that changes your home configuration (a rebuild that changes nothing there skips it; `sudo
 systemctl restart home-manager-$USER` runs it on demand). So the declared version wins. A copy
 you edited is not lost: when the file on disk differs from the new one, it is kept as
@@ -273,7 +274,8 @@ under `local/files/` and rebuild.
 version changes (and Hyprland reloads), so a live edit lasts until then; an edit it replaces is
 kept as `hyprland.lua.bak` and listed the same way.
 
-Colour files written from wal (`colors.lua`, `colors-runtime.toml`, ...) and seeded files
+Colour files written from wal (`colors.lua`, `colors-runtime.toml`, zellij's
+`themes/hydrix.kdl`, ...) and seeded files
 (gaps, monitor layout) are not config in this sense and are left as they are.
 
 ### Releases
