@@ -595,61 +595,47 @@ in {
     systemd.services.hydrix-secrets-provision = {
       description = "Provision GitHub SSH key from host secrets";
       wantedBy = ["multi-user.target"];
-      after = ["local-fs.target"] ++ lib.optionals config.hydrix.microvm.persistence.enable ["home.mount"];
+      # Root only reads the secret; every write into the user's home runs as the user, so a
+      # symlink planted there never gets root's rights. The home directory comes from tmpfiles.
+      after = ["local-fs.target" "systemd-tmpfiles-setup.service"] ++ lib.optionals config.hydrix.microvm.persistence.enable ["home.mount"];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
       };
-      path = [pkgs.coreutils pkgs.openssh];
+      path = [pkgs.coreutils pkgs.gnugrep pkgs.openssh pkgs.util-linux];
       script = ''
-        USER_HOME="/home/${config.hydrix.username}"
-        SSH_DIR="$USER_HOME/.ssh"
+        SSH_DIR="/home/${config.hydrix.username}/.ssh"
         SECRETS_DIR="/mnt/vm-secrets/ssh"
-
         MARKER="$SSH_DIR/.hydrix-provisioned"
+        as_user() { runuser -u ${config.hydrix.username} -- "$@"; }
 
         # The key is only kept while the host provides it: once "github" is gone from this
         # VM's secrets, remove what an earlier boot provisioned (never other keys).
         if [ ! -f "$SECRETS_DIR/id_ed25519" ]; then
-          if [ -f "$MARKER" ]; then
-            rm -f "$SSH_DIR/id_ed25519" "$SSH_DIR/id_ed25519.pub" "$MARKER"
+          if as_user test -f "$MARKER"; then
+            as_user rm -f "$SSH_DIR/id_ed25519" "$SSH_DIR/id_ed25519.pub" "$MARKER"
             echo "GitHub key no longer provided, removed the provisioned copy"
           fi
           exit 0
         fi
 
-        # Create .ssh directory with correct permissions
-        mkdir -p "$SSH_DIR"
-        chmod 700 "$SSH_DIR"
-        chown ${config.hydrix.username}:users "$SSH_DIR"
+        as_user mkdir -p "$SSH_DIR"
+        as_user chmod 700 "$SSH_DIR"
 
-        # Copy private key
-        if [ -f "$SECRETS_DIR/id_ed25519" ]; then
-          cp "$SECRETS_DIR/id_ed25519" "$SSH_DIR/id_ed25519"
-          chmod 600 "$SSH_DIR/id_ed25519"
-          chown ${config.hydrix.username}:users "$SSH_DIR/id_ed25519"
-          : > "$MARKER"
-          chown ${config.hydrix.username}:users "$MARKER"
-          echo "GitHub private key provisioned"
-        else
-          echo "Warning: GitHub private key not found"
-        fi
+        as_user install -m 600 /dev/stdin "$SSH_DIR/id_ed25519" < "$SECRETS_DIR/id_ed25519"
+        as_user touch "$MARKER"
+        echo "GitHub private key provisioned"
 
-        # Copy public key
         if [ -f "$SECRETS_DIR/id_ed25519.pub" ]; then
-          cp "$SECRETS_DIR/id_ed25519.pub" "$SSH_DIR/id_ed25519.pub"
-          chmod 644 "$SSH_DIR/id_ed25519.pub"
-          chown ${config.hydrix.username}:users "$SSH_DIR/id_ed25519.pub"
+          as_user install -m 644 /dev/stdin "$SSH_DIR/id_ed25519.pub" < "$SECRETS_DIR/id_ed25519.pub"
           echo "GitHub public key provisioned"
         fi
 
         # Add github.com to known_hosts if not already present
         KNOWN_HOSTS="$SSH_DIR/known_hosts"
-        if [ ! -f "$KNOWN_HOSTS" ] || ! grep -q "github.com" "$KNOWN_HOSTS" 2>/dev/null; then
-          # Fetch GitHub's SSH key fingerprints
-          ssh-keyscan -t ed25519,rsa github.com >> "$KNOWN_HOSTS" 2>/dev/null || true
-          chmod 644 "$KNOWN_HOSTS"
-          chown ${config.hydrix.username}:users "$KNOWN_HOSTS"
+        if ! as_user grep -qs "github.com" "$KNOWN_HOSTS"; then
+          ssh-keyscan -t ed25519,rsa github.com 2>/dev/null | as_user tee -a "$KNOWN_HOSTS" > /dev/null || true
+          as_user chmod 644 "$KNOWN_HOSTS"
           echo "Added github.com to known_hosts"
         fi
       '';

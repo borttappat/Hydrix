@@ -131,7 +131,7 @@
   jq = "${pkgs.jq}/bin/jq";
 
   # Script to generate colors-runtime.toml from host wal colors
-  # Used by both boot-time init and vsock refresh handler
+  # Used by both boot-time init and vsock refresh handler, always as the user
   generateAlacrittyColors = pkgs.writeShellScript "generate-alacritty-colors" ''
     USERNAME="${username}"
     RUNTIME_TOML="/home/$USERNAME/.config/alacritty/colors-runtime.toml"
@@ -171,7 +171,6 @@
       ${import ../theming/programs/alacritty-runtime-colors.nix "(.special.background // .colors.color0)"}
     ' "$WAL_COLORS" > "$RUNTIME_TOML.tmp"
     ${pkgs.coreutils}/bin/mv "$RUNTIME_TOML.tmp" "$RUNTIME_TOML"
-    ${pkgs.coreutils}/bin/chown $USERNAME:users "$RUNTIME_TOML"
   '';
 in {
   options.hydrix.vmThemeSync = {
@@ -405,50 +404,43 @@ in {
       systemd.services.wal-cache-link = {
         description = "Copy host wal cache into VM local directory";
         wantedBy = ["multi-user.target"];
-        after = ["local-fs.target"] ++ lib.optionals (hasMicrovmShares && config.hydrix.microvm.persistence.enable) ["home.mount"];
+        # As the user, not root: everything it writes is under the user's home, which the
+        # user controls (a symlink planted there must not get root's rights). The home
+        # directory comes from tmpfiles.
+        after = ["local-fs.target" "systemd-tmpfiles-setup.service"] ++ lib.optionals (hasMicrovmShares && config.hydrix.microvm.persistence.enable) ["home.mount"];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          User = username;
+          Group = "users";
         };
         path = [pkgs.util-linux pkgs.coreutils];
         script = ''
-          USER_HOME="/home/${username}"
-          WAL_DIR="$USER_HOME/.cache/wal"
+          WAL_DIR="$HOME/.cache/wal"
 
           if ! mountpoint -q /mnt/wal-cache 2>/dev/null; then
             echo "wal-cache mount not present, skipping"
             exit 0
           fi
 
-          mkdir -p "$USER_HOME/.cache"
-          chown ${username}:users "$USER_HOME/.cache"
-
           # Remove any legacy symlink from older installs and create a real directory
           if [ -L "$WAL_DIR" ]; then
             rm "$WAL_DIR"
           fi
           mkdir -p "$WAL_DIR"
-          chown ${username}:users "$WAL_DIR"
 
           # Copy host wal cache files into VM's own directory
           cp -f /mnt/wal-cache/* "$WAL_DIR/" 2>/dev/null || true
-          chown ${username}:users "$WAL_DIR/"* 2>/dev/null || true
 
           # Generate colors-runtime.toml for alacritty from copied host colors
-          WAL_COLORS="$WAL_DIR/colors.json"
-          ALACRITTY_DIR="$USER_HOME/.config/alacritty"
-          if [ -f "$WAL_COLORS" ]; then
-            mkdir -p "$USER_HOME/.config"
-            chown ${username}:users "$USER_HOME/.config"
-            mkdir -p "$ALACRITTY_DIR"
-            chown ${username}:users "$ALACRITTY_DIR"
+          if [ -f "$WAL_DIR/colors.json" ]; then
             ${generateAlacrittyColors}
             echo "Generated colors-runtime.toml from host wal cache"
 
             # Generate GTK wal colors for file picker theming
             GEN_GTK="/run/current-system/sw/bin/generate-gtk-colors"
             if [ -x "$GEN_GTK" ]; then
-              ${pkgs.sudo}/bin/sudo -u ${username} HOME="/home/${username}" "$GEN_GTK" 2>/dev/null || true
+              "$GEN_GTK" 2>/dev/null || true
               echo "Generated gtk-wal.css from host wal cache"
             fi
           fi
@@ -473,14 +465,12 @@ in {
               ${pkgs.coreutils}/bin/cat > /dev/null
 
               # Copy updated host colors from read-only virtiofs mount into VM's local cache
-              WAL_DIR="/home/${username}/.cache/wal"
+              # and regenerate colors-runtime.toml, as the user (both write into the user's home)
               if ${pkgs.util-linux}/bin/mountpoint -q /mnt/wal-cache 2>/dev/null; then
-                ${pkgs.coreutils}/bin/cp -f /mnt/wal-cache/* "$WAL_DIR/" 2>/dev/null || true
-                ${pkgs.coreutils}/bin/chown ${username}:users "$WAL_DIR/"* 2>/dev/null || true
+                ${pkgs.util-linux}/bin/runuser -u ${username} -- \
+                  ${pkgs.coreutils}/bin/cp -f /mnt/wal-cache/* "/home/${username}/.cache/wal/" 2>/dev/null || true
               fi
-
-              # Regenerate colors-runtime.toml from updated local wal cache
-              ${generateAlacrittyColors}
+              ${pkgs.util-linux}/bin/runuser -u ${username} -- ${generateAlacrittyColors}
 
               # Push wal sequences to all of the user's open terminal pts devices.
               # Running as root lets us write to any pts regardless of ownership.
