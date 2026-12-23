@@ -828,7 +828,7 @@ devshells_query_vm() {
 
 # Fetch a staged package from a VM into dest (an empty temp dir). The archive
 # is VM-authored: every member must be a regular file or directory under
-# <pkg>/, extracted without owners or permissions (same checks as vm-sync).
+# <pkg>/, extracted without owners or permissions (same checks as hydrix package pull).
 devshells_fetch_package() {
     local cid="$1" pkg="$2" dest="$3"
     local archive="$dest/.archive.tar" types names n
@@ -851,8 +851,8 @@ devshells_fetch_package() {
 # Print VM-authored text without terminal control characters.
 show_untrusted() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
 
-# Running profile and task VMs from the registry (task slots count as their
-# base profile). Returns: vmname:vmtype:cid
+# Running VMs that package software (packageSource in meta.nix; task slots count
+# as their base profile). Returns: vmname:vmtype:cid
 devshells_get_running_vms() {
     [[ -f "$VM_REGISTRY" ]] || return 0
     local key vm cid vm_type
@@ -862,7 +862,7 @@ devshells_get_running_vms() {
         [[ -d "$PROFILES_DIR/$vm_type" ]] || continue
         systemctl is-active --quiet "microvm@${vm}.service" 2>/dev/null || continue
         echo "${vm}:${vm_type}:${cid}"
-    done < <(jq -r 'to_entries[] | "\(.key)\t\(.value.vmName)\t\(.value.cid)"' "$VM_REGISTRY" 2>/dev/null)
+    done < <(jq -r 'to_entries[] | select(.value.packageSource == true) | "\(.key)\t\(.value.vmName)\t\(.value.cid)"' "$VM_REGISTRY" 2>/dev/null)
 }
 
 # Get development packages (from running VMs via vsock)
@@ -1013,7 +1013,7 @@ devshells_list_raw() {
     done <<< "$packages"
 }
 
-# Stage a package - now done inside VM via vm-sync push
+# Stage a package - now done inside VM (hydrix package stage)
 # This function shows instructions to the user
 devshells_stage() {
     local entry="$1"
@@ -1032,14 +1032,14 @@ devshells_stage() {
     echo -e "${BOLD}To stage '$pkg_name':${NC}"
     echo ""
     echo -e "Run inside ${CYAN}$vm_name${NC}:"
-    echo -e "  ${GREEN}vm-sync push --name $pkg_name${NC}"
+    echo -e "  ${GREEN}hydrix package stage $pkg_name${NC}"
     echo ""
     echo "Then refresh this menu to see the staged package."
     echo ""
     log_action warn "Staging now happens inside VM"
 }
 
-# Pull and remove go through vm-sync: review (y/N), git add, unstage, and
+# Pull and remove go through hydrix package: review (y/N), git add, unstage, and
 # the guard against replacing a hand-edited package file.
 devshells_pull() {
     local entry="$1"
@@ -1054,7 +1054,7 @@ devshells_pull() {
 
     local targets=("$@")
     [[ ${#targets[@]} -eq 0 ]] && targets=("$vm_type")
-    vm-sync pull "$pkg_name" --from "$source" --target "${targets[@]}" || true
+    hydrix package pull "$pkg_name" --from "$source" --target "${targets[@]}" || true
 }
 
 devshells_remove() {
@@ -1066,7 +1066,7 @@ devshells_remove() {
         log_action warn "Package is not installed"
         return 1
     fi
-    vm-sync remove "$pkg_name" --target "$vm_type" || true
+    hydrix package remove "$pkg_name" --target "$vm_type" || true
 }
 
 # Get list of profiles that have been modified
@@ -1116,7 +1116,7 @@ devshells_preview() {
             echo -e "${YELLOW}Package in development (not yet staged)${NC}"
             echo ""
             echo "To stage this package, run inside the VM:"
-            echo -e "  ${GREEN}vm-sync push --name $pkg_name${NC}"
+            echo -e "  ${GREEN}hydrix package stage $pkg_name${NC}"
             echo ""
             echo -e "${DIM}Actions: [s]tage (shows instructions)${NC}"
             ;;
@@ -1305,6 +1305,10 @@ show_devshells_actions() {
 
 show_devshells_menu() {
     local filter=""
+    if ! hydrix package help >/dev/null 2>&1; then
+        log_action warn "hydrix package is off: set packageSource = true in a profile's meta.nix"
+        return
+    fi
     while true; do
         clear
         show_session_log_bottom
@@ -1316,7 +1320,7 @@ show_devshells_menu() {
 
         if [[ -z "$packages" ]]; then
             packages="Back	__back__"
-            header+=$'\nNo packages. Use: vm-dev build <url>'
+            header+=$'\nNo packages. Use: hydrix package new <url> (in a VM)'
         fi
 
         local sel

@@ -2,7 +2,9 @@
 # config's files set, against what each would be without that file (../lib/config-diff.nix);
 # `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
 # with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
-# components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news.
+# components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news;
+# `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
+# the VM side is ../vm/dev/vm-dev.nix).
 # Nothing is built or switched; flake.lock changes only with `update --apply`.
 {
   config,
@@ -16,6 +18,11 @@
       ${name}) echo "${lib.removePrefix "${toString ../.}/" (toString c.path)}" ;;
     '')
     components);
+
+  packageHost = pkgs.writeShellScript "hydrix-package-host" ''
+    export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
+    exec ${pkgs.bash}/bin/bash ${../scripts/hydrix-package.sh} "$@"
+  '';
 
   hydrix = pkgs.writeShellApplication {
     name = "hydrix";
@@ -48,6 +55,8 @@
         restore <component>       replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
         news [--all|--list]       Hydrix news (hydrix-news; --since DATE|Nd filters)
+        package <command>         packages built in VMs: list, review, pull, status,
+                                  remove (hydrix package help)
       EOF
       }
 
@@ -520,6 +529,16 @@
         restore) shift; cmd_restore "$@" ;;
         update) shift; cmd_update "$@" ;;
         news) shift; exec hydrix-news "$@" ;;
+        package)
+          shift
+          ${
+        if config.hydrix.package.enable
+        then ''exec ${packageHost} "$@"''
+        else ''
+          echo "hydrix package is off: set packageSource = true in a profile's meta.nix (or hydrix.package.enable)" >&2
+          exit 1''
+      }
+          ;;
         ""|-h|--help|help) usage ;;
         *) echo "hydrix: unknown command $1" >&2; usage >&2; exit 2 ;;
       esac

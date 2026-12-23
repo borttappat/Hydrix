@@ -261,7 +261,7 @@ profiles/browsing/
 ├── default.nix    # NixOS config: colorscheme, extra packages, hosts
 │                  # (mem/vcpu/floors are inherited from meta.nix, not set here)
 └── packages/
-    └── default.nix   # managed by vm-sync, do not edit manually
+    └── <name>.nix    # one package each (hydrix package pull, or by hand)
 ```
 
 Every profile VM keeps all of its `mem`/`vcpu` and costs the host only what it uses: the
@@ -519,18 +519,46 @@ Add to `profiles/<name>/default.nix`:
 environment.systemPackages = with pkgs; [ gobuster ffuf ];
 ```
 
-Or use the vm-dev workflow to build and test a package inside the VM first, then pull it to the profile:
+Or use `hydrix package` to build and test a package inside the VM first, then pull it to the profile:
 
 ```bash
 # Inside the VM
-vm-dev build https://github.com/owner/repo
-vm-dev run repo
-vm-sync push --name repo
+hydrix package new https://github.com/owner/repo
+hydrix package run repo
+hydrix package stage repo
 
 # On the host
-vm-sync pull repo --target pentest
+hydrix package pull repo --target pentest
 shard -bR pentest
 ```
+
+---
+
+## Acknowledgements
+
+Hydrix glues together a lot of smaller community projects. Aside from NixOS, Hyprland, and Qubes OS for the overall idea, credit to the maintainers of:
+
+**Virtualization & NixOS**
+- [microvm.nix](https://github.com/microvm-nix/microvm.nix) (Astro) - runs every MicroVM in Hydrix
+- [sops-nix](https://github.com/Mic92/sops-nix), [nix-index-database](https://github.com/Mic92/nix-index-database), and [envfs](https://github.com/Mic92/envfs) (Mic92)
+- [disko](https://github.com/nix-community/disko) and [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) - declarative disk layouts and remote kexec installs
+- [nh](https://github.com/nix-community/nh) and [nix-output-monitor](https://github.com/maralorn/nix-output-monitor) - readable rebuilds, diffs, and streamed builder output
+- [age](https://github.com/FiloSottile/age) and [age-plugin-fido2-hmac](https://github.com/olastor/age-plugin-fido2-hmac) - secrets encryption and FIDO2 key support
+- [burpsuite-nix](https://github.com/Red-Flake/burpsuite-nix) - declarative BurpSuite packaging and CA setup in the pentest profile
+
+**Wayland, Display & UI**
+- [waypipe](https://gitlab.freedesktop.org/mstoeckl/waypipe) - forwards VM Wayland windows over vsock
+- [QuickShell](https://quickshell.org) - powers the status bar, dashboard, launcher, notifications, and popup suite
+- [hyprimate](https://github.com/JustinBacher/hyprimate) - GPU window animation plugin used for the Hyprland glitch shader
+- [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) - ephemeral per-app XWayland (`xrun`) on a pure-Wayland host
+- [SwayNotificationCenter (swaync)](https://github.com/ErikReider/SwayNotificationCenter), [nwg-displays](https://github.com/nwg-piotr/nwg-displays), [wlsunset](https://sr.ht/~kennylevinsen/wlsunset), [cliphist](https://github.com/sentriz/cliphist), [wl-clipboard](https://github.com/bugaevc/wl-clipboard), [grim](https://gitlab.freedesktop.org/emersion/grim), [slurp](https://github.com/emersion/slurp), [wlr-randr](https://gitlab.freedesktop.org/emersion/wlr-randr), and [swaybg](https://github.com/swaywm/swaybg)
+- [smithay-client-toolkit](https://github.com/Smithay/client-toolkit) and [wayland-rs](https://github.com/Smithay/wayland-rs) - Rust Wayland stack behind `hydrix-secctx`, `hydrix-glitch`, and `hydrix-launcher`
+
+**Theming, Viewers & Fonts**
+- [pywal](https://github.com/dylanaraps/pywal), [pywalfox](https://github.com/Frewacom/pywalfox), [wpgtk](https://github.com/deviantfero/wpgtk), and [Stylix](https://github.com/danth/stylix)
+- [Zathura](https://pwmt.org/projects/zathura/) and [Zathura-Pywal](https://github.com/GideonWolfe/Zathura-Pywal) (inspiration for the live-recoloring wrapper), [imv](https://sr.ht/~exec64/imv), [chafa](https://github.com/hpjansson/chafa), and [glow](https://github.com/charmbracelet/glow)
+- [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) and [Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)
+- Fonts: [Iosevka](https://github.com/be5invis/Iosevka), [Cozette](https://github.com/slavfox/Cozette), [Tamzen](https://github.com/sunaku/tamzen-font), [Monocraft](https://github.com/IdreesInc/Monocraft), [Miracode](https://github.com/IdreesInc/Miracode), and [Scientifica](https://github.com/oppiliappan/scientifica)
 
 ---
 

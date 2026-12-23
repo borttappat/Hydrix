@@ -1,4 +1,4 @@
-"""vm-dev fix: build a per-package flake, diagnose the failure, edit flake.nix, repeat.
+"""hydrix package fix: build a per-package flake, diagnose the failure, edit flake.nix, repeat.
 
 Each round builds with full logs, turns recognised errors into issues, resolves
 every issue to a concrete flake.nix edit and applies them. Dependency issues
@@ -869,8 +869,13 @@ def pin_nixpkgs(pkg_dir, system, ref=None, force=False):
             say(f"Error: could not pin nixpkgs to {ref.split('?')[0]}:")
             say(res.stderr.strip())
             return False
-    go = run(["nix", "eval", "--inputs-from", ".", "--raw", f"nixpkgs#legacyPackages.{system}.go.version"], cwd=pkg_dir)
-    say(f"  nixpkgs: {locked_nixpkgs(pkg_dir).get('rev', '?')[:12]} (go {go.stdout.strip() or '?'})")
+    rev = locked_nixpkgs(pkg_dir).get('rev', '?')[:12]
+    flake_text = (pkg_dir / "flake.nix").read_text() if (pkg_dir / "flake.nix").exists() else ""
+    if "buildGo" in flake_text:
+        go = run(["nix", "eval", "--inputs-from", ".", "--raw", f"nixpkgs#legacyPackages.{system}.go.version"], cwd=pkg_dir)
+        say(f"  nixpkgs: {rev} (go {go.stdout.strip() or '?'})")
+    else:
+        say(f"  nixpkgs: {rev}")
     return True
 
 
@@ -930,7 +935,7 @@ def main_program_hint(pkg_dir, flake, name):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="vm-dev fix", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="hydrix package fix", description=__doc__.splitlines()[0])
     ap.add_argument("pkg", help="package name under ~/dev/packages, or a directory")
     ap.add_argument("--max", type=int, default=10, help="maximum build rounds (default 10)")
     ap.add_argument("-n", "--dry-run", action="store_true", help="diagnose once, change nothing")
@@ -1045,11 +1050,11 @@ def main():
             say("  " + line)
     say("")
     if ok:
-        say(f"Run:   vm-dev run {name}")
-        say(f"Stage: vm-sync push --name {name}")
+        say(f"Run:   hydrix package run {name}")
+        say(f"Stage: hydrix package stage {name}")
         return 0
     say(f"Still failing. Full log: {log_path}")
-    say(f"Edit by hand: vm-dev edit {name}, then vm-dev fix {name} again")
+    say(f"Edit by hand: hydrix package edit {name}, then hydrix package fix {name} again")
     if not shutil.which("nix-locate"):
         say("Tip: with nix-locate (nix-index-database) installed, unknown headers/libraries resolve automatically")
     return 1

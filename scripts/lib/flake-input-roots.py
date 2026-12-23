@@ -23,7 +23,7 @@ collectable after an update.
 The same goes for sources a profile fetches during evaluation, pinned by narHash in its
 own files (profiles/<profile>/**/*.nix, next to flake.lock): no lock file of this flake lists
 them, and evaluating that profile offline needs them as much as an input. Two forms:
-builtins.fetchTree { ... narHash = "..."; } (vm-sync packages), rooted as
+builtins.fetchTree { ... narHash = "..."; } (pulled packages), rooted as
 pin-<profile>-<file>-<n>, and builtins.getFlake "<ref>?narHash=..." (a flake only that
 profile uses, so other users of the config never fetch it), rooted with the inputs of its
 own flake.lock as pin-<profile>-<file>-<n>[-<input>].

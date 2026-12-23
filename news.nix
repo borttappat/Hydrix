@@ -609,4 +609,36 @@
       unused vm-sync-tui was removed (use hydrix-tui, then d).
     '';
   }
+  {
+    id = "2026-12-23-hydrix-package";
+    date = "2026-12-23";
+    level = "action";
+    title = "vm-dev and vm-sync are replaced by hydrix package";
+    body = ''
+      Packaging software in a VM and pulling it to the host is one command
+      now, hydrix package; vm-dev, vm-sync, vm-dev-add-github, vm-dev-fix,
+      vm-dev-fixhash and mvm-sync are gone. In a VM: new <url> (was vm-dev
+      build), build (vm-dev rebuild), run, fix, update, edit, install,
+      remove, list, and stage <name> (vm-sync push --name). On the host:
+      list [--dev], review (was vm-sync show), pull, status, remove. vm-dev
+      add (the old single ~/dev/flake.nix) has no replacement. Change any
+      script or alias that calls the old names, and rebuild your profile VMs
+      to get hydrix package there.
+    '';
+  }
+  {
+    id = "2026-12-23-hydrix-package-gate";
+    date = "2026-12-23";
+    level = "action";
+    title = "hydrix package is off unless a profile turns it on";
+    body = ''
+      Profile VMs no longer all run the staging server or get the hydrix
+      package command. Add packageSource = true; to the meta.nix of each
+      profile you package software in (it needs persistence), then rebuild
+      and shard -b that VM. The host's hydrix package, the hydrix-tui
+      package menu and the bar's SYNC pill come on with the first such VM
+      (hydrix.package.enable) and poll only those VMs. The old ~/dev/flake.nix
+      is no longer created at boot.
+    '';
+  }
 ]

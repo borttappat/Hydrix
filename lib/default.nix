@@ -95,7 +95,7 @@
     inputs.nixpkgs.lib.optional (allInputs ? ${input}) allInputs.${input}.nixosModules.${module};
 
   # The user's profile directory on top of everything else, when it has one. Every *.nix file in
-  # its packages/ is a package expression `{pkgs}: <derivation>` (vm-sync pull, or by hand),
+  # its packages/ is a package expression `{pkgs}: <derivation>` (hydrix package pull, or by hand),
   # installed in the VM; a packages/default.nix (older configs) does that itself instead.
   userProfileModules = userProfiles: profile: let
     inherit (inputs.nixpkgs) lib;

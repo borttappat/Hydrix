@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-# Locate hydrix-config (same detection as wifi-sync, vm-sync, rebuild)
+# Locate hydrix-config (same detection as wifi-sync, hydrix package, rebuild)
 if [[ -n "${HYDRIX_FLAKE_DIR:-}" && -f "$HYDRIX_FLAKE_DIR/flake.nix" ]]; then
     PROJECT_DIR="$HYDRIX_FLAKE_DIR"
 elif [[ -f "$HOME/hydrix-config/flake.nix" ]]; then

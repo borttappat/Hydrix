@@ -1,10 +1,10 @@
-# VM Dev Module - Package development tools for VMs
-#
-# This module provides:
-# - vm-dev: Manage per-package flakes (build/run/list/remove/edit/update/install)
-# - vm-dev-add-github: Create flake from GitHub URL with language detection
-# - vm-dev-fix: Build, diagnose and edit a package flake until it builds (vm-dev-fix.py)
-# - vm-sync: Stage packages for host
+# The VM side of `hydrix package`: package software in a VM and stage it for the host
+# (the host side is host/hydrix-cli.nix). One command on PATH, `hydrix`; the scripts it runs
+# are store paths:
+# - devTool: per-package flakes in ~/dev/packages (build/run/list/remove/edit/update/install)
+# - newTool: create a flake from a GitHub URL with language detection
+# - fixTool: build, diagnose and edit a package flake until it builds (vm-dev-fix.py)
+# - stageTool: stage packages for the host in ~/staging
 #
 # Supported languages:
 # - Rust (Cargo.toml)
@@ -404,7 +404,7 @@
     #
     #   cd ~/dev/packages/@NAME@
     #   nix-shell -p bundix ruby -- bundix
-    #   vm-dev rebuild @NAME@
+    #   hydrix package build @NAME@
     #
     {
       description = "@NAME@ - tested in VM";
@@ -756,975 +756,939 @@
     }
     EOF
   '';
-in {
-  config = {
-    environment.systemPackages = [
-      # ===== vm-sync: Stage packages for host =====
-      # Uses local directories (no 9p writes needed):
-      # - ~/dev/packages/<name>/flake.nix  (development)
-      # - ~/staging/<name>/package.nix     (ready for host)
-      # Host pulls via vsock (port 14502)
-      (pkgs.writeShellScriptBin "vm-sync" ''
-        #!/usr/bin/env bash
-        set -e
 
-        VM_TYPE="${vmType}"
-        DEV_PACKAGES_DIR="$HOME/dev/packages"
-        STAGING_DIR="$HOME/staging"
+  # The scripts behind `hydrix package` (VM side), reached only through it.
+  # stage, list: ~/staging/<name>/package.nix, read by the host over vsock (port 14502)
+  stageTool = pkgs.writeShellScript "hydrix-package-stage" ''
+    set -e
 
-        usage() {
-          echo "vm-sync - Stage packages for host"
-          echo ""
-          echo "Commands:"
-          echo "  push --name <pkg>   Stage package for host"
-          echo "  push --all          Stage all packages"
-          echo "  list                List staged packages"
-          echo "  status              Show dev + staged packages"
-          echo ""
-          echo "Workflow:"
-          echo "  1. vm-dev build <github-url>"
-          echo "  2. vm-dev run <pkg>"
-          echo "  3. vm-sync push --name <pkg>"
-          echo "  4. On host: vm-sync pull <pkg> --from <vm>"
-          echo ""
-          echo "Directories:"
-          echo "  ~/dev/packages/<pkg>/   Development flakes"
-          echo "  ~/staging/<pkg>/        Staged for host"
-        }
+    VM_TYPE="${vmType}"
+    DEV_PACKAGES_DIR="$HOME/dev/packages"
+    STAGING_DIR="$HOME/staging"
 
-        cmd_list() {
-          echo "Staged packages (ready for host):"
-          if [ -d "$STAGING_DIR" ]; then
-            local found=false
-            for dir in "$STAGING_DIR"/*/; do
-              if [ -f "''${dir}package.nix" ]; then
-                echo "  $(basename "$dir")"
-                found=true
-              fi
-            done
-            if [ "$found" = false ]; then
-              echo "  (none)"
+    usage() { hydrix package help; }
+
+    cmd_list() {
+      echo "Staged packages (ready for host):"
+      if [ -d "$STAGING_DIR" ]; then
+        local found=false
+        for dir in "$STAGING_DIR"/*/; do
+          if [ -f "''${dir}package.nix" ]; then
+            echo "  $(basename "$dir")"
+            found=true
+          fi
+        done
+        if [ "$found" = false ]; then
+          echo "  (none)"
+        fi
+      else
+        echo "  (none)"
+      fi
+    }
+
+    cmd_status() {
+      echo "Development packages:"
+      if [ -d "$DEV_PACKAGES_DIR" ]; then
+        local found=false
+        for dir in "$DEV_PACKAGES_DIR"/*/; do
+          if [ -f "''${dir}flake.nix" ]; then
+            local name=$(basename "$dir")
+            # Check if also staged
+            if [ -f "$STAGING_DIR/$name/package.nix" ]; then
+              echo "  $name [staged]"
+            else
+              echo "  $name"
             fi
-          else
-            echo "  (none)"
+            found=true
           fi
-        }
+        done
+        if [ "$found" = false ]; then
+          echo "  (none)"
+        fi
+      else
+        echo "  (none)"
+      fi
+      echo ""
+      cmd_list
+    }
 
-        cmd_status() {
-          echo "Development packages:"
-          if [ -d "$DEV_PACKAGES_DIR" ]; then
-            local found=false
-            for dir in "$DEV_PACKAGES_DIR"/*/; do
-              if [ -f "''${dir}flake.nix" ]; then
-                local name=$(basename "$dir")
-                # Check if also staged
-                if [ -f "$STAGING_DIR/$name/package.nix" ]; then
-                  echo "  $name [staged]"
-                else
-                  echo "  $name"
-                fi
-                found=true
-              fi
-            done
-            if [ "$found" = false ]; then
-              echo "  (none)"
-            fi
-          else
-            echo "  (none)"
-          fi
-          echo ""
-          cmd_list
-        }
+    # Extract derivation from flake.nix to package.nix
+    extract_package() {
+      local pkg="$1"
+      local pkg_dir="$DEV_PACKAGES_DIR/$pkg"
+      local staging_pkg_dir="$STAGING_DIR/$pkg"
 
-        # Extract derivation from flake.nix to package.nix
-        extract_package() {
-          local pkg="$1"
-          local pkg_dir="$DEV_PACKAGES_DIR/$pkg"
-          local staging_pkg_dir="$STAGING_DIR/$pkg"
+      if [ ! -f "$pkg_dir/flake.nix" ]; then
+        echo "Error: Package '$pkg' not found at $pkg_dir"
+        exit 1
+      fi
 
-          if [ ! -f "$pkg_dir/flake.nix" ]; then
-            echo "Error: Package '$pkg' not found at $pkg_dir"
-            exit 1
-          fi
+      # Pin nixpkgs and the source commit if not yet done
+      ${fixTool} --lock-only "$pkg" > /dev/null || {
+        echo "Error: could not pin $pkg (run: hydrix package fix $pkg)"
+        exit 1
+      }
 
-          # Pin nixpkgs and the source commit if not yet done
-          vm-dev-fix --lock-only "$pkg" > /dev/null || {
-            echo "Error: could not pin $pkg (run: vm-dev fix $pkg)"
-            exit 1
-          }
+      # The nixpkgs the package was built and tested with goes into package.nix
+      local jq=${pkgs.jq}/bin/jq lock="$pkg_dir/flake.lock" node owner repo rev narhash
+      node=$($jq -r '.nodes.root.inputs.nixpkgs // empty' "$lock" 2>/dev/null)
+      read -r owner repo rev narhash < <($jq -r --arg n "$node" \
+        '.nodes[$n].locked | select(.type == "github") | "\(.owner) \(.repo) \(.rev) \(.narHash)"' "$lock" 2>/dev/null)
+      if [ -z "$narhash" ] || [ "$narhash" = null ]; then
+        echo "Error: nixpkgs of $pkg is not pinned to a revision (run: hydrix package update $pkg)"
+        exit 1
+      fi
+      if grep -qE 'rev = "[^"]*";' "$pkg_dir/flake.nix" && grep -E 'rev = "[^"]*";' "$pkg_dir/flake.nix" | grep -qvE 'rev = "[0-9a-f]{40}";'; then
+        echo "Error: the source of $pkg is not pinned to a commit (run: hydrix package fix $pkg)"
+        exit 1
+      fi
 
-          # The nixpkgs the package was built and tested with goes into package.nix
-          local jq=${pkgs.jq}/bin/jq lock="$pkg_dir/flake.lock" node owner repo rev narhash
-          node=$($jq -r '.nodes.root.inputs.nixpkgs // empty' "$lock" 2>/dev/null)
-          read -r owner repo rev narhash < <($jq -r --arg n "$node" \
-            '.nodes[$n].locked | select(.type == "github") | "\(.owner) \(.repo) \(.rev) \(.narHash)"' "$lock" 2>/dev/null)
-          if [ -z "$narhash" ] || [ "$narhash" = null ]; then
-            echo "Error: nixpkgs of $pkg is not pinned to a revision (run: vm-dev update $pkg)"
-            exit 1
-          fi
-          if grep -qE 'rev = "[^"]*";' "$pkg_dir/flake.nix" && grep -E 'rev = "[^"]*";' "$pkg_dir/flake.nix" | grep -qvE 'rev = "[0-9a-f]{40}";'; then
-            echo "Error: the source of $pkg is not pinned to a commit (run: vm-dev fix $pkg)"
-            exit 1
-          fi
+      mkdir -p "$staging_pkg_dir"
 
-          mkdir -p "$staging_pkg_dir"
+      # Extract derivation and any let-bindings from flake.nix
+      local content
+      content=$(cat "$pkg_dir/flake.nix")
 
-          # Extract derivation and any let-bindings from flake.nix
-          local content
-          content=$(cat "$pkg_dir/flake.nix")
+      # Extract the derivation block (everything from pkgs.* to the };)
+      local derivation
+      derivation=$(echo "$content" | sed -n '/packages.*default = /,/^      };/p' | \
+        sed '1s/.*default = //' | sed '$s/^      };$/      }/')
 
-          # Extract the derivation block (everything from pkgs.* to the };)
-          local derivation
-          derivation=$(echo "$content" | sed -n '/packages.*default = /,/^      };/p' | \
-            sed '1s/.*default = //' | sed '$s/^      };$/      }/')
+      if [ -z "$derivation" ]; then
+        echo "Error: Could not extract derivation from $pkg_dir/flake.nix"
+        exit 1
+      fi
 
-          if [ -z "$derivation" ]; then
-            echo "Error: Could not extract derivation from $pkg_dir/flake.nix"
-            exit 1
-          fi
+      # Extract extra let-bindings (e.g. pythonEnv) from the outputs let block
+      # Skip the standard system/pkgs bindings, capture everything else
+      local let_bindings
+      let_bindings=$(echo "$content" | awk '
+        /^    let$/ { in_let=1; next }
+        /^    in \{/ { in_let=0; next }
+        in_let && /^\s+system\s*=/ { next }
+        in_let && /^\s+pkgs\s*=/ { next }
+        in_let { print }
+      ')
 
-          # Extract extra let-bindings (e.g. pythonEnv) from the outputs let block
-          # Skip the standard system/pkgs bindings, capture everything else
-          local let_bindings
-          let_bindings=$(echo "$content" | awk '
-            /^    let$/ { in_let=1; next }
-            /^    in \{/ { in_let=0; next }
-            in_let && /^\s+system\s*=/ { next }
-            in_let && /^\s+pkgs\s*=/ { next }
-            in_let { print }
-          ')
+      # Write package.nix
+      # Self-contained: builds with the nixpkgs pinned above, not the host's own,
+      # so host nixpkgs bumps never change what this package builds with.
+      {
+        echo "# $pkg - from VM"
+        echo "{ pkgs }:"
+        echo "let"
+        echo "  system = pkgs.stdenv.hostPlatform.system;"
+        echo "  nixpkgs = builtins.fetchTree {"
+        echo "    type = \"github\";"
+        echo "    owner = \"$owner\";"
+        echo "    repo = \"$repo\";"
+        echo "    rev = \"$rev\";"
+        echo "    narHash = \"$narhash\";"
+        echo "  };"
+        echo "in"
+        echo "let"
+        echo "  pkgs = import nixpkgs { inherit system; };"
+        if [ -n "$(echo "$let_bindings" | tr -d '[:space:]')" ]; then
+          echo "$let_bindings"
+        fi
+        echo "in"
+        echo "$derivation"
+      } > "$staging_pkg_dir/package.nix"
 
-          # Write package.nix
-          # Self-contained: builds with the nixpkgs pinned above, not the host's own,
-          # so host nixpkgs bumps never change what this package builds with.
-          {
-            echo "# $pkg - from VM"
-            echo "{ pkgs }:"
-            echo "let"
-            echo "  system = pkgs.stdenv.hostPlatform.system;"
-            echo "  nixpkgs = builtins.fetchTree {"
-            echo "    type = \"github\";"
-            echo "    owner = \"$owner\";"
-            echo "    repo = \"$repo\";"
-            echo "    rev = \"$rev\";"
-            echo "    narHash = \"$narhash\";"
-            echo "  };"
-            echo "in"
-            echo "let"
-            echo "  pkgs = import nixpkgs { inherit system; };"
-            if [ -n "$(echo "$let_bindings" | tr -d '[:space:]')" ]; then
-              echo "$let_bindings"
-            fi
-            echo "in"
-            echo "$derivation"
-          } > "$staging_pkg_dir/package.nix"
+      echo "Staged: $pkg"
+    }
 
-          echo "Staged: $pkg"
-        }
+    cmd_push() {
+      local push_name=""
+      local push_all=false
 
-        cmd_push() {
-          local push_name=""
-          local push_all=false
-
-          while [[ $# -gt 0 ]]; do
-            case "$1" in
-              --name|-n) push_name="$2"; shift 2 ;;
-              --all|-a) push_all=true; shift ;;
-              *) shift ;;
-            esac
-          done
-
-          if [ -n "$push_name" ]; then
-            extract_package "$push_name"
-            echo ""
-            echo "Staged. Host can pull via: vm-sync pull $push_name"
-            return
-          fi
-
-          if [ "$push_all" = true ]; then
-            local count=0
-            for dir in "$DEV_PACKAGES_DIR"/*/; do
-              if [ -f "''${dir}flake.nix" ]; then
-                extract_package "$(basename "$dir")"
-                ((count++)) || true
-              fi
-            done
-            echo ""
-            echo "Staged $count packages"
-            echo "On host: vm-sync list"
-            return
-          fi
-
-          usage
-        }
-
-        case "''${1:-}" in
-          push) shift; cmd_push "$@" ;;
-          list|ls) cmd_list ;;
-          status) cmd_status ;;
-          *) usage ;;
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --name|-n) push_name="$2"; shift 2 ;;
+          --all|-a) push_all=true; shift ;;
+          *) shift ;;
         esac
-      '')
+      done
 
-      # ===== vm-dev: Manage dev environment with per-package flakes =====
-      # Uses local directories (persisted via home volume, not 9p):
-      # - ~/dev/packages/<name>/flake.nix  (development)
-      (pkgs.writeShellScriptBin "vm-dev" ''
-        #!/usr/bin/env bash
-        set -o pipefail
-        PACKAGES_DIR="$HOME/dev/packages"
-        LEGACY_DIR="$HOME/dev"
+      if [ -n "$push_name" ]; then
+        extract_package "$push_name"
+        echo ""
+        echo "Staged. Host can pull via: hydrix package pull $push_name"
+        return
+      fi
 
-        usage() {
-          echo "vm-dev - Manage dev environment"
-          echo ""
-          echo "Commands:"
-          echo "  build <url> [name] Create package from GitHub URL, auto-fix until it builds"
-          echo "  run <pkg> [args]   Run a package (auto-fixes the build first if needed)"
-          echo "  fix <pkg>          Build, diagnose and edit flake.nix until it builds"
-          echo "                     (-n: diagnose only, --max N: build rounds)"
-          echo "  rebuild <pkg>      Rebuild package"
-          echo "  list               List all packages"
-          echo "  remove <pkg>       Remove a package"
-          echo "  install <pkg|url>  Install to user profile (persistent)"
-          echo "  edit <pkg>         Edit package flake"
-          echo "  update [pkg]       Re-pin nixpkgs to the VM's system nixpkgs (all if no pkg)"
-          echo "  add <pkg>          Add nixpkgs package (legacy)"
-          echo ""
-          echo "Workflow:"
-          echo "  vm-dev build https://github.com/owner/repo   # missing ncurses.h -> adds ncurses"
-          echo "  vm-dev run repo"
-          echo "  vm-sync push --name repo"
-          echo ""
-          echo "Directories:"
-          echo "  ~/dev/packages/<pkg>/  Per-package flakes"
-          echo "  ~/staging/<pkg>/       Staged for host (after push)"
-        }
-
-        cmd_run() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev run <pkg> [args]"; exit 1; }
-          local pkg="$1"
-          shift
-
-          # Check per-package flake first
-          if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
-            cd "$PACKAGES_DIR/$pkg"
-            vm-dev-fix --lock-only "$pkg" > /dev/null || exit 1
-            if ! nix build ".#default" -L > build.log 2>&1; then
-              echo "Build failed, trying to fix it..."
-              vm-dev-fix "$pkg" || exit 1
-            fi
-            exec nix run ".#default" -- "$@"
+      if [ "$push_all" = true ]; then
+        local count=0
+        for dir in "$DEV_PACKAGES_DIR"/*/; do
+          if [ -f "''${dir}flake.nix" ]; then
+            extract_package "$(basename "$dir")"
+            ((count++)) || true
           fi
+        done
+        echo ""
+        echo "Staged $count packages"
+        echo "On host: hydrix package list"
+        return
+      fi
 
-          # Fall back to legacy flake
-          if [ -f "$LEGACY_DIR/flake.nix" ]; then
-            cd "$LEGACY_DIR"
-            exec nix run ".#$pkg" -- "$@"
+      usage
+    }
+
+    case "''${1:-}" in
+      push) shift; cmd_push "$@" ;;
+      list|ls) cmd_list ;;
+      status) cmd_status ;;
+      *) usage ;;
+    esac
+  '';
+
+  # build, run, fix, update, edit, install, remove: per-package flakes in ~/dev/packages
+  devTool = pkgs.writeShellScript "hydrix-package-dev" ''
+    set -o pipefail
+    PACKAGES_DIR="$HOME/dev/packages"
+    LEGACY_DIR="$HOME/dev"
+
+    usage() { hydrix package help; }
+
+    cmd_run() {
+      [ $# -eq 0 ] && { echo "Usage: hydrix package run <pkg> [args]"; exit 1; }
+      local pkg="$1"
+      shift
+
+      # Check per-package flake first
+      if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
+        cd "$PACKAGES_DIR/$pkg"
+        ${fixTool} --lock-only "$pkg" > /dev/null || exit 1
+        if ! nix build ".#default" -L > build.log 2>&1; then
+          echo "Build failed, trying to fix it..."
+          ${fixTool} "$pkg" || exit 1
+        fi
+        exec nix run ".#default" -- "$@"
+      fi
+
+      # Fall back to legacy flake
+      if [ -f "$LEGACY_DIR/flake.nix" ]; then
+        cd "$LEGACY_DIR"
+        exec nix run ".#$pkg" -- "$@"
+      fi
+
+      echo "Error: Package '$pkg' not found"
+      echo "Available packages:"
+      cmd_list
+      exit 1
+    }
+
+    cmd_list() {
+      echo "Per-package flakes ($PACKAGES_DIR):"
+      if [ -d "$PACKAGES_DIR" ]; then
+        for dir in "$PACKAGES_DIR"/*/; do
+          if [ -f "''${dir}flake.nix" ]; then
+            local name=$(basename "$dir")
+            echo "  $name"
           fi
+        done
+      else
+        echo "  (none)"
+      fi
 
+      # Also show legacy flake packages if any
+      if [ -f "$LEGACY_DIR/flake.nix" ]; then
+        echo ""
+        echo "Legacy flake packages ($LEGACY_DIR):"
+        grep -E "^        [a-z][a-z0-9_-]* = pkgs\." "$LEGACY_DIR/flake.nix" 2>/dev/null | \
+          sed 's/.*\([a-z][a-z0-9_-]*\) = pkgs\..*/  \1/' || echo "  (none)"
+      fi
+    }
+
+    cmd_remove() {
+      [ $# -eq 0 ] && { echo "Usage: hydrix package remove <pkg>"; exit 1; }
+      local pkg="$1"
+
+      if [ -d "$PACKAGES_DIR/$pkg" ]; then
+        rm -rf "$PACKAGES_DIR/$pkg"
+        echo "Removed: $pkg"
+      else
+        echo "Package not found: $pkg"
+        exit 1
+      fi
+    }
+
+    cmd_install() {
+      [ $# -eq 0 ] && { echo "Usage: hydrix package install <pkg|github-url> [name]"; exit 1; }
+      local pkg="$1"
+
+      if [[ "$pkg" == *github.com/* ]]; then
+        local repo="''${pkg%/}"
+        repo="''${repo%.git}"
+        local name="''${2:-''${repo##*/}}"
+        if [ ! -f "$PACKAGES_DIR/$name/flake.nix" ]; then
+          ${newTool} "$pkg" "$name" || exit 1
+        fi
+        pkg="$name"
+      fi
+
+      local ref
+      if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
+        ref="$PACKAGES_DIR/$pkg#default"
+        ${fixTool} --lock-only "$pkg" > /dev/null || exit 1
+        if ! (cd "$PACKAGES_DIR/$pkg" && nix build ".#default" -L > build.log 2>&1); then
+          echo "Build failed, trying to fix it..."
+          ${fixTool} "$pkg" || exit 1
+        fi
+      elif [ -f "$LEGACY_DIR/flake.nix" ] && grep -qE "^ +$pkg = pkgs\." "$LEGACY_DIR/flake.nix"; then
+        ref="$LEGACY_DIR#$pkg"
+      else
+        echo "Error: Package '$pkg' not found"
+        echo "Create it first: hydrix package new https://github.com/<owner>/<repo>"
+        exit 1
+      fi
+
+      if nix profile add "$ref"; then
+        echo ""
+        echo "Installed $pkg to user profile (persists across reboots)"
+      else
+        echo "Error: installing $pkg failed"
+        exit 1
+      fi
+    }
+
+    cmd_edit() {
+      [ $# -eq 0 ] && { echo "Usage: hydrix package edit <pkg>"; exit 1; }
+      local pkg="$1"
+
+      if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
+        ''${EDITOR:-vim} "$PACKAGES_DIR/$pkg/flake.nix"
+      elif [ -f "$LEGACY_DIR/flake.nix" ]; then
+        ''${EDITOR:-vim} "$LEGACY_DIR/flake.nix"
+      else
+        echo "Error: Package '$pkg' not found"
+        exit 1
+      fi
+    }
+
+    cmd_update() {
+      local pkg="''${1:-}"
+
+      if [ -n "$pkg" ]; then
+        if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
+          ${fixTool} --update "$pkg" || exit 1
+          echo "Updated: $pkg"
+        else
           echo "Error: Package '$pkg' not found"
-          echo "Available packages:"
-          cmd_list
           exit 1
-        }
-
-        cmd_list() {
-          echo "Per-package flakes ($PACKAGES_DIR):"
-          if [ -d "$PACKAGES_DIR" ]; then
-            for dir in "$PACKAGES_DIR"/*/; do
-              if [ -f "''${dir}flake.nix" ]; then
-                local name=$(basename "$dir")
-                echo "  $name"
-              fi
-            done
-          else
-            echo "  (none)"
-          fi
-
-          # Also show legacy flake packages if any
-          if [ -f "$LEGACY_DIR/flake.nix" ]; then
-            echo ""
-            echo "Legacy flake packages ($LEGACY_DIR):"
-            grep -E "^        [a-z][a-z0-9_-]* = pkgs\." "$LEGACY_DIR/flake.nix" 2>/dev/null | \
-              sed 's/.*\([a-z][a-z0-9_-]*\) = pkgs\..*/  \1/' || echo "  (none)"
-          fi
-        }
-
-        cmd_remove() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev remove <pkg>"; exit 1; }
-          local pkg="$1"
-
-          if [ -d "$PACKAGES_DIR/$pkg" ]; then
-            rm -rf "$PACKAGES_DIR/$pkg"
-            echo "Removed: $pkg"
-          else
-            echo "Package not found: $pkg"
-            exit 1
-          fi
-        }
-
-        cmd_install() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev install <pkg|github-url> [name]"; exit 1; }
-          local pkg="$1"
-
-          if [[ "$pkg" == *github.com/* ]]; then
-            local repo="''${pkg%/}"
-            repo="''${repo%.git}"
-            local name="''${2:-''${repo##*/}}"
-            if [ ! -f "$PACKAGES_DIR/$name/flake.nix" ]; then
-              vm-dev-add-github "$pkg" "$name" || exit 1
-            fi
-            pkg="$name"
-          fi
-
-          local ref
-          if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
-            ref="$PACKAGES_DIR/$pkg#default"
-            vm-dev-fix --lock-only "$pkg" > /dev/null || exit 1
-            if ! (cd "$PACKAGES_DIR/$pkg" && nix build ".#default" -L > build.log 2>&1); then
-              echo "Build failed, trying to fix it..."
-              vm-dev-fix "$pkg" || exit 1
-            fi
-          elif [ -f "$LEGACY_DIR/flake.nix" ] && grep -qE "^ +$pkg = pkgs\." "$LEGACY_DIR/flake.nix"; then
-            ref="$LEGACY_DIR#$pkg"
-          else
-            echo "Error: Package '$pkg' not found"
-            echo "Create it first: vm-dev build https://github.com/<owner>/<repo>"
-            exit 1
-          fi
-
-          if nix profile add "$ref"; then
-            echo ""
-            echo "Installed $pkg to user profile (persists across reboots)"
-          else
-            echo "Error: installing $pkg failed"
-            exit 1
-          fi
-        }
-
-        cmd_edit() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev edit <pkg>"; exit 1; }
-          local pkg="$1"
-
-          if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
-            ''${EDITOR:-vim} "$PACKAGES_DIR/$pkg/flake.nix"
-          elif [ -f "$LEGACY_DIR/flake.nix" ]; then
-            ''${EDITOR:-vim} "$LEGACY_DIR/flake.nix"
-          else
-            echo "Error: Package '$pkg' not found"
-            exit 1
-          fi
-        }
-
-        cmd_update() {
-          local pkg="''${1:-}"
-
-          if [ -n "$pkg" ]; then
-            if [ -f "$PACKAGES_DIR/$pkg/flake.nix" ]; then
-              vm-dev-fix --update "$pkg" || exit 1
-              echo "Updated: $pkg"
-            else
-              echo "Error: Package '$pkg' not found"
-              exit 1
-            fi
-          else
-            # Update all
-            echo "Updating all packages..."
-            if [ -d "$PACKAGES_DIR" ]; then
-              for dir in "$PACKAGES_DIR"/*/; do
-                if [ -f "''${dir}flake.nix" ]; then
-                  local name=$(basename "$dir")
-                  echo "Updating $name..."
-                  vm-dev-fix --update "$name" || true
-                fi
-              done
-            fi
-            if [ -f "$LEGACY_DIR/flake.nix" ]; then
-              echo "Updating legacy flake..."
-              (cd "$LEGACY_DIR" && nix flake update) || true
-            fi
-            echo "Done"
-          fi
-        }
-
-        # Add nixpkgs package to legacy flake
-        cmd_add() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev add <pkg> [pkg2] ..."; exit 1; }
-
-          if [ ! -f "$LEGACY_DIR/flake.nix" ]; then
-            echo "Error: Legacy flake not found at $LEGACY_DIR/flake.nix"
-            exit 1
-          fi
-
-          for pkg in "$@"; do
-            if grep -q "# $pkg = " "$LEGACY_DIR/flake.nix"; then
-              sed -i "s/# $pkg = /$pkg = /" "$LEGACY_DIR/flake.nix"
-              echo "Enabled: $pkg"
-            elif grep -q "$pkg = " "$LEGACY_DIR/flake.nix"; then
-              echo "$pkg already enabled"
-              continue
-            else
-              sed -i "/# === ADD PACKAGES/a\\        $pkg = pkgs.$pkg;" "$LEGACY_DIR/flake.nix"
-              echo "Added: $pkg"
+        fi
+      else
+        # Update all
+        echo "Updating all packages..."
+        if [ -d "$PACKAGES_DIR" ]; then
+          for dir in "$PACKAGES_DIR"/*/; do
+            if [ -f "''${dir}flake.nix" ]; then
+              local name=$(basename "$dir")
+              echo "Updating $name..."
+              ${fixTool} --update "$name" || true
             fi
           done
-          echo ""
-          echo "Test with: vm-dev run $1"
-        }
+        fi
+        if [ -f "$LEGACY_DIR/flake.nix" ]; then
+          echo "Updating legacy flake..."
+          (cd "$LEGACY_DIR" && nix flake update) || true
+        fi
+        echo "Done"
+      fi
+    }
 
-        # Build package from GitHub URL (calls vm-dev-add-github)
-        cmd_build() {
-          exec vm-dev-add-github "$@"
-        }
+    # Build package from GitHub URL (newTool)
+    cmd_build() {
+      exec ${newTool} "$@"
+    }
 
-        # Rebuild package (just run nix build)
-        cmd_rebuild() {
-          [ $# -eq 0 ] && { echo "Usage: vm-dev rebuild <pkg>"; exit 1; }
-          local pkg="$1"
-          local pkg_dir="$PACKAGES_DIR/$pkg"
+    # Rebuild package (just run nix build)
+    cmd_rebuild() {
+      [ $# -eq 0 ] && { echo "Usage: hydrix package build <pkg>"; exit 1; }
+      local pkg="$1"
+      local pkg_dir="$PACKAGES_DIR/$pkg"
 
-          if [ ! -f "$pkg_dir/flake.nix" ]; then
-            echo "Error: Package '$pkg' not found"
-            exit 1
+      if [ ! -f "$pkg_dir/flake.nix" ]; then
+        echo "Error: Package '$pkg' not found"
+        exit 1
+      fi
+
+      cd "$pkg_dir"
+      ${fixTool} --lock-only "$pkg" > /dev/null || exit 1
+      echo "Building $pkg..."
+      if nix build ".#default" 2>&1 | tee "$pkg_dir/build.log"; then
+        echo ""
+        echo "Build succeeded!"
+        echo "Test with: hydrix package run $pkg"
+      else
+        echo ""
+        echo "Build failed. Run 'hydrix package fix $pkg' to repair it."
+      fi
+    }
+
+    case "''${1:-}" in
+      build) shift; cmd_build "$@" ;;
+      run) shift; cmd_run "$@" ;;
+      list|ls) cmd_list ;;
+      remove|rm) shift; cmd_remove "$@" ;;
+      install) shift; cmd_install "$@" ;;
+      edit) shift; cmd_edit "$@" ;;
+      update) shift; cmd_update "$@" ;;
+      fix) shift; exec ${fixTool} "$@" ;;
+      rebuild) shift; cmd_rebuild "$@" ;;
+      *) usage ;;
+    esac
+  '';
+  # new: create ~/dev/packages/<name>/flake.nix from a GitHub URL, then fix it until it builds
+  newTool = pkgs.writeShellScript "hydrix-package-new" ''
+    set -e
+
+    PACKAGES_DIR="$HOME/dev/packages"
+
+    usage() {
+      echo "hydrix package new - Create a per-package flake from a GitHub URL"
+      echo ""
+      echo "Usage: hydrix package new <github-url> [name]"
+      echo ""
+      echo "Examples:"
+      echo "  hydrix package new https://github.com/buildoak/tortuise"
+      echo "  hydrix package new https://github.com/zellij-org/zellij myzel"
+      echo ""
+      echo "Supported project types:"
+      echo "  - Rust (Cargo.toml)"
+      echo "  - Go (go.mod)"
+      echo "  - Python (setup.py, pyproject.toml, requirements.txt, bare .py)"
+      echo "  - Node.js/npm (package.json + package-lock.json)"
+      echo "  - Node.js/Yarn (package.json + yarn.lock)"
+      echo "  - C/C++ CMake (CMakeLists.txt)"
+      echo "  - C/C++ Meson (meson.build)"
+      echo "  - C/C++ Autotools (configure.ac, Makefile.in)"
+      echo "  - Haskell (*.cabal)"
+      echo "  - Elixir (mix.exs)"
+      echo "  - Ruby (Gemfile)"
+      echo "  - Java/Maven (pom.xml)"
+      echo "  - Java/Gradle (build.gradle)"
+      echo "  - .NET (*.csproj)"
+      echo "  - Nim (*.nimble)"
+      echo "  - Zig (build.zig)"
+      echo "  - OCaml/Dune (dune-project, *.opam)"
+      echo "  - Perl (Makefile.PL, Build.PL)"
+      echo "  - PHP/Composer (composer.json)"
+      echo "  - Crystal (shard.yml)"
+      echo ""
+      echo "Creates: ~/dev/packages/<name>/flake.nix"
+      echo ""
+      echo "After building:"
+      echo "  hydrix package run <name>    # Test the package"
+      echo "  hydrix package stage <name>  # Stage for host"
+    }
+
+    if [ -z "$1" ] || [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
+      usage
+      exit 0
+    fi
+
+    URL="$1"
+
+    # Parse GitHub URL
+    if [[ "$URL" =~ github\.com/([^/]+)/([^/]+) ]]; then
+      OWNER="''${BASH_REMATCH[1]}"
+      REPO="''${BASH_REMATCH[2]%.git}"
+    else
+      echo "Error: Not a valid GitHub URL"
+      echo "Expected format: https://github.com/owner/repo"
+      exit 1
+    fi
+
+    NAME="''${2:-$REPO}"
+    PKG_DIR="$PACKAGES_DIR/$NAME"
+
+    # Check if package already exists
+    if [ -f "$PKG_DIR/flake.nix" ]; then
+      echo "Package '$NAME' already exists at $PKG_DIR"
+      echo "To update, remove it first: hydrix package remove $NAME"
+      exit 1
+    fi
+
+    echo "Adding $OWNER/$REPO as '$NAME'..."
+
+    # Fetch and detect project type
+    echo "Fetching repository info..."
+
+    # Default branch, resolved to the commit it points at now: the flake pins that
+    # commit, so later upstream pushes never change what this package builds.
+    PREFETCH=$(${pkgs.nix}/bin/nix flake prefetch --json "github:$OWNER/$REPO" 2>/dev/null) || true
+    BRANCH=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.locked.rev // empty' 2>/dev/null)
+    HASH_SRI=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.hash // empty' 2>/dev/null)
+    SRC_PATH=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.storePath // empty' 2>/dev/null)
+
+    if [ -z "$BRANCH" ] || [ -z "$HASH_SRI" ] || [ ! -d "$SRC_PATH" ]; then
+      echo "Error: Could not fetch repository. Check if the URL is correct."
+      exit 1
+    fi
+
+    echo "Using commit: $BRANCH"
+    echo "Source hash: $HASH_SRI"
+
+    # Detect project type by checking for marker files
+    TEMP_DIR=$(mktemp -d)
+    cp -r --no-preserve=mode "$SRC_PATH/." "$TEMP_DIR/"
+
+    PROJECT_TYPE="unknown"
+    HAS_PYPROJECT="false"
+    MAIN_PROGRAM=""
+    NIM_BIN_NAME=""
+
+    # Detection priority order (most specific first)
+    if [ -f "$TEMP_DIR/Cargo.toml" ]; then
+      PROJECT_TYPE="rust"
+    elif [ -f "$TEMP_DIR/go.mod" ]; then
+      PROJECT_TYPE="go"
+    elif [ -f "$TEMP_DIR/pyproject.toml" ]; then
+      PROJECT_TYPE="python"
+      HAS_PYPROJECT="true"
+      MAIN_PROGRAM=$(${pkgs.gnugrep}/bin/grep -A1 '^\[project.scripts\]' "$TEMP_DIR/pyproject.toml" 2>/dev/null | \
+        ${pkgs.gnugrep}/bin/grep -v '^\[' | head -1 | ${pkgs.gnused}/bin/sed 's/[[:space:]]*=.*//' | tr -d ' "' || true)
+      if [ -n "$MAIN_PROGRAM" ]; then
+        echo "Detected entry point: $MAIN_PROGRAM"
+      fi
+      HAS_UV_BUILD="false"
+      if ${pkgs.gnugrep}/bin/grep -qP 'build-backend\s*=\s*"uv_build' "$TEMP_DIR/pyproject.toml" 2>/dev/null; then
+        HAS_UV_BUILD="true"
+        echo "  Detected uv_build backend — patching to setuptools at build time"
+      fi
+    elif [ -f "$TEMP_DIR/setup.py" ]; then
+      PROJECT_TYPE="python"
+      HAS_PYPROJECT="false"
+    elif [ -f "$TEMP_DIR/requirements.txt" ]; then
+      PROJECT_TYPE="python-script"
+    elif [ -f "$TEMP_DIR/package.json" ] && [ -f "$TEMP_DIR/package-lock.json" ]; then
+      PROJECT_TYPE="npm"
+    elif [ -f "$TEMP_DIR/package.json" ] && [ -f "$TEMP_DIR/yarn.lock" ]; then
+      PROJECT_TYPE="yarn"
+    elif [ -f "$TEMP_DIR/CMakeLists.txt" ]; then
+      PROJECT_TYPE="cmake"
+    elif [ -f "$TEMP_DIR/meson.build" ]; then
+      PROJECT_TYPE="meson"
+    elif [ -f "$TEMP_DIR/configure.ac" ] || [ -f "$TEMP_DIR/Makefile.in" ]; then
+      PROJECT_TYPE="autotools"
+    elif ls "$TEMP_DIR"/*.cabal 1>/dev/null 2>&1; then
+      PROJECT_TYPE="haskell"
+    elif [ -f "$TEMP_DIR/mix.exs" ]; then
+      PROJECT_TYPE="elixir"
+    elif [ -f "$TEMP_DIR/Gemfile" ]; then
+      PROJECT_TYPE="ruby"
+    elif [ -f "$TEMP_DIR/pom.xml" ]; then
+      PROJECT_TYPE="maven"
+    elif [ -f "$TEMP_DIR/build.gradle" ] || [ -f "$TEMP_DIR/build.gradle.kts" ]; then
+      PROJECT_TYPE="gradle"
+    elif ls "$TEMP_DIR"/*.csproj 1>/dev/null 2>&1; then
+      PROJECT_TYPE="dotnet"
+    elif ls "$TEMP_DIR"/*.nimble 1>/dev/null 2>&1; then
+      PROJECT_TYPE="nim"
+      # Extract binary name from nimble file's bin = @["..."]
+      NIM_BIN_NAME=$(${pkgs.gnugrep}/bin/grep -oP 'bin\s*=\s*@\"\K[^\"]+' "$TEMP_DIR"/*.nimble 2>/dev/null | head -1 || true)
+      [ -n "$NIM_BIN_NAME" ] && echo "Detected binary name: $NIM_BIN_NAME"
+    elif [ -f "$TEMP_DIR/build.zig" ]; then
+      PROJECT_TYPE="zig"
+    elif [ -f "$TEMP_DIR/dune-project" ] || ls "$TEMP_DIR"/*.opam 1>/dev/null 2>&1; then
+      PROJECT_TYPE="ocaml"
+    elif [ -f "$TEMP_DIR/Makefile.PL" ] || [ -f "$TEMP_DIR/Build.PL" ]; then
+      PROJECT_TYPE="perl"
+    elif [ -f "$TEMP_DIR/composer.json" ]; then
+      PROJECT_TYPE="php"
+    elif [ -f "$TEMP_DIR/shard.yml" ]; then
+      PROJECT_TYPE="crystal"
+    elif [ -f "$TEMP_DIR/Makefile" ]; then
+      PROJECT_TYPE="makefile"
+    elif ls "$TEMP_DIR"/*.py 1>/dev/null 2>&1; then
+      PROJECT_TYPE="python-script"
+    fi
+    # ── Python script: parse requirements + find entry point ──────────────
+    NIXPKGS_DEPS=""
+    ENTRY_POINT=""
+
+    if [ "$PROJECT_TYPE" = "python-script" ]; then
+
+      # pip name → nixpkgs python3Packages name
+      # Rule: lowercase, replace - with _; known renames override that.
+      declare -A PIP_NIX=(
+        # stdlib-adjacent / packaging infra (skip or safe to include)
+        ["setuptools"]="setuptools"
+        ["wheel"]="wheel"
+        ["pip"]=""
+        ["six"]="six"
+        ["attrs"]="attrs"
+        ["packaging"]="packaging"
+        ["toml"]="toml"
+        ["tomli"]="tomli"
+        # HTTP / networking
+        ["requests"]="requests"
+        ["urllib3"]="urllib3"
+        ["certifi"]="certifi"
+        ["charset-normalizer"]="charset-normalizer"
+        ["idna"]="idna"
+        ["httpx"]="httpx"
+        ["aiohttp"]="aiohttp"
+        ["websockets"]="websockets"
+        # Web / HTML
+        ["flask"]="flask"
+        ["Flask"]="flask"
+        ["django"]="django"
+        ["Django"]="django"
+        ["fastapi"]="fastapi"
+        ["starlette"]="starlette"
+        ["jinja2"]="jinja2"
+        ["Jinja2"]="jinja2"
+        ["markupsafe"]="markupsafe"
+        ["MarkupSafe"]="markupsafe"
+        ["beautifulsoup4"]="beautifulsoup4"
+        ["bs4"]="beautifulsoup4"
+        ["lxml"]="lxml"
+        ["html5lib"]="html5lib"
+        # CLI / output
+        ["click"]="click"
+        ["typer"]="typer"
+        ["fire"]="fire"
+        ["python-fire"]="fire"
+        ["argcomplete"]="argcomplete"
+        ["rich"]="rich"
+        ["tqdm"]="tqdm"
+        ["colorama"]="colorama"
+        ["tabulate"]="tabulate"
+        ["termcolor"]="termcolor"
+        ["colorlog"]="colorlog"
+        ["loguru"]="loguru"
+        # Data
+        ["numpy"]="numpy"
+        ["pandas"]="pandas"
+        ["scipy"]="scipy"
+        ["matplotlib"]="matplotlib"
+        ["scikit-learn"]="scikit-learn"
+        ["sklearn"]="scikit-learn"
+        ["Pillow"]="pillow"
+        ["PIL"]="pillow"
+        ["pyyaml"]="pyyaml"
+        ["PyYAML"]="pyyaml"
+        ["regex"]="regex"
+        ["chardet"]="chardet"
+        ["python-dateutil"]="dateutil"
+        ["arrow"]="arrow"
+        ["ftfy"]="ftfy"
+        # DB / ORM
+        ["sqlalchemy"]="sqlalchemy"
+        ["SQLAlchemy"]="sqlalchemy"
+        ["psycopg2"]="psycopg2"
+        ["pymysql"]="pymysql"
+        ["redis"]="redis"
+        # Auth / secrets
+        ["cryptography"]="cryptography"
+        ["pyOpenSSL"]="pyopenssl"
+        ["paramiko"]="paramiko"
+        ["pycryptodome"]="pycryptodome"
+        ["pycryptodomex"]="pycryptodome"
+        ["python-dotenv"]="python-dotenv"
+        ["dotenv"]="python-dotenv"
+        # Pentest / OSINT
+        ["scapy"]="scapy"
+        ["impacket"]="impacket"
+        ["netaddr"]="netaddr"
+        ["dnspython"]="dnspython"
+        ["python-nmap"]="python-nmap"
+        ["ldap3"]="ldap3"
+        ["pysmb"]="pysmb"
+        ["shodan"]="shodan"
+        ["requests-oauthlib"]="requests-oauthlib"
+        ["PyGithub"]="pygithub"
+        ["github3.py"]="github3_py"
+        ["tweepy"]="tweepy"
+        # Misc
+        ["boto3"]="boto3"
+        ["botocore"]="botocore"
+        ["pydantic"]="pydantic"
+        ["pytest"]="pytest"
+      )
+
+      if [ -f "$TEMP_DIR/requirements.txt" ]; then
+        dep_list=()
+        while IFS= read -r req_line || [ -n "$req_line" ]; do
+          # Strip comments, version specifiers, options flags
+          req_line="''${req_line%%#*}"
+          req_line="''${req_line%%[>=<!]*}"
+          req_line="''${req_line%%[[:space:]]*}"
+          # Skip blank lines, -r includes, http paths
+          [[ -z "$req_line" || "$req_line" == -* || "$req_line" == http* ]] && continue
+
+          nix_pkg="''${PIP_NIX[$req_line]:-NOTFOUND}"
+          if [ "$nix_pkg" = "NOTFOUND" ]; then
+            # Best-effort: lowercase + hyphen→underscore
+            nix_pkg=$(echo "$req_line" | tr '[:upper:]' '[:lower:]' | tr '-' '_')
           fi
+          # Skip empty mappings (e.g. pip, wheel stubs)
+          [ -z "$nix_pkg" ] && continue
+          dep_list+=("$nix_pkg")
+        done < "$TEMP_DIR/requirements.txt"
 
-          cd "$pkg_dir"
-          vm-dev-fix --lock-only "$pkg" > /dev/null || exit 1
-          echo "Building $pkg..."
-          if nix build ".#default" 2>&1 | tee "$pkg_dir/build.log"; then
-            echo ""
-            echo "Build succeeded!"
-            echo "Test with: vm-dev run $pkg"
+        # Deduplicate
+        if [ ''${#dep_list[@]} -gt 0 ]; then
+          NIXPKGS_DEPS=$(printf "%s\n" "''${dep_list[@]}" | sort -u | tr '\n' ' ')
+          NIXPKGS_DEPS="''${NIXPKGS_DEPS% }"   # trim trailing space
+        fi
+      fi
+
+      # ── Entry point detection ──────────────────────────────────────────
+      # 1. File matching repo name
+      if [ -f "$TEMP_DIR/''${NAME}.py" ]; then
+        ENTRY_POINT="''${NAME}.py"
+      # 2. __main__.py
+      elif [ -f "$TEMP_DIR/__main__.py" ]; then
+        ENTRY_POINT="__main__.py"
+      # 3. File containing argparse or __name__ == '__main__'
+      else
+        for pyf in "$TEMP_DIR"/*.py; do
+          [ -f "$pyf" ] || continue
+          if grep -qE "(if __name__ == ['\"]__main__|argparse\.ArgumentParser|import argparse)" "$pyf" 2>/dev/null; then
+            ENTRY_POINT=$(basename "$pyf")
+            break
+          fi
+        done
+      fi
+      # 4. Fallback: first .py file
+      if [ -z "$ENTRY_POINT" ]; then
+        first_py=$(ls "$TEMP_DIR"/*.py 2>/dev/null | head -1)
+        [ -n "$first_py" ] && ENTRY_POINT=$(basename "$first_py")
+      fi
+      [ -z "$ENTRY_POINT" ] && ENTRY_POINT="''${NAME}.py"
+
+      echo "Entry point: $ENTRY_POINT"
+      echo "Python deps: ''${NIXPKGS_DEPS:-none detected}"
+    fi
+    # ─────────────────────────────────────────────────────────────────────
+
+    # ── Detect system architecture ──────────────────────────────────────
+    CURRENT_SYSTEM=$(${pkgs.nix}/bin/nix eval --impure --raw --expr 'builtins.currentSystem' 2>/dev/null \
+      || echo "x86_64-linux")
+
+    # ── Rust: prefer cargoLock.lockFile over cargoHash placeholder ──────
+    CARGO_HASH_LINE='cargoHash = "${hashPlaceholder}";'
+    if [ "$PROJECT_TYPE" = "rust" ] && [ -f "$TEMP_DIR/Cargo.lock" ]; then
+      CARGO_HASH_LINE='cargoLock.lockFile = "''${src}/Cargo.lock";'
+      echo "  Found Cargo.lock - using lockFile (no hash needed)"
+    fi
+
+    # ── Go: detect vendor/ directory → vendorHash = null ────────────────
+    VENDOR_HASH='"${hashPlaceholder}"'
+    if [ "$PROJECT_TYPE" = "go" ] && [ -d "$TEMP_DIR/vendor" ]; then
+      VENDOR_HASH="null"
+      echo "  Found vendor/ directory - building offline"
+    fi
+
+    # ── Python: prepare meta line for pyproject ─────────────────────────
+    META_LINE=""
+    if [ "$PROJECT_TYPE" = "python" ] && [ "$HAS_PYPROJECT" = "true" ] && [ -n "$MAIN_PROGRAM" ]; then
+      META_LINE='\n        meta.mainProgram = "'"$MAIN_PROGRAM"'";'
+    fi
+
+    rm -rf "$TEMP_DIR"
+
+    echo "Detected project type: $PROJECT_TYPE"
+
+    # Generate flake based on project type
+    mkdir -p "$PKG_DIR"
+
+    generate_flake() {
+      local template="$1"
+      ${pkgs.gnused}/bin/sed \
+        -e "s|@NAME@|$NAME|g" \
+        -e "s|@OWNER@|$OWNER|g" \
+        -e "s|@REPO@|$REPO|g" \
+        -e "s|@BRANCH@|$BRANCH|g" \
+        -e "s|@HASH@|$HASH_SRI|g" \
+        -e "s|@SYSTEM@|$CURRENT_SYSTEM|g" \
+        -e "s|@VENDOR_HASH@|$VENDOR_HASH|g" \
+        -e "s|@CARGO_HASH_LINE@|$CARGO_HASH_LINE|g" \
+        -e "s|@NIXPKGS_DEPS@|$NIXPKGS_DEPS|g" \
+        -e "s|@ENTRY_POINT@|$ENTRY_POINT|g" \
+        -e "s|@PLACEHOLDER@|${hashPlaceholder}|g" \
+        -e "s|@META_LINE@|$META_LINE|g" \
+        -e "s|@NIM_BIN_NAME@|''${NIM_BIN_NAME:-$NAME}|g" \
+        -e "s|NIM_BIN_NAME_PLACEHOLDER|''${NIM_BIN_NAME:-$NAME}|g" \
+        -e "s|NAME_PLACEHOLDER|$NAME|g" \
+        "$template" > "$PKG_DIR/flake.nix"
+    }
+
+    case "$PROJECT_TYPE" in
+      rust)
+        generate_flake "${templateDir}/rust.nix"
+        ;;
+      go)
+        generate_flake "${templateDir}/go.nix"
+        ;;
+      python)
+        if [ "$HAS_PYPROJECT" = "true" ]; then
+          if [ "$HAS_UV_BUILD" = "true" ]; then
+            generate_flake "${templateDir}/python-pyproject-uv.nix"
           else
-            echo ""
-            echo "Build failed. Run 'vm-dev fix $pkg' to repair it."
+            generate_flake "${templateDir}/python-pyproject.nix"
           fi
+        else
+          generate_flake "${templateDir}/python-setuptools.nix"
+        fi
+        ;;
+      python-script)
+        generate_flake "${templateDir}/python-script.nix"
+        echo ""
+        echo "Python deps mapped: ''${NIXPKGS_DEPS:-none}"
+        echo "Entry point: $ENTRY_POINT"
+        echo "Edit if wrong: hydrix package edit $NAME"
+        ;;
+      npm)
+        generate_flake "${templateDir}/npm.nix"
+        ;;
+      yarn)
+        generate_flake "${templateDir}/yarn.nix"
+        ;;
+      cmake)
+        generate_flake "${templateDir}/cmake.nix"
+        ;;
+      meson)
+        generate_flake "${templateDir}/meson.nix"
+        ;;
+      autotools)
+        generate_flake "${templateDir}/autotools.nix"
+        ;;
+      haskell)
+        generate_flake "${templateDir}/haskell.nix"
+        ;;
+      elixir)
+        generate_flake "${templateDir}/elixir.nix"
+        ;;
+      ruby)
+        generate_flake "${templateDir}/ruby.nix"
+        echo ""
+        echo "WARNING: Ruby packages require manual bundix setup."
+        echo "See instructions in: $PKG_DIR/flake.nix"
+        ;;
+      maven)
+        generate_flake "${templateDir}/maven.nix"
+        ;;
+      gradle)
+        generate_flake "${templateDir}/gradle.nix"
+        ;;
+      dotnet)
+        generate_flake "${templateDir}/dotnet.nix"
+        echo ""
+        echo "NOTE: .NET packages require deps.nix - run:"
+        echo "  cd $PKG_DIR && nix build '.#default.fetch-deps'"
+        echo "  ./result $PKG_DIR/deps.nix"
+        ;;
+      nim)
+        generate_flake "${templateDir}/nim.nix"
+        ;;
+      zig)
+        generate_flake "${templateDir}/zig.nix"
+        ;;
+      ocaml)
+        generate_flake "${templateDir}/ocaml.nix"
+        ;;
+      perl)
+        generate_flake "${templateDir}/perl.nix"
+        ;;
+      php)
+        generate_flake "${templateDir}/php.nix"
+        echo ""
+        echo "NOTE: PHP/Composer vendor hash needs updating - run:"
+        echo "  cd $PKG_DIR && nix build 2>&1 | grep 'got:' | awk '{print \$2}'"
+        ;;
+      crystal)
+        generate_flake "${templateDir}/crystal.nix"
+        ;;
+      makefile)
+        echo "Detected Makefile project."
+        generate_flake "${templateDir}/makefile.nix"
+        ;;
+      *)
+        echo "Warning: Unknown project type. Creating generic stdenv derivation."
+        generate_flake "${templateDir}/generic.nix"
+        ;;
+    esac
+
+    echo ""
+    echo "Created package at $PKG_DIR/flake.nix"
+
+    echo ""
+    echo "Building (fixing errors automatically)..."
+    if ${fixTool} "$NAME"; then
+      echo ""
+      echo "Done! Run with:  hydrix package run $NAME"
+      echo "Stage for host:  hydrix package stage $NAME"
+    else
+      echo ""
+      echo "Created $PKG_DIR/flake.nix, but it does not build yet."
+      echo "Edit flake:  hydrix package edit $NAME"
+      echo "Retry fixes: hydrix package fix $NAME"
+    fi
+  '';
+
+  fixTool = pkgs.writeShellScript "hydrix-package-fix" ''
+    exec ${pkgs.python3}/bin/python3 ${./vm-dev-fix.py} "$@"
+  '';
+in {
+  # Only in VMs whose meta.nix sets packageSource = true (hydrix.package.source.enable).
+  config = lib.mkIf config.hydrix.package.source.enable {
+    assertions = [
+      {
+        assertion = config.hydrix.microvm.persistence.enable or false;
+        message = "hydrix.package.source.enable (packageSource in meta.nix) needs hydrix.microvm.persistence.enable: ~/dev/packages and ~/staging live on the persistent home volume.";
+      }
+    ];
+
+    # The VM side of `hydrix package` (the host side is host/hydrix-cli.nix).
+    environment.systemPackages = [
+      (pkgs.writeShellScriptBin "hydrix" ''
+        usage() {
+          cat <<'EOF'
+        usage: hydrix package <command>   (in a VM; the host has its own hydrix package)
+
+          new <github-url> [name]    create ~/dev/packages/<name> and fix it until it builds
+          build <name>               build it again
+          run <name> [args]          run it (fixes the build first if needed)
+          fix <name> [-n] [--max N]  build, diagnose and edit flake.nix until it builds
+                                     (-n: diagnose only, --max N: build rounds)
+          update [name]              re-pin nixpkgs to this VM's system nixpkgs (all without
+                                     a name)
+          stage <name> | --all       stage for the host as ~/staging/<name>/package.nix
+          list                       packages here, and which are staged
+          edit <name>                edit its flake.nix
+          install <name|url>         install into your user profile (persistent)
+          remove <name>              delete ~/dev/packages/<name>
+
+        Then on the host: hydrix package list, hydrix package pull <name>.
+        EOF
         }
 
         case "''${1:-}" in
-          build) shift; cmd_build "$@" ;;
-          run) shift; cmd_run "$@" ;;
-          list|ls) cmd_list ;;
-          remove|rm) shift; cmd_remove "$@" ;;
-          install) shift; cmd_install "$@" ;;
-          edit) shift; cmd_edit "$@" ;;
-          update) shift; cmd_update "$@" ;;
-          add) shift; cmd_add "$@" ;;
-          fix) shift; exec vm-dev-fix "$@" ;;
-          rebuild) shift; cmd_rebuild "$@" ;;
-          *) usage ;;
-        esac
-      '')
-
-      # ===== vm-dev-add-github: Create per-package flake from GitHub URL =====
-      # Uses local ~/dev/packages/ (persisted via home volume, not 9p)
-      (pkgs.writeShellScriptBin "vm-dev-add-github" ''
-        #!/usr/bin/env bash
-        set -e
-
-        PACKAGES_DIR="$HOME/dev/packages"
-
-        usage() {
-          echo "vm-dev build - Create per-package flake from GitHub URL"
-          echo ""
-          echo "Usage: vm-dev build <github-url> [name]"
-          echo ""
-          echo "Examples:"
-          echo "  vm-dev build https://github.com/buildoak/tortuise"
-          echo "  vm-dev build https://github.com/zellij-org/zellij myzel"
-          echo ""
-          echo "Supported project types:"
-          echo "  - Rust (Cargo.toml)"
-          echo "  - Go (go.mod)"
-          echo "  - Python (setup.py, pyproject.toml, requirements.txt, bare .py)"
-          echo "  - Node.js/npm (package.json + package-lock.json)"
-          echo "  - Node.js/Yarn (package.json + yarn.lock)"
-          echo "  - C/C++ CMake (CMakeLists.txt)"
-          echo "  - C/C++ Meson (meson.build)"
-          echo "  - C/C++ Autotools (configure.ac, Makefile.in)"
-          echo "  - Haskell (*.cabal)"
-          echo "  - Elixir (mix.exs)"
-          echo "  - Ruby (Gemfile)"
-          echo "  - Java/Maven (pom.xml)"
-          echo "  - Java/Gradle (build.gradle)"
-          echo "  - .NET (*.csproj)"
-          echo "  - Nim (*.nimble)"
-          echo "  - Zig (build.zig)"
-          echo "  - OCaml/Dune (dune-project, *.opam)"
-          echo "  - Perl (Makefile.PL, Build.PL)"
-          echo "  - PHP/Composer (composer.json)"
-          echo "  - Crystal (shard.yml)"
-          echo ""
-          echo "Creates: ~/dev/packages/<name>/flake.nix"
-          echo ""
-          echo "After building:"
-          echo "  vm-dev run <name>           # Test the package"
-          echo "  vm-sync push --name <name>  # Stage for host"
-        }
-
-        if [ -z "$1" ] || [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
-          usage
-          exit 0
-        fi
-
-        URL="$1"
-
-        # Parse GitHub URL
-        if [[ "$URL" =~ github\.com/([^/]+)/([^/]+) ]]; then
-          OWNER="''${BASH_REMATCH[1]}"
-          REPO="''${BASH_REMATCH[2]%.git}"
-        else
-          echo "Error: Not a valid GitHub URL"
-          echo "Expected format: https://github.com/owner/repo"
-          exit 1
-        fi
-
-        NAME="''${2:-$REPO}"
-        PKG_DIR="$PACKAGES_DIR/$NAME"
-
-        # Check if package already exists
-        if [ -f "$PKG_DIR/flake.nix" ]; then
-          echo "Package '$NAME' already exists at $PKG_DIR"
-          echo "To update, remove it first: vm-dev remove $NAME"
-          exit 1
-        fi
-
-        echo "Adding $OWNER/$REPO as '$NAME'..."
-
-        # Fetch and detect project type
-        echo "Fetching repository info..."
-
-        # Default branch, resolved to the commit it points at now: the flake pins that
-        # commit, so later upstream pushes never change what this package builds.
-        PREFETCH=$(${pkgs.nix}/bin/nix flake prefetch --json "github:$OWNER/$REPO" 2>/dev/null) || true
-        BRANCH=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.locked.rev // empty' 2>/dev/null)
-        HASH_SRI=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.hash // empty' 2>/dev/null)
-        SRC_PATH=$(echo "$PREFETCH" | ${pkgs.jq}/bin/jq -r '.storePath // empty' 2>/dev/null)
-
-        if [ -z "$BRANCH" ] || [ -z "$HASH_SRI" ] || [ ! -d "$SRC_PATH" ]; then
-          echo "Error: Could not fetch repository. Check if the URL is correct."
-          exit 1
-        fi
-
-        echo "Using commit: $BRANCH"
-        echo "Source hash: $HASH_SRI"
-
-        # Detect project type by checking for marker files
-        TEMP_DIR=$(mktemp -d)
-        cp -r --no-preserve=mode "$SRC_PATH/." "$TEMP_DIR/"
-
-        PROJECT_TYPE="unknown"
-        HAS_PYPROJECT="false"
-        MAIN_PROGRAM=""
-        NIM_BIN_NAME=""
-
-        # Detection priority order (most specific first)
-        if [ -f "$TEMP_DIR/Cargo.toml" ]; then
-          PROJECT_TYPE="rust"
-        elif [ -f "$TEMP_DIR/go.mod" ]; then
-          PROJECT_TYPE="go"
-        elif [ -f "$TEMP_DIR/pyproject.toml" ]; then
-          PROJECT_TYPE="python"
-          HAS_PYPROJECT="true"
-          MAIN_PROGRAM=$(${pkgs.gnugrep}/bin/grep -A1 '^\[project.scripts\]' "$TEMP_DIR/pyproject.toml" 2>/dev/null | \
-            ${pkgs.gnugrep}/bin/grep -v '^\[' | head -1 | ${pkgs.gnused}/bin/sed 's/[[:space:]]*=.*//' | tr -d ' "' || true)
-          if [ -n "$MAIN_PROGRAM" ]; then
-            echo "Detected entry point: $MAIN_PROGRAM"
-          fi
-          HAS_UV_BUILD="false"
-          if ${pkgs.gnugrep}/bin/grep -qP 'build-backend\s*=\s*"uv_build' "$TEMP_DIR/pyproject.toml" 2>/dev/null; then
-            HAS_UV_BUILD="true"
-            echo "  Detected uv_build backend — patching to setuptools at build time"
-          fi
-        elif [ -f "$TEMP_DIR/setup.py" ]; then
-          PROJECT_TYPE="python"
-          HAS_PYPROJECT="false"
-        elif [ -f "$TEMP_DIR/requirements.txt" ]; then
-          PROJECT_TYPE="python-script"
-        elif [ -f "$TEMP_DIR/package.json" ] && [ -f "$TEMP_DIR/package-lock.json" ]; then
-          PROJECT_TYPE="npm"
-        elif [ -f "$TEMP_DIR/package.json" ] && [ -f "$TEMP_DIR/yarn.lock" ]; then
-          PROJECT_TYPE="yarn"
-        elif [ -f "$TEMP_DIR/CMakeLists.txt" ]; then
-          PROJECT_TYPE="cmake"
-        elif [ -f "$TEMP_DIR/meson.build" ]; then
-          PROJECT_TYPE="meson"
-        elif [ -f "$TEMP_DIR/configure.ac" ] || [ -f "$TEMP_DIR/Makefile.in" ]; then
-          PROJECT_TYPE="autotools"
-        elif ls "$TEMP_DIR"/*.cabal 1>/dev/null 2>&1; then
-          PROJECT_TYPE="haskell"
-        elif [ -f "$TEMP_DIR/mix.exs" ]; then
-          PROJECT_TYPE="elixir"
-        elif [ -f "$TEMP_DIR/Gemfile" ]; then
-          PROJECT_TYPE="ruby"
-        elif [ -f "$TEMP_DIR/pom.xml" ]; then
-          PROJECT_TYPE="maven"
-        elif [ -f "$TEMP_DIR/build.gradle" ] || [ -f "$TEMP_DIR/build.gradle.kts" ]; then
-          PROJECT_TYPE="gradle"
-        elif ls "$TEMP_DIR"/*.csproj 1>/dev/null 2>&1; then
-          PROJECT_TYPE="dotnet"
-        elif ls "$TEMP_DIR"/*.nimble 1>/dev/null 2>&1; then
-          PROJECT_TYPE="nim"
-          # Extract binary name from nimble file's bin = @["..."]
-          NIM_BIN_NAME=$(${pkgs.gnugrep}/bin/grep -oP 'bin\s*=\s*@\"\K[^\"]+' "$TEMP_DIR"/*.nimble 2>/dev/null | head -1 || true)
-          [ -n "$NIM_BIN_NAME" ] && echo "Detected binary name: $NIM_BIN_NAME"
-        elif [ -f "$TEMP_DIR/build.zig" ]; then
-          PROJECT_TYPE="zig"
-        elif [ -f "$TEMP_DIR/dune-project" ] || ls "$TEMP_DIR"/*.opam 1>/dev/null 2>&1; then
-          PROJECT_TYPE="ocaml"
-        elif [ -f "$TEMP_DIR/Makefile.PL" ] || [ -f "$TEMP_DIR/Build.PL" ]; then
-          PROJECT_TYPE="perl"
-        elif [ -f "$TEMP_DIR/composer.json" ]; then
-          PROJECT_TYPE="php"
-        elif [ -f "$TEMP_DIR/shard.yml" ]; then
-          PROJECT_TYPE="crystal"
-        elif [ -f "$TEMP_DIR/Makefile" ]; then
-          PROJECT_TYPE="makefile"
-        elif ls "$TEMP_DIR"/*.py 1>/dev/null 2>&1; then
-          PROJECT_TYPE="python-script"
-        fi
-        # ── Python script: parse requirements + find entry point ──────────────
-        NIXPKGS_DEPS=""
-        ENTRY_POINT=""
-
-        if [ "$PROJECT_TYPE" = "python-script" ]; then
-
-          # pip name → nixpkgs python3Packages name
-          # Rule: lowercase, replace - with _; known renames override that.
-          declare -A PIP_NIX=(
-            # stdlib-adjacent / packaging infra (skip or safe to include)
-            ["setuptools"]="setuptools"
-            ["wheel"]="wheel"
-            ["pip"]=""
-            ["six"]="six"
-            ["attrs"]="attrs"
-            ["packaging"]="packaging"
-            ["toml"]="toml"
-            ["tomli"]="tomli"
-            # HTTP / networking
-            ["requests"]="requests"
-            ["urllib3"]="urllib3"
-            ["certifi"]="certifi"
-            ["charset-normalizer"]="charset-normalizer"
-            ["idna"]="idna"
-            ["httpx"]="httpx"
-            ["aiohttp"]="aiohttp"
-            ["websockets"]="websockets"
-            # Web / HTML
-            ["flask"]="flask"
-            ["Flask"]="flask"
-            ["django"]="django"
-            ["Django"]="django"
-            ["fastapi"]="fastapi"
-            ["starlette"]="starlette"
-            ["jinja2"]="jinja2"
-            ["Jinja2"]="jinja2"
-            ["markupsafe"]="markupsafe"
-            ["MarkupSafe"]="markupsafe"
-            ["beautifulsoup4"]="beautifulsoup4"
-            ["bs4"]="beautifulsoup4"
-            ["lxml"]="lxml"
-            ["html5lib"]="html5lib"
-            # CLI / output
-            ["click"]="click"
-            ["typer"]="typer"
-            ["fire"]="fire"
-            ["python-fire"]="fire"
-            ["argcomplete"]="argcomplete"
-            ["rich"]="rich"
-            ["tqdm"]="tqdm"
-            ["colorama"]="colorama"
-            ["tabulate"]="tabulate"
-            ["termcolor"]="termcolor"
-            ["colorlog"]="colorlog"
-            ["loguru"]="loguru"
-            # Data
-            ["numpy"]="numpy"
-            ["pandas"]="pandas"
-            ["scipy"]="scipy"
-            ["matplotlib"]="matplotlib"
-            ["scikit-learn"]="scikit-learn"
-            ["sklearn"]="scikit-learn"
-            ["Pillow"]="pillow"
-            ["PIL"]="pillow"
-            ["pyyaml"]="pyyaml"
-            ["PyYAML"]="pyyaml"
-            ["regex"]="regex"
-            ["chardet"]="chardet"
-            ["python-dateutil"]="dateutil"
-            ["arrow"]="arrow"
-            ["ftfy"]="ftfy"
-            # DB / ORM
-            ["sqlalchemy"]="sqlalchemy"
-            ["SQLAlchemy"]="sqlalchemy"
-            ["psycopg2"]="psycopg2"
-            ["pymysql"]="pymysql"
-            ["redis"]="redis"
-            # Auth / secrets
-            ["cryptography"]="cryptography"
-            ["pyOpenSSL"]="pyopenssl"
-            ["paramiko"]="paramiko"
-            ["pycryptodome"]="pycryptodome"
-            ["pycryptodomex"]="pycryptodome"
-            ["python-dotenv"]="python-dotenv"
-            ["dotenv"]="python-dotenv"
-            # Pentest / OSINT
-            ["scapy"]="scapy"
-            ["impacket"]="impacket"
-            ["netaddr"]="netaddr"
-            ["dnspython"]="dnspython"
-            ["python-nmap"]="python-nmap"
-            ["ldap3"]="ldap3"
-            ["pysmb"]="pysmb"
-            ["shodan"]="shodan"
-            ["requests-oauthlib"]="requests-oauthlib"
-            ["PyGithub"]="pygithub"
-            ["github3.py"]="github3_py"
-            ["tweepy"]="tweepy"
-            # Misc
-            ["boto3"]="boto3"
-            ["botocore"]="botocore"
-            ["pydantic"]="pydantic"
-            ["pytest"]="pytest"
-          )
-
-          if [ -f "$TEMP_DIR/requirements.txt" ]; then
-            dep_list=()
-            while IFS= read -r req_line || [ -n "$req_line" ]; do
-              # Strip comments, version specifiers, options flags
-              req_line="''${req_line%%#*}"
-              req_line="''${req_line%%[>=<!]*}"
-              req_line="''${req_line%%[[:space:]]*}"
-              # Skip blank lines, -r includes, http paths
-              [[ -z "$req_line" || "$req_line" == -* || "$req_line" == http* ]] && continue
-
-              nix_pkg="''${PIP_NIX[$req_line]:-NOTFOUND}"
-              if [ "$nix_pkg" = "NOTFOUND" ]; then
-                # Best-effort: lowercase + hyphen→underscore
-                nix_pkg=$(echo "$req_line" | tr '[:upper:]' '[:lower:]' | tr '-' '_')
-              fi
-              # Skip empty mappings (e.g. pip, wheel stubs)
-              [ -z "$nix_pkg" ] && continue
-              dep_list+=("$nix_pkg")
-            done < "$TEMP_DIR/requirements.txt"
-
-            # Deduplicate
-            if [ ''${#dep_list[@]} -gt 0 ]; then
-              NIXPKGS_DEPS=$(printf "%s\n" "''${dep_list[@]}" | sort -u | tr '\n' ' ')
-              NIXPKGS_DEPS="''${NIXPKGS_DEPS% }"   # trim trailing space
-            fi
-          fi
-
-          # ── Entry point detection ──────────────────────────────────────────
-          # 1. File matching repo name
-          if [ -f "$TEMP_DIR/''${NAME}.py" ]; then
-            ENTRY_POINT="''${NAME}.py"
-          # 2. __main__.py
-          elif [ -f "$TEMP_DIR/__main__.py" ]; then
-            ENTRY_POINT="__main__.py"
-          # 3. File containing argparse or __name__ == '__main__'
-          else
-            for pyf in "$TEMP_DIR"/*.py; do
-              [ -f "$pyf" ] || continue
-              if grep -qE "(if __name__ == ['\"]__main__|argparse\.ArgumentParser|import argparse)" "$pyf" 2>/dev/null; then
-                ENTRY_POINT=$(basename "$pyf")
-                break
-              fi
-            done
-          fi
-          # 4. Fallback: first .py file
-          if [ -z "$ENTRY_POINT" ]; then
-            first_py=$(ls "$TEMP_DIR"/*.py 2>/dev/null | head -1)
-            [ -n "$first_py" ] && ENTRY_POINT=$(basename "$first_py")
-          fi
-          [ -z "$ENTRY_POINT" ] && ENTRY_POINT="''${NAME}.py"
-
-          echo "Entry point: $ENTRY_POINT"
-          echo "Python deps: ''${NIXPKGS_DEPS:-none detected}"
-        fi
-        # ─────────────────────────────────────────────────────────────────────
-
-        # ── Detect system architecture ──────────────────────────────────────
-        CURRENT_SYSTEM=$(${pkgs.nix}/bin/nix eval --impure --raw --expr 'builtins.currentSystem' 2>/dev/null \
-          || echo "x86_64-linux")
-
-        # ── Rust: prefer cargoLock.lockFile over cargoHash placeholder ──────
-        CARGO_HASH_LINE='cargoHash = "${hashPlaceholder}";'
-        if [ "$PROJECT_TYPE" = "rust" ] && [ -f "$TEMP_DIR/Cargo.lock" ]; then
-          CARGO_HASH_LINE='cargoLock.lockFile = "''${src}/Cargo.lock";'
-          echo "  Found Cargo.lock - using lockFile (no hash needed)"
-        fi
-
-        # ── Go: detect vendor/ directory → vendorHash = null ────────────────
-        VENDOR_HASH='"${hashPlaceholder}"'
-        if [ "$PROJECT_TYPE" = "go" ] && [ -d "$TEMP_DIR/vendor" ]; then
-          VENDOR_HASH="null"
-          echo "  Found vendor/ directory - building offline"
-        fi
-
-        # ── Python: prepare meta line for pyproject ─────────────────────────
-        META_LINE=""
-        if [ "$PROJECT_TYPE" = "python" ] && [ "$HAS_PYPROJECT" = "true" ] && [ -n "$MAIN_PROGRAM" ]; then
-          META_LINE='\n        meta.mainProgram = "'"$MAIN_PROGRAM"'";'
-        fi
-
-        rm -rf "$TEMP_DIR"
-
-        echo "Detected project type: $PROJECT_TYPE"
-
-        # Generate flake based on project type
-        mkdir -p "$PKG_DIR"
-
-        generate_flake() {
-          local template="$1"
-          ${pkgs.gnused}/bin/sed \
-            -e "s|@NAME@|$NAME|g" \
-            -e "s|@OWNER@|$OWNER|g" \
-            -e "s|@REPO@|$REPO|g" \
-            -e "s|@BRANCH@|$BRANCH|g" \
-            -e "s|@HASH@|$HASH_SRI|g" \
-            -e "s|@SYSTEM@|$CURRENT_SYSTEM|g" \
-            -e "s|@VENDOR_HASH@|$VENDOR_HASH|g" \
-            -e "s|@CARGO_HASH_LINE@|$CARGO_HASH_LINE|g" \
-            -e "s|@NIXPKGS_DEPS@|$NIXPKGS_DEPS|g" \
-            -e "s|@ENTRY_POINT@|$ENTRY_POINT|g" \
-            -e "s|@PLACEHOLDER@|${hashPlaceholder}|g" \
-            -e "s|@META_LINE@|$META_LINE|g" \
-            -e "s|@NIM_BIN_NAME@|''${NIM_BIN_NAME:-$NAME}|g" \
-            -e "s|NIM_BIN_NAME_PLACEHOLDER|''${NIM_BIN_NAME:-$NAME}|g" \
-            -e "s|NAME_PLACEHOLDER|$NAME|g" \
-            "$template" > "$PKG_DIR/flake.nix"
-        }
-
-        case "$PROJECT_TYPE" in
-          rust)
-            generate_flake "${templateDir}/rust.nix"
-            ;;
-          go)
-            generate_flake "${templateDir}/go.nix"
-            ;;
-          python)
-            if [ "$HAS_PYPROJECT" = "true" ]; then
-              if [ "$HAS_UV_BUILD" = "true" ]; then
-                generate_flake "${templateDir}/python-pyproject-uv.nix"
-              else
-                generate_flake "${templateDir}/python-pyproject.nix"
-              fi
-            else
-              generate_flake "${templateDir}/python-setuptools.nix"
-            fi
-            ;;
-          python-script)
-            generate_flake "${templateDir}/python-script.nix"
-            echo ""
-            echo "Python deps mapped: ''${NIXPKGS_DEPS:-none}"
-            echo "Entry point: $ENTRY_POINT"
-            echo "Edit if wrong: vm-dev edit $NAME"
-            ;;
-          npm)
-            generate_flake "${templateDir}/npm.nix"
-            ;;
-          yarn)
-            generate_flake "${templateDir}/yarn.nix"
-            ;;
-          cmake)
-            generate_flake "${templateDir}/cmake.nix"
-            ;;
-          meson)
-            generate_flake "${templateDir}/meson.nix"
-            ;;
-          autotools)
-            generate_flake "${templateDir}/autotools.nix"
-            ;;
-          haskell)
-            generate_flake "${templateDir}/haskell.nix"
-            ;;
-          elixir)
-            generate_flake "${templateDir}/elixir.nix"
-            ;;
-          ruby)
-            generate_flake "${templateDir}/ruby.nix"
-            echo ""
-            echo "WARNING: Ruby packages require manual bundix setup."
-            echo "See instructions in: $PKG_DIR/flake.nix"
-            ;;
-          maven)
-            generate_flake "${templateDir}/maven.nix"
-            ;;
-          gradle)
-            generate_flake "${templateDir}/gradle.nix"
-            ;;
-          dotnet)
-            generate_flake "${templateDir}/dotnet.nix"
-            echo ""
-            echo "NOTE: .NET packages require deps.nix - run:"
-            echo "  cd $PKG_DIR && nix build '.#default.fetch-deps'"
-            echo "  ./result $PKG_DIR/deps.nix"
-            ;;
-          nim)
-            generate_flake "${templateDir}/nim.nix"
-            ;;
-          zig)
-            generate_flake "${templateDir}/zig.nix"
-            ;;
-          ocaml)
-            generate_flake "${templateDir}/ocaml.nix"
-            ;;
-          perl)
-            generate_flake "${templateDir}/perl.nix"
-            ;;
-          php)
-            generate_flake "${templateDir}/php.nix"
-            echo ""
-            echo "NOTE: PHP/Composer vendor hash needs updating - run:"
-            echo "  cd $PKG_DIR && nix build 2>&1 | grep 'got:' | awk '{print \$2}'"
-            ;;
-          crystal)
-            generate_flake "${templateDir}/crystal.nix"
-            ;;
-          makefile)
-            echo "Detected Makefile project."
-            generate_flake "${templateDir}/makefile.nix"
-            ;;
-          *)
-            echo "Warning: Unknown project type. Creating generic stdenv derivation."
-            generate_flake "${templateDir}/generic.nix"
-            ;;
+          package) shift ;;
+          ""|help|-h|--help) usage; exit 0 ;;
+          *) echo "hydrix: inside a VM only 'hydrix package' exists" >&2; exit 2 ;;
         esac
 
-        echo ""
-        echo "Created package at $PKG_DIR/flake.nix"
-
-        echo ""
-        echo "Building (fixing errors automatically)..."
-        if vm-dev-fix "$NAME"; then
-          echo ""
-          echo "Done! Run with:  vm-dev run $NAME"
-          echo "Stage for host:  vm-sync push --name $NAME"
-        else
-          echo ""
-          echo "Created $PKG_DIR/flake.nix, but it does not build yet."
-          echo "Edit flake:  vm-dev edit $NAME"
-          echo "Retry fixes: vm-dev fix $NAME"
-        fi
-      '')
-
-      # Alias for backward compatibility
-      (pkgs.writeShellScriptBin "mvm-sync" ''
-        echo "Note: mvm-sync is renamed to vm-sync"
-        exec vm-sync "$@"
-      '')
-
-      # ===== vm-dev-fix: build, diagnose and edit a package flake until it builds =====
-      (pkgs.writeShellScriptBin "vm-dev-fix" ''
-        exec ${pkgs.python3}/bin/python3 ${./vm-dev-fix.py} "$@"
-      '')
-
-      # Hash mismatches are one of the cases vm-dev-fix handles
-      (pkgs.writeShellScriptBin "vm-dev-fixhash" ''
-        echo "Note: vm-dev-fixhash is replaced by vm-dev fix"
-        exec vm-dev-fix "''${@: -1}"
+        case "''${1:-}" in
+          new) shift; exec ${devTool} build "$@" ;;
+          build) shift; exec ${devTool} rebuild "$@" ;;
+          run|fix|update|edit|install) exec ${devTool} "$@" ;;
+          remove|rm) shift; exec ${devTool} remove "$@" ;;
+          list|ls) exec ${stageTool} status ;;
+          stage)
+            case "''${2:-}" in
+              --all|-a) exec ${stageTool} push --all ;;
+              ""|-*) usage >&2; exit 2 ;;
+              *) exec ${stageTool} push --name "$2" ;;
+            esac
+            ;;
+          ""|help|-h|--help) usage ;;
+          *) echo "hydrix package: unknown command $1" >&2; usage >&2; exit 2 ;;
+        esac
       '')
     ];
   };

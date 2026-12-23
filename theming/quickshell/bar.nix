@@ -436,7 +436,7 @@
 
       scount=0
       VM_REGISTRY="/etc/hydrix/vm-registry.json"
-      if [ -f "$VM_REGISTRY" ]; then
+      if ${lib.boolToString config.hydrix.package.enable} && [ -f "$VM_REGISTRY" ]; then
         while IFS= read -r profile; do
           vm_name=$(jq -r --arg p "$profile" '.[$p].vmName // empty' "$VM_REGISTRY" 2>/dev/null || true)
           [ -z "$vm_name" ] && continue
@@ -447,7 +447,7 @@
           [ -z "$resp" ] && continue
           n=$(jq -r '.packages | length' <<< "$resp" 2>/dev/null || echo 0)
           scount=$((scount + n))
-        done < <(jq -r 'keys[]' "$VM_REGISTRY" 2>/dev/null)
+        done < <(jq -r 'to_entries[] | select(.value.packageSource == true) | .key' "$VM_REGISTRY" 2>/dev/null)
       fi
       sync=""; [ "$scount" -gt 0 ] && sync="SYNC $scount"
 

@@ -33,13 +33,13 @@
 #   hydrix-tui                Unified VM management TUI
 #   deploy-windows, libvirt-tune  Windows guests (host/libvirt/virt.nix, hydrix.libvirt.enable)
 #
-# PACKAGE SYNC (vm-dev workflow)
+# PACKAGE SYNC (hydrix package)
 # ------------------------------
-#   vm-sync <cmd>             Host-side package sync CLI
-#     vm-sync list            List staged packages from VMs
-#     vm-sync pull <pkg>      Pull package to profile
-#     vm-sync status          Show packages per profile
-#   hydrix-tui, then d        Package sync menu (pull and remove call vm-sync)
+#   hydrix package <cmd>      Host side (host/hydrix-cli.nix runs hydrix-package.sh)
+#     hydrix package list     List staged packages from VMs
+#     hydrix package pull <p> Pull package to profile
+#     hydrix package status   Show packages per profile
+#   hydrix-tui, then d        Package sync menu (pull and remove call hydrix package)
 #
 # COLORSCHEME & THEMING
 # ---------------------
@@ -69,10 +69,10 @@
 #
 # VM-ONLY COMMANDS (inside microVMs)
 # ----------------------------------
-#   vm-dev build <url>        Build package from GitHub URL
-#   vm-dev run <name>         Run locally built package
-#   vm-dev list               List local packages
-#   vm-sync push --name <pkg> Stage package for host integration
+#   hydrix package new <url>  Build package from GitHub URL (vm/dev/vm-dev.nix)
+#   hydrix package run <name> Run locally built package
+#   hydrix package list       List local packages
+#   hydrix package stage <p>  Stage package for host integration
 #   wal-sync                  Sync colors from host
 #   set-colorscheme-mode <m>  Set color inheritance, libvirt VMs (full/dynamic/none)
 #   get-colorscheme-mode      Show current color inheritance mode, libvirt VMs
@@ -130,9 +130,6 @@
     # ===== VM MANAGEMENT TUI =====
     hydrix-tui = "hydrix-tui.sh";
 
-    # ===== PACKAGE SYNC =====
-    vm-sync = "vm-sync.sh";
-
     # ===== COLORSCHEME & THEMING =====
     save-colorscheme = "save-colorscheme.sh";
 
@@ -180,7 +177,7 @@ in {
           exec rebuild "$@"
         '')
         (pkgs.writeShellScriptBin "vm-sync-tui" ''
-          echo "vm-sync-tui was removed: use hydrix-tui (d) or vm-sync" >&2
+          echo "vm-sync-tui was removed: use hydrix-tui (d) or hydrix package" >&2
           exit 1
         '')
       ];

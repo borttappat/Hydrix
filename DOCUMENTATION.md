@@ -491,7 +491,7 @@ Task slot entries (keyed `<profile>-task<N>`, e.g. `"pentest-task1"`) also carry
 `taskSlot` field (`"task1"`); it is `null` for every other VM. `shard` finds task slots by
 this field, not by name pattern.
 
-Each entry drives: compositor border rules, workspace-desc label, `hypr-ws-app`/`vm-select` workspace -> VM routing, focus menu, `vm-sync` profile targeting, and file transfer IP resolution.
+Each entry drives: compositor border rules, workspace-desc label, `hypr-ws-app`/`vm-select` workspace -> VM routing, focus menu, `hydrix package` profile targeting, and file transfer IP resolution.
 
 Profile entries also carry `memCeilingMb`/`vcpuCeiling`/`memLowFloorMb`/`memFloorMb`/
 `cpuLowFloorPct`/`cpuFloorPct` (null for VMs without these fields in their `meta.nix`) -
@@ -4197,28 +4197,45 @@ the master password against offline guessing.
 
 ---
 
-### In-VM Development (vm-dev workflow)
+### In-VM Development (hydrix package)
 
 Package a GitHub project inside a VM, get it building there, then pull it into a profile on the
-host. Every staged package is self-contained: it carries the nixpkgs revision and source commit
+host, all with `hydrix package` (its VM side is `vm/dev/vm-dev.nix`, its host side
+`scripts/hydrix-package.sh`). It replaced `vm-dev` and `vm-sync` (2026-12-23). Every staged
+package is self-contained: it carries the nixpkgs revision and source commit
 it was built and tested with, so it builds the same on the host, and host nixpkgs bumps never
 change it.
 
+It is off until a profile turns it on in its `meta.nix`:
+
+```nix
+packageSource = true;   # hydrix package: build software here and stage it for the host
+```
+
+That VM then gets the `hydrix package` command, `~/dev/packages` and `~/staging`, and the
+staging server (vsock 14502); it needs `hydrix.microvm.persistence.enable` (an assertion says
+so). The host's `hydrix.package.enable` follows: on once any VM sets `packageSource`, it adds
+`hydrix package` on the host, the package menu in `hydrix-tui` and the bar's SYNC pill, which
+polls only those VMs. The template's dev profile sets it; task slots inherit it from their base
+profile.
+
 ```bash
 # === Inside VM ===
-vm-dev build https://github.com/owner/repo   # Create flake, then auto-fix until it builds
-vm-dev run repo                               # Run it (auto-fixes the build first if needed)
-vm-dev fix repo                               # Build, diagnose, edit flake.nix, repeat
-vm-dev update repo                            # Re-pin nixpkgs to the VM's current system nixpkgs
-vm-dev install repo                           # Install to the VM user profile (also takes a URL)
-vm-dev list                                   # List local packages
-vm-sync push --name repo                      # Stage for the host
+hydrix package new https://github.com/owner/repo  # Create flake, then auto-fix until it builds
+hydrix package run repo                            # Run it (auto-fixes the build first if needed)
+hydrix package build repo                          # Build it again
+hydrix package fix repo                            # Build, diagnose, edit flake.nix, repeat
+hydrix package update repo                         # Re-pin nixpkgs to the VM's system nixpkgs
+hydrix package install repo                        # Install to the VM user profile (or a URL)
+hydrix package list                                # Local packages, and which are staged
+hydrix package stage repo                          # Stage for the host
 
 # === On host ===
-vm-sync list                                  # List staged packages from running VMs
-vm-sync pull repo --target dev                # Pull to profiles/dev/packages/
-vm-sync status                                # Show packages per profile
-shard -r dev                                  # Build the VM with the package, live switch
+hydrix package list                                # Staged packages in running VMs (--dev: not yet staged)
+hydrix package review repo                         # Show a staged package.nix
+hydrix package pull repo --target dev              # Pull to profiles/dev/packages/
+hydrix package status                              # Show packages per profile
+shard -r dev                                       # Build the VM with the package, live switch
 ```
 
 **Package locations:**
@@ -4228,7 +4245,7 @@ shard -r dev                                  # Build the VM with the package, l
 
 #### Pinning
 
-`vm-dev build` resolves the repository's default branch to its current commit and writes that
+`hydrix package new` resolves the repository's default branch to its current commit and writes that
 commit into `fetchFromGitHub` (`rev` + `hash`), so upstream pushes never change the package.
 The flake's `nixpkgs` input is locked to an exact `github:NixOS/nixpkgs/<rev>` with its
 `narHash`. The first lock uses the VM's own system nixpkgs (revision from `nixos-version --json`,
@@ -4236,16 +4253,16 @@ store path from `/etc/nix/registry.json`), which is already in the store, so pin
 nothing. The pin is explicit (`nix flake lock --override-input`) because locking an indirect
 `nixpkgs` input resolves through the global registry (nixpkgs-unstable), not the system one.
 
-The pin is sticky: `vm-dev run`, `rebuild`, `install` and `fix` keep it. `vm-dev update <pkg>`
+The pin is sticky: `run`, `build`, `install` and `fix` keep it. `hydrix package update <pkg>`
 moves it to the VM's current system nixpkgs, which is how a package follows a host nixpkgs bump
 on purpose (rebuild the VM first so its system nixpkgs is the new one).
 
-#### Auto-fix (`vm-dev fix`)
+#### Auto-fix (`hydrix package fix`)
 
-`vm-dev fix` (`vm/dev/vm-dev-fix.py`) builds with full logs, turns recognised errors into
+`hydrix package fix` (`vm/dev/vm-dev-fix.py`) builds with full logs, turns recognised errors into
 `flake.nix` edits, and rebuilds, up to 10 rounds (`--max N`, `-n` to only diagnose). Changes
-are shown as a diff; the previous file is kept as `flake.nix.bak`. `vm-dev build` and `vm-dev
-run` call it automatically. It handles:
+are shown as a diff; the previous file is kept as `flake.nix.bak`. `hydrix package new` and
+`run` call it automatically. It handles:
 
 - Missing C/C++ headers, `-l` libraries, pkg-config modules, CMake packages and build tools
 - Rust `-sys` crates and bindgen, Python build backends, missing modules and version pins
@@ -4265,7 +4282,7 @@ is too old for the project (Go, Rust, Python), only that package's pin moves, to
 
 #### Staging and transfer
 
-`vm-sync push --name <pkg>` makes sure nixpkgs and the source are pinned (refusing otherwise),
+`hydrix package stage <pkg>` makes sure nixpkgs and the source are pinned (refusing otherwise),
 then writes `~/staging/<pkg>/package.nix`: the flake's derivation, wrapped to import its own
 pinned nixpkgs instead of the host's:
 
@@ -4281,12 +4298,12 @@ in
 pkgs.buildGoModule { ... }
 ```
 
-The VM never writes to the host. Each profile VM runs `vm-staging-server`
+The VM never writes to the host. Each VM with `packageSource` runs `vm-staging-server`
 (`vm/microvm/infra/vm-staging-server.c`, vsock 14502), which only answers host requests:
 `list`, `info <pkg>`, `dev`, `get <pkg>` (a `tar` stream of `~/staging/<pkg>`) and
 `unstage <pkg>`.
 
-The `vm-sync pull` command:
+`hydrix package pull` on the host:
 1. Finds the VM holding the package (`info` to each running VM; CID from
    `/etc/hydrix/vm-registry.json`) and fetches it with `get`, capped at 10 MB.
 2. Checks the archive before extracting: only regular files and directories under `<package>/`
@@ -4295,9 +4312,10 @@ The `vm-sync pull` command:
 3. Shows the staged `package.nix` (control characters stripped), as a diff when the profile
    already has the package, and asks y/N, since the package is built on the host.
 4. Copies it to your user config's profile (never through a symlink) as
-   `packages/<name>.nix`, starting with a `# hydrix-package: pulled <sha256>` line. A later pull
-   replaces the file only while that hash still matches; a file edited by hand since (or written
-   by hand, or pulled before the line existed) needs `--force`. Hydrix installs every `*.nix` file in a profile's `packages/`
+   `packages/<name>.nix`, starting with a `# hydrix-package: pulled <sha256>` line. A later
+   pull replaces the file only while that hash still matches; a file edited by hand since (or
+   written by hand, or pulled before the line existed) needs `--force`. Hydrix installs every
+   `*.nix` file in a profile's `packages/`
    (`{pkgs}: <derivation>`), so hand-copied package files work too, once `git add`ed. A
    `packages/default.nix` from an older config takes over that directory instead. Stages the
    file for git tracking and sends `unstage` to the VM.
@@ -4443,7 +4461,7 @@ All host-VM communication uses virtio-vsock. No SSH or network access to VMs. Ea
 | Port | Service | Direction | Purpose |
 |------|---------|-----------|---------|
 | 14501 | vm-metrics | Host -> VM | Poll CPU, RAM, disk, uptime |
-| 14502 | vm-staging | Host -> VM | List/pull staged packages (vm-sync) |
+| 14502 | vm-staging | Host -> VM | List/pull staged packages (`hydrix package`) |
 | 14503 | vm-colorscheme | Host -> VM | Push colorscheme updates (REFRESH) |
 | 14504 | vm-switch | Host -> VM | Live NixOS config switch (SWITCH/TEST/STATUS/PING) |
 | 14505 | files-agent | Host -> Files VM | Transfer relay (RELAY/ABORT) |
@@ -4860,7 +4878,7 @@ took. `scripts/lib/flake-input-roots.py` roots every input already in the store 
 `rebuild`, every `shard -b`, `shard builder update` and `shard -g gc` refresh them, and links
 for inputs the lock no longer has go. Sources a profile fetches during evaluation are
 rooted too when they carry a `narHash` (`profiles/<profile>/**/*.nix`, as
-`pin-<profile>-<file>-<n>`): vm-sync's `builtins.fetchTree` pins, and
+`pin-<profile>-<file>-<n>`): pulled packages' `builtins.fetchTree` pins, and
 `builtins.getFlake "<ref>?narHash=..."` for a flake only that profile uses, with the inputs of
 its own `flake.lock`. That keeps such a flake out of the config's inputs (nobody without the
 profile fetches it) and still safe offline. A fetch without a `narHash` is not rooted: a
@@ -5615,15 +5633,16 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `shard app <name> <cmd>` | Launch app in VM |
 | `shard stop <name>` | Stop VM |
 
-### Package Sync (vm-dev workflow)
+### Package Sync (hydrix package)
 
 | Command | Purpose |
 |---------|---------|
-| `vm-sync list` | List staged packages from running VMs |
-| `vm-sync pull <pkg> --target <type>` | Pull to profile packages (`--force` replaces a hand-edited file) |
-| `vm-sync show <pkg> [--from <vm>]` | Show a staged package |
-| `vm-sync status` | Show packages per profile |
-| `hydrix-tui`, then `d` | Package sync menu (pull and remove run `vm-sync`) |
+| `hydrix package list [--dev]` | List staged (or not yet staged) packages in running VMs |
+| `hydrix package review <pkg> [--from <vm>]` | Show a staged package |
+| `hydrix package pull <pkg> --target <type>` | Pull to profile packages (`--force` replaces a hand-edited file) |
+| `hydrix package status` | Show packages per profile |
+| `hydrix package remove <pkg> --target <type>` | Remove from profile packages |
+| `hydrix-tui`, then `d` | Package sync menu (pull and remove run `hydrix package`) |
 
 ### Colorscheme
 
@@ -6506,7 +6525,7 @@ output stays in the buffer; see `theming/programs/alacritty.nix`.
 |------|---------|
 | `~/hydrix-config/machines/<host>.nix` | Your machine configuration |
 | `~/hydrix-config/profiles/<type>/` | Your VM profile customizations |
-| `~/hydrix-config/profiles/<type>/packages/` | Custom packages (via vm-sync) |
+| `~/hydrix-config/profiles/<type>/packages/` | Custom packages (`hydrix package pull`) |
 | `~/hydrix-config/colorschemes/` | Custom colorschemes (override framework) |
 | `~/hydrix-config/flake.nix` | Main flake (imports Hydrix) |
 

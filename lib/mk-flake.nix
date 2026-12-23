@@ -262,6 +262,7 @@
       label = m.label or v.key;
       hasDisplay = m.hasDisplay or (v.kind != "infra");
       notifyForward = m.notifyForward or false;
+      packageSource = m.packageSource or false;
       usbPassthrough = m.usbPassthrough or false;
       usbDevices = m.usbDevices or [];
       storeTier = m.storeTier or null;
@@ -475,6 +476,7 @@
               };
             }
             {hydrix.microvm.audio.enable = m.audio or false;}
+            {hydrix.package.source.enable = m.packageSource or false;}
           ]
           # meta.nix: identity as set there (the host reads the same values from the
           # registry, so the VM must agree), resources as defaults the profile may change. A

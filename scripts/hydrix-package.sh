@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# vm-sync - Host-side package sync for microVMs
+# Host side of `hydrix package` (run by host/hydrix-cli.nix; the VM side is
+# vm/dev/vm-dev.nix).
 #
 # Queries running VMs via vsock to list and pull staged packages.
-# Packages are staged via: vm-sync push --name <pkg> (inside VM)
-#
-# Usage:
-#   vm-sync list                              # List staged packages from all VMs
-#   vm-sync pull <pkg> [--from <vm>]          # Pull package to profile(s)
-#   vm-sync status                            # Show installed packages per profile
+# Packages are staged inside a VM with: hydrix package stage <pkg>
 #
 set -euo pipefail
 
@@ -139,20 +135,14 @@ write_pulled() {
     { echo "$PULL_MARKER $(body_sha < "$1")"; cat "$1"; } > "$2"
 }
 
-# Get list of running microVMs
+# Running VMs that package software (packageSource in their meta.nix)
 get_running_vms() {
-    local declared
-    declared=$(nix eval "$PROJECT_DIR#nixosConfigurations" --apply 'builtins.attrNames' --json 2>/dev/null | jq -r '.[]' | grep '^microvm-' | grep -v 'router' || true)
-
-    local running=()
+    [[ -f "$VM_REGISTRY" ]] || return 0
+    local vm
     while IFS= read -r vm; do
-        [[ -z "$vm" ]] && continue
-        if is_running "$vm"; then
-            running+=("$vm")
-        fi
-    done <<< "$declared"
-
-    printf '%s\n' "${running[@]}"
+        is_running "$vm" && echo "$vm"
+    done < <(jq -r 'to_entries[] | select(.value.packageSource == true) | .value.vmName' "$VM_REGISTRY" 2>/dev/null)
+    return 0
 }
 
 # List staged packages from all running VMs
@@ -167,7 +157,7 @@ cmd_list() {
     if [[ ${#running_vms[@]} -eq 0 ]]; then
         log "  ${DIM}No VMs running${NC}"
         echo ""
-        log "Start a VM with: shard start <vm>"
+        log "Start a VM with: shard -s <vm>"
         return
     fi
 
@@ -198,9 +188,9 @@ cmd_list() {
         log "  ${DIM}No staged packages found${NC}"
         echo ""
         log "Stage packages from inside a VM:"
-        log "  vm-dev build <github-url>"
-        log "  vm-dev run <name>"
-        log "  vm-sync push --name <name>"
+        log "  hydrix package new <github-url>"
+        log "  hydrix package run <name>"
+        log "  hydrix package stage <name>"
     fi
 }
 
@@ -316,7 +306,7 @@ cmd_pull() {
         esac
     done
 
-    [[ -z "$pkg_name" ]] && error "Usage: vm-sync pull <pkg> [--from <vm>] [--target <type>...] [--force]"
+    [[ -z "$pkg_name" ]] && error "Usage: hydrix package pull <pkg> [--from <vm>] [--target <type>...] [--force]"
     valid_pkg_name "$pkg_name" || error "Invalid package name: $pkg_name"
 
     # Find VM with package
@@ -442,7 +432,7 @@ cmd_remove() {
         esac
     done
 
-    [[ -z "$pkg_name" ]] && error "Usage: vm-sync remove <pkg> --target <type>"
+    [[ -z "$pkg_name" ]] && error "Usage: hydrix package remove <pkg> --target <type>"
     [[ ${#targets[@]} -eq 0 ]] && error "Must specify --target"
 
     for target in "${targets[@]}"; do
@@ -474,7 +464,7 @@ cmd_show() {
                 ;;
         esac
     done
-    [[ -z "$pkg_name" ]] && error "Usage: vm-sync show <pkg> [--from <vm>]"
+    [[ -z "$pkg_name" ]] && error "Usage: hydrix package review <pkg> [--from <vm>]"
     valid_pkg_name "$pkg_name" || error "Invalid package name: $pkg_name"
 
     # Find VM with package
@@ -505,40 +495,38 @@ cmd_show() {
 
 print_usage() {
     cat << 'EOF'
-vm-sync - Package sync for microVMs (vsock-based)
+usage: hydrix package <command>   (on the host)
 
-Commands:
-  list                          List staged packages from running VMs
-  dev                           List dev packages (not yet staged)
-  pull <pkg> [--from <vm>]      Pull package from VM to profile(s)
-      [--target <types>]          (y/N after a diff against the current file)
-      [--force]                   Replace a file edited since the last pull
-  remove <pkg> --target <types> Remove from profile(s)
-  status                        Show installed packages per profile
-  show <pkg> [--from <vm>]      Show staged package content
+  list [--dev]                  packages staged in running VMs (--dev: not yet staged)
+  review <pkg> [--from <vm>]    show a staged package.nix
+  pull <pkg> [--from <vm>]      review (y/N, a diff when the profile has it), then copy
+      [--target <profiles>]     to profiles/<profile>/packages/<pkg>.nix and git add it
+      [--force]                 replace a file edited since the last pull
+  remove <pkg> --target <profiles>
+                                delete it from profile(s)
+  status                        packages per profile
 
-Workflow (in VM):
-  vm-dev build https://github.com/owner/repo
-  vm-dev run repo
-  vm-sync push --name repo
+In the VM:
+  hydrix package new https://github.com/owner/repo
+  hydrix package run repo
+  hydrix package stage repo
 
-Workflow (on host):
-  vm-sync list
-  vm-sync pull repo --target browsing
+Then on the host:
+  hydrix package list
+  hydrix package pull repo --target browsing
   shard -r browsing
-
 EOF
 }
 
 main() {
     case "${1:-}" in
-        list|ls)       cmd_list ;;
+        list|ls)       if [[ "${2:-}" == --dev ]]; then cmd_dev; else cmd_list; fi ;;
         dev)           cmd_dev ;;
         pull)          shift; cmd_pull "$@" ;;
         remove|rm)     shift; cmd_remove "$@" ;;
         status)        cmd_status ;;
-        show)          shift; cmd_show "$@" ;;
-        -h|--help|"")  print_usage ;;
+        review|show)   shift; cmd_show "$@" ;;
+        help|-h|--help|"")  print_usage ;;
         *)             error "Unknown: $1" ;;
     esac
 }

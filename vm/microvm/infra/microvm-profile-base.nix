@@ -76,7 +76,7 @@ in {
     # waypipe display mode handler (vsock:14509)
     ../../display/waypipe-vm.nix
 
-    # vm-dev, vm-sync scripts (shared with libvirt VMs)
+    # hydrix package (VM side), shared with libvirt VMs
     ../../dev/vm-dev.nix
 
     # Files transfer agent (vsock 14506) for host-orchestrated encrypted file ops
@@ -453,7 +453,8 @@ in {
     # See vm-staging-server.c - one process instead of fork-per-connection,
     # since `list` is hit every 120s by the bar's sync poll across every
     # running VM (same fork/exec-avoidance rationale as router-stats-server).
-    systemd.services.vm-staging = {
+    # Only with hydrix.package.source.enable (packageSource in meta.nix).
+    systemd.services.vm-staging = lib.mkIf config.hydrix.package.source.enable {
       description = "VM staging server for host package sync";
       wantedBy = ["multi-user.target"];
       after = ["network.target"];
@@ -556,7 +557,7 @@ in {
     # TODO: Re-enable once 9p/virtiofs sharing is working
     # systemd.services.host-store-cache = { ... };
 
-    # vm-dev, vm-sync, vm-dev-add-github, mvm-sync provided by ../vm/vm-dev.nix
+    # hydrix package (VM side) provided by ../../dev/vm-dev.nix
 
     # ===== Home Manager mount dependency =====
     # When using persistent home, Home Manager must wait for /home to be mounted
@@ -572,11 +573,10 @@ in {
       stopIfChanged = false;
     };
 
-    # ===== Dev environment initialization =====
-    # Creates ~/dev/packages/ and ~/staging/ directories with proper structure
-    # Also creates legacy ~/dev/flake.nix for backward compatibility
-    systemd.services.hydrix-dev-init = lib.mkIf config.hydrix.microvm.persistence.enable {
-      description = "Initialize dev environment directories";
+    # ===== hydrix package: ~/dev/packages and ~/staging =====
+    # Persistence is asserted with source.enable (vm/dev/vm-dev.nix).
+    systemd.services.hydrix-dev-init = lib.mkIf (config.hydrix.package.source.enable && config.hydrix.microvm.persistence.enable) {
+      description = "Create ~/dev/packages and ~/staging for hydrix package";
       wantedBy = ["multi-user.target"];
       after = ["home.mount"];
       serviceConfig = {
@@ -585,51 +585,7 @@ in {
         User = config.hydrix.username;
       };
       script = ''
-                # Create dev and staging directories
-                mkdir -p "$HOME/dev/packages"
-                mkdir -p "$HOME/staging"
-
-                # Legacy flake for backward compatibility
-                DEV_DIR="$HOME/dev"
-
-                # Only create legacy flake if not exists
-                if [ ! -f "$DEV_DIR/flake.nix" ]; then
-                  cat > "$DEV_DIR/flake.nix" << 'EOF'
-        {
-          description = "VM dev environment - test packages here";
-
-          inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-
-          outputs = { self, nixpkgs }:
-            let
-              system = "x86_64-linux";
-              pkgs = nixpkgs.legacyPackages.''${system};
-            in {
-              # Individual packages - run with: nix run .#<name>
-              packages.''${system} = {
-                # === ADD PACKAGES TO TEST BELOW ===
-                # zellij = pkgs.zellij;
-              };
-
-              # Dev shell - enter with: nix develop
-              devShells.''${system}.default = pkgs.mkShell {
-                packages = builtins.attrValues self.packages.''${system};
-                shellHook = '''
-                  echo "Dev environment loaded"
-                  echo "Packages available in this shell"
-                ''';
-              };
-            };
-        }
-        EOF
-
-                  # Initialize lock file
-                  cd "$DEV_DIR" && ${pkgs.nix}/bin/nix flake update 2>/dev/null || true
-
-                  echo "Created $DEV_DIR/flake.nix"
-                fi
-
-                echo "Dev directories initialized: ~/dev/packages/ ~/staging/"
+        mkdir -p "$HOME/dev/packages" "$HOME/staging"
       '';
     };
 
