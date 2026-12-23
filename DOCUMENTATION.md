@@ -244,8 +244,30 @@ that changes your home configuration (a rebuild that changes nothing there skips
 systemctl restart home-manager-$USER` runs it on demand). So the declared version wins. A copy
 you edited is not lost: when the file on disk differs from the new one, it is kept as
 `<file>.bak` first (one per file, replacing the previous `.bak`), and
-`~/.local/state/hydrix/config-backups` lists the files backed up by the last activation. To keep
+`~/.local/state/hydrix/config-backups` lists the files backed up by the last activation;
+`rebuild` ends with that list when its switch made one. To keep
 a change, put it in the option. `hydrix.configFiles.backup = false` overwrites without a copy.
+
+To keep an edit for good, adopt it: the file goes into your config, and from then on it
+replaces Hydrix's version on every machine and VM (as a whole: later Hydrix changes to that
+file, or to the option it came from, no longer reach you, so check `hydrix update` for them).
+
+```
+$ hydrix config list                 # every file: declared or edited, .bak, adopted
+$ hydrix config diff helix           # your edits and the .bak against the declared file
+$ hydrix config adopt helix          # copy it into local/files/helix/.config/helix/
+$ git add local && rebuild
+```
+
+| Command | Does |
+|---|---|
+| `hydrix config list [app\|path]` | the files Hydrix writes, each `declared` or `edited`, with `.bak` and `adopted` marks |
+| `hydrix config diff [app\|path]` | the live file and its `.bak` against the declared one |
+| `hydrix config adopt <app\|path> [--bak]` | copy the live file (or `--bak`: the `.bak`) to `local/files/<app>/<path>`; an earlier adopted copy goes to `.bak` |
+
+An app adopts all its edited files at once (fish's `config.fish` and functions), a path
+(`~/.config/fish/config.fish`) just that one. To go back to Hydrix's version, delete the file
+under `local/files/` and rebuild.
 
 `~/.config/hypr/hyprland.lua` keeps its own rule: it is rewritten only when its declared
 version changes (and Hyprland reloads), so a live edit lasts until then; an edit it replaces is

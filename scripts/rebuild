@@ -133,6 +133,17 @@ detect_flake_dir() {
 
 FLAKE_DIR="$(detect_flake_dir)"
 
+# Config files this switch's home-manager activation replaced after you edited them
+# (theming/programs/config-files.nix lists them; an older list is from an earlier activation).
+report_config_backups() {
+    local list="${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-backups"
+    [[ -s "$list" && -n "${REBUILD_STAMP:-}" && "$list" -nt "$REBUILD_STAMP" ]] || return 0
+    echo
+    log "Config files you edited were rewritten; your copies are kept as .bak:"
+    sed 's|^|::   ~/|; s|$|.bak|' "$list"
+    log "hydrix config diff shows them; hydrix config adopt <app> keeps one for good"
+}
+
 clean_hm_backups() {
     local count=0
     while IFS= read -r -d '' f; do
@@ -493,9 +504,12 @@ post_build() {
     if command -v hydrix-news >/dev/null 2>&1; then
         hydrix-news --summary || true
     fi
+    report_config_backups
 }
 
 main() {
+    REBUILD_STAMP=$(mktemp)
+    trap 'rm -f "$REBUILD_STAMP"' EXIT
     clean_hm_backups
 
     local machine_config

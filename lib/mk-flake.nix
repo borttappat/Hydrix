@@ -85,6 +85,12 @@
       && (c ? use || builtins.pathExists (localDir + "/${name}/default.nix")))
     components);
 
+  # Files adopted with `hydrix config adopt` (local/files/<app>/<path>), for the host and the
+  # profile/task VMs (theming/programs/config-files.nix).
+  localFiles = lib.optional (builtins.pathExists (localDir + "/files")) {
+    hydrix.configFiles.localDir = localDir + "/files";
+  };
+
   # Its own store path: a path inside root would make every system that reads a colorscheme
   # (each profile VM) depend on the whole config source, so any edit rebuilt them all.
   userColorschemesDir =
@@ -357,6 +363,7 @@
         host.modules
         ++ layer "base"
         ++ layer "common"
+        ++ localFiles
         ++ layer "hosts"
         ++ localComponents
         ++ sharedModules
@@ -515,6 +522,7 @@
           ++ map (k: overrides.${k}) (builtins.filter (k: overrides ? ${k}) (lib.optional isTask "tasks" ++ [v.key]))
           ++ layer "base"
           ++ layer "common"
+          ++ localFiles
           ++ layer "guests"
           ++ lib.optional (vmCfg.encryption or false) {hydrix.microvm.encryption.enable = true;}
           ++ lib.optional ((vmCfg.hostRepos or {}) != {}) {

@@ -3,7 +3,8 @@
 # `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
 # with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
 # components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news;
-# `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
+# `hydrix config` lists, diffs and adopts the config files Hydrix writes
+# (../theming/programs/config-files.nix); `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
 # the VM side is ../vm/dev/vm-dev.nix).
 # Nothing is built or switched; flake.lock changes only with `update --apply`.
 {
@@ -54,6 +55,12 @@
                                   (conflict markers where both changed; old fork in .bak)
         restore <component>       replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
+        config list [app|path]    the config files Hydrix writes: declared, edited (by
+                                  you since the last rebuild), .bak, adopted
+        config diff [app|path]    your edits, and the .bak copies, against the declared file
+        config adopt <app|path> [--bak]
+                                  copy the live file (or its .bak) into local/files/<app>/,
+                                  which then replaces Hydrix's version
         news [--all|--list]       Hydrix news (hydrix-news; --since DATE|Nd filters)
         package <command>         packages built in VMs: list, review, pull, status,
                                   remove (hydrix package help)
@@ -399,6 +406,109 @@
         [ -d "$base" ] || { echo "hydrix: local/.base/$name is missing: no base to compare with" >&2; exit 1; }
       }
 
+      # Config files Hydrix writes (theming/programs/config-files.nix): the last activation's
+      # list, "<app>\t<path under $HOME>\t<declared source>" per line.
+      config_manifest() {
+        local m="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-files"
+        [ -s "$m" ] || { echo "hydrix: no config file list yet ($m): rebuild first" >&2; exit 1; }
+        echo "$m"
+      }
+      # The manifest lines an <app> or <path> names (a path may start with ~/ or $HOME/).
+      config_select() {
+        local m="$1" want="''${2:-}" app rel src
+        want="''${want#"$HOME"/}"
+        want="''${want#\~/}"
+        while IFS=$'\t' read -r app rel src; do
+          if [ -z "$want" ] || [ "$want" = "$app" ] || [ "$want" = "$rel" ]; then
+            printf '%s\t%s\t%s\n' "$app" "$rel" "$src"
+          fi
+        done <"$m"
+      }
+
+      cmd_config_list() {
+        local m dir app rel src f state notes
+        m=$(config_manifest)
+        dir=$(flake_dir)
+        while IFS=$'\t' read -r app rel src; do
+          f="$HOME/$rel"
+          if [ ! -e "$f" ]; then state=missing
+          elif cmp -s "$src" "$f"; then state=declared
+          else state=edited
+          fi
+          notes=""
+          [ -e "$f.bak" ] && notes+="  .bak"
+          [ -e "$dir/local/files/$app/$rel" ] && notes+="  adopted"
+          printf '%-10s %-9s ~/%s%s\n' "$app" "$state" "$rel" "$notes"
+        done < <(config_select "$m" "''${1:-}")
+      }
+
+      cmd_config_diff() {
+        local m app rel src f any=0
+        m=$(config_manifest)
+        while IFS=$'\t' read -r app rel src; do
+          any=1
+          f="$HOME/$rel"
+          if [ -e "$f" ] && ! cmp -s "$src" "$f"; then
+            diff -u --label "declared $rel" --label "$f" "$src" "$f" || true
+          fi
+          if [ -e "$f.bak" ] && ! cmp -s "$src" "$f.bak"; then
+            diff -u --label "declared $rel" --label "$f.bak" "$src" "$f.bak" || true
+          fi
+        done < <(config_select "$m" "''${1:-}")
+        [ "$any" = 1 ] || { echo "hydrix: no managed config file ''${1:-} (hydrix config list)" >&2; exit 1; }
+      }
+
+      cmd_config_adopt() {
+        local m dir what="" from=live app rel src f dest n=0 any=0 bak
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --bak) from=bak ;;
+            -*) echo "hydrix: unknown option $1" >&2; exit 2 ;;
+            *) what="$1" ;;
+          esac
+          shift
+        done
+        [ -n "$what" ] || { echo "hydrix: adopt needs an app or a path (hydrix config list)" >&2; exit 2; }
+        m=$(config_manifest)
+        dir=$(flake_dir)
+        while IFS=$'\t' read -r app rel src; do
+          any=1
+          f="$HOME/$rel"
+          [ "$from" = bak ] && f="$f.bak"
+          [ -f "$f" ] || { echo "  skipped ~/''${f#"$HOME"/}: not there"; continue; }
+          dest="$dir/local/files/$app/$rel"
+          if cmp -s "$src" "$f" && [ ! -e "$dest" ]; then
+            echo "  skipped ~/''${f#"$HOME"/}: same as declared"
+            continue
+          fi
+          if [ -e "$dest" ]; then
+            cmp -s "$dest" "$f" && { echo "  skipped ~/''${f#"$HOME"/}: adopted already"; continue; }
+            bak=$(backup_name "$dest")
+            mv "$dest" "$bak"
+            echo "  previous copy in ''${bak#"$dir"/}"
+          fi
+          mkdir -p "$(dirname "$dest")"
+          cp --no-preserve=mode,ownership "$f" "$dest"
+          [ -x "$HOME/$rel" ] && chmod +x "$dest"
+          echo "  adopted ~/''${f#"$HOME"/} -> ''${dest#"$dir"/}"
+          n=$((n + 1))
+        done < <(config_select "$m" "$what")
+        [ "$any" = 1 ] || { echo "hydrix: no managed config file $what (hydrix config list)" >&2; exit 1; }
+        if [ "$n" -gt 0 ]; then
+          echo "From now on these replace Hydrix's version. Then: git add local && rebuild"
+        fi
+      }
+
+      cmd_config() {
+        case "''${1:-}" in
+          list|ls) shift; cmd_config_list "$@" ;;
+          diff) shift; cmd_config_diff "$@" ;;
+          adopt) shift; cmd_config_adopt "$@" ;;
+          ""|-h|--help|help) usage ;;
+          *) echo "hydrix: unknown config command $1" >&2; usage >&2; exit 2 ;;
+        esac
+      }
+
       cmd_fork() {
         local name rel dir fork base upstream n
         if [ -z "''${1:-}" ]; then
@@ -528,6 +638,7 @@
         merge) shift; cmd_merge "$@" ;;
         restore) shift; cmd_restore "$@" ;;
         update) shift; cmd_update "$@" ;;
+        config) shift; cmd_config "$@" ;;
         news) shift; exec hydrix-news "$@" ;;
         package)
           shift

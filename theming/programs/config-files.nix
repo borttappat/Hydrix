@@ -5,7 +5,12 @@
 # disk differs from what is about to be written (a local edit, or Hydrix's previous version),
 # it is first copied to <file>.bak, replacing any older .bak. One backup per file, no recorded
 # state. The files backed up in the last activation are listed in
-# ~/.local/state/hydrix/config-backups.
+# ~/.local/state/hydrix/config-backups, every managed file (app, path, declared source) in
+# ~/.local/state/hydrix/config-files, which `hydrix config` reads.
+#
+# An adopted file (`hydrix config adopt`, the config's local/files/<app>/<path>) replaces the
+# declared one: it is copied into the store on its own, so other edits to the config do not
+# change it.
 #
 # Program modules register files inside their home-manager block:
 #   hydrix.configFiles.files.".config/helix/config.toml" = { source = <path>; app = "helix"; };
@@ -17,6 +22,19 @@
   ...
 }: let
   backup = config.hydrix.configFiles.backup;
+  localDir = config.hydrix.configFiles.localDir;
+
+  # The adopted copy, if the config has one.
+  sourceFor = rel: f: let
+    adopted = localDir + "/${f.app}/${rel}";
+  in
+    if localDir != null && builtins.pathExists adopted
+    then
+      builtins.path {
+        path = adopted;
+        name = "hydrix-adopted-${f.app}-${lib.strings.sanitizeDerivationName (baseNameOf rel)}";
+      }
+    else f.source;
 
   # A differing file on disk is kept as <file>.bak (and listed) before it is overwritten.
   backupStep = lib.optionalString backup "if [ -f \"$f\" ] && ! ${pkgs.diffutils}/bin/cmp -s \"$src\" \"$f\"; then cp --remove-destination \"$f\" \"$f.bak\"; echo \"$rel\" >> \"$_hydrix_backups\"; fi";
@@ -28,7 +46,7 @@
   }: let
     files = config.hydrix.configFiles.files;
     write = rel: f: ''
-      _hydrix_config_file ${lib.escapeShellArg "${f.source}"} ${lib.escapeShellArg rel} ${
+      _hydrix_config_file ${lib.escapeShellArg f.app} ${lib.escapeShellArg "${sourceFor rel f}"} ${lib.escapeShellArg rel} ${
         if f.executable
         then "x"
         else "-"
@@ -61,21 +79,31 @@
     config = lib.mkIf (files != {}) {
       home.activation.hydrixConfigFiles = lib.hm.dag.entryAfter ["writeBoundary"] ''
         _hydrix_backups="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-backups"
+        _hydrix_manifest="$(dirname "$_hydrix_backups")/config-files"
         mkdir -p "$(dirname "$_hydrix_backups")"
         : > "$_hydrix_backups"
+        : > "$_hydrix_manifest"
         _hydrix_config_file() {
-          local src="$1" rel="$2" f="$HOME/$2"
+          local app="$1" src="$2" rel="$3" f="$HOME/$3"
+          printf '%s\t%s\t%s\n' "$app" "$rel" "$src" >> "$_hydrix_manifest"
           mkdir -p "$(dirname "$f")"
           [ -L "$f" ] && rm -f "$f"
           ${backupStep}
           cat "$src" > "$f"
-          if [ "$3" = x ]; then chmod +x "$f"; fi
+          if [ "$4" = x ]; then chmod +x "$f"; fi
         }
         ${lib.concatStrings (lib.mapAttrsToList write files)}
       '';
     };
   };
 in {
+  options.hydrix.configFiles.localDir = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    internal = true;
+    description = "The config's local/files (set by mkFlake): adopted files, by <app>/<path>.";
+  };
+
   options.hydrix.configFiles.backup = lib.mkOption {
     type = lib.types.bool;
     default = true;

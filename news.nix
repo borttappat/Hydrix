@@ -660,4 +660,17 @@
       hydrix.configFiles.backup = false turns the copies off.
     '';
   }
+  {
+    id = "2026-12-23-hydrix-config";
+    date = "2026-12-23";
+    level = "info";
+    title = "hydrix config lists, diffs and adopts your edited config files";
+    body = ''
+      hydrix config list shows the config files Hydrix writes and which
+      you edited; hydrix config diff shows your edits and the .bak copies;
+      hydrix config adopt <app> copies an edited file into your config
+      (local/files/<app>/), where it replaces Hydrix's version from the
+      next rebuild on. rebuild now ends with the files it backed up.
+    '';
+  }
 ]
