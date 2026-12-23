@@ -40,24 +40,35 @@ in {
     # graphical.enable is a plain mkEnableOption (false), so a plumbing-only host
     # stays desktop-free; generated machine configs set it alongside hyprland.enable.
     (lib.mkIf cfg.enable {
+      # A file in the way of a home-manager link is moved to <file>.hm-backup, replacing an
+      # older one: one backup per file, like hydrix.configFiles' .bak.
       home-manager.backupFileExtension = "hm-backup";
+      home-manager.overwriteBackup = true;
 
       # Required when any home-manager module enables xdg.portal (e.g. Hyprland)
       environment.pathsToLink = [ "/share/applications" "/share/xdg-desktop-portal" ];
 
-      # Clean up old Home Manager backups before HM activation runs
-      systemd.services.hm-backup-cleanup = {
-        description = "Clean up old Home Manager backup files";
-        before = [ "home-manager-${username}.service" ];
-        wantedBy = [ "home-manager-${username}.service" ];
-        serviceConfig = {
-          Type = "oneshot";
-          User = username;
-          # -xdev: home-manager only writes in the home filesystem itself; repos and
-          # other shares mounted inside it (VM repo views) are left alone.
-          ExecStart = "${pkgs.findutils}/bin/find /home/${username} -xdev -name '*.hm-backup' -type f -delete";
-        };
-      };
+      # Links into a home-manager generation the store no longer has (garbage collected while
+      # nothing pointed at it) are removed before activation: home-manager can't place a
+      # file below a dangling directory link. Top-level dotfiles, ~/.config and ~/.local only.
+      home-manager.sharedModules = [
+        ({lib, ...}: {
+          home.activation.hydrixDanglingLinks = lib.hm.dag.entryBefore ["checkLinkTargets"] ''
+            for _d in "$HOME" "$HOME/.config" "$HOME/.local"; do
+              [ -d "$_d" ] || continue
+              _depth=""
+              [ "$_d" = "$HOME" ] && _depth="-maxdepth 1"
+              # shellcheck disable=SC2086
+              ${pkgs.findutils}/bin/find "$_d" -xdev $_depth -xtype l \
+                -lname '${builtins.storeDir}/*-home-manager-files/*' -print0 |
+                while IFS= read -r -d "" _l; do
+                  warnEcho "Removing dangling home-manager link $_l"
+                  run rm "$_l"
+                done
+            done
+          '';
+        })
+      ];
     })
   ];
 }

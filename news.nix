@@ -687,4 +687,17 @@
       as config.kdl.bak.
     '';
   }
+  {
+    id = "2026-12-23-hm-backups";
+    date = "2026-12-23";
+    level = "info";
+    title = "home-manager backups are kept, dangling links removed";
+    body = ''
+      A file in the way of a home-manager link is moved to <file>.hm-backup
+      and stays there until the next one replaces it; .hm-backup files are
+      no longer deleted before every activation. Links in your home, ~/.config
+      or ~/.local that point into a garbage-collected home-manager generation
+      are removed before activation, which used to stop it.
+    '';
+  }
 ]
