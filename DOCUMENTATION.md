@@ -2091,7 +2091,7 @@ daemon's logic runs unaffected.
     # Stylix opt-in (see "Stylix (Opt-in Theming)") -- only meaningful if your
     # flake supplies the `stylix` input at all; both default as shown here.
     stylix = {
-      autoTheme = true;   # auto-theme apps Hydrix has no curated wiring for
+      autoTheme = false;  # true: auto-theme apps Hydrix has no curated wiring for
       exclusive = false;  # hand GTK/zathura/alacritty/fish to Stylix too
     };
   };
@@ -2852,15 +2852,15 @@ Both require the `stylix` input to be present at all -- neither does anything on
 own otherwise.
 
 ```nix
-hydrix.graphical.stylix.autoTheme = true;   # default once Stylix is opted in
+hydrix.graphical.stylix.autoTheme = false;  # default
 hydrix.graphical.stylix.exclusive = false;  # default
 ```
 
-- **`autoTheme`** (default `true`): sets `stylix.autoEnable`, letting Stylix theme
-  any program it recognizes that Hydrix has no curated wiring for -- a new terminal,
-  a new browser, whatever. Set `false` to fall back to Stylix's own curated target
-  whitelist only (`theming/graphical/stylix.nix`'s `stylix.targets`/HM `targets`
-  blocks).
+- **`autoTheme`** (default `false`): sets `stylix.autoEnable`. Off, Stylix themes
+  only the targets Hydrix lists (`theming/graphical/stylix.nix`'s `stylix.targets`/HM
+  `targets` blocks). Set `true` to let it theme any program it recognizes that Hydrix
+  has no curated wiring for: a new terminal, a new browser, and also apps you never
+  set up yourself (Kvantum, for one).
 - **`exclusive`** (default `false`): hands GTK, zathura, alacritty, and fish over to
   Stylix too, instead of Hydrix's own wal-based theming for those four. This is an
   all-or-nothing switch, not a priority nudge -- for GTK and zathura specifically,

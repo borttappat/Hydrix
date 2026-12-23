@@ -700,4 +700,16 @@
       are removed before activation, which used to stop it.
     '';
   }
+  {
+    id = "2026-12-23-stylix-autotheme-off";
+    date = "2026-12-23";
+    level = "info";
+    title = "Stylix themes only Hydrix's listed apps by default";
+    body = ''
+      Only for configs that add the stylix input: hydrix.graphical.stylix
+      .autoTheme now defaults to false, so Stylix themes the targets Hydrix
+      lists instead of every app it knows. Set it to true for the old
+      behaviour.
+    '';
+  }
 ]

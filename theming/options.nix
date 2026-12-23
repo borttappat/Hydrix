@@ -746,10 +746,11 @@ in {
         no-op. Lets Stylix theme any program it recognizes, including ones
         Hydrix has no curated wiring for (a new terminal, a new browser, etc.).
         GTK, zathura, alacritty, and fish stay wal-owned regardless of this
-        setting -- see hydrix.graphical.stylix.exclusive to hand those over too
+        setting -- see hydrix.graphical.stylix.exclusive to hand those over too.
+        Off by default: Stylix then themes only the targets Hydrix lists
       '')
       // {
-        default = true;
+        default = false;
       };
 
     stylix.exclusive = lib.mkEnableOption ''
