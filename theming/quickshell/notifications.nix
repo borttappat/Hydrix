@@ -37,7 +37,7 @@
   gl = config.hydrix.glitch;
 
   fontFamily = gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.notifications or gfx.font.relations.bar or 1.0)));
+  fontSizePx = lib.max 11 (gfx.font.pxFor "notifications");
   notifyOpacity = ui.opacity.overlayOverrides.notifications or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
 

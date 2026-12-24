@@ -587,7 +587,7 @@ in {
     assertions = [
       {
         assertion = config.hydrix.graphical.ui.launcher.menu != null;
-        message = "hydrix.graphical.ui.launcher.menu is null: enable hydrix.quickshell.launcher or hydrix.glitch.launcher, or set the option to your own menu.";
+        message = "hydrix.graphical.ui.launcher.menu is null: enable hydrix.quickshell.launcher, or set the option to your own menu.";
       }
     ];
     environment.systemPackages = [menuPkg appsLauncher vmLaunch];

@@ -24,15 +24,6 @@
   # Font configuration from unified options
   fontCfg = config.hydrix.graphical.font;
 
-  # Map font family names to packages (populated by hydrix.graphical.font.packageMap option)
-  fontPackageMap = config.hydrix.graphical.font.packageMap;
-
-  # Get font package for family name (with fallback)
-  getFontPackage = name:
-    if fontPackageMap ? ${name}
-    then fontPackageMap.${name}
-    else builtins.head (config.hydrix.graphical.font.packages ++ [pkgs.iosevka]);
-
   # Determine which color scheme to use
   # When vmColors.enable is true, VMs use the host's colorscheme
   vmColorsEnabled = config.hydrix.vmColors.enable;
@@ -109,10 +100,6 @@
     ];
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
-    fonts.packages =
-      [(getFontPackage fontCfg.family) pkgs.dejavu_fonts pkgs.noto-fonts-color-emoji]
-      ++ config.hydrix.graphical.font.extraPackages;
-
     # Font rendering settings for sharp text
     fonts.fontconfig = {
       enable = true;

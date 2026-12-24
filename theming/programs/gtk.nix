@@ -18,6 +18,7 @@
   ...
 }: let
   username = config.hydrix.username;
+  font = config.hydrix.graphical.font;
   jq = "${pkgs.jq}/bin/jq";
 
   handOffToStylix = hasStylix && config.hydrix.graphical.stylix.exclusive;
@@ -171,6 +172,13 @@ in {
           # collides with this once Stylix's gtk target is also active
           # (both end up defining gtk4.theme.package at the same priority).
           gtk4.theme = lib.mkIf (!handOffToStylix) config.gtk.theme;
+
+          # The system family at Alacritty's size (font.size, in points); Stylix's own
+          # when GTK is handed to it.
+          font = lib.mkIf (!handOffToStylix) {
+            name = lib.mkDefault font.family;
+            size = lib.mkDefault font.size;
+          };
 
           # Icon theme
           iconTheme = {

@@ -54,7 +54,7 @@ def write_rgba_png(path: str, w: int, h: int, rgb: tuple[int, int, int], alpha: 
     os.replace(tmp, path)
 
 
-def render_braille(text: str, color: str, out_path: str, pitch: int = 8) -> None:
+def render_braille(text: str, color: str, out_path: str, pitch: int = 16) -> None:
     dots: list[tuple[int, int]] = []
     for ry, line in enumerate(text.splitlines()):
         for cx, ch in enumerate(line):
@@ -111,7 +111,7 @@ def main() -> None:
     ext = os.path.splitext(in_path)[1].lower()
     if ext in IMAGE_EXTS:
         subprocess.run(
-            [magick_bin, in_path, "-resize", "1024x1024>", f"PNG32:{out_path}"],
+            [magick_bin, in_path, "-resize", "2048x2048>", f"PNG32:{out_path}"],
             check=True,
         )
         return
@@ -132,7 +132,7 @@ def main() -> None:
                 "-font",
                 font_path,
                 "-pointsize",
-                "28",
+                "56",
                 f"label:@{in_path}",
                 "-trim",
                 "+repage",

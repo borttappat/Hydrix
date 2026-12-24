@@ -53,7 +53,11 @@
 
       # Router-served networks for standalone libvirt VMs (pair with hydrix.libvirt.defaultBridge)
       standaloneNetworks = [
-        # { name = "libvirt"; subnet = "192.168.130"; routerTap = "mv-router-libv"; }
+        {
+          name = "libvirt";
+          subnet = "192.168.130";
+          routerTap = "mv-router-libv";
+        }
       ];
     };
 }

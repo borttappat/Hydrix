@@ -195,7 +195,7 @@ in {
 
     followWal = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Recolor the greeter from the runtime wal colors while a wal scheme is
         active (walrgb, apply-colorscheme), back to the declared colors on

@@ -435,13 +435,14 @@ in {
     libvirt = {
       enable = lib.mkOption {
         type = lib.types.bool;
-        default = false;
+        default = cfg.graphical.enable;
+        defaultText = lib.literalExpression "config.hydrix.graphical.enable";
         description = ''
           Enable libvirt/QEMU/virt-manager virtualization stack, for building and
-          running standalone VMs via virt-manager. Fully decoupled from
-          hydrix.router.type and microvm infrastructure - has no effect on
-          microVM builds. Leave false to avoid pulling in the full
-          QEMU/virt-manager closure.
+          running standalone VMs via virt-manager. On with the graphical stack, since
+          virt-manager is a desktop app. Fully decoupled from hydrix.router.type and
+          microvm infrastructure - has no effect on microVM builds. Set false to leave
+          the QEMU/virt-manager closure out.
         '';
       };
 
@@ -469,7 +470,7 @@ in {
       console = {
         chromeless = lib.mkOption {
           type = lib.types.bool;
-          default = false;
+          default = true;
           description = ''
             virt-manager VM windows (console and details) without window decoration,
             menu bar or toolbar, so they look like any other tiled window. A lone tap of
@@ -483,7 +484,11 @@ in {
 
       defaultBridge = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = null;
+        default =
+          if builtins.any (n: n.name == "libvirt") cfg.networking.extraNetworks
+          then "br-libvirt"
+          else null;
+        defaultText = lib.literalMD ''`"br-libvirt"` when a standaloneNetworks entry is named `libvirt`, else `null`'';
         example = "br-libvirt";
         description = ''
           Bridge deploy-windows attaches new VMs to when --bridge is not given.

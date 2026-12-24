@@ -1,7 +1,7 @@
 # The glitch look (options: theming/glitch/options.nix, hydrix.glitch).
 #
 # Everything draws with hydrix-ui (hydrix-ui/, Rust: the shared ui library,
-# hydrix-glitch and hydrix-launcher), placed and sized like the Plymouth
+# and hydrix-glitch), placed and sized like the Plymouth
 # splash title (theming/boot/plymouth.nix), so a burst on the desktop lands where
 # the splash's did. `hydrix-glitch` is also the command line: on/off/toggle
 # (bursts), status, get/set (runtime settings), say, notify.
@@ -38,7 +38,8 @@
 #   hyprlock (`tools.lockTitle`), rendered with the declared colors and again with
 #   wal's whenever the colorscheme changes. SDDM's clock, date, field and options
 #   burst live in the theme (hydrix.sddm.glitch), in the same colors.
-# - splash: plymouth.nix. launcher: launcher.nix.
+# - splash: plymouth.nix. The launcher is QuickShell's (theming/quickshell/launcher.nix),
+#   glitched with launcher.strength and its frame counts.
 {
   config,
   lib,
@@ -63,8 +64,7 @@
       ${h} "$state" || true
     '')
     cfg.onToggle;
-  # The command line on PATH (the package's raw hydrix-launcher would shadow the
-  # wrapper launcher.nix installs). on/off/toggle then run onToggle.
+  # The command line on PATH. on/off/toggle then run onToggle.
   cli = pkgs.writeShellScriptBin "hydrix-glitch" ''
     case "''${1:-}" in
       on | off | toggle)
@@ -206,8 +206,8 @@
   rightRatio = ply.messageMargin + fontRatio / 6 + fontRatio * 0.9;
   # The titles' font (indicator, notifications, LOGIN, LOCKED, the lock clock):
   # the system family (hydrix.graphical.font, familyOverrides.glitch for these
-  # only), its bold face found with fc-match in the family's package (packageMap,
-  # else every installed font). The renderer draws outlines from a single TTF or
+  # only), its bold face found with fc-match in font.package (every installed font
+  # with familyOverrides.glitch or no package). The renderer draws outlines from a single TTF or
   # OTF, so a bitmap family or a font collection falls back to the splash's font.
   gfont = config.hydrix.graphical.font;
   family = gfont.familyOverrides.glitch or gfont.family;
@@ -215,8 +215,8 @@
   font = toString (pkgs.runCommand "hydrix-glitch-font" {
       FONTCONFIG_FILE = pkgs.makeFontsConf {
         fontDirectories =
-          if gfont.packageMap ? ${family}
-          then [gfont.packageMap.${family}]
+          if gfont.package != null && !(gfont.familyOverrides ? glitch)
+          then [gfont.package]
           else config.fonts.packages;
       };
     } ''
@@ -439,7 +439,11 @@
       ${n "windows.close_ms" cfg.windows.hyprimate.closeMs "windows.hyprimate.closeMs"}''}
   '';
 in {
-  imports = [./plymouth.nix ./launcher.nix ./hyprimate.nix];
+  imports = [
+    ./plymouth.nix
+    ./hyprimate.nix
+    (lib.mkRemovedOptionModule ["hydrix" "glitch" "launcher" "enable"] "hydrix-launcher is gone: the QuickShell launcher is Hydrix's menu (hydrix.quickshell.launcher). launcher.strength and the frame counts still set its glitch.")
+  ];
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {

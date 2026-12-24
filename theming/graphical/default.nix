@@ -29,7 +29,7 @@ in {
     ./home.nix             # Home Manager programs
     ./scripts.nix          # Colorscheme management scripts
     ./pywal.nix            # pywal 3.3.0 pin, fast backend, scheme precache
-    ../fonts                     # Per-font profiles (sizes, overrides, UI adjustments)
+    ../fonts               # Font packages (hydrix.graphical.font.package, extraPackages)
     ../wm/focus-mode.nix   # Focus mode (lock keybindings to single VM type)
     # NixOS-level WM modules: system packages, portals, PAM, session scripts.
     # Gated on hydrix.hyprland.enable inside each file.

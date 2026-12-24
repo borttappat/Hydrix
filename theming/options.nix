@@ -28,7 +28,9 @@ in {
       (lib.mkRemovedOptionModule ["hydrix" "graphical" "lockscreen" "verifyText"] "Unused option removed; not read by hyprlock or SDDM.")
     ]
     ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" o] "X11 DPI scaling is gone; Hyprland uses scaling.hyprInternalScale.")
-    ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"];
+    ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"]
+    ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "font" o] "Font profiles are gone: hydrix.graphical.font.size sets every size, font.package installs the family, and fonts.packages (it merges) adds more fonts.")
+    ["profile" "profileMap" "packageMap" "packages" "vmPackages" "familySizes"];
 
   options.hydrix.graphical = {
     enable = lib.mkEnableOption "Hydrix graphical environment";
@@ -773,29 +775,45 @@ in {
         description = "System font family";
       };
 
+      package = lib.mkOption {
+        type = lib.types.nullOr lib.types.package;
+        default = pkgs.iosevka-normal;
+        defaultText = lib.literalExpression "pkgs.iosevka-normal";
+        example = lib.literalExpression "pkgs.jetbrains-mono";
+        description = ''
+          Package providing font.family, installed on the host and in every VM.
+          null when another package installs the family (fonts.packages).
+        '';
+      };
+
       size = lib.mkOption {
         type = lib.types.number;
-        default = 10;
-        description = "Base font size at 96 DPI. Supports decimals (e.g., 10.5).";
+        default = 11;
+        description = ''
+          The one font size setting. Alacritty and GTK use it in points; QuickShell (bar,
+          dashboard, launcher, popups, notifications), swaync and Firefox use the same
+          size in pixels (size * 4/3). GRUB and Plymouth derive their fontSize from it.
+          Supports decimals (e.g., 10.5).
+        '';
       };
 
       relations = lib.mkOption {
         type = lib.types.attrsOf lib.types.float;
-        default = {
-          notifications = 1.0;
-          firefox = 1.2;
-          gtk = 1.0;
-        };
+        default = {};
+        example = {notifications = 0.8;};
         description = ''
-          Per-app font size multipliers relative to hydrix.graphical.font.size.
-          Alacritty reads hydrix.graphical.font.overrides.alacritty or the base size directly.
+          Optional multipliers on font.size for one surface: quickshell (bar, dashboard,
+          launcher, popups), notifications (QuickShell's and swaync) and firefox (page text).
+          Unset ones are 1.0.
         '';
       };
 
-      familySizes = lib.mkOption {
-        type = lib.types.attrsOf lib.types.int;
-        default = {};
-        description = "Base size per font family (profiles set defaults via mkDefault)";
+      pxFor = lib.mkOption {
+        type = lib.types.functionTo lib.types.int;
+        internal = true;
+        readOnly = true;
+        default = name: builtins.floor (cfg.graphical.font.size * 4.0 / 3 * (cfg.graphical.font.relations.${name} or 1.0));
+        description = "A surface's text size in pixels: font.size * 4/3 * relations.<name>.";
       };
 
       overrides = lib.mkOption {
@@ -803,72 +821,22 @@ in {
         default = {};
         example = {alacritty = 10.5;};
         description = ''
-          Direct font size overrides per app. Bypasses DPI scaling and relations.
-          Supports decimals for apps like alacritty that use 0.5 increments.
+          Direct font size overrides per app (alacritty, firefox, firefoxHeader).
+          Bypasses font.size and relations. Supports decimals for apps like alacritty
+          that use 0.5 increments.
         '';
       };
 
       familyOverrides = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = {};
-        description = "Font family overrides per app";
-      };
-
-      packages = lib.mkOption {
-        type = lib.types.listOf lib.types.package;
-        default = with pkgs; [iosevka-normal cozette tamzen monocraft miracode];
-        defaultText = lib.literalExpression "with pkgs; [iosevka-normal cozette tamzen monocraft miracode]";
-        description = "Font packages to install on the host graphical environment";
-      };
-
-      packageMap = lib.mkOption {
-        type = lib.types.attrsOf lib.types.package;
-        default = with pkgs; {
-          "Iosevka" = iosevka-normal;
-          "JetBrains Mono" = jetbrains-mono;
-          "Hack" = hack-font;
-          "Tamzen" = tamzen;
-          "CozetteVector" = cozette;
-          "Cozette" = cozette;
-          "Terminus" = terminus_font;
-          "Fira Code" = fira-code;
-          "Monocraft" = monocraft;
-          "Miracode" = miracode;
-        };
-        defaultText = lib.literalMD "the families Hydrix has font profiles for, and a few common ones";
-        description = "Map font family names to nix packages (used by Stylix)";
+        description = "Font family overrides per surface (launcher, glitch).";
       };
 
       extraPackages = lib.mkOption {
         type = lib.types.listOf lib.types.package;
-        default = with pkgs; [dejavu_fonts noto-fonts-color-emoji];
-        defaultText = lib.literalExpression "with pkgs; [dejavu_fonts noto-fonts-color-emoji]";
-        description = "Additional font packages always installed (emoji, serif fallbacks)";
-      };
-
-      vmPackages = lib.mkOption {
-        type = lib.types.listOf lib.types.package;
-        default = with pkgs; [iosevka-normal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji];
-        defaultText = lib.literalExpression "with pkgs; [iosevka-normal tamzen scientifica gohufont font-awesome noto-fonts noto-fonts-color-emoji]";
-        description = "Font packages to install in microVMs";
-      };
-
-      profileMap = lib.mkOption {
-        type = lib.types.attrsOf lib.types.str;
-        default = {
-          "Iosevka" = "iosevka";
-          "Tamzen" = "tamzen";
-          "tamzen" = "tamzen";
-          "CozetteVector" = "cozette";
-          "Cozette" = "cozette";
-          "JetBrains Mono" = "iosevka";
-          "Hack" = "iosevka";
-          "Fira Code" = "iosevka";
-          "Terminus" = "iosevka";
-          "Monocraft" = "monocraft";
-          "Miracode" = "miracode";
-        };
-        description = "Map font family names to profile names (theming/fonts/<profile>.nix) for auto-detection";
+        default = [];
+        description = "More font packages for the host and every VM, next to font.package and the DejaVu and Noto Color Emoji fallbacks Hydrix always installs.";
       };
     };
 
@@ -1060,7 +1028,7 @@ in {
 
         exclude = lib.mkOption {
           type = lib.types.listOf lib.types.str;
-          default = ["Alacritty" "imv" "firefox" "Firefox" "mpv" "vlc"];
+          default = ["Alacritty" "imv" "mpv" "vlc"];
           description = "Windows excluded from opacity rules";
         };
 
@@ -1079,7 +1047,7 @@ in {
 
       launcher.width = lib.mkOption {
         type = lib.types.int;
-        default = 800;
+        default = 600;
         description = "Launcher (hydrix-menu) window width";
       };
 
@@ -1095,7 +1063,7 @@ in {
         description = ''
           Executable behind `hydrix-menu`, the menu every Hydrix launcher and picker uses
           (hydrix-apps, vm-launch, vm-select, focus-menu, the encrypted VM unlock prompt).
-          Set by hydrix.quickshell.launcher, else hydrix.glitch.launcher; null is an
+          Set by hydrix.quickshell.launcher; null is an
           assertion error. A program taking
             `dmenu [--prompt P] [--lines N] [--width W] [--password]`: lines on stdin, the
               choice (or the typed text when nothing matches) on stdout
@@ -1270,14 +1238,15 @@ in {
     lockscreen = {
       idleTimeout = lib.mkOption {
         type = lib.types.nullOr lib.types.int;
-        default = 300;
+        default = 600;
         description = "Seconds before auto-lock (null to disable)";
       };
 
       font = lib.mkOption {
         type = lib.types.str;
-        default = "CozetteVector";
-        description = "Lockscreen font (defaults to CozetteVector for crisp text on blurred backgrounds)";
+        default = cfg.graphical.font.family;
+        defaultText = lib.literalExpression "config.hydrix.graphical.font.family";
+        description = "Lockscreen font.";
       };
 
       clockSize = lib.mkOption {
@@ -1288,13 +1257,13 @@ in {
 
       text = lib.mkOption {
         type = lib.types.str;
-        default = "Locked";
+        default = "PAPERS, PLEASE";
         description = "Lockscreen prompt text";
       };
 
       wrongText = lib.mkOption {
         type = lib.types.str;
-        default = "Wrong password";
+        default = "AH AH AH! YOU DIDN'T SAY THE MAGIC WORD!!";
         description = "Wrong password text";
       };
 
@@ -1702,7 +1671,6 @@ in {
     };
     font = cfg.graphical.font;
     sets = {
-      "font.relations" = font.relations;
       "font.familyOverrides" = font.familyOverrides;
       "font.overrides" = font.overrides;
       "ui.opacity.overlayOverrides" = cfg.graphical.ui.opacity.overlayOverrides;
@@ -1711,5 +1679,7 @@ in {
     lib.concatLists (lib.mapAttrsToList (path: set:
       lib.mapAttrsToList (old: new: "hydrix.graphical.${path}.${old} is no longer read; use hydrix.graphical.${path}.${new}.")
       (lib.filterAttrs (old: _: set ? ${old}) renamed))
-    sets);
+    sets)
+    ++ lib.mapAttrsToList (key: _: "hydrix.graphical.font.relations.${key} is not read (known: quickshell, notifications, firefox): bar, launcher, popups and the dashboard follow relations.quickshell; Alacritty and GTK use font.size itself.")
+    (removeAttrs font.relations ["quickshell" "notifications" "firefox"]);
 }

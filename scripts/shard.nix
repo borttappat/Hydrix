@@ -3713,11 +3713,19 @@
       # fetches in a row, shard builder start first; a builder already running stays up.
       cmd_builder_fetch() {
           local target="$1" started=0 rc=0
-          [[ -z "$target" ]] && { log_error "Usage: shard builder fetch <target>"; return 1; }
+          [[ -z "$target" ]] && { log_error "Usage: shard builder fetch <target|/nix/store/...drv>"; return 1; }
 
-          local flake_target
-          flake_target=$(resolve_builder_flake_attr "$target")
-          log "Target: ''${BOLD}''${target}''${NC} → ''${flake_target}"
+          # A derivation the host evaluated (hydrix font try): the builder fetches its
+          # substitutes and sources only (FETCHDRV), the host builds the rest.
+          local flake_target request
+          if [[ "$target" =~ ^/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+\.drv$ ]]; then
+              request="FETCHDRV $target"
+              log "Target: ''${BOLD}''${target}''${NC}"
+          else
+              flake_target=$(resolve_builder_flake_attr "$target")
+              request="BUILD $flake_target"
+              log "Target: ''${BOLD}''${target}''${NC} → ''${flake_target}"
+          fi
 
           if ! is_running "$BUILDER_NAME"; then
               log "Starting builder..."
@@ -3728,7 +3736,7 @@
           fi
 
           log "Fetching in builder VM..."
-          builder_send_build "$BUILDER_CID" "BUILD $flake_target" || rc=1
+          builder_send_build "$BUILDER_CID" "$request" || rc=1
 
           echo ""
           if [[ $started -eq 1 ]]; then
@@ -3904,7 +3912,8 @@
       ''${BOLD}COMMANDS''${NC}
           build <target>     Full workflow: start → build in VM → stop → build on host
           switch [spec]      Build + apply host config (optional custom specialisation)
-          fetch <target>     Prefetch deps in builder (don't stop, don't build on host)
+          fetch <target>     Prefetch deps in builder (don't stop, don't build on host);
+                             a /nix/store/...drv: its substitutes and sources only
           update [input...]  Update flake inputs through the builder (isolated host: no
                              host network); writes flake.lock after checking it
                              (--output-lock-file <file>: writes <file> instead)

@@ -29,14 +29,11 @@
   # Font configuration from unified options
   fontCfg = config.hydrix.graphical.font;
 
-  # Map font family names to packages (populated by hydrix.graphical.font.packageMap option)
-  fontPackageMap = config.hydrix.graphical.font.packageMap;
-
-  # Get font package for family name (with fallback)
-  getFontPackage = name:
-    if fontPackageMap ? ${name}
-    then fontPackageMap.${name}
-    else builtins.head (config.hydrix.graphical.font.packages ++ [pkgs.iosevka]);
+  # Stylix needs a package for the family; Iosevka when font.package is null.
+  fontPackage =
+    if fontCfg.package != null
+    then fontCfg.package
+    else pkgs.iosevka-normal;
 
   # Determine which color scheme to use
   # When vmColors.enable is true, VMs use the host's colorscheme for Stylix
@@ -120,11 +117,11 @@ in {
     stylix.fonts = {
       monospace = {
         name = fontCfg.family;
-        package = getFontPackage fontCfg.family;
+        package = fontPackage;
       };
       sansSerif = {
         name = fontCfg.family;
-        package = getFontPackage fontCfg.family;
+        package = fontPackage;
       };
       serif = {
         package = pkgs.dejavu_fonts;

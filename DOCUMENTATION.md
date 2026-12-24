@@ -1973,25 +1973,13 @@ daemon's logic runs unaffected.
     wallpaper = "/path/to/wallpaper.jpg";
     polarity = "dark";
 
-    # Font configuration
+    # Font configuration (see "Font System")
     font = {
       family = "Iosevka";
-      size = 10;                      # Base size at 96 DPI
-
-      # Per-app font size multipliers (final size = base * scale_factor * relation)
-      relations = {
-        alacritty = 1.0;
-        bar = 1.0;
-        launcher = 1.0;
-        notifications = 1.0;
-        firefox = 1.2;
-        gtk = 1.0;
-      };
-
-      # Standalone mode overrides (no external monitor)
-      standaloneRelations = {};       # e.g., { alacritty = 1.05; }
-
-      overrides.alacritty = 12;       # Fixed size (bypass scaling)
+      package = pkgs.iosevka-normal;
+      size = 11;                      # Every size follows it
+      relations.notifications = 0.8;  # Optional: one surface only
+      overrides.alacritty = 10.5;     # Optional: a fixed size for one app
     };
 
     # UI dimensions
@@ -2025,11 +2013,11 @@ daemon's logic runs unaffected.
       };
 
       # Launcher dimensions
-      launcher.width = 800;
+      launcher.width = 600;
       launcher.height = 400;
 
-      # The menu behind hydrix-menu (every launcher and picker): QuickShell's, else
-      # hydrix-launcher (hydrix.glitch.launcher). Takes `dmenu [--prompt P] [--lines N]
+      # The menu behind hydrix-menu (every launcher and picker): QuickShell's. A menu
+      # of your own (hydrix.quickshell.launcher.enable = false) takes `dmenu [--prompt P] [--lines N]
       # [--width W] [--password]` and `drun`/`run` (print the command, hydrix-menu starts it).
       # launcher.menu = "${myLauncher}/bin/my-launcher";
 
@@ -2079,10 +2067,10 @@ daemon's logic runs unaffected.
     # Lockscreen
     lockscreen = {
       idleTimeout = 600;             # Seconds before auto-lock (null to disable)
-      font = "CozetteVector";
+      font = "Iosevka";              # Default: font.family
       clockSize = 104;
-      text = "Enter password";
-      wrongText = "Ah ah ah! You didn't say the magic word!!";
+      text = "PAPERS, PLEASE";
+      wrongText = "AH AH AH! YOU DIDN'T SAY THE MAGIC WORD!!";
       blur = true;                   # Blur behind the lockscreen and SDDM
       brightness = 0.5;              # Screenshot brightness behind the lockscreen
       grace = 5;                     # Seconds in which any input unlocks
@@ -2130,7 +2118,6 @@ The `modules/` directory in your `hydrix-config` holds settings that apply to al
 |------|-----------------|-------------|
 | `user.nix` | Username, colorscheme, WM choice, shared services | Installer (fresh/add) |
 | `common.nix` | Locale, timezone, keyboard layout, system packages | Installer (auto-detected) |
-| `fonts.nix` | Font packages and per-app size relations | User |
 | `graphical.nix` | Opacity, bluelight filter, bar layout, lockscreen | User |
 | `hyprland.nix` | Hyprland keybindings and per-machine rules | User |
 | `fish.nix` | Shell abbreviations and functions | User |
@@ -2914,7 +2901,7 @@ its panel: history, clear, do not disturb.
 - **Look:** corners use `ui.panelRadius` like the other panels, the drop shadow
   comes from `ui.shadow`, the fill uses `ui.opacity.overlay` (or `overlayOverrides.notifications`).
   Text only (no images or app icons), in the system font at the px equivalent of the eww and
-  alacritty size (`font.size * relations.notifications * 4/3`, the bar's 14px at 11pt). The
+  alacritty size (`font.size * 4/3 * relations.notifications`, 14px at 11pt). The
   service runs with `GSK_RENDERER=cairo`: GTK4's default renderer draws text heavier than the
   GTK3 surfaces around it.
 - **Borders follow the sender**, with the same gradients as windows: the host gradient
@@ -2966,7 +2953,7 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 | Component | Option (default) | What it provides |
 |---|---|---|
 | Status bar | `bar.enable` (`true`) | Island-pill status bar (`bar.barType = "monobar" \| "dualbar"`) with workspaces, VM metrics, WiFi/VPN status, audio, battery, and pill glitches. Disabling leaves the system without a bar. |
-| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling falls back to `hydrix-launcher`. |
+| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling leaves `hydrix.graphical.ui.launcher.menu` to your config. |
 | Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
 | Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, WEATHER, plus config blocks from `dashboard.blocks`: a title and a command printing `{ aside, empty, items: [{ label, when, title, text }] }` as JSON, polled every 10 s) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
@@ -3002,7 +2989,7 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`). Only on the monitor showing the VM's workspace, focused or not; held while none does |
 | Login summary | `console.loginSummary` | Once per login, in the console block and the host's colors: the running VMs, then `CONNECTED TO WIFI - <SSID>` (the router's, over router-stats-server `POLL`; the host's NetworkManager without a router) or `NO WIFI CONNECTION ACTIVE` (user service `hydrix-glitch-login-summary`) |
 | Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
-| Menu | `launcher.*` | `hydrix-launcher` behind `hydrix-menu` when QuickShell launcher is off (otherwise QuickShell's own launcher uses the same glitch settings) |
+| Menu | `launcher.*` | The QuickShell launcher's glitch: `strength`, `openFrames`, `closeFrames` |
 | Windows | `windows.*`, `windows.hyprimate.*` | GPU window open/close shader via `hyprimate` (`windows.hyprimate.enable`, recommended on Hyprland 0.57+), or legacy `hydrix-glitch` overlay (`open`, `focus`, `fill`) |
 
 One burst for all of them: `frames` (6), `frameMs` (40), and `gap.minMs`/`gap.maxMs` (500/2000)
@@ -3013,8 +3000,7 @@ gradient's two stops, the host's or, for a VM's workspace or notification, that 
 (`theming/wm/hyprland/border-colors.nix`, hydrix-focus included).
 
 Everything draws with `hydrix-ui` (`theming/glitch/hydrix-ui/`, a Cargo workspace: the `ui`
-library with the glitch, text, panels and wal colors, `hydrix-glitch` and
-`hydrix-launcher`). `hydrix-glitch` is the user service (`hydrix-glitch daemon`: indicator,
+library with the glitch, text, panels and wal colors, and `hydrix-glitch`). `hydrix-glitch` is the user service (`hydrix-glitch daemon`: indicator,
 notifications, windows; layer namespace `hydrix-glitch-indicator`) and the command line:
 
 ```
@@ -3106,83 +3092,71 @@ files, such as a stylesheet with and without its bursts; an activation that chan
 
 ## Font System
 
-Fonts are configured via `hydrix.graphical.font` and flow through two separate pipelines for host and VMs.
-
-### Configuration
+A font is three settings, in `hydrix.graphical.font`:
 
 ```nix
 {
   hydrix.graphical.font = {
-    family = "Iosevka";              # Global font family
-    size = 10;                        # Base size at 96 DPI
-    relations = {                     # Per-app size multipliers
-      alacritty = 1.0;
-      bar = 1.0;
-      launcher = 1.2;
-      notifications = 0.9;
-    };
+    family = "JetBrains Mono";        # Default: "Iosevka"
+    package = pkgs.jetbrains-mono;    # Default: pkgs.iosevka-normal
+    size = 11;                        # Default: 11
   };
 }
 ```
 
-### Host Font Pipeline
+`package` is installed on the host and in every VM with the graphical environment (null
+when another package installs the family). Add more fonts with `fonts.packages`, which merges
+with Hydrix's (or `font.extraPackages`). DejaVu and Noto Color Emoji are always installed as
+fallbacks.
 
-Hyprland handles DPI scaling natively per-monitor (fractional compositor scale), so
-Alacritty and other apps read their font size directly from the Nix-generated
-`alacritty.toml` (home-manager, `theming/programs/alacritty.nix`, build-time) with no
-runtime DPI wrapper needed. That file sets `font.size` from `hydrix.graphical.font`
-directly, but deliberately leaves `font.normal.family` unset -- alacritty resolves it
-via fontconfig's `monospace` alias instead, which `theming/graphical/native-theme.nix`
-points at `hydrix.graphical.font.family` (see "Stylix (Opt-in Theming)" above for why
-this indirection exists and what changes if Stylix is enabled). Firefox follows the
-compositor scale per monitor too, including VM windows over waypipe, so its launcher
-(`theming/programs/firefox.nix`) sets no scale; it only removes the
-`layout.css.devPixelsPerPx` pin that older launchers wrote into existing profiles.
+### One size
 
-### VM Font Pipeline
+Every size follows `font.size`, in Hydrix `theming/options.nix` (`font.pxFor`):
 
-VMs use their own `alacritty.toml` directly - no wrapper overrides:
+| Surface | Size |
+|---|---|
+| Alacritty, GTK apps | `size` points |
+| QuickShell bar, dashboard, launcher, popups | `size * 4/3` px, times `relations.quickshell` |
+| Notifications (QuickShell, swaync) | `size * 4/3` px, times `relations.notifications` |
+| Firefox page text | `size * 4/3` px, times `relations.firefox` |
+| Firefox header | `size * 1.9` px |
+| Lockscreen blocks | `size * 1.5` px |
+| GRUB, Plymouth | `size * 4/3 * scaling.hyprInternalScale` px |
 
-1. home-manager generates `alacritty.toml` with font size from `hydrix.graphical.font`; family resolves via the fontconfig `monospace` alias, same as the host
-2. Apps are launched inside the VM via `hypr-ws-app` / waypipe
-3. Alacritty reads its own config with the correct font
+`size * 4/3` is the pixel size of `size` points, so a terminal, the bar and Firefox read the
+same. `relations` are optional, one multiplier per surface (unset: 1.0); other keys warn.
+`overrides` sets a fixed size for one app (`alacritty`, `firefox`, `firefoxHeader`).
+GRUB draws at its own resolution (`hydrix.hardware.grub.gfxmodeEfi`), so a machine whose boot
+resolution differs from the desktop's sets `hydrix.grub.theme.fontSize` (Plymouth's
+`fontSize` follows it) in its machine file. The lockscreen clock (`lockscreen.clockSize`)
+and the splash title are design sizes of their own.
+
+### Trying a Font
+
+`hydrix font try <nixpkgs font>` fetches a font package, lists the families in it and opens a
+terminal in that font at `font.size` through a private fontconfig, so nothing on the system
+changes. It prints the three settings to paste into your config. While the host is offline
+the fetch goes through the builder VM (`shard builder fetch <drv>`). The command is host-only; VMs install the same
+fonts from their build, so what the host shows is what a VM gets.
+
+### Host and VM Pipelines
+
+Hyprland scales per monitor, so Alacritty and the other apps read their size from the
+Nix-generated configs (build time) with no runtime DPI wrapper. Alacritty's `alacritty.toml`
+leaves `font.normal.family` unset and resolves it through fontconfig's `monospace` alias,
+which `theming/graphical/native-theme.nix` points at `font.family` (see "Stylix (Opt-in
+Theming)" for what changes with Stylix). Firefox follows the compositor scale per monitor,
+VM windows over waypipe included. VMs get the same configs and fonts from their own build.
 
 ### Updating Fonts
 
 | Action | Host | VMs |
 |--------|------|-----|
-| Change `font.family` | `rebuild` (restart open Firefox) | `rebuild` + `shard switch <vm>` (restart open Firefox) |
-| Change `font.size` | `rebuild` (restart open Firefox) | `rebuild` + `shard switch <vm>` (restart open Firefox) |
+| Change `font.family` | `rebuild` (restart open Firefox) | `shard -r <vm>` (restart open Firefox) |
+| Change `font.size` | `rebuild` (restart open Firefox) | `shard -r <vm>` (restart open Firefox) |
 | DPI change (new monitor) | Automatic via Hyprland's per-monitor scale | N/A (waypipe forwards the rendered window) |
 
 Firefox reads `user.js` and `userChrome.css` only at process startup (unlike `pywalfox` colors, which update live). When font preferences change while Firefox is running, home-manager activation prints a note and sends a desktop notification prompting you to restart Firefox without closing your tabs.
-
-Font packages must be included in the VM's closure. Add them to `vmPackages` in your font config:
-
-```nix
-vmPackages = with pkgs; [ iosevka tamzen scientifica gohufont ];
-```
-
-### Adding Custom Font Profiles
-
-Hydrix ships profiles for Iosevka, Tamzen, Cozette, Miracode and Monocraft (`theming/fonts/`),
-one step below `lib.mkDefault`, so any size or relation your config sets wins. Each sets
-per-app sizes, relations and overrides that apply when `hydrix.graphical.font.family` maps to
-it. To add a font:
-
-1. Write a profile module in your config (e.g. `fonts/myfont.nix`, imported from
-   `layers/common.nix`), using Hydrix's `theming/fonts/iosevka.nix` as the pattern: it checks
-   `config.hydrix.graphical.font._resolvedProfile == "myfont"`.
-2. Map the family to it and give its package:
-   ```nix
-   hydrix.graphical.font.profileMap.MyFont = "myfont";
-   hydrix.graphical.font.packageMap.MyFont = pkgs.myfont;
-   hydrix.graphical.font.packages = [ pkgs.myfont ];
-   ```
-3. Set `hydrix.graphical.font.family = "MyFont"`.
-
-Setting `profileMap`, `packageMap` or `packages` replaces Hydrix's default for that option;
-list the families you still use alongside your own.
 
 ### Live Switch (shard switch)
 
@@ -5040,8 +5014,8 @@ shard builder start          # Rebuild clean cache
 
 ### Libvirt VMs
 
-`hydrix.libvirt.enable` installs QEMU, libvirt, virt-manager, virt-viewer, SPICE, swtpm and
-virtio-win. guestfs-tools (virt-customize, virt-sysprep, guestfish) is separate,
+`hydrix.libvirt.enable` (default on with the graphical stack; `false` leaves it out) installs QEMU, libvirt,
+virt-manager, virt-viewer, SPICE, swtpm and virtio-win. guestfs-tools (virt-customize, virt-sysprep, guestfish) is separate,
 `hydrix.libvirt.guestfs.enable`, off by default: it carries a whole Linux appliance, several GB
 of closure, and no Hydrix script uses it.
 
@@ -5051,22 +5025,18 @@ Hydrix ships no predefined libvirt images (the old `base-*`/`vm-*` outputs, `bui
 
 **Networking.** The host never routes, so a libvirt VM gets internet only from a bridge the router serves. `virbr0` (libvirt's `default` network) is isolated and has no internet. `deploy-windows` uses `--bridge <br>` when given, else `hydrix.libvirt.defaultBridge`.
 
-A dedicated network for standalone VMs keeps them out of your profile VMs' segments. Declare it in `flake.nix` (the router is a separate build and only sees networks passed there) and point `hydrix.libvirt.defaultBridge` at it:
+A dedicated network for standalone VMs keeps them out of your profile VMs' segments. It is declared in `flake.nix` (the router is a separate build and only sees networks passed there); the template's `flake.nix` has it, and `hydrix.libvirt.defaultBridge` is `br-libvirt` whenever a `standaloneNetworks` entry is named `libvirt`:
 
 ```nix
 # flake.nix
 standaloneNetworks = [
   { name = "libvirt"; subnet = "192.168.130"; routerTap = "mv-router-libv"; }
 ];
-extraNetworks = profileExtraNetworks ++ infraNetworks ++ taskNetworks ++ standaloneNetworks;
-
-# machines/<serial>.nix
-hydrix.libvirt.defaultBridge = "br-libvirt";
 ```
 
 After `rebuild`, `br-libvirt` exists on the host and the router serves `192.168.130.0/24` (gateway and DNS `.253`, DHCP `.10`-`.200`), isolated from every other VM network and assignable to a Mullvad exit like any other. For VMs created by hand in virt-manager, set the NIC's network source to "Bridge device" `br-libvirt`; Windows needs the virtio-win drivers for a `virtio` NIC, or use `e1000e`. A test target on `br-pentest` shares the pentest VM's subnet, so the pentest VM reaches it directly, and it follows pentest's routing.
 
-**Console windows** (`hydrix.libvirt.console`, opt-in): with `chromeless = true`, virt-manager's VM
+**Console windows** (`hydrix.libvirt.console`): with `chromeless = true` (the default), virt-manager's VM
 windows (console and details) have no window decoration, menu bar or toolbar, so a guest's
 console looks like any other tiled window with the normal Hyprland border. Tap `menuKey` on its own
 (default `Alt_L`, a Gdk key name) to show or hide the menu bar and toolbar, as with Alt in Firefox.
@@ -5077,7 +5047,7 @@ virt-manager's `vmwindow.py` (Hydrix `host/libvirt/virt-manager-chromeless.patch
 applied only when the option is on.
 
 ```nix
-hydrix.libvirt.console.chromeless = true;
+hydrix.libvirt.console.chromeless = false;  # normal virt-manager windows
 hydrix.libvirt.console.menuKey = "Alt_L";   # default
 hydrix.libvirt.grabKey = "65515";           # Super_L releases the grab
 ```
@@ -5510,7 +5480,7 @@ The lockscreen uses **`hyprlock`** (`theming/wm/hyprland/lockscreen.nix`) paired
 
 ```nix
 hydrix.graphical.lockscreen = {
-  idleTimeout = 300;               # seconds before auto-lock
+  idleTimeout = 600;               # seconds before auto-lock
   battery.enable = true;           # show battery block on lockscreen
   dim.timeout = 60;                # dim display after 60s while locked
   blur = true;                     # blur the screenshot behind it (SDDM too)
@@ -5933,7 +5903,7 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 | Lockscreen | `hyprlock` | Paired with `hypridle`; optional glitch title & VMS/NETWORK blocks |
 | Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when disabled |
 | Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard |
-| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu`; `hydrix-launcher` when disabled |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu` |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VMs, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
 | VM forwarding | waypipe | Per-VM `hydrix-secctx` + `hypr-clip-guard` |

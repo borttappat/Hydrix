@@ -1222,7 +1222,7 @@ in {
 
     titleScale = lib.mkOption {
       type = lib.types.numbers.positive;
-      default = 1.0;
+      default = 4.0;
       description = ''
         Title size relative to the GRUB title (fontSize x 1.6). The title is
         rendered at that size, so a larger one stays sharp.
@@ -1231,7 +1231,7 @@ in {
 
     barToBottom = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Run the progress bar down to the bottom screen edge instead of
         stopping messageMargin above it.
@@ -1240,7 +1240,8 @@ in {
 
     fontSize = lib.mkOption {
       type    = lib.types.int;
-      default = 18;
+      default = config.hydrix.grub.theme.fontSize;
+      defaultText = lib.literalExpression "config.hydrix.grub.theme.fontSize";
       description = ''
         Base font size (px) at a ${toString refHeight}px-tall reference canvas —
         match to hydrix.grub.theme.fontSize at the resolution GRUB actually
@@ -1253,8 +1254,8 @@ in {
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka;
-      defaultText = lib.literalExpression ''config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka'';
+      default = pkgs.iosevka-normal;
+      defaultText = lib.literalExpression "pkgs.iosevka-normal";
       description = ''
         Package providing the boot font, under share/fonts/truetype as named by
         fontFileNames. The boot font is a deliberate identity choice independent
@@ -1289,7 +1290,7 @@ in {
 
     followWal = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Recolor the splash from the runtime wal colors while a wal scheme is
         active (walrgb, apply-colorscheme), back to the declared colors on
@@ -1302,9 +1303,10 @@ in {
     backgroundLogo = {
       file = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
-        default = null;
+        default = ./hydra-logo.txt;
+        defaultText = lib.literalMD "Hydrix's hydra logo (theming/boot/hydra-logo.txt)";
         description = ''
-          Optional background logo behind boot messages (z-index 0).
+          Background logo behind boot messages (z-index 0); null for none.
           Accepts a UTF-8 Braille/ASCII art text file (Braille U+2800..U+28FF is
           rasterized as a crisp dot-matrix; other text uses the boot font) or an
           image file. When hydrix.glitch.splash is enabled, the logo also plays
@@ -1413,7 +1415,7 @@ in {
 
         unit = lib.mkOption {
           type = lib.types.ints.positive;
-          default = 90;
+          default = 180;
           description = "Glitch grain size (px) passed to hydrix-glitch frames-raw --unit.";
         };
       };

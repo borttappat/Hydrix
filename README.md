@@ -397,7 +397,7 @@ Hyprland window via waypipe.
 | Lockscreen | `hyprlock` | Wal-themed with optional glitch title & VMS/NETWORK blocks (`hydrix.hyprland.hyprlockBlocks`) |
 | Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when `bar.enable = false` |
 | Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Left-half dashboard, on by default (VMs, exit nodes, network, traffic, CPU, git, todo, weather, plus your own blocks) |
-| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Backend behind `hydrix-menu`; `hydrix-launcher` when disabled |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Backend behind `hydrix-menu` |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VM control deck, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center (`Mod+Shift+N`) | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
 | Boot splash | Plymouth | Frames rendered by Rust `hydrix-glitch frames` |
@@ -552,13 +552,13 @@ Hydrix glues together a lot of smaller community projects. Aside from NixOS, Hyp
 - [hyprimate](https://github.com/JustinBacher/hyprimate) - GPU window animation plugin used for the Hyprland glitch shader
 - [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) - ephemeral per-app XWayland (`xrun`) on a pure-Wayland host
 - [SwayNotificationCenter (swaync)](https://github.com/ErikReider/SwayNotificationCenter), [nwg-displays](https://github.com/nwg-piotr/nwg-displays), [wlsunset](https://sr.ht/~kennylevinsen/wlsunset), [cliphist](https://github.com/sentriz/cliphist), [wl-clipboard](https://github.com/bugaevc/wl-clipboard), [grim](https://gitlab.freedesktop.org/emersion/grim), [slurp](https://github.com/emersion/slurp), [wlr-randr](https://gitlab.freedesktop.org/emersion/wlr-randr), and [swaybg](https://github.com/swaywm/swaybg)
-- [smithay-client-toolkit](https://github.com/Smithay/client-toolkit) and [wayland-rs](https://github.com/Smithay/wayland-rs) - Rust Wayland stack behind `hydrix-secctx`, `hydrix-glitch`, and `hydrix-launcher`
+- [smithay-client-toolkit](https://github.com/Smithay/client-toolkit) and [wayland-rs](https://github.com/Smithay/wayland-rs) - Rust Wayland stack behind `hydrix-secctx` and `hydrix-glitch`
 
 **Theming, Viewers & Fonts**
 - [pywal](https://github.com/dylanaraps/pywal), [pywalfox](https://github.com/Frewacom/pywalfox), [wpgtk](https://github.com/deviantfero/wpgtk), and [Stylix](https://github.com/danth/stylix)
 - [Zathura](https://pwmt.org/projects/zathura/) and [Zathura-Pywal](https://github.com/GideonWolfe/Zathura-Pywal) (inspiration for the live-recoloring wrapper), [imv](https://sr.ht/~exec64/imv), [chafa](https://github.com/hpjansson/chafa), and [glow](https://github.com/charmbracelet/glow)
 - [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) and [Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)
-- Fonts: [Iosevka](https://github.com/be5invis/Iosevka), [Cozette](https://github.com/slavfox/Cozette), [Tamzen](https://github.com/sunaku/tamzen-font), [Monocraft](https://github.com/IdreesInc/Monocraft), [Miracode](https://github.com/IdreesInc/Miracode), and [Scientifica](https://github.com/oppiliappan/scientifica)
+- Fonts: [Iosevka](https://github.com/be5invis/Iosevka)
 
 ---
 

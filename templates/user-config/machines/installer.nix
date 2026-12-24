@@ -256,10 +256,10 @@
       # polarity = "dark";  # DEFAULT: "dark"
 
       # ─── Font ──────────────────────────────────────────────────────────
-      # font.family = "Iosevka";
-      # font.size   = 10;
-      # font.overrides = { alacritty = 10.5; };
-      # font.familyOverrides = { alacritty = "Tamzen"; };
+      # font.family  = "JetBrains Mono";   # DEFAULT: "Iosevka"
+      # font.package = pkgs.jetbrains-mono; # DEFAULT: pkgs.iosevka-normal
+      # font.size    = 11;                  # DEFAULT: 11, every size follows it
+      # font.relations = { notifications = 0.8; };  # one surface only
 
       # ─── UI layout ─────────────────────────────────────────────────────
       # ui.gaps        = 15;          # DEFAULT: 15 - window gaps (px)
@@ -292,8 +292,8 @@
 
       # ─── Lockscreen ────────────────────────────────────────────────────
       # lockscreen.idleTimeout = 600;   # DEFAULT: 600 seconds
-      # lockscreen.text      = "Locked";
-      # lockscreen.wrongText = "Wrong password";
+      # lockscreen.text      = "PAPERS, PLEASE";
+      # lockscreen.wrongText = "AH AH AH! YOU DIDN'T SAY THE MAGIC WORD!!";
 
       # ─── Firefox ───────────────────────────────────────────────────────
       # firefox.verticalTabs = true;         # DEFAULT: false - vertical tab sidebar
@@ -332,11 +332,11 @@
   # default.nix for that VM.
   # services.openssh.enable = true;
 
-  # Uncomment to enable libvirt/QEMU/virt-manager for standalone VMs (deploy-windows, any ISO)
-  # hydrix.libvirt.enable = true;
-  # hydrix.libvirt.grabKey = "65507,65513";  # Left Ctrl+Alt - find keysyms with `xev`
-  # hydrix.libvirt.console.chromeless = true;  # VM windows without decoration/menus; tap Alt to show them
-  # hydrix.libvirt.defaultBridge = "br-libvirt"; # deploy-windows default; needs the "libvirt" network in flake.nix
+  # libvirt/QEMU/virt-manager for standalone VMs (deploy-windows, any ISO) is on by default
+  # hydrix.libvirt.enable = false;            # leave the QEMU/virt-manager closure out
+  # hydrix.libvirt.grabKey = "65507,65513";   # Left Ctrl+Alt - find keysyms with `xev`
+  # hydrix.libvirt.console.chromeless = false; # DEFAULT: true - no decoration/menus; tap Alt to show them
+  # hydrix.libvirt.defaultBridge = null;      # DEFAULT: "br-libvirt" with the "libvirt" network in flake.nix
 
   # Router console (`shard -c router`): autologin, passwordless sudo. The user's
   # password (polkit prompts, plain `systemctl`) is "router" unless set here.

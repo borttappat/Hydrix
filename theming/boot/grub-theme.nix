@@ -170,8 +170,17 @@ in {
 
     fontSize = lib.mkOption {
       type    = lib.types.int;
-      default = 18;
-      description = "Base menu font size in px (title = 1.6x, hints = 0.75x)";
+      default = let
+        scale = config.hydrix.graphical.scaling.hyprInternalScale or null;
+      in
+        builtins.floor ((config.hydrix.graphical.font.size or 11) * 4.0 / 3
+          * (if scale == null then 1.0 else scale) + 0.5);
+      defaultText = lib.literalExpression "font.size * 4/3 * scaling.hyprInternalScale, rounded";
+      description = ''
+        Base menu font size in px (title = 1.6x, hints = 0.75x). The default is the
+        terminal's text size on the internal panel; set it per machine when GRUB's
+        resolution (gfxmodeEfi) differs from the desktop's.
+      '';
     };
 
     rounding = lib.mkOption {
@@ -192,15 +201,14 @@ in {
 
     background = lib.mkOption {
       type    = lib.types.nullOr lib.types.path;
-      default = ../wallpapers/Hydrix.png;
-      defaultText = lib.literalMD "Hydrix's wallpaper";
-      description = "Wallpaper path for GRUB background. null = solid color.";
+      default = null;
+      description = "Wallpaper path for GRUB background. null = solid colors.bg.";
     };
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka;
-      defaultText = lib.literalExpression ''config.hydrix.graphical.font.packageMap."Iosevka" or pkgs.iosevka'';
+      default = pkgs.iosevka-normal;
+      defaultText = lib.literalExpression "pkgs.iosevka-normal";
       description = ''
         Package providing the boot font, under share/fonts/truetype as named by
         fontFileNames. The boot font is a deliberate identity choice independent
@@ -234,7 +242,7 @@ in {
 
     followWal = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Recolor GRUB from the runtime wal colors while a wal scheme is active
         (walrgb, apply-colorscheme), back to the declared colors on
@@ -278,6 +286,10 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
+    # Solid black, pinned (above the option default's priority) so followWal leaves it black;
+    # a config's mkDefault or plain value still wins.
+    hydrix.grub.theme.colors.bg = lib.mkOverride 1200 "#000000";
+
     boot.loader.grub.theme = "${hydrixGrubTheme}/grub/themes/hydrix";
 
     # Style the GRUB terminal/console text (submenus, countdown, editor).

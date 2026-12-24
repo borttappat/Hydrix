@@ -153,8 +153,8 @@
     "Google Symbols"
     "FontAwesome"
   ];
-  # Use override if set, otherwise scale base size by firefox relation
-  fontSize = fontCfg.overrides.firefox or (builtins.floor (fontCfg.size * (fontCfg.relations.firefox or 1.2)));
+  # px equivalent of Alacritty's pt size, unless overridden.
+  fontSize = fontCfg.overrides.firefox or (fontCfg.pxFor "firefox");
   headerFontSize = fontCfg.overrides.firefoxHeader or (builtins.floor (fontCfg.size * 1.9));
 
   # Changes whenever the declared extension set does; see FF_EXT_MARKER below.

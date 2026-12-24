@@ -1,5 +1,4 @@
-# QuickShell launcher & dmenu behind hydrix-menu (takes precedence over
-# hydrix-launcher, hydrix.glitch.launcher).
+# QuickShell launcher & dmenu: Hydrix's menu, behind hydrix-menu.
 #
 # Implements the exact hydrix-menu backend interface:
 #   hydrix-qs-launcher dmenu [--prompt P] [--lines N] [--width W] [--password]
@@ -14,7 +13,8 @@
 #   hydrix-qs-launcher-preview --no-glitch
 #   hydrix-qs-launcher-preview --live ~/hydrix-config/local/quickshell/launcher
 #
-# hydrix.quickshell.launcher.enable = false hands the menu to hydrix-launcher.
+# hydrix.quickshell.launcher.enable = false leaves hydrix.graphical.ui.launcher.menu
+# to the config (a menu of its own with the same interface).
 {
   config,
   lib,
@@ -33,7 +33,7 @@
   gl = config.hydrix.glitch;
 
   fontFamily = gfx.font.familyOverrides.launcher or gfx.font.family or "Iosevka";
-  fontSizePx = lib.max 11 (builtins.floor (gfx.font.size * (gfx.font.relations.launcher or gfx.font.relations.bar or 1.0)));
+  fontSizePx = lib.max 11 (gfx.font.pxFor "quickshell");
   launcherOpacity = ui.opacity.overlayOverrides.launcher or ui.opacity.overlay;
   shadowOn = ui.shadow.enable && ui.shadow.strength > 0;
 
@@ -76,7 +76,7 @@
     cp ${configJson} "$out/config.json"
   '';
 
-  # Core menu runner matching hydrix-launcher's CLI + stdout/exit-code contract.
+  # Core menu runner: hydrix-menu's CLI + stdout/exit-code contract.
   launcherBin = pkgs.writeShellApplication {
     name = "hydrix-qs-launcher";
     runtimeInputs = [pkgs.quickshell pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.jq];
@@ -280,10 +280,8 @@
   };
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && installed) {
-    # Priority 1100 overrides hydrix-launcher (1200) when enabled, while staying
-    # below any plain machine-level assignment.
+    # Below a config's mkDefault or plain assignment.
     hydrix.graphical.ui.launcher.menu = lib.mkIf cfg.enable (lib.mkOverride 1100 "${launcherBin}/bin/hydrix-qs-launcher");
-    hydrix.glitch.launcher.enable = lib.mkIf cfg.enable (lib.mkOverride 1100 false);
 
     home-manager.users.${username} = {
       home.packages = [

@@ -8,14 +8,6 @@
   ...
 }: let
   gl = config.hydrix.glitch;
-  fontSize = let
-    base = config.hydrix.graphical.font.size or 10;
-    relation =
-      config.hydrix.graphical.font.relations.quickshell
-      or config.hydrix.graphical.font.relations.eww
-      or 1.0;
-  in
-    builtins.floor (base * relation);
 in {
   options.hydrix.quickshell = {
     overrideDir = lib.mkOption {
@@ -142,8 +134,8 @@ in {
         };
         fontSize = lib.mkOption {
           type = lib.types.ints.positive;
-          default = fontSize * 3 / 2;
-          defaultText = lib.literalExpression "dashboard font size * 1.5";
+          default = builtins.floor ((config.hydrix.graphical.font.size or 11) * 3 / 2);
+          defaultText = lib.literalExpression "hydrix.graphical.font.size * 3 / 2";
           description = "Font size of the lockscreen blocks, in hyprlock's logical px.";
         };
         opacity = lib.mkOption {
@@ -340,8 +332,8 @@ in {
         type = lib.types.bool;
         default = true;
         description = ''
-          Enable the QuickShell launcher as hydrix.graphical.ui.launcher.menu
-          (takes precedence over hydrix-launcher behind hydrix-menu).
+          The QuickShell launcher as hydrix.graphical.ui.launcher.menu, Hydrix's
+          menu behind hydrix-menu. Off: the config sets the menu itself.
         '';
       };
 

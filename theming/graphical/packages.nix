@@ -19,9 +19,6 @@
   isHost = config.hydrix.isHost;
 in {
   config = lib.mkIf cfg.enable {
-    # Fonts (populated by hydrix.graphical.font.packages option)
-    fonts.packages = config.hydrix.graphical.font.packages;
-
     environment.systemPackages = with pkgs;
       [
         # All tiers: theming and color management

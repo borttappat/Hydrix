@@ -309,7 +309,6 @@ in {
     };
 
     launcher = {
-      enable = surface "the menu: hydrix-launcher behind hydrix-menu (the QuickShell launcher takes precedence)";
       openFrames = lib.mkOption {
         type = lib.types.ints.unsigned;
         default = cfg.frames;

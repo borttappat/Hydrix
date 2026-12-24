@@ -309,7 +309,7 @@
     map (ns: {
       match.namespace = "^(${ns})$";
       no_anim = true;
-    }) ["quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator" "hydrix-glitch-console" "hydrix-launcher"]
+    }) ["quickshell-dashboard" "quickshell-bar" "quickshell-notifications" "quickshell-launcher" "quickshell-todo" "quickshell-popup" "hydrix-glitch-indicator" "hydrix-glitch-console"]
     ++ lib.concatLists (lib.mapAttrsToList (app: namespaces: let
       o = ui.opacity.overlayOverrides.${app} or ui.opacity.overlay;
     in
@@ -319,7 +319,7 @@
           ignore_alpha = o - 0.05;
         })
         namespaces)) {
-      launcher = ["hydrix-launcher"];
+      launcher = ["quickshell-launcher"];
       notifications = ["swaync-notification-window" "swaync-control-center"];
     });
 

@@ -47,15 +47,7 @@
   shadowAlpha = lib.min 1.0 (0.8 * ui.shadow.strength);
 
   fontFamily = config.hydrix.graphical.font.family or "Iosevka";
-  fontSize = let
-    base = config.hydrix.graphical.font.size or 10;
-    relation =
-      config.hydrix.graphical.font.relations.quickshell
-      or config.hydrix.graphical.font.relations.eww
-      or config.hydrix.graphical.font.relations.bar
-      or 1.0;
-  in
-    builtins.floor (base * relation);
+  fontSize = config.hydrix.graphical.font.pxFor "quickshell";
   fontSizePx = lib.max 11 fontSize;
 
   blockPad = ui.padding or 8;

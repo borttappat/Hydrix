@@ -723,4 +723,54 @@
       It used NixOS's default, nano. Run hydrix-breakglass update to get it.
     '';
   }
+  {
+    id = "2026-12-24-ui-boot-defaults";
+    date = "2026-12-24";
+    level = "info";
+    title = "New defaults: launcher, lockscreen, boot screens, libvirt";
+    body = ''
+      Launcher width 600 (was 800); Firefox no longer excluded from window
+      opacity; auto-lock after 600 s (was 300); lock texts "PAPERS, PLEASE"
+      and "AH AH AH! YOU DIDN'T SAY THE MAGIC WORD!!". Plymouth: title 4x,
+      bar to the bottom edge, the hydra logo behind the boot messages
+      (backgroundLogo.file = null for none), drawn at twice the resolution
+      so it stays sharp (glitch unit default 180, was 90, for the same
+      grain). GRUB solid black without a wallpaper (SDDM
+      follows it); GRUB, SDDM and Plymouth follow wal colors. libvirt is on
+      wherever the graphical stack is, with chromeless console windows;
+      deploy-windows uses br-libvirt when flake.nix has the "libvirt"
+      standalone network (the template does). Set the options back
+      (hydrix.libvirt.enable = false, ...) to keep the old values.
+    '';
+  }
+  {
+    id = "2026-12-24-one-font-size";
+    date = "2026-12-24";
+    level = "action";
+    title = "One font size: font profiles and hydrix-launcher removed";
+    body = ''
+      hydrix.graphical.font.size (default 11) now sets every size: Alacritty
+      and GTK in points (GTK had no font size before), QuickShell (bar,
+      dashboard, launcher, popups, notifications), swaync and Firefox at the
+      same size in pixels (size * 4/3). font.package installs the family on
+      the host and in every VM (default pkgs.iosevka-normal); fonts.packages
+      adds more, since it merges. font.relations is optional, one multiplier
+      per surface: quickshell, notifications, firefox. Other keys warn.
+      Visible at the defaults: QuickShell notifications 14 px (were 11) and
+      Firefox page text 14 px (was 13); relations.notifications = 0.75 and
+      relations.firefox = 0.9 bring the old sizes back. GRUB's fontSize now
+      defaults to the terminal's size on the internal panel (font.size * 4/3
+      * scaling.hyprInternalScale), was 18, and Plymouth's follows GRUB's;
+      set them per machine when the boot resolution differs. The lockscreen
+      font follows font.family (was CozetteVector). DejaVu and Noto Color
+      Emoji are always installed; font.extraPackages (default now empty)
+      only adds to them. hydrix font try <package> opens a terminal in a
+      nixpkgs font without a rebuild and prints the settings to use it.
+      Removed, with an error naming the replacement: font.profile,
+      profileMap, packageMap, packages, vmPackages, familySizes (the
+      Cozette, Tamzen, Miracode, Monocraft and Tiny5 Mono profiles are gone)
+      and hydrix.glitch.launcher.enable: the QuickShell launcher is the only
+      menu (launcher.strength and the frame counts still set its glitch).
+    '';
+  }
 ]

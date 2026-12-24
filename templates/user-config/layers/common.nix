@@ -8,8 +8,13 @@
 }: {
   hydrix.colorscheme = lib.mkDefault "@COLORSCHEME@";
 
-  # Font family (Iosevka, Tamzen, Cozette, Monocraft, Miracode have tuned profiles):
-  # hydrix.graphical.font.family = lib.mkDefault "Tamzen";
+  # Font: family, its package and one size every app follows (try one first:
+  # hydrix font try <nixpkgs font>):
+  # hydrix.graphical.font = {
+  #   family = lib.mkDefault "JetBrains Mono";
+  #   package = lib.mkDefault pkgs.jetbrains-mono;
+  #   size = lib.mkDefault 11;
+  # };
 
   # Background opacity of terminals, bar, launcher, dashboard and notifications:
   # hydrix.graphical.ui.opacity.overlay = lib.mkDefault 0.85;

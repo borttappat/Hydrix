@@ -54,9 +54,8 @@
       then ui.gaps
       else 0
     );
-  # px equivalent of the pt size eww and alacritty use (14px, the bar's size, at
-  # the 11pt default).
-  fontSize = builtins.floor (cfg.font.size * (cfg.font.relations.notifications or 1.0) * 4 / 3);
+  # px equivalent of Alacritty's pt size (14px at the 11pt default).
+  fontSize = cfg.font.pxFor "notifications";
   opacity = toString (ui.opacity.overlayOverrides.notifications or ui.opacity.overlay);
 
   swayncConfig = pkgs.writeText "swaync-config.json" (builtins.toJSON ({

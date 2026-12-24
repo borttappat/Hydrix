@@ -27,16 +27,7 @@
   ui = config.hydrix.graphical.ui;
   gl = config.hydrix.glitch;
   fontFamily = config.hydrix.graphical.font.family or "Iosevka";
-  fontSizePx = let
-    base = config.hydrix.graphical.font.size or 12;
-    relation =
-      config.hydrix.graphical.font.relations.bar
-      or 1.0;
-    raw = builtins.floor (base * relation);
-  in
-    if raw < 11
-    then 11
-    else raw;
+  fontSizePx = lib.max 11 (config.hydrix.graphical.font.pxFor "quickshell");
 
   gaps = ui.gaps or 10;
   pillPadBottom = builtins.ceil (gaps * 0.3);
