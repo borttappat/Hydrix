@@ -773,4 +773,19 @@
       menu (launcher.strength and the frame counts still set its glitch).
     '';
   }
+  {
+    id = "2026-12-25-fish-completions";
+    date = "2026-12-25";
+    level = "info";
+    title = "Tab completion for Hydrix's commands";
+    body = ''
+      Fish completes the subcommands and flags of hydrix, rebuild, hostnet,
+      hydrix-breakglass, usb, audio, vault, wifi-sync, hydrix-news,
+      pentest-lan, hydrix-glitch, hydrix-focus and hydrix-sops-setup (shard
+      already had them), with VM names, forked components, flake inputs and
+      glitch.conf keys where they fit. hydrix font try completes font
+      packages from your nixpkgs (hydrix font list) and suggests close names
+      for one it cannot find. shard builder fetch also takes a .drv path.
+    '';
+  }
 ]

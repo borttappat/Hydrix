@@ -69,6 +69,7 @@
                                   try a nixpkgs font without a rebuild: fetch it, list its
                                   families, open a terminal in it (private fontconfig) and
                                   print the settings for your config
+        font list                 font packages in your nixpkgs (what try completes)
       EOF
       }
 
@@ -667,7 +668,13 @@
             else { drv = p.drvPath; size = c.config.hydrix.graphical.font.size; }") || exit 1
         if [ "$info" = null ]; then
           echo "hydrix font try: no package $attr in this system's nixpkgs" >&2
-          echo "search.nixos.org lists the font packages" >&2
+          mapfile -t near < <(cmd_font_list 2>/dev/null | grep -i -F -- "''${attr%%[-_.]*}" | head -n 8)
+          if [ ''${#near[@]} -gt 0 ]; then
+            echo "Did you mean:" >&2
+            printf '  %s\n' "''${near[@]}" >&2
+          else
+            echo "hydrix font list shows the font packages; search.nixos.org has the rest" >&2
+          fi
           exit 1
         fi
         drv=$(jq -r .drv <<<"$info")
@@ -730,10 +737,30 @@
       EOF
       }
 
+      # Font packages in this system's nixpkgs, by name (fonts, mono, code, nerd-fonts.*, ...),
+      # for completion and suggestions; cached per flake.lock.
+      cmd_font_list() {
+        local dir name cache
+        dir=$(flake_dir)
+        name=$(resolve_target host)
+        cache="''${XDG_CACHE_HOME:-$HOME/.cache}/hydrix/font-packages-$(sha256sum "$dir/flake.lock" | cut -c1-16)"
+        if [ ! -s "$cache" ]; then
+          mkdir -p "$(dirname "$cache")"
+          quiet nix eval --offline --no-write-lock-file --raw "$dir#nixosConfigurations.$name.pkgs" --apply '
+            p: let
+              word = "(.*[-_])?(font|fonts|mono|code|plex|iosevka|sans|serif|ttf|otf|terminus|gohufont|spleen|monaspace|maple)([-_].*)?";
+              top = builtins.filter (n: builtins.match word n != null) (builtins.attrNames p);
+              nerd = map (n: "nerd-fonts." + n) (builtins.filter (n: n != "recurseForDerivations") (builtins.attrNames p.nerd-fonts));
+            in builtins.concatStringsSep "\n" (top ++ nerd) + "\n"' > "$cache.tmp" && mv "$cache.tmp" "$cache"
+        fi
+        cat "$cache"
+      }
+
       cmd_font() {
         case "''${1:-}" in
           try) shift; cmd_font_try "$@" ;;
-          *) echo "usage: hydrix font try <nixpkgs package> [family] [--size N]" >&2; exit 2 ;;
+          list) cmd_font_list ;;
+          *) echo "usage: hydrix font try <nixpkgs package> [family] [--size N] | hydrix font list" >&2; exit 2 ;;
         esac
       }
 
@@ -762,8 +789,83 @@
       esac
     '';
   };
+  # Positions: __hydrix_at N WORD...: N words after `hydrix`, the first ones WORD...
+  completion = pkgs.writeTextDir "share/fish/vendor_completions.d/hydrix.fish" ''
+    function __hydrix_at
+        set -l t (commandline -opc)
+        set -e t[1]
+        test (count $t) -eq $argv[1]; or return 1
+        set -l i 1
+        for w in $argv[2..]
+            test "$t[$i]" = "$w"; or return 1
+            set i (math $i + 1)
+        end
+    end
+
+    function __hydrix_targets
+        echo host
+        jq -r 'keys[]' /etc/hydrix/vm-registry.json 2>/dev/null
+    end
+
+    function __hydrix_inputs
+        set -l d $HYDRIX_FLAKE_DIR
+        test -n "$d"; or set d ~/hydrix-config
+        jq -r '.nodes.root.inputs | keys[]' $d/flake.lock 2>/dev/null
+    end
+
+    set -l components ${lib.concatStringsSep " " (builtins.attrNames components)}
+
+    complete -c hydrix -f
+    complete -c hydrix -n '__hydrix_at 0' -a diff -d 'Options your config sets, or a fork against Hydrix'
+    complete -c hydrix -n '__hydrix_at 0' -a update -d 'Preview a flake update'
+    complete -c hydrix -n '__hydrix_at 0' -a fork -d 'Copy a Hydrix component into local/'
+    complete -c hydrix -n '__hydrix_at 0' -a unfork -d "Back to Hydrix's copy"
+    complete -c hydrix -n '__hydrix_at 0' -a merge -d "Merge Hydrix's changes into a fork"
+    complete -c hydrix -n '__hydrix_at 0' -a restore -d "Replace a fork with Hydrix's copy"
+    complete -c hydrix -n '__hydrix_at 0' -a config -d 'Config files Hydrix writes'
+    complete -c hydrix -n '__hydrix_at 0' -a news -d 'Hydrix news'
+    complete -c hydrix -n '__hydrix_at 0' -a package -d 'Packages built in VMs'
+    complete -c hydrix -n '__hydrix_at 0' -a font -d 'Try a font'
+    complete -c hydrix -n '__hydrix_at 0' -a help -d 'Usage'
+
+    complete -c hydrix -n '__hydrix_at 1 diff' -a '(__hydrix_targets)'
+    complete -c hydrix -n '__hydrix_at 1 diff' -a "$components" -d Component
+    complete -c hydrix -n '__fish_seen_subcommand_from diff' -s r -l redundant -d 'Only settings equal to the default'
+    complete -c hydrix -n '__fish_seen_subcommand_from diff' -s f -l file -r -F -d 'Only settings from files under a path'
+    complete -c hydrix -n '__fish_seen_subcommand_from diff' -l json -d 'Raw JSON'
+    complete -c hydrix -n '__fish_seen_subcommand_from diff' -l upstream -d "A fork: Hydrix's changes since"
+
+    complete -c hydrix -n '__hydrix_at 1 update' -a '(__hydrix_targets)'
+    complete -c hydrix -n '__fish_seen_subcommand_from update' -s i -l input -x -a '(__hydrix_inputs)' -d 'Input to update'
+    complete -c hydrix -n '__fish_seen_subcommand_from update' -s a -l all -d 'Every input'
+    complete -c hydrix -n '__fish_seen_subcommand_from update' -l apply -d 'Write the new lock'
+
+    for c in fork unfork merge restore
+        complete -c hydrix -n "__hydrix_at 1 $c" -a "$components"
+    end
+
+    complete -c hydrix -n '__hydrix_at 1 config' -a list -d 'Declared, edited, .bak, adopted'
+    complete -c hydrix -n '__hydrix_at 1 config' -a diff -d 'Your edits against the declared file'
+    complete -c hydrix -n '__hydrix_at 1 config' -a adopt -d 'Copy a live file into local/files/'
+    complete -c hydrix -n '__fish_seen_subcommand_from adopt' -l bak -d 'Adopt the .bak copy'
+
+    complete -c hydrix -n '__fish_seen_subcommand_from news' -l all -d 'Every entry'
+    complete -c hydrix -n '__fish_seen_subcommand_from news' -l list -d 'One line each'
+    complete -c hydrix -n '__fish_seen_subcommand_from news' -l since -x -d 'DATE or Nd'
+
+    complete -c hydrix -n '__hydrix_at 1 package' -a 'list review pull status remove help'
+    complete -c hydrix -n '__fish_seen_subcommand_from package' -l from -x -a '(__hydrix_targets)' -d 'Source VM'
+    complete -c hydrix -n '__fish_seen_subcommand_from package' -l target -x -a '(__hydrix_targets)' -d 'Target profiles'
+    complete -c hydrix -n '__fish_seen_subcommand_from package' -l force -d 'Replace an edited package file'
+    complete -c hydrix -n '__fish_seen_subcommand_from package' -l dev -d 'Dev packages, not staged'
+
+    complete -c hydrix -n '__hydrix_at 1 font' -a try -d 'Open a terminal in a nixpkgs font'
+    complete -c hydrix -n '__hydrix_at 1 font' -a list -d 'Font packages in your nixpkgs'
+    complete -c hydrix -n '__hydrix_at 2 font try' -a '(hydrix font list 2>/dev/null)' -d 'Font package'
+    complete -c hydrix -n '__fish_seen_subcommand_from try' -l size -x -d 'Size in points'
+  '';
 in {
   config = lib.mkIf config.hydrix.isHost {
-    environment.systemPackages = [hydrix];
+    environment.systemPackages = [hydrix completion];
   };
 }

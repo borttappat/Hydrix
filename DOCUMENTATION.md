@@ -3136,7 +3136,9 @@ and the splash title are design sizes of their own.
 `hydrix font try <nixpkgs font>` fetches a font package, lists the families in it and opens a
 terminal in that font at `font.size` through a private fontconfig, so nothing on the system
 changes. It prints the three settings to paste into your config. While the host is offline
-the fetch goes through the builder VM (`shard builder fetch <drv>`). The command is host-only; VMs install the same
+the fetch goes through the builder VM (`shard builder fetch <drv>`). Tab completes the
+package (`hydrix font list`: font packages in your nixpkgs, by name, cached per `flake.lock`),
+and a name it cannot find gets suggestions. The command is host-only; VMs install the same
 fonts from their build, so what the host shows is what a VM gets.
 
 ### Host and VM Pipelines
