@@ -231,6 +231,8 @@
 
   hyprlandConf = pkgs.writeText "hyprland.lua" config.hydrix.hyprland.rendered."hyprland.lua";
 
+  # hyprlock.conf is the user's to own (hydrix fork hyprlock); the colors and the widgets
+  # (sizes from font.size, glitch frames, blocks) stay Hydrix's, in the two files it sources.
   hyprlockConf = pkgs.writeText "hyprlock.conf" ''
     source = /home/${username}/.config/hypr/colors-lock.conf
 
@@ -251,6 +253,9 @@
       vibrancy = 0.2
     }
 
+    source = /home/${username}/.config/hypr/hyprlock-widgets.conf
+  '';
+  hyprlockWidgets = pkgs.writeText "hyprlock-widgets.conf" ''
     ${config.hydrix.hyprland.hyprlock.widgets}
 
     ${config.hydrix.hyprland.hyprlockExtraConfig}
@@ -363,6 +368,7 @@ in {
         source = hyprlockConf;
         app = "hyprlock";
       };
+      xdg.configFile."hypr/hyprlock-widgets.conf".source = hyprlockWidgets;
 
       systemd.user.targets.hyprland-session = {
         Unit = {

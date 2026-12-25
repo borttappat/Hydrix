@@ -66,7 +66,6 @@
   # there, so a plain assignment stands in for the substitution; the router keeps the
   # placeholders, which evaluate).
   identity = {
-    hydrix.username = "user";
     hydrix.colorscheme = "hydrix";
     time.timeZone = "Europe/Stockholm";
     i18n.defaultLocale = "en_US.UTF-8";
@@ -94,7 +93,7 @@
             self.lib.mkFlake (args
               // {
                 inputs = args.inputs // {hydrix = self;};
-                hostUsername = "user";
+                hostUsername = "alice";
                 sharedModules = (args.sharedModules or []) ++ [identity];
                 hosts.${serial}.modules = [machine];
               });
@@ -185,6 +184,9 @@ in {
   template =
     if unknownPlaceholders != []
     then throw "checks.template: templates/user-config/layers has placeholders the installer does not fill: ${toString unknownPlaceholders}"
+    # The installer writes the username only into flake.nix (hostUsername).
+    else if templateHost.config.hydrix.username != "alice"
+    then throw "checks.template: the host's hydrix.username is ${templateHost.config.hydrix.username}, not hostUsername (alice)"
     else
       evalCheck "template" [
         templateHost

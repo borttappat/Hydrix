@@ -666,6 +666,10 @@ def validate_temp_config(temp_cfg: Path, cfg: InstallConfig, log: Logger) -> Non
         raise InstallerError(f"Fix configuration errors in {temp_cfg} and retry")
 
     summary = json.loads(eval_res.stdout)
+    if summary.get("user") != cfg.username:
+        raise InstallerError(
+            f"Pre-eval check failed: hydrix.username is {summary.get('user')!r}, expected {cfg.username!r}"
+        )
     log.ok(
         f"Pre-eval OK: user={summary['user']}, disko={summary['disko']} ({summary['layout']}), "
         f"grub={summary['grub']}, stateVersion={summary['state']}"

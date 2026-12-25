@@ -1448,7 +1448,7 @@ in {
       description = ''
         Set by theming/wm/hyprland/lockscreen.nix (not for user configs to set):
         `package` (hyprlock with Hydrix's fixes, glitch patch included with the
-        glitch lock), `widgets` (hyprlock.conf sections: password field, clock,
+        glitch lock), `widgets` (hyprlock-widgets.conf: password field, clock,
         date, blocks, glitch title) and `run` (runs `package` with "$@" while
         rendering the images `widgets` reads).
       '';
@@ -1457,7 +1457,7 @@ in {
     hyprlockExtraConfig = lib.mkOption {
       type = lib.types.lines;
       default = "";
-      description = "Extra hyprlock.conf sections (widgets), appended after the lockscreen's own.";
+      description = "Extra hyprlock sections (widgets), appended to hyprlock-widgets.conf after the lockscreen's own.";
     };
 
     workspaceColors = lib.mkOption {

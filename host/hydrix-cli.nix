@@ -2,9 +2,9 @@
 # config's files set, against what each would be without that file (../lib/config-diff.nix);
 # `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
 # with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
-# components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news;
-# `hydrix config` lists, diffs and adopts the config files Hydrix writes
-# (../theming/programs/config-files.nix); `hydrix font` is ../theming/fonts/font-try.nix (the
+# components (../lib/components.nix, local/<name>) and apps' config files
+# (../theming/programs/config-files.nix, local/files/<app>); `hydrix news` is hydrix-news;
+# `hydrix config` lists and diffs the config files Hydrix writes; `hydrix font` is ../theming/fonts/font-try.nix (the
 # VMs' hydrix runs it too); `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
 # the VM side is ../vm/dev/hydrix-package.nix).
 # Nothing is built or switched; flake.lock changes only with `update --apply`.
@@ -49,22 +49,21 @@
             -i, --input <name>    the input to update (default hydrix; repeatable)
             -a, --all             every input
             --apply               after the preview, write the new lock to flake.lock
-        diff <component> [--upstream]
-                                  a forked component: your edits since you forked it, or
-                                  (--upstream) what Hydrix changed since then
-        fork [component]          copy a Hydrix component into local/<component>/, which
-                                  then replaces it; without a name, list the components
-        unfork <component>        go back to Hydrix's copy (the fork moves to .bak)
-        merge <component>         three-way merge of Hydrix's changes into your fork
+        diff <name> [--upstream]  a fork: your edits since you forked it, or (--upstream)
+                                  what Hydrix changed since then
+        fork [name] [--live|--bak]
+                                  own a part: a component (local/<name>/) or an app's
+                                  config files (local/files/<app>/), which then replace
+                                  Hydrix's; --live/--bak (apps) start from your file in
+                                  $HOME or its .bak; without a name, list what can be forked
+        unfork <name>             go back to Hydrix's copy (the fork moves to .bak)
+        merge <name>              three-way merge of Hydrix's changes into your fork
                                   (conflict markers where both changed; old fork in .bak)
-        restore <component>       replace the fork with Hydrix's copy now, stay forked
+        restore <name>            replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
         config list [app|path]    the config files Hydrix writes: declared, edited (by
-                                  you since the last rebuild), .bak, adopted
+                                  you since the last rebuild), .bak, forked
         config diff [app|path]    your edits, and the .bak copies, against the declared file
-        config adopt <app|path> [--bak]
-                                  copy the live file (or its .bak) into local/files/<app>/,
-                                  which then replaces Hydrix's version
         news [--all|--list]       Hydrix news (hydrix-news; --since DATE|Nd filters)
         package <command>         packages built in VMs: list, review, pull, status,
                                   remove (hydrix package help)
@@ -107,7 +106,7 @@
       }
 
       cmd_diff() {
-        if [ -n "''${1:-}" ] && component_path "$1" >/dev/null 2>&1; then
+        if [ -n "''${1:-}" ] && { component_path "$1" >/dev/null 2>&1 || is_app "$1"; }; then
           cmd_component_diff "$@"
           return
         fi
@@ -351,8 +350,10 @@
       }
 
       # The Hydrix source the config is locked to, and its revision (rev or narHash).
+      # Looked up in the store by the lock's narHash first, so it never needs a network.
       hydrix_source() {
-        quiet nix eval --raw --impure --expr "(builtins.getFlake \"$1\").inputs.hydrix.outPath"
+        hydrix_source_for_lock "$1/flake.lock" \
+          || quiet nix eval --raw --offline --impure --expr "(builtins.getFlake \"$1\").inputs.hydrix.outPath"
       }
       hydrix_revision() {
         jq -r '.nodes[.nodes[.root].inputs.hydrix].locked | (.rev // .narHash // "unknown")' "$1/flake.lock"
@@ -399,20 +400,56 @@
         printf 'component=%s\npath=%s\nbase=%s\ndate=%s\n' "$2" "$3" "$4" "$(date -I)" >"$1/.hydrix-fork"
       }
 
-      # Sets name, rel, dir, fork, base, and upstream (Hydrix's copy now).
-      component_setup() {
-        name="''${1:?component name needed (hydrix fork lists them)}"
-        rel=$(component_path "$name")
+      # An app whose config files Hydrix writes (hydrix config list), from the manifest.
+      is_app() {
+        local m="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-files"
+        [ -s "$m" ] && cut -f1 "$m" | grep -qx -- "$1"
+      }
+      app_names() {
+        local m="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-files"
+        [ -s "$m" ] && cut -f1 "$m" | sort -u
+      }
+
+      # Sets name, rel, dir, fork and base: a component's local/<name>, or an app's files in
+      # local/files/<app> (base in local/.base/...).
+      owned_paths() {
+        name="''${1:?a component or app name needed (hydrix fork lists them)}"
         dir=$(flake_dir)
-        fork="$dir/local/$name"
-        base="$dir/local/.base/$name"
+        if rel=$(component_path "$name" 2>/dev/null); then
+          fork="$dir/local/$name"
+          base="$dir/local/.base/$name"
+        elif is_app "$name"; then
+          rel=files
+          fork="$dir/local/files/$name"
+          base="$dir/local/.base/files/$name"
+        else
+          echo "hydrix: no component or app $name (hydrix fork lists them)" >&2
+          exit 1
+        fi
+      }
+
+      # owned_paths, plus upstream: Hydrix's copy now (a component's directory in the locked
+      # Hydrix, or an app's files as Hydrix declares them, gathered in a temporary directory).
+      component_setup() {
+        local m app f src hsrc
+        owned_paths "$@"
+        if [ "$rel" = files ]; then
+          m=$(config_manifest)
+          upstream=$(mktemp -d)
+          while IFS=$'\t' read -r app f src hsrc; do
+            [ "$app" = "$name" ] || continue
+            mkdir -p "$upstream/$(dirname "$f")"
+            cp --no-preserve=mode,ownership "''${hsrc:-$src}" "$upstream/$f"
+          done <"$m"
+          return
+        fi
         echo "Resolving the locked Hydrix..." >&2
         upstream="$(hydrix_source "$dir")/$rel"
         [ -d "$upstream" ] || { echo "hydrix: $rel is not in the locked Hydrix" >&2; exit 1; }
       }
       require_fork() {
         [ -d "$fork" ] || { echo "hydrix: $name is not forked (hydrix fork $name)" >&2; exit 1; }
-        [ -d "$base" ] || { echo "hydrix: local/.base/$name is missing: no base to compare with" >&2; exit 1; }
+        [ -d "$base" ] || { echo "hydrix: ''${base#"$dir"/} is missing: no base to compare with" >&2; exit 1; }
       }
 
       # Config files Hydrix writes (theming/programs/config-files.nix): the last activation's
@@ -424,12 +461,12 @@
       }
       # The manifest lines an <app> or <path> names (a path may start with ~/ or $HOME/).
       config_select() {
-        local m="$1" want="''${2:-}" app rel src
+        local m="$1" want="''${2:-}" app rel src hsrc
         want="''${want#"$HOME"/}"
         want="''${want#\~/}"
-        while IFS=$'\t' read -r app rel src; do
+        while IFS=$'\t' read -r app rel src hsrc; do
           if [ -z "$want" ] || [ "$want" = "$app" ] || [ "$want" = "$rel" ]; then
-            printf '%s\t%s\t%s\n' "$app" "$rel" "$src"
+            printf '%s\t%s\t%s\t%s\n' "$app" "$rel" "$src" "$hsrc"
           fi
         done <"$m"
       }
@@ -438,7 +475,7 @@
         local m dir app rel src f state notes
         m=$(config_manifest)
         dir=$(flake_dir)
-        while IFS=$'\t' read -r app rel src; do
+        while IFS=$'\t' read -r app rel src _; do
           f="$HOME/$rel"
           if [ ! -e "$f" ]; then state=missing
           elif cmp -s "$src" "$f"; then state=declared
@@ -446,7 +483,7 @@
           fi
           notes=""
           [ -e "$f.bak" ] && notes+="  .bak"
-          [ -e "$dir/local/files/$app/$rel" ] && notes+="  adopted"
+          [ -e "$dir/local/files/$app/$rel" ] && notes+="  forked"
           printf '%-10s %-9s ~/%s%s\n' "$app" "$state" "$rel" "$notes"
         done < <(config_select "$m" "''${1:-}")
       }
@@ -454,7 +491,7 @@
       cmd_config_diff() {
         local m app rel src f any=0
         m=$(config_manifest)
-        while IFS=$'\t' read -r app rel src; do
+        while IFS=$'\t' read -r app rel src _; do
           any=1
           f="$HOME/$rel"
           if [ -e "$f" ] && ! cmp -s "$src" "$f"; then
@@ -467,7 +504,9 @@
         [ "$any" = 1 ] || { echo "hydrix: no managed config file ''${1:-} (hydrix config list)" >&2; exit 1; }
       }
 
+      # Kept for one release: hydrix fork <app> --live is the way now.
       cmd_config_adopt() {
+        echo "hydrix: config adopt is now hydrix fork <app> --live (or --bak); this still works for one release" >&2
         local m dir what="" from=live app rel src f dest n=0 any=0 bak
         while [ $# -gt 0 ]; do
           case "$1" in
@@ -480,7 +519,7 @@
         [ -n "$what" ] || { echo "hydrix: adopt needs an app or a path (hydrix config list)" >&2; exit 2; }
         m=$(config_manifest)
         dir=$(flake_dir)
-        while IFS=$'\t' read -r app rel src; do
+        while IFS=$'\t' read -r app rel src _; do
           any=1
           f="$HOME/$rel"
           [ "$from" = bak ] && f="$f.bak"
@@ -518,39 +557,83 @@
         esac
       }
 
+      # hydrix fork [<component|app>] [--live|--bak]: own a component (local/<name>) or an app's
+      # config files (local/files/<app>); Hydrix's copy is the base for diff and merge. --live
+      # and --bak (apps) start from the file in $HOME, or its .bak, instead of Hydrix's.
       cmd_fork() {
-        local name rel dir fork base upstream n
-        if [ -z "''${1:-}" ]; then
+        local name rel dir fork base upstream n from="" what="" m app f src hsrc changed
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --live) from=live ;;
+            --bak) from=bak ;;
+            -*) echo "hydrix: unknown option $1" >&2; exit 2 ;;
+            *) what="$1" ;;
+          esac
+          shift
+        done
+        if [ -z "$what" ]; then
           dir=$(flake_dir)
+          echo "Components:"
           for n in $(component_names); do
             if [ -d "$dir/local/$n" ]; then
-              echo "$n  forked (base $(sed -n 's/^base=//p' "$dir/local/$n/.hydrix-fork" 2>/dev/null | cut -c1-12))"
+              echo "  $n  forked (base $(sed -n 's/^base=//p' "$dir/local/$n/.hydrix-fork" 2>/dev/null | cut -c1-12))"
             else
-              echo "$n  Hydrix's"
+              echo "  $n  Hydrix's"
+            fi
+          done
+          echo "Apps (config files):"
+          m="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-files"
+          for n in $(app_names); do
+            if [ ! -d "$dir/local/files/$n" ]; then
+              echo "  $n  Hydrix's"
+              continue
+            fi
+            # Hydrix's copy (as of the last activation) against the fork's base.
+            changed=""
+            while IFS=$'\t' read -r app f src hsrc; do
+              [ "$app" = "$n" ] || continue
+              cmp -s "''${hsrc:-$src}" "$dir/local/.base/files/$n/$f" || changed=1
+            done <"$m"
+            if [ -n "$changed" ]; then
+              echo "  $n  forked, Hydrix changed it since (hydrix diff $n --upstream, hydrix merge $n)"
+            else
+              echo "  $n  forked"
             fi
           done
           return
         fi
-        component_setup "$1"
-        [ -e "$fork" ] && { echo "hydrix: local/$name exists already" >&2; exit 1; }
+        component_setup "$what"
+        [ -n "$from" ] && [ "$rel" != files ] && { echo "hydrix: --$from is for apps (config files)" >&2; exit 2; }
+        if [ -e "$fork" ]; then
+          echo "hydrix: ''${fork#"$dir"/} exists already (hydrix diff $name, hydrix merge $name)" >&2
+          exit 1
+        fi
         copy_tree "$upstream" "$fork"
+        if [ -n "$from" ]; then
+          m=$(config_manifest)
+          while IFS=$'\t' read -r app f src hsrc; do
+            [ "$app" = "$name" ] || continue
+            if [ "$from" = bak ]; then src="$HOME/$f.bak"; else src="$HOME/$f"; fi
+            if [ -f "$src" ]; then
+              cp --no-preserve=mode,ownership "$src" "$fork/$f"
+              echo "  from ~/''${src#"$HOME"/}"
+            fi
+          done <"$m"
+        fi
         rm -rf "$base"
         copy_tree "$upstream" "$base"
         write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
-        echo "Forked $name into local/$name (Hydrix's copy is no longer used)."
-        echo "Edit it, then: git add local && rebuild"
+        echo "Forked $name into ''${fork#"$dir"/} (Hydrix's copy is no longer used)."
+        echo "Edit it, then: git add -A local && rebuild"
       }
 
       cmd_unfork() {
-        local name rel dir fork base upstream bak
-        name="''${1:?component name needed}"
-        component_path "$name" >/dev/null
-        dir=$(flake_dir)
-        fork="$dir/local/$name"
+        local name rel dir fork base bak
+        owned_paths "''${1:-}"
         [ -d "$fork" ] || { echo "hydrix: $name is not forked" >&2; exit 1; }
         bak=$(backup_name "$fork")
         mv "$fork" "$bak"
-        rm -rf "$dir/local/.base/$name"
+        rm -rf "$base"
         echo "Back to Hydrix's $name; your fork is in ''${bak#"$dir"/}."
         echo "Then: git add -A local && rebuild"
       }
@@ -619,7 +702,7 @@
         rm -rf "$base"
         copy_tree "$upstream" "$base"
         write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
-        echo "Merged Hydrix's changes into local/$name; the fork before the merge is in ''${bak#"$dir"/}."
+        echo "Merged Hydrix's changes into ''${fork#"$dir"/}; the fork before the merge is in ''${bak#"$dir"/}."
         if [ "$conflicts" -gt 0 ]; then
           echo "$conflicts file(s) with conflicts: resolve the <<<<<<< yours / >>>>>>> hydrix blocks."
         fi
@@ -636,7 +719,7 @@
         rm -rf "$base"
         copy_tree "$upstream" "$base"
         write_fork_record "$fork" "$name" "$rel" "$(hydrix_revision "$dir")"
-        echo "local/$name is Hydrix's copy again (still forked); your old fork is in ''${bak#"$dir"/}."
+        echo "''${fork#"$dir"/} is Hydrix's copy again (still forked); your old fork is in ''${bak#"$dir"/}."
         echo "Then: git add -A local && rebuild"
       }
 
@@ -703,7 +786,7 @@
     complete -c hydrix -f
     complete -c hydrix -n '__hydrix_at 0' -a diff -d 'Options your config sets, or a fork against Hydrix'
     complete -c hydrix -n '__hydrix_at 0' -a update -d 'Preview a flake update'
-    complete -c hydrix -n '__hydrix_at 0' -a fork -d 'Copy a Hydrix component into local/'
+    complete -c hydrix -n '__hydrix_at 0' -a fork -d 'Own a component or an app config'
     complete -c hydrix -n '__hydrix_at 0' -a unfork -d "Back to Hydrix's copy"
     complete -c hydrix -n '__hydrix_at 0' -a merge -d "Merge Hydrix's changes into a fork"
     complete -c hydrix -n '__hydrix_at 0' -a restore -d "Replace a fork with Hydrix's copy"
@@ -726,13 +809,14 @@
     complete -c hydrix -n '__fish_seen_subcommand_from update' -l apply -d 'Write the new lock'
 
     for c in fork unfork merge restore
-        complete -c hydrix -n "__hydrix_at 1 $c" -a "$components"
+        complete -c hydrix -n "__hydrix_at 1 $c" -a "$components" -d Component
+        complete -c hydrix -n "__hydrix_at 1 $c" -a '(cut -f1 ~/.local/state/hydrix/config-files 2>/dev/null | sort -u)' -d App
     end
+    complete -c hydrix -n '__hydrix_at 2 fork' -l live -d 'Start from your file in $HOME'
+    complete -c hydrix -n '__hydrix_at 2 fork' -l bak -d 'Start from its .bak'
 
-    complete -c hydrix -n '__hydrix_at 1 config' -a list -d 'Declared, edited, .bak, adopted'
+    complete -c hydrix -n '__hydrix_at 1 config' -a list -d 'Declared, edited, .bak, forked'
     complete -c hydrix -n '__hydrix_at 1 config' -a diff -d 'Your edits against the declared file'
-    complete -c hydrix -n '__hydrix_at 1 config' -a adopt -d 'Copy a live file into local/files/'
-    complete -c hydrix -n '__fish_seen_subcommand_from adopt' -l bak -d 'Adopt the .bak copy'
 
     complete -c hydrix -n '__fish_seen_subcommand_from news' -l all -d 'Every entry'
     complete -c hydrix -n '__fish_seen_subcommand_from news' -l list -d 'One line each'

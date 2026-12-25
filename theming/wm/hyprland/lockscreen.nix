@@ -3,7 +3,8 @@
 # User configs write hyprlock.conf and the lock session; this module gives them
 # hydrix.hyprland.hyprlock (internal):
 #   package  hyprlock with Hydrix's fixes, plus the glitch patch with the glitch lock
-#   widgets  hyprlock.conf sections: password field, clock and date, the blocks
+#   widgets  ~/.config/hypr/hyprlock-widgets.conf, which hyprlock.conf sources: password
+#            field, clock and date, the blocks
 #            (hydrix.hyprland.hyprlockBlocks) and, glitching, the LOCKED title
 #   run      runs `package` with "$@" while it renders the blocks (and the glitch
 #            clock and date) into ~/.cache/hydrix/hyprlock, which `widgets` reads
@@ -353,8 +354,12 @@
         else "off"
       }
       if [ "$state" = off ]; then
+        # Both files, the config pointed at the copied widgets.
         ${pkgs.gnused}/bin/sed 's/^\([[:space:]]*\)glitch = 1$/\1glitch = 0/' \
-          "$HOME/.config/hypr/hyprlock.conf" > "$dir/hyprlock.conf" &&
+          "$HOME/.config/hypr/hyprlock-widgets.conf" > "$dir/hyprlock-widgets.conf" &&
+          ${pkgs.gnused}/bin/sed -e 's/^\([[:space:]]*\)glitch = 1$/\1glitch = 0/' \
+            -e "s|$HOME/.config/hypr/hyprlock-widgets.conf|$dir/hyprlock-widgets.conf|" \
+            "$HOME/.config/hypr/hyprlock.conf" > "$dir/hyprlock.conf" &&
           set -- --config "$dir/hyprlock.conf"
       fi
     ''}

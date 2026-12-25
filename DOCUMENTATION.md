@@ -219,7 +219,7 @@ $ git add local && rebuild           # from now on your copy replaces Hydrix's
 
 | Command | Does |
 |---|---|
-| `hydrix fork` | list the components and which ones you forked |
+| `hydrix fork` | list the components and apps, and which ones you forked |
 | `hydrix fork <name>` | copy the component from the Hydrix your config is locked to into `local/<name>/`; `local/.base/<name>/` keeps that copy as the base for later merges, `.hydrix-fork` records its revision |
 | `hydrix diff <name>` | your edits since you forked it |
 | `hydrix diff <name> --upstream` | what Hydrix changed since then |
@@ -249,26 +249,30 @@ you edited is not lost: when the file on disk differs from the new one, it is ke
 `rebuild` ends with that list when its switch made one. To keep
 a change, put it in the option. `hydrix.configFiles.backup = false` overwrites without a copy.
 
-To keep an edit for good, adopt it: the file goes into your config, and from then on it
-replaces Hydrix's version on every machine and VM (as a whole: later Hydrix changes to that
-file, or to the option it came from, no longer reach you, so check `hydrix update` for them).
+To keep an edit for good, fork the app: its files go into your config, and from then on they
+replace Hydrix's on every machine and VM. The same commands as for components apply
+(`hydrix diff`, `merge`, `restore`, `unfork`, the table above), with `local/files/<app>/`
+in place of `local/<name>/`; `local/.base/files/<app>/` keeps Hydrix's copy as the base. What
+an owned file reads from Hydrix stays Hydrix's: hyprlock.conf sources `colors-lock.conf` and
+`hyprlock-widgets.conf` (clock, date, field, blocks; sizes from `font.size`), so a forked
+hyprlock still follows `walrgb` and the font settings.
 
 ```
-$ hydrix config list                 # every file: declared or edited, .bak, adopted
+$ hydrix config list                 # every file: declared or edited, .bak, forked
 $ hydrix config diff helix           # your edits and the .bak against the declared file
-$ hydrix config adopt helix          # copy it into local/files/helix/.config/helix/
-$ git add local && rebuild
+$ hydrix fork helix --live           # own it, starting from the file you edited
+$ git add -A local && rebuild
 ```
 
 | Command | Does |
 |---|---|
-| `hydrix config list [app\|path]` | the files Hydrix writes, each `declared` or `edited`, with `.bak` and `adopted` marks |
+| `hydrix config list [app\|path]` | the files Hydrix writes, each `declared` or `edited`, with `.bak` and `forked` marks |
 | `hydrix config diff [app\|path]` | the live file and its `.bak` against the declared one |
-| `hydrix config adopt <app\|path> [--bak]` | copy the live file (or `--bak`: the `.bak`) to `local/files/<app>/<path>`; an earlier adopted copy goes to `.bak` |
+| `hydrix fork <app> [--live\|--bak]` | copy Hydrix's files for that app (or, `--live`, the files in your home; `--bak`, their `.bak`) to `local/files/<app>/` |
 
-An app adopts all its edited files at once (fish's `config.fish` and functions), a path
-(`~/.config/fish/config.fish`) just that one. To go back to Hydrix's version, delete the file
-under `local/files/` and rebuild.
+`hydrix fork` lists the apps too, and marks a forked one whose Hydrix copy changed since you
+forked it (as of the last activation). `hydrix config adopt` (the earlier way, one file or an
+app, no base) still works for one release and says what to use instead.
 
 `~/.config/hypr/hyprland.lua` keeps its own rule: it is rewritten only when its declared
 version changes (and Hyprland reloads), so a live edit lasts until then; an edit it replaces is
@@ -4652,10 +4656,10 @@ keep their own):
 
 | Value | Behaviour |
 |-------|-----------|
-| `"auto"` (default) | The guest revalidates file attributes with the host, a round trip on many lookups. Every program start pays for it (shells, prompts, terminals). |
-| `"always"` | The guest keeps its cached view. Store paths never change, so it cannot go stale; a path the guest looked up before the host built it can stay invisible for a while, so test live switches (`shard -r`) once with it. |
+| `"always"` (default) | The guest keeps its cached view. Store paths never change, so it cannot go stale; a path the guest looked up before the host built it can stay invisible for a while. |
+| `"auto"` | The guest revalidates file attributes with the host, a round trip on many lookups. Every program start pays for it (shells, prompts, terminals). |
 
-Where to set it, per VM or for all of them, and how to check it: [VM Terminal Speed](#vm-terminal-speed-opt-in-settings).
+Where to change it, per VM or for all of them, and how to check it: [VM Terminal Speed](#vm-terminal-speed).
 
 ### Store Tiers
 
@@ -5099,28 +5103,27 @@ every new shell: fzf (`fzf --fish`) and zoxide (`zoxide init fish`) in Hydrix
 (`starship init fish --print-full-init`) in `theming/programs/starship.nix`. Each of those
 starts is slow over a VM's virtiofs store, so this mostly speeds up VM terminals.
 
-### VM Terminal Speed (opt-in settings)
+### VM Terminal Speed
 
-Two VM options make terminals in VMs open faster. Both are **off in the framework**; the
-template's `layers/guests.nix` (every profile VM) lists them commented out, so a new config
-decides for itself:
+Two VM options make terminals in VMs open faster. Both are **on by default** in every profile
+and task VM. To turn them off:
 
 ```nix
 # layers/guests.nix: every profile VM (lib.mkDefault, so a profile can override)
-hydrix.microvm.terminalDaemon.enable = lib.mkDefault true;
-hydrix.microvm.storeCache = lib.mkDefault "always";
+hydrix.microvm.terminalDaemon.enable = lib.mkDefault false;
+hydrix.microvm.storeCache = lib.mkDefault "auto";
 ```
 
 ```nix
-# profiles/<name>/default.nix: one VM differs (a plain assignment beats mkDefault)
+# profiles/<name>/default.nix: one VM only
 hydrix.microvm.terminalDaemon.enable = false;
 hydrix.microvm.storeCache = "auto";
 ```
 
-| Option | Default | On | Trade-off |
+| Option | Default | What it does | Trade-off |
 |--------|---------|----|-----------|
-| `hydrix.microvm.terminalDaemon.enable` | `false` | A resident `alacritty --daemon` in the VM; `Mod+Return` / `shard -a <vm> alacritty` open a window of it at once (`alacritty msg create-window`) | One alacritty process stays running while waypipe is connected; its windows share that process, so if it exits (crash, `shard -R`) they all close. Launches it cannot serve start alacritty normally. |
-| `hydrix.microvm.storeCache` | `"auto"` | `"always"`: the guest keeps its view of the host store instead of revalidating every lookup | A store path the guest looked up before the host built it can stay invisible for a while; test a live switch (`shard -r`) once. |
+| `hydrix.microvm.terminalDaemon.enable` | `true` | A resident `alacritty --daemon` in the VM; `Mod+Return` / `shard -a <vm> alacritty` open a window of it at once (`alacritty msg create-window`) | One alacritty process stays running while waypipe is connected; its windows share that process, so if it exits (crash, `shard -R`) they all close. Launches it cannot serve start alacritty normally. |
+| `hydrix.microvm.storeCache` | `"always"` | The guest keeps its view of the host store instead of revalidating every lookup | A store path the guest looked up before the host built it can stay invisible for a while; `"auto"` if a live switch (`shard -r`) cannot find its new system. |
 
 Check what a VM has: `nix eval .#nixosConfigurations.<vm>.config.hydrix.microvm.terminalDaemon.enable`
 (and `.storeCache`). Changes need a VM restart: `shard -bR <vm>`. The service is
@@ -5388,13 +5391,13 @@ Runs as root because starting/stopping system services requires it. STATUS retur
 2. Runs the command with `WAYLAND_DISPLAY=waypipe-0`, `XDG_RUNTIME_DIR=/run/user/1000`, and correct nix profile `PATH`
 3. Uses `setsid` to detach the launched app from the socat connection - the app keeps running after socat closes
 
-**`alacritty-daemon.service`** (opt-in, `hydrix.microvm.terminalDaemon.enable`) - one resident
+**`alacritty-daemon.service`** (on by default, `hydrix.microvm.terminalDaemon.enable`) - one resident
 `alacritty --daemon` per VM, started and stopped with `waypipe-vsock` (its Wayland connection
 runs through it), with the same environment as `waypipe-launch`. An `alacritty` launch
 (`Mod+Return`, `shard -a <vm> alacritty`) becomes `alacritty msg create-window`, which opens at
 once instead of starting alacritty; arguments `create-window` does not accept fall back to a
-normal start. Its terminals share one process, so they all close if it exits. Enabling and
-disabling it: [VM Terminal Speed](#vm-terminal-speed-opt-in-settings).
+normal start. Its terminals share one process, so they all close if it exits. Turning it
+off: [VM Terminal Speed](#vm-terminal-speed).
 
 ### waypipe - Host-Side Scripts
 

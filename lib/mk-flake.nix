@@ -85,7 +85,7 @@
       && (c ? use || builtins.pathExists (localDir + "/${name}/default.nix")))
     components);
 
-  # Files adopted with `hydrix config adopt` (local/files/<app>/<path>), for the host and the
+  # Apps' config files forked with `hydrix fork <app>` (local/files/<app>/<path>), for the host and the
   # profile/task VMs (theming/programs/config-files.nix).
   localFiles = lib.optional (builtins.pathExists (localDir + "/files")) {
     hydrix.configFiles.localDir = localDir + "/files";
@@ -360,7 +360,9 @@
         };
       extraInputs = hostExtraInputs;
       modules =
-        host.modules
+        # hostUsername names the host's user too; a machine's own hydrix.username still wins.
+        lib.optional (rawArgs ? hostUsername) {hydrix.username = lib.mkOverride 1100 rawArgs.hostUsername;}
+        ++ host.modules
         ++ layer "base"
         ++ layer "common"
         ++ localFiles

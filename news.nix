@@ -774,6 +774,52 @@
     '';
   }
   {
+    id = "2026-12-25-fork-apps";
+    date = "2026-12-25";
+    level = "info";
+    title = "hydrix fork owns app config files too; config adopt is folded into it";
+    body = ''
+      hydrix fork <app> (helix, fish, starship, alacritty, ranger, zathura,
+      hyprlock, swaync, glitch, zellij, vim) copies Hydrix's files for that
+      app into local/files/<app>/, which then replace Hydrix's, with a base
+      in local/.base/files/<app>/: hydrix diff, merge, restore and unfork
+      work as for components. --live starts from the file in your home, --bak
+      from its .bak. hydrix fork lists apps and marks a forked one Hydrix has
+      changed since. hydrix config adopt still works for one release.
+      hyprlock.conf now sources ~/.config/hypr/hyprlock-widgets.conf (clock,
+      date, field, blocks), which stays Hydrix's, so a forked hyprlock keeps
+      following walrgb and font.size.
+    '';
+  }
+  {
+    id = "2026-12-25-vm-speed-defaults";
+    date = "2026-12-25";
+    level = "info";
+    title = "Profile VMs: resident terminal and store cache on by default";
+    body = ''
+      hydrix.microvm.terminalDaemon.enable now defaults to true (a resident
+      alacritty per VM: terminals open at once) and hydrix.microvm.storeCache
+      to "always" (much faster program starts). Applies at each VM's next
+      build and restart (shard -bR <vm>). To keep the old behaviour, set
+      terminalDaemon.enable = false and storeCache = "auto" in
+      layers/guests.nix or a profile; a config that already sets them is
+      unchanged.
+    '';
+  }
+  {
+    id = "2026-12-25-host-username";
+    date = "2026-12-25";
+    level = "info";
+    title = "A fresh install's host gets the username you chose";
+    body = ''
+      mkFlake's hostUsername (the installer writes it into flake.nix) now
+      sets the host's hydrix.username. Before, a config that set the name
+      only there got the default user "user" on the host. A machine's own
+      hydrix.username still wins. The installer's pre-evaluation now stops
+      when the host's username is not the one entered.
+    '';
+  }
+  {
     id = "2026-12-25-font-try-vms";
     date = "2026-12-25";
     level = "info";

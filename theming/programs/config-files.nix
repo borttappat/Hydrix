@@ -5,10 +5,11 @@
 # disk differs from what is about to be written (a local edit, or Hydrix's previous version),
 # it is first copied to <file>.bak, replacing any older .bak. One backup per file, no recorded
 # state. The files backed up in the last activation are listed in
-# ~/.local/state/hydrix/config-backups, every managed file (app, path, declared source) in
-# ~/.local/state/hydrix/config-files, which `hydrix config` reads.
+# ~/.local/state/hydrix/config-backups, every managed file (app, path, source written,
+# Hydrix's own source) in ~/.local/state/hydrix/config-files, which `hydrix config` and
+# `hydrix fork <app>` read.
 #
-# An adopted file (`hydrix config adopt`, the config's local/files/<app>/<path>) replaces the
+# An owned file (`hydrix fork <app>`, the config's local/files/<app>/<path>) replaces the
 # declared one: it is copied into the store on its own, so other edits to the config do not
 # change it.
 #
@@ -24,7 +25,7 @@
   backup = config.hydrix.configFiles.backup;
   localDir = config.hydrix.configFiles.localDir;
 
-  # The adopted copy, if the config has one.
+  # The forked copy (hydrix fork <app>), if the config has one.
   sourceFor = rel: f: let
     adopted = localDir + "/${f.app}/${rel}";
   in
@@ -50,7 +51,7 @@
         if f.executable
         then "x"
         else "-"
-      }
+      } ${lib.escapeShellArg "${f.source}"}
     '';
   in {
     options.hydrix.configFiles.files = lib.mkOption {
@@ -85,7 +86,7 @@
         : > "$_hydrix_manifest"
         _hydrix_config_file() {
           local app="$1" src="$2" rel="$3" f="$HOME/$3"
-          printf '%s\t%s\t%s\n' "$app" "$rel" "$src" >> "$_hydrix_manifest"
+          printf '%s\t%s\t%s\t%s\n' "$app" "$rel" "$src" "$5" >> "$_hydrix_manifest"
           mkdir -p "$(dirname "$f")"
           [ -L "$f" ] && rm -f "$f"
           ${backupStep}
@@ -101,7 +102,7 @@ in {
     type = lib.types.nullOr lib.types.path;
     default = null;
     internal = true;
-    description = "The config's local/files (set by mkFlake): adopted files, by <app>/<path>.";
+    description = "The config's local/files (set by mkFlake): forked apps' files, by <app>/<path>.";
   };
 
   options.hydrix.configFiles.backup = lib.mkOption {

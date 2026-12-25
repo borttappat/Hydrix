@@ -11,8 +11,8 @@
 #   ~/.config/hypr/hyprland.lua           - user layer, editable freely
 #       requires hydrix-generated; preferences from components/hyprland-settings and
 #       the config; binds from hydrix.hyprland.binds (components/hyprland-binds)
-#   ~/.config/hypr/hyprlock.conf          - lockscreen, editable freely
-#       written by modules/hyprland.nix
+#   ~/.config/hypr/hyprlock.conf          - lockscreen (session.nix; hydrix fork hyprlock)
+#       sources colors-lock.conf and hyprlock-widgets.conf, which stay Hydrix's
 #
 # Keyboard layout is driven by hydrix.graphical.keyboard options — set in machines/<serial>.nix.
 # VM window routing and border colors are generated from hydrix.networking.vmRegistry at build time.
