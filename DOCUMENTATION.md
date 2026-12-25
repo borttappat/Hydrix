@@ -40,7 +40,7 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
   - [Hostsync VM (Host File Inbox)](#hostsync-vm-host-file-inbox)
   - [USB Sandbox](#usb-sandbox-microvm-usb-sandbox)
   - [Passwords (vault VM)](#passwords-hydrixpasswords-vault-vm)
-  - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hostnet)
+  - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hydrix-isolate)
   - [Break-Glass Recovery (`hydrix-breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
   - [Builder VM](#builder-vm-isolated-host-builds)
 - [Vsock Communication](#vsock-communication)
@@ -90,7 +90,7 @@ What your config may rely on:
 | `hydrix.*` options | the option declarations (`*/options.nix`) and this document |
 | `hydrix.lib` | [`mkFlake`](#hydrixlibmkflake) and its arguments, the [library functions](#library-functions), `hydrix.lib.hyprland.{mkRaw,mkGradient}`, `hydrix.lib.assets.wallpaper` |
 | Named actions | [`hydrix.hyprland.actions`](#named-actions): binds name an action, Hydrix picks the command |
-| Commands | `rebuild`, `shard`, `hostnet`, `vault` and the rest, as this document describes them |
+| Commands | `rebuild`, `shard`, `hydrix` and the rest, as this document describes them |
 
 Everything else may change in any commit: file paths in this repo, script internals, module
 layout, private helpers. So a config never imports a Hydrix file (no `${hydrix}/...` paths);
@@ -320,7 +320,7 @@ Your config gets exactly the commit its `flake.lock` pins, until the next
    +-----------------------+                      |
    | microvm-hostroute     | (STOPPED at boot;    |
    | CID: 218  (rootless,  |  toggled via         |
-   |  squashfs, no         |  `hostnet on|off`)   |
+   |  squashfs, no         |  `hydrix isolate`)   |
    |  virtiofsd, nftables) |                      |
    +-----------------------+                      |
            | ^ mv-hostrt-out (.100.2)             |
@@ -419,7 +419,7 @@ TAPs are created by QEMU itself (TUNSETIFF), then bridged by the tap script QEMU
 
 **LAN IPs are assigned at VM boot via `systemd.network.networks`**, not after WiFi connects. `ConfigureWithoutCarrier = "yes"` means every LAN interface gets its static IP immediately when the VM starts, before any WiFi interaction. `dnsmasq` then provides DHCP and DNS to all subnets simultaneously.
 
-**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. VMs get internet through the router as soon as WiFi connects. The host itself stays isolated until you run `hostnet on` (which starts `microvm-hostroute` to bridge `br-host` to `br-mgmt`), at which point host internet is available immediately with no sequential dependency on LAN configuration.
+**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. VMs get internet through the router as soon as WiFi connects. The host itself stays isolated until you run `hydrix isolate off` (which starts `microvm-hostroute` to bridge `br-host` to `br-mgmt`), at which point host internet is available immediately with no sequential dependency on LAN configuration.
 
 **Custom profiles** with `routerTap` defined automatically get new TAP interfaces and `systemd.network.networks` entries added (e.g., `mv-router-<name>` -> `br-<name>`). No manual wiring needed after a host rebuild.
 
@@ -608,7 +608,7 @@ The table below shows the Hydrix built-in profile **defaults**, your `meta.nix` 
 | `dev` | `br-dev` | `<subnet>.<CID>` |
 | `lurking` | `br-lurking` | `<subnet>.<CID>` |
 
-Each VM configures this IP on its main TAP interface via systemd-networkd, with the router (`<subnet>.253`) as gateway and DNS server. `pentest-lan forward` targets this address.
+Each VM configures this IP on its main TAP interface via systemd-networkd, with the router (`<subnet>.253`) as gateway and DNS server. `shard pentest lan forward` targets this address.
 
 ### Files VM Cross-Bridge Wiring
 
@@ -641,7 +641,7 @@ Per-bridge IPs: the Files VM gets `.2` on each bridge (e.g. `192.168.103.2` on `
 
 ---
 
-### Host Network Gate (`microvm-hostroute` & `hostnet`)
+### Host Network Gate (`microvm-hostroute` & `hydrix isolate`)
 
 Hydrix builds **one host NixOS boot entry per generation** — there are no `lockdown`, `administrative`, or `fallback` specialisations. Host internet egress is controlled instead by starting or stopping a dedicated, rootless middle-layer firewall VM (`microvm-hostroute`, CID 218):
 
@@ -659,11 +659,11 @@ router / router-stable (192.168.100.253/24) → WAN
 - **Live toggle without switching generations or running host networking scripts:**
 
 ```bash
-hostnet status    # Show ISOLATED vs ONLINE + live hostroute state
-hostnet on        # Start microvm-hostroute (prompts y/N; -y to skip)
-hostnet off       # Stop microvm-hostroute (isolates host in ~1s; VMs unaffected)
-hostnet toggle    # Flip state
-hydrix-net-online # Silent check (exit 0 when online, 1 when isolated)
+hydrix isolate status   # Show ISOLATED vs ONLINE + live hostroute state
+hydrix isolate off      # Start microvm-hostroute (prompts y/N; -y to skip)
+hydrix isolate on       # Stop microvm-hostroute (isolates host in ~1s; VMs unaffected)
+hydrix isolate toggle   # Flip state
+hydrix-net-online       # Silent check (exit 0 when online, 1 when isolated)
 ```
 
 - **Rootless host-side, zero-privilege guest-side:**
@@ -671,8 +671,8 @@ hydrix-net-online # Silent check (exit 0 when online, 1 when isolated)
   - Inside the guest: `security.sudo.enable = false`, `security.wrappers = {}` (zero SUID binaries), locked root (`hashedPassword = "!"`), no interactive getty, `nix.enable = false`, zero userspace proxy/DNS parsers.
   - Pure in-kernel `nftables` (`table inet hostroute`): `input: DROP`, `forward: DROP` except `mv-hostrt-in -> mv-hostrt-out` from exact source `192.168.99.1` (anti-spoofing), TCP MSS clamping, masquerade to `192.168.100.2`, and kernel-level DNS DNAT (`192.168.99.253:53` → `192.168.100.253:53` UDP/TCP).
   - Read-only vsock `STATUS` responder on port `14504` running under `DynamicUser = true` with `CapabilityBoundingSet = ""`, `RestrictAddressFamilies = ["AF_VSOCK"]`, and full systemd sandboxing.
-- **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-hostroute.service"]`, so `hostnet off` tears down Tailscale automatically.
-- **VMs are completely unaffected** when `hostnet` toggles: profile and infra VMs route directly through the router VM on their own bridges.
+- **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-hostroute.service"]`, so `hydrix isolate on` tears down Tailscale automatically.
+- **VMs are completely unaffected** when `hydrix isolate` toggles: profile and infra VMs route directly through the router VM on their own bridges.
 
 ### Standalone Break-Glass Recovery (`hydrix-breakglass`)
 
@@ -854,7 +854,7 @@ than inside the VM at all.
 | VM | Persistent state | Why |
 |---|---|---|
 | router / router-stable | None - `/var/lib` is fully ephemeral | NetworkManager connections, dnsmasq leases, and VPN pin state all reset to declared config on every restart. This also means `shard purge` is no longer required after WiFi credential changes - a plain restart now gives the same clean state. |
-| hostroute | None - `storeOnDisk = true` (`squashfs`), `shares = []`, zero volumes | Pure in-kernel nftables firewall/NAT/DNS-DNAT gate between `br-host` and `br-mgmt`. Zero host-root `virtiofsd` helpers, zero writable disks, started and stopped on demand via `hostnet on\|off`. |
+| hostroute | None - `storeOnDisk = true` (`squashfs`), `shares = []`, zero volumes | Pure in-kernel nftables firewall/NAT/DNS-DNAT gate between `br-host` and `br-mgmt`. Zero host-root `virtiofsd` helpers, zero writable disks, started and stopped on demand via `hydrix isolate off\|on`. |
 | builder | `/root/.cache/nix` (8GB, eval cache) | The only intentional exception. The builder doesn't keep its own nix store at all - it mounts the host's real `/nix/store` R/W via virtiofs and writes straight into it, so nothing built here is ever at risk of being lost. This one volume is pure performance (avoids 2+ min cold eval per builder start) with zero security/secrets sensitivity. |
 | files | None, and no volumes at all | A relay only: transfers stream through it and nothing is written. `shard files transfer` starts it and stops it after every transfer, so it starts clean every time. |
 | gitsync | None by default | SSH keys re-derive fresh from host secrets every boot (no need to persist) - push/pull works with no persistent state at all. `hydrix.gitsync.gh.enable` (default `false`) opts into the `gh` CLI plus a small `/var/lib/gitsync/gh-config` volume for its OAuth token, for users who'd rather authenticate with gh than manage an SSH deploy key. |
@@ -918,7 +918,7 @@ Useful checks from the console:
 vpn-assign status                                    # assignments, tunnels, per-network tables
 ip rule                                              # 10: to <LAN> main, 20: DNAT replies, <octet>: per network
 sudo nft list table inet router                      # firewall, lan_access set, vpn_dns map
-sudo nft list table ip hydrix-lan                    # port forwards (pentest-lan, lanControl.forwards)
+sudo nft list table ip hydrix-lan                    # port forwards (shard pentest lan, lanControl.forwards)
 systemctl status router-firewall vpn-policy-init router-nic-check router-lan-forwards
 ```
 
@@ -939,18 +939,18 @@ Exceptions are explicit: `hydrix.router.microvm.firewall.sharedSubnets` (subnets
 
 The files VM (`microvm-files`) bypasses this intentionally by connecting directly to bridges via dedicated TAP interfaces on every profile bridge whose `meta.nix` does not set `filesAccess = false`, and every task slot bridge. Keys for encrypted file transfer travel exclusively over vsock, never over bridge networks, and the files VM never holds one.
 
-### Uplink LAN Access (`pentest-lan`)
+### Uplink LAN Access (`shard pentest lan`)
 
 VM networks cannot reach the physical LAN the router's uplink is on (the home, hotel or office network): the router drops traffic from a VM network to private addresses (`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `100.64/10`) leaving through the uplink. Tunnels and the internet are unaffected, and the host's management network is always allowed (captive portals, local printers in administrative mode).
 
 Access is granted per network at runtime from the host, through `router-lan-control` on the router (vsock 14516). Names are vm-registry keys:
 
 ```bash
-pentest-lan enable pentest            # pentest's network may reach the uplink LAN
-pentest-lan disable pentest           # isolate it again
-pentest-lan forward add 8080 pentest  # uplink TCP 8080 -> pentest VM (<subnet>.<CID>):8080
-pentest-lan forward remove 8080 pentest
-pentest-lan status
+shard pentest lan enable pentest            # pentest's network may reach the uplink LAN
+shard pentest lan disable pentest           # isolate it again
+shard pentest lan forward add 8080 pentest  # uplink TCP 8080 -> pentest VM (<subnet>.<CID>):8080
+shard pentest lan forward remove 8080 pentest
+shard pentest lan status
 ```
 
 - Grants are a firewall set (`lan_access`); `enable` also adds a policy rule so a tunnelled network's LAN traffic bypasses its tunnel. Grants survive a firewall reload (`router-lan-control.service` re-applies them), not a router restart.
@@ -973,21 +973,21 @@ Host internet egress instead uses a **separate, dedicated bridge (`br-host`, `19
 
 | Bridge | Host IP | Attached VMs | Reachable from Host |
 |--------|---------|--------------|---------------------|
-| `br-host` | `192.168.99.1/24` (gw/DNS `.99.253`) | `microvm-hostroute` only (stopped at boot) | Dead end until `hostnet on` |
+| `br-host` | `192.168.99.1/24` (gw/DNS `.99.253`) | `microvm-hostroute` only (stopped at boot) | Dead end until `hydrix isolate off` |
 | `br-mgmt` | no address | `router` (`.100.253`), `microvm-hostroute` (`.100.2`) | Never directly |
 | `br-shared` & all VM bridges | no address | Profile / infra VMs + router | Never directly |
 
-When `microvm-hostroute` is **stopped** (default at boot, or after `hostnet off`):
+When `microvm-hostroute` is **stopped** (default at boot, or after `hydrix isolate on`):
 - No gateway exists on `br-host` — host has no L2/L3 path to the router or internet
 - Host builds happen via `microvm-builder` (or directly offline when all upstream packages are already cached)
 - Git push/pull happens via `microvm-gitsync`, which mounts repos from the host
 - All host↔VM management uses `vhost-vsock`, independent of bridge networking
 
-When `microvm-hostroute` is **running** (`hostnet on`):
+When `microvm-hostroute` is **running** (`hydrix isolate off`):
 - `microvm-hostroute` forwards strictly `br-host` (`192.168.99.1`) → `br-mgmt` (`192.168.100.2` masqueraded → router `192.168.100.253`) and DNATs DNS queries (`192.168.99.253:53` → `192.168.100.253:53`) in kernel `nftables`
 - Runs rootless on the host (unprivileged QEMU `microvm:kvm`, `storeOnDisk = true` squashfs, zero `virtiofsd`) and privilege-free inside the guest (no `sudo`, no SUID wrappers, no getty, no `nix`, no userspace proxies)
 - All VM isolation properties remain unchanged; VMs still cannot reach the host on any bridge
-- `hostnet off` stops `microvm-hostroute` (~1 s), flushes the host's ARP neighbor cache on `br-host`, and stops `tailscaled` via `partOf`
+- `hydrix isolate on` stops `microvm-hostroute` (~1 s), flushes the host's ARP neighbor cache on `br-host`, and stops `tailscaled` via `partOf`
 
 **Host firewall** (`host/networking.nix`): `table inet hydrix-vm-isolation` drops every new connection
 arriving on a bridge (`br-host` and `br-mgmt` included) in an input chain at `priority filter - 1`, ahead of the
@@ -1018,7 +1018,7 @@ Not covered: kernel memory, the wipe's own pages, and the root dm-crypt key, whi
 
 ### WiFi Credentials and the Nix Store
 
-All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked into a VM's closure is readable by every VM, including a compromised browsing or pentest VM. WiFi credentials are therefore never part of a build: they live sops-encrypted in `secrets/wifi.yaml` and are delivered only to the router VM at boot via virtiofs. There is no Nix option for declaring networks (`hydrix.router.wifi.networks` was removed). See [Secrets Management](#secrets-management) for setup, and [WiFi Credential Management](#wifi-credential-management-wifi-sync) for the `wifi-sync` workflow.
+All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked into a VM's closure is readable by every VM, including a compromised browsing or pentest VM. WiFi credentials are therefore never part of a build: they live sops-encrypted in `secrets/wifi.yaml` and are delivered only to the router VM at boot via virtiofs. There is no Nix option for declaring networks (`hydrix.router.wifi.networks` was removed). See [Secrets Management](#secrets-management) for setup, and [WiFi Credential Management](#wifi-credential-management-hydrix-wifi) for the `hydrix wifi` workflow.
 
 ---
 
@@ -1068,7 +1068,7 @@ The board ID is the hardware serial (`mb-...`), confirmed at the start; it names
 2. Config source: fresh, or an existing hydrix-config (path or git URL).
 3. Username and login password.
 4. WiFi for the router VM: the detected network, another one, or none (add networks after
-   boot with `wifi-sync`).
+   boot with `hydrix wifi`).
 5. Locale: a preset, or timezone, locale and keymaps by hand.
 6. Optional infra VMs, one question each, default yes: files (encrypted transfers between
    VMs), gitsync (git push and pull for an isolated host), hostsync (a host inbox for those
@@ -1108,7 +1108,7 @@ evaluate stops the install here.
 
 ### First boot
 
-The host boots isolated: one boot entry, no route out until `hostnet on`. The router VM has no
+The host boots isolated: one boot entry, no route out until `hydrix isolate off`. The router VM has no
 build yet, so its autostart starts router-stable instead, which already serves WiFi. Then, as
 needed:
 
@@ -1544,7 +1544,7 @@ shard rebuild comms
     autostart = true;
 
     # WiFi networks are not declared here: they live in secrets/wifi.yaml,
-    # managed with wifi-sync (see "WiFi Credential Management" below).
+    # managed with hydrix wifi (see "WiFi Credential Management" below).
 
     # Mullvad VPN integration
     vpn.mullvad = {
@@ -1578,7 +1578,7 @@ hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix`
   untrusted VM output: it is refused before the last known time, more than three years ahead
   of it, or more than five minutes back. An accepted time is set when it differs by more than
   two seconds, written to the RTC and saved in `/var/lib/hydrix-clock/last-good`. When the
-  host's own NTP is synchronized (`hostnet on` or break-glass recovery) the host saves its own time and
+  host's own NTP is synchronized (`hydrix isolate off` or break-glass recovery) the host saves its own time and
   leaves the clock alone.
 - **Boot floor** (`hydrix.clock.floor.enable`): at boot and whenever an RTC registers (a late
   `acpi-tad` sets the clock once more), the clock moves forward to the newest of timesyncd's
@@ -1588,37 +1588,39 @@ hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix`
 `hydrix-clock status` shows the clock, the floor and the router's reply; `journalctl -u
 hydrix-clock-sync -u hydrix-clock-floor` lists every change.
 
-### WiFi Credential Management (wifi-sync)
+### WiFi Credential Management (hydrix wifi)
 
-`wifi-sync` manages WiFi networks stored sops-encrypted in `secrets/wifi.yaml`. It communicates with the router VM over vsock port 14506. See [Secrets Management](#secrets-management) for the sops setup; `wifi-sync` creates `secrets/wifi.yaml` on its first save.
+`hydrix wifi` manages WiFi networks stored sops-encrypted in `secrets/wifi.yaml`. It communicates with the router VM over vsock port 14506. See [Secrets Management](#secrets-management) for the sops setup; `hydrix wifi` creates `secrets/wifi.yaml` on its first save.
 
 #### How it works
 
-The router VM's NetworkManager keeps its connections in `/var/lib/NetworkManager/system-connections/`. At boot, `hydrix-wifi-from-sops` adds every network from `secrets/wifi.yaml` there (delivered via virtiofs, never through the Nix store). Networks added at runtime with `nmcli` or `wifi-sync add` land in the same directory.
+The router VM's NetworkManager keeps its connections in `/var/lib/NetworkManager/system-connections/`. At boot, `hydrix-wifi-from-sops` adds every network from `secrets/wifi.yaml` there (delivered via virtiofs, never through the Nix store). Networks added at runtime with `nmcli` or `hydrix wifi add` land in the same directory.
 
-The router reverts to its baseline on every boot: its `/var/lib` is ephemeral (tmpfs root, see [Infra VM Persistence Model](#infra-vm-persistence-model)), so runtime-added networks only last until the next restart unless they are saved to `secrets/wifi.yaml`. `wifi-sync add`/`pull` do that. `hydrix.router.persistence.enable` keeps `/var/lib/NetworkManager` on a small volume instead; leave it off unless a router must keep state of its own.
+The router reverts to its baseline on every boot: its `/var/lib` is ephemeral (tmpfs root, see [Infra VM Persistence Model](#infra-vm-persistence-model)), so runtime-added networks only last until the next restart unless they are saved to `secrets/wifi.yaml`. `hydrix wifi add`/`pull` do that. `hydrix.router.persistence.enable` keeps `/var/lib/NetworkManager` on a small volume instead; leave it off unless a router must keep state of its own.
 
-`wifi-sync` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The bar's WiFi pill shows **+N** when the router has N connected networks that are not saved. This is your signal to run `wifi-sync pull`.
+`hydrix wifi` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The bar's WiFi pill shows **+N** when the router has N connected networks that are not saved. This is your signal to run `hydrix wifi pull`.
 
 #### Commands
 
 ```bash
-wifi-sync                    # Normal: status + pending count. Break-glass: capture current connection
-wifi-sync add SSID PASSWORD  # Push network to router NM and save to secrets/wifi.yaml
-wifi-sync pull               # Save all connected router networks to secrets/wifi.yaml
-wifi-sync list               # Show saved networks
-wifi-sync remove SSID        # Remove from secrets/wifi.yaml and from router NM
+hydrix wifi                    # status + pending count (break-glass: wifi-sync captures the connection)
+hydrix wifi add SSID PASSWORD  # Push network to router NM and save to secrets/wifi.yaml
+hydrix wifi pull               # Save all connected router networks to secrets/wifi.yaml
+hydrix wifi list               # Show saved networks
+hydrix wifi remove SSID        # Remove from secrets/wifi.yaml and from router NM
+shard router wifi connect SSID # Connect the router only (asks for the password), until it restarts
+shard router wifi              # What the router is connected to, and what it knows
 ```
 
-**Normal mode** applies when the router VM is reachable via vsock (standard host operation, regardless of whether `hostnet` is on or off).
+**Normal mode** applies when the router VM is reachable via vsock (standard host operation, regardless of whether the host is isolated).
 
-**Break-glass mode** applies when the router VM is not running (standalone break-glass recovery with direct host WiFi). `wifi-sync` reads the current connection from the host's `nmcli` and saves it to `secrets/wifi.yaml`.
+**Break-glass mode** applies when the router VM is not running (standalone break-glass recovery with direct host WiFi). `wifi-sync` (break-glass has no `hydrix` command) reads the current connection from the host's `nmcli` and saves it to `secrets/wifi.yaml`.
 
-No rebuild is needed to apply a change on the running router: `wifi-sync add` pushes the network to the router's live NM over vsock immediately. The saved file reaches the router on its next boot after a host `rebuild` (the host decrypts `secrets/wifi.yaml` from its own build).
+No rebuild is needed to apply a change on the running router: `hydrix wifi add` pushes the network to the router's live NM over vsock immediately. The saved file reaches the router on its next boot after a host `rebuild` (the host decrypts `secrets/wifi.yaml` from its own build).
 
 #### Wiring (machine config)
 
-The installer does this when WiFi credentials are given during installation. Otherwise, after the first `wifi-sync` save:
+The installer does this when WiFi credentials are given during installation. Otherwise, after the first `hydrix wifi` save:
 
 ```nix
 hydrix.secrets = {
@@ -2530,7 +2532,7 @@ Check the virtiofs mount inside the VM:
 ls /mnt/vm-secrets/
 ```
 
-**`wifi-sync list` shows 0 networks after setup**
+**`hydrix wifi list` shows 0 networks after setup**
 
 `secrets/wifi.yaml` may not be committed. Files referenced via `wifiSecretsFile` must be git-tracked (Nix copies them into the store at eval time):
 ```bash
@@ -3533,7 +3535,7 @@ shard start myprofile
 - Router gets a TAP and dnsmasq entry for the new subnet (from `routerTap` in meta.nix)
 - TAP→bridge mapping in `tapLookupScript` (the `mv-myprofile*` glob covers all TAPs)
 - `vm-registry.json` updated at activation (workspace, CID, subnet \- the status bar and focus daemon read from there)
-- `hydrix-switch` and `router-status` include the new bridge
+- `hydrix-switch` and `shard router status` include the new bridge
 
 ### Infrastructure VMs
 
@@ -3649,12 +3651,10 @@ shard start microvm-myinfra
 
 If `routerTap` is set, the flake feeds it into `extraNetworks`, which automatically wires a router TAP and routes that subnet - no changes to router config required. If omitted, the VM is isolated and only reachable from other VMs sharing its bridge (like usb-sandbox).
 
-### TUI Launcher
+### VM Panel
 
-```bash
-hydrix-tui              # Interactive TUI for VM management
-# Or press Mod+m for the launcher
-```
+Mod+M opens the VM panel (start, stop, console, apps, generations); `shard` does the same
+from a terminal.
 
 The TUI's MicroVM menu includes task slots. Task slots display their bound engagement name and offer a **Snapshots** sub-menu when stopped.
 
@@ -4089,15 +4089,15 @@ uid-squashed to your user) and only ever decrypted there.
 | Command | What it does |
 |---------|--------------|
 | `Mod+P` (`vault-pick`) | The TUI in a floating window; picking an entry copies it into the window you came from |
-| `vault` | The same TUI in the current terminal |
-| `vault ls` / `get PATH [FIELD]` / `copy PATH [FIELD]` | List entries; print or copy a field (`password` `username` `url` `notes` `totp`) |
-| `vault add [PATH]` / `edit PATH [FIELD]` / `mv PATH NEW` / `rm PATH` | Add (empty password = generated), edit, rename or move between groups, delete (recycle bin) |
-| `vault gen [LENGTH]` | Generate a password |
-| `vault status` / `unlock` / `lock` | Session state |
+| `hydrix vault` | The same TUI in the current terminal |
+| `hydrix vault ls` / `get PATH [FIELD]` / `copy PATH [FIELD]` | List entries; print or copy a field (`password` `username` `url` `notes` `totp`) |
+| `hydrix vault add [PATH]` / `edit PATH [FIELD]` / `mv PATH NEW` / `rm PATH` | Add (empty password = generated), edit, rename or move between groups, delete (recycle bin) |
+| `hydrix vault gen [LENGTH]` | Generate a password |
+| `hydrix vault status` / `unlock` / `lock` | Session state |
 
 TUI keys: `Enter` password, `Ctrl+U` username, `Ctrl+O` URL, `Ctrl+A` add, `Ctrl+E` edit,
 `Ctrl+R` move, `Ctrl+D` delete, `Ctrl+G` generate, `Ctrl+L` lock, `Esc` quit. Entry paths are
-`Group/Sub/Title`; groups are created as needed. The first `vault` on a machine without a
+`Group/Sub/Title`; groups are created as needed. The first `hydrix vault` on a machine without a
 database asks for a master password twice and creates one.
 
 Copies go to the host clipboard with `wl-copy --sensitive` and are cleared after
@@ -4140,7 +4140,7 @@ vault / vault-pick (host, Hydrix host/passwords.nix)
 - **Clipboard scoping (hypr-clip-guard)**: `vault-pick` remembers the focused window, closes
   its floating window, refocuses that window, and only then copies. clip-guard sees a
   headless copy while that window has focus and locks the secret to it, so it is not
-  replayed to windows focused later or to other VMs. A copy from `vault` in a normal
+  replayed to windows focused later or to other VMs. A copy from `hydrix vault` in a normal
   terminal is locked to the host (the terminal has focus); use `Mod+P` for VMs.
 - **Encrypted at rest**: the `.kdbx` file is ciphertext without the master password; it can
   sit in a private git repository.
@@ -4158,7 +4158,7 @@ vault / vault-pick (host, Hydrix host/passwords.nix)
 1. In the machine config: `hydrix.passwords.backend = "vm";` and the vault VM enabled
    (`"microvm-vault" = { autostart = true; };` under `hydrix.microvmHost.vms`).
 2. `rebuild`, then `shard -bR vault`.
-3. Press `Mod+P` (or run `vault`): set a master password, and the database is created.
+3. Press `Mod+P` (or run `hydrix vault`): set a master password, and the database is created.
 
 #### Key file (optional)
 
@@ -4172,7 +4172,7 @@ delivered to the vault VM only (`hydrix.secrets.vault.vms`); no other VM gets it
 
 | Situation | Command |
 |-----------|---------|
-| No database yet | `hydrix-sops-setup --vault-key`, then enable (below); the first `vault` creates the database with the key |
+| No database yet | `hydrix-sops-setup --vault-key`, then enable (below); the first `hydrix vault` creates the database with the key |
 | Existing database, no key file | `hydrix-sops-setup --vault-key --add-to ~/vault/Passwords.kdbx` |
 | Existing database with its own key file | `hydrix-sops-setup --vault-key --from /path/to/its.key` |
 
@@ -4246,7 +4246,7 @@ packageSource = true;   # hydrix package: build software here and stage it for t
 That VM then gets the `hydrix package` command, `~/dev/packages` and `~/staging`, and the
 staging server (vsock 14502); it needs `hydrix.microvm.persistence.enable` (an assertion says
 so). The host's `hydrix.package.enable` follows: on once any VM sets `packageSource`, it adds
-`hydrix package` on the host, the package menu in `hydrix-tui` and the bar's SYNC pill, which
+`hydrix package` on the host and the bar's SYNC pill, which
 polls only those VMs. The template's dev profile sets it; task slots inherit it from their base
 profile.
 
@@ -4451,7 +4451,16 @@ New profiles are handled automatically: add the network to `networks`, its conf 
 
 ### Runtime Management
 
-All commands run on the host (sent to router via vsock) or from the router console. No rebuild required.
+From the host, `shard router vpn` shows every network's route and switches a network's tunnel
+on or off (router-stats-server, vsock 14506):
+
+```bash
+shard router vpn                            # every network: wg-<network>, direct or blocked
+shard router vpn browsing off               # browsing goes out directly
+shard router vpn browsing on                # back through wg-browsing
+```
+
+The full set is `vpn-assign` on the router console (`shard -c router`). No rebuild required.
 
 ```bash
 vpn-status                                  # Show all bridge assignments and tunnel state
@@ -4831,7 +4840,7 @@ Hydrix builds a single host boot entry per generation (no specialisation multipl
 
 ```bash
 # Standard host rebuild (offline fast-path if cached, builder VM if upstream fetches needed,
-# or direct nh/nixos-rebuild when hostnet is on)
+# or direct nh/nixos-rebuild when the host is online)
 rebuild
 
 # Options
@@ -5175,7 +5184,7 @@ the config, `git status`) and, on the host, `rb` for `rebuild`. Hydrix's fish se
 | `s` | `shard` | MicroVM lifecycle CLI |
 | `sb` | `shard builder` | Builder VM |
 | `sbu` | `shard builder update` | Update flake inputs through the builder |
-| `hn` | `hostnet` | Host network on/off/status |
+| `hi` | `hydrix isolate` | Toggle the host network gate |
 | `hbg` | `hydrix-breakglass` | Break-glass recovery entry |
 | `hf` | `focus` | Focus mode |
 
@@ -5469,7 +5478,7 @@ shard build myprofile && shard start myprofile
 - `hypr-ws-app` routes workspace -> new VM (reads vm-registry at runtime)
 - status bar `workspace-desc` shows new label; `focus` shows new VM type
 - focus menu includes new VM
-- `router-status` includes the new bridge
+- `shard router status` includes the new bridge
 
 **What you add manually:**
 - Dedicated keybindings (e.g., `Mod+Control+b` always opens browser on browsing VM)
@@ -5595,7 +5604,7 @@ hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
 | `fileManager` | `Mod+Shift+F` | `hydrix.fileManager` in the workspace's VM |
 | `files` | `Mod+O` | File and PDF browser (VM and host tabs) |
 | `vmMenu` / `vmSelect` | `Mod+M` / `Mod+Shift+M` | VM control panel / VM app launcher |
-| `vault` | `Mod+P` | Password picker |
+| `hydrix vault` | `Mod+P` | Password picker |
 | `clipBridge` | `Mod+Shift+P` | One-shot cross-VM clipboard bridge |
 | `routerConsole` | `Mod+Shift+R` | Router serial console |
 | `bluetooth` / `audioPanel` | `Mod+Shift+B` / `Mod+Shift+A` | Panels |
@@ -5632,22 +5641,23 @@ All scripts are wrapped via Nix and available in PATH after installation.
 
 | Command | Purpose |
 |---------|---------|
-| `hostnet on\|off\|toggle\|status` | Start/stop rootless `microvm-hostroute` (host internet gate) |
+| `hydrix isolate [on\|off\|toggle\|status]` | Host network gate: `on` stops `microvm-hostroute` (isolated), `off` starts it; no argument toggles |
 | `hydrix-net-online` | Exit 0 if host has internet egress (`hostroute` running or break-glass), 1 otherwise |
-| `router-status` | Show router VM and bridge status |
+| `shard router status` | Router VM, hostroute and bridges |
 
 ### WiFi Management
 
 | Command | Purpose |
 |---------|---------|
-| `wifi-sync` | Show status: current SSID, known networks, router connections not yet saved |
-| `wifi-sync add SSID PASSWORD` | Push network to router NM, save to credential store |
-| `wifi-sync pull` | Merge all router NM connections into credential store |
-| `wifi-sync list` | Show known networks in credential store |
-| `wifi-sync remove SSID` | Remove a network from credential store and router NM |
+| `hydrix wifi` | Show status: current SSID, known networks, router connections not yet saved |
+| `shard router wifi [connect\|forget SSID]` | The router's connection; connect or drop a network without saving it |
+| `hydrix wifi add SSID PASSWORD` | Push network to router NM, save to credential store |
+| `hydrix wifi pull` | Merge all router NM connections into credential store |
+| `hydrix wifi list` | Show known networks in credential store |
+| `hydrix wifi remove SSID` | Remove a network from credential store and router NM |
 
 The credential store is `secrets/wifi.yaml` (sops), created on the first save. See
-[WiFi Credential Management](#wifi-credential-management-wifi-sync).
+[WiFi Credential Management](#wifi-credential-management-hydrix-wifi).
 
 ### MicroVM
 
@@ -5668,7 +5678,6 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `hydrix package pull <pkg> --target <type>` | Pull to profile packages (`--force` replaces a hand-edited file) |
 | `hydrix package status` | Show packages per profile |
 | `hydrix package remove <pkg> --target <type>` | Remove from profile packages |
-| `hydrix-tui`, then `d` | Package sync menu (pull and remove run `hydrix package`) |
 
 ### Colorscheme
 
@@ -5681,6 +5690,9 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `save-colorscheme <name>` | Save current as scheme |
 
 ### VPN
+
+On the host: `shard router vpn [status]` and `shard router vpn <network> on\|off`. The rest runs on
+the router console (`shard -c router`):
 
 | Command | Purpose |
 |---------|---------|
@@ -5697,7 +5709,6 @@ See [Mullvad VPN](#mullvad-vpn) for full setup instructions.
 
 | Command | Purpose |
 |---------|---------|
-| `hydrix-tui` | Unified VM management TUI |
 | `hydrix-lock` | Activate lockscreen |
 | `vm-status` | Show system status (bridges, VMs, etc.) |
 | `display-setup` | Reconfigure displays/status bar |
@@ -5844,9 +5855,9 @@ nmcli device status
 
 At boot the router adds each network from `secrets/wifi.yaml` that NetworkManager does not
 already have; an existing profile with the same name is left alone. The router reverts to its
-baseline on every boot, so after `wifi-sync add` and a host `rebuild`, a router restart
+baseline on every boot, so after `hydrix wifi add` and a host `rebuild`, a router restart
 (`shard -R router`) is enough. With `hydrix.router.persistence.enable` the old profile survives
-on the volume: replace it with `wifi-sync remove SSID` followed by `wifi-sync add SSID PASSWORD`.
+on the volume: replace it with `hydrix wifi remove SSID` followed by `hydrix wifi add SSID PASSWORD`.
 
 ### Host Has No Internet (Expected by Default)
 
@@ -5860,8 +5871,8 @@ shard builder build <target>
 When you intentionally need temporary host internet (e.g., Tailscale, Steam, host browser):
 
 ```bash
-hostnet on     # Start rootless microvm-hostroute (br-host -> br-mgmt -> router)
-hostnet off    # Isolate host again (~1s; VMs unaffected)
+hydrix isolate off      # Start rootless microvm-hostroute (br-host -> br-mgmt -> router)
+hydrix isolate on       # Isolate host again (~1s; VMs unaffected)
 ```
 
 ### Colors Not Syncing to VM

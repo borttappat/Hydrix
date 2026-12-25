@@ -1,6 +1,6 @@
 # MicroVM Builder Module - Builds packages and populates host's nix store
 #
-# This VM is designed for lockdown mode where the host has no internet.
+# This VM builds for an isolated host (hostroute down, no host internet).
 # It gets internet through the router VM and writes directly to the host's
 # /nix/store via virtiofs, allowing rebuilds without host internet access.
 #

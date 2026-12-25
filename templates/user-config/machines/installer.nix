@@ -9,7 +9,7 @@
 # All hydrix.graphical.* options listed there with lib.mkDefault values.
 #
 # Single boot entry per generation:
-#   hostnet on | off | status   Toggle host internet via rootless microvm-hostroute
+#   hydrix isolate [on|off]     Host isolated (on) or online via microvm-hostroute (off)
 #   rebuild                     Rebuild this host entry
 #   hydrix-breakglass update    Update standalone pinned break-glass recovery entry
 
@@ -84,18 +84,18 @@
     # ROUTER
     # ─────────────────────────────────────────────────────────────────────
     # WiFi credentials live in secrets/wifi.yaml (sops-encrypted), managed
-    # with wifi-sync. The router reverts to its baseline on every boot.
+    # with hydrix wifi. The router reverts to its baseline on every boot.
     router = {
       type = "@ROUTER_TYPE@";
       wan.mode = "@WAN_MODE@";
       wan.device = if "@WAN_DEVICE@" != "" then "@WAN_DEVICE@" else null;
       # persistence.enable = true;  # DEFAULT: false - keep nmcli-added WiFi
       #   connections across router restarts (wifi.yaml networks are
-      #   delivered on every boot either way; wifi-sync pull saves new ones)
+      #   delivered on every boot either way; hydrix wifi pull saves new ones)
     };
 
     # ── Host clock ──────────────────────────────────────────────────────
-    # The host has no NTP in lockdown: it takes the router's synchronized time
+    # The host has no NTP while isolated: it takes the router's synchronized time
     # (vsock 14506 TIME) every 5 min, and never boots older than the last known
     # time (a dead CMOS battery resets the RTC). hydrix-clock status shows both.
     # clock.fromRouter.enable = false;  # DEFAULT: true with the microvm router
@@ -154,7 +154,7 @@
     # "github" in a VM's own secrets is a build error.
     #
     # For WiFi credentials:
-    #   wifi-sync add SSID PASSWORD      (creates secrets/wifi.yaml on first save)
+    #   hydrix wifi add SSID PASSWORD    (creates secrets/wifi.yaml on first save)
     #
     # Optional vault key file (password database needs it plus the master password):
     #   hydrix-sops-setup --vault-key    (writes secrets/vault.key; also set
@@ -236,12 +236,12 @@
     };
 
     # ─────────────────────────────────────────────────────────────────────
-    # BUILDER (lockdown mode nix builds via microvm-builder)
+    # BUILDER (isolated-host nix builds via microvm-builder)
     # ─────────────────────────────────────────────────────────────────────
     builder.enable = true;
 
     # ─────────────────────────────────────────────────────────────────────
-    # GIT-SYNC (lockdown mode git push/pull via microvm-gitsync)
+    # GIT-SYNC (isolated-host git push/pull via microvm-gitsync)
     # ─────────────────────────────────────────────────────────────────────
     gitsync.enable = true;
 

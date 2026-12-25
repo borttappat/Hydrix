@@ -24,6 +24,8 @@
   todoInstalled = installed || popupsOn;
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
+  # Unsaved router networks (hydrix wifi count); 0 on a system without it.
+  wifiCmd = config.hydrix.cli.commands.wifi.run or "false";
 
   hyprlandPkg = pkgs.hyprland;
 
@@ -129,7 +131,7 @@
         exit 0
       fi
       printf '%s' "$all" > "${routerAllCache}.tmp" && mv "${routerAllCache}.tmp" "${routerAllCache}"
-      pending=$(wifi-sync count "$all" 2>/dev/null || echo 0)
+      pending=$(${wifiCmd} count "$all" 2>/dev/null || echo 0)
       echo "$all" | jq --argjson p "$pending" '.wifi + {"pending": $p, "corp": (.corp // null)}'
     '';
   };

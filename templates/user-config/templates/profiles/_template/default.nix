@@ -68,11 +68,12 @@
   # VPN ROUTING (optional)
   # =========================================================================
   # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
-  # and its conf is in secrets/mullvad.yaml. At runtime, in the router console:
+  # and its conf is in secrets/mullvad.yaml. At runtime, from the host:
   #
-  #   vpn-assign __NAME__ off      # direct, bypassing the tunnel
-  #   vpn-assign __NAME__ on       # back through wg-__NAME__
-  #   vpn-assign __NAME__ blocked  # kill switch
+  #   shard router vpn __NAME__ off   # direct, bypassing the tunnel
+  #   shard router vpn __NAME__ on    # back through wg-__NAME__
+  #
+  # and in the router console (shard -c router): vpn-assign __NAME__ blocked (kill switch).
 
   # =========================================================================
   # SSH SERVER (optional, off by default)

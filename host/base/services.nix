@@ -73,7 +73,7 @@ in {
   # Tailscale caches its DNS upstream on route changes; wait for the host bridge's
   # own address service too, not just resolvconf. When hostroute gates host internet,
   # keep tailscaled off at boot so it never churns offline or hijacks /etc/resolv.conf
-  # while isolated (start manually with `sudo systemctl start tailscaled` after `hostnet on`).
+  # while isolated (start manually with `sudo systemctl start tailscaled` after `hydrix isolate off`).
   systemd.services.tailscaled = lib.mkIf cfg.services.tailscale.enable ({
     after = ["resolvconf.service" "network-addresses-${cfg.networking.hostBridge}.service"];
     restartTriggers = [(toString config.networking.nameservers)];

@@ -1,6 +1,6 @@
 # Git-Sync Host Module - Host-side support for the git-sync microVM
 #
-# The git-sync VM allows pushing/pulling git repos in lockdown mode
+# The git-sync VM allows pushing/pulling git repos from an isolated host
 # without the host needing internet access.
 #
 # Usage from host:

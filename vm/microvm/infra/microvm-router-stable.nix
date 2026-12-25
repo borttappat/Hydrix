@@ -16,7 +16,7 @@
 # Host-side wiring (microvm-host.nix):
 #   microvm@microvm-router-stable → Conflicts=microvm@microvm-router.service
 #   autostart = false  - manual-only "break glass" fallback
-#   coupled by default (infra class, available in lockdown mode)
+#   coupled by default (infra class, available on an isolated host)
 #
 # To launch: shard start router-stable
 # (stops the main router if running, then starts stable)

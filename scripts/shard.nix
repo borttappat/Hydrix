@@ -872,7 +872,7 @@
 
           # Auto-provision the LUKS-encrypted home volume before building, if this VM
           # declares hydrix.microvm.encryption.enable and doesn't have one yet. Runs
-          # first, before the lockdown-mode reroute below, since it's a pure host-side
+          # first, before the isolated-host reroute below, since it's a pure host-side
           # operation unrelated to what's built inside the builder VM. This also means
           # it's already a no-op by the time cmd_builder_build's own
           # _HYDRIX_BUILDER_FLOW=1 host-registration call reaches this same function
@@ -903,7 +903,7 @@
               return
           fi
 
-          # In lockdown mode, route through builder VM (skip if already inside builder flow).
+          # Host isolated: route through builder VM (skip if already inside builder flow).
           # The builder too: its existing build runs and builds the new one, since the host
           # cannot fetch whatever a garbage collection took (sources, build tools). Only its
           # very first build (no current yet) builds on the host.
@@ -1138,7 +1138,7 @@
       }
 
       # GC roots for the flake inputs this host has fetched (lib/flake-input-roots.py): a
-      # lockdown host evaluates offline, so no garbage collection may take a source it
+      # isolated host evaluates offline, so no garbage collection may take a source it
       # cannot download again. Only fetched inputs: rooting all of flake.lock would fetch
       # inputs evaluation never touches.
       root_flake_inputs() {
@@ -2575,11 +2575,9 @@
               echo -e "Host nix-daemon: ''${YELLOW}stopped''${NC} (normal when builder is active)"
           fi
 
-          # Check for lockdown mode
-          if [[ -f /etc/LOCKDOWN_MODE ]]; then
+          if host_is_isolated; then
               echo ""
-              echo -e "Mode: ''${YELLOW}LOCKDOWN''${NC} - host has no internet"
-              echo "  Builder can fetch packages via router VM"
+              echo -e "Host: ''${YELLOW}isolated''${NC} (hostroute down) - the builder fetches through the router VM"
           fi
       }
 
@@ -3839,7 +3837,7 @@
           log_success "Fetch complete: ''${target}"
       }
 
-      # Builder: update flake inputs without host network (lockdown). The builder locks the
+      # Builder: update flake inputs without host network (isolated host). The builder locks the
       # flake anew, puts the lock file in the store it shares with the host and sends its
       # path; the host checks it and writes flake.lock. The fetched sources are already in the
       # host store, so the next evaluation works offline. Usage: builder update
@@ -4463,6 +4461,9 @@
           shard pentest end <name>          Free the slot, archive the engagement's volume
           shard pentest purge <name> [-f]   Delete an engagement's data (active or archived)
           shard pentest list                Slots, bindings, archived engagements
+          shard pentest lan [status]        A VM network's access to the router uplink's LAN:
+          shard pentest lan enable|disable <vm>
+          shard pentest lan forward add|remove <port> <vm>   uplink TCP port to a VM
 
       Once bound, the engagement name works everywhere a VM name does:
           shard -b google, shard -s google, shard -S google, shard -a google firefox
@@ -4493,11 +4494,187 @@
       cmd_pentest() {
           case "''${1:-help}" in
               list|ls) cmd_pentest_list ;;
+              lan) shift; cmd_pentest_lan "$@" ;;
               end) shift; cmd_pentest_end "$@" ;;
               purge) shift; cmd_pentest_purge "$@" ;;
               start) shift; cmd_pentest_start "$@" ;;
               help|-h|--help) cmd_pentest_help ;;
               *) cmd_pentest_start "$@" ;;
+          esac
+      }
+
+      # ===== Router (shard router) and pentest LAN access (shard pentest lan) =====
+      # The router VM's router-stats-server (vsock routerStats) routes each network through its
+      # VPN tunnel or straight out (VPN, VPNSET) and manages its WiFi connections (POLL, ADD,
+      # REMOVE); router-lan-control (vsock lanControl) grants networks the uplink's LAN. Every
+      # reply is untrusted: control characters are dropped before anything prints it. Saving
+      # networks into hydrix-config is hydrix wifi.
+      ROUTER_STATS_PORT=$(load_port routerStats 14506)
+      LAN_CONTROL_PORT=$(load_port lanControl 14516)
+      router_cid() {
+          local c
+          c=$(get_cid "$ROUTER_NAME" 2>/dev/null || true)
+          echo "''${c:-200}"
+      }
+      # router_ask PORT TIMEOUT LINE...: one request, the cleaned reply on stdout.
+      router_ask() {
+          local port="$1" t="$2"
+          shift 2
+          printf '%s\n' "$@" | socat -t"$t" -T"$t" - "VSOCK-CONNECT:$(router_cid):''${port}" 2>/dev/null \
+              | LC_ALL=C tr -d '\000-\010\013-\037\177' || true
+      }
+      router_unreachable() {
+          log_error "No answer from ''${ROUTER_NAME} (shard -s router)"
+          return 1
+      }
+
+      cmd_router_status() {
+          echo -e "''${BOLD}Router''${NC}"
+          echo "  ''${ROUTER_NAME}: $(systemctl is-active "microvm@''${ROUTER_NAME}" 2>/dev/null || true)"
+          echo "  ''${STABLE_ROUTER_NAME}: $(systemctl is-active "microvm@''${STABLE_ROUTER_NAME}" 2>/dev/null || true)"
+          echo "  microvm-hostroute: $(systemctl is-active microvm@microvm-hostroute 2>/dev/null || true)"
+          echo ""
+          echo -e "''${BOLD}Bridges''${NC}"
+          ip -br link show type bridge 2>/dev/null | awk '{printf "  %-14s %s\n", $1, $2}'
+          echo ""
+          echo -e "''${BOLD}Host gateway''${NC}"
+          if host_is_isolated; then
+              echo "  none: the host is isolated (hydrix isolate off)"
+          else
+              ip route show default 2>/dev/null | sed 's/^/  /'
+          fi
+      }
+
+      cmd_router_vpn() {
+          local net="''${1:-status}" action="''${2:-}" resp
+          if [[ "$net" == status ]]; then
+              resp=$(router_ask "$ROUTER_STATS_PORT" 5 VPN)
+              jq -e 'type == "object"' <<<"$resp" >/dev/null 2>&1 || { router_unreachable; return 1; }
+              echo -e "''${BOLD}Network routing''${NC} (wg-<network>: its VPN tunnel; direct: the uplink; blocked)"
+              jq -r 'to_entries | sort_by(.key)[] | "  \(.key)\t\(.value)"' <<<"$resp" | column -t -s $'\t'
+              return 0
+          fi
+          if [[ ! "$net" =~ ^[a-z0-9][a-z0-9-]*$ || ( "$action" != on && "$action" != off ) ]]; then
+              log_error "Usage: shard router vpn [status | <network> on|off]"
+              return 1
+          fi
+          resp=$(router_ask "$ROUTER_STATS_PORT" 20 VPNSET "$net $action")
+          if jq -e '.ok' <<<"$resp" >/dev/null 2>&1; then
+              log_success "VPN ''${action} for ''${net}: $(jq -r --arg n "$net" '.vpn[$n] // "?"' <<<"$resp")"
+          else
+              [[ -n "$resp" ]] || { router_unreachable; return 1; }
+              log_error "$(jq -r '.error // "the router refused"' <<<"$resp" 2>/dev/null || echo "the router refused")"
+              return 1
+          fi
+      }
+
+      cmd_router_wifi() {
+          local sub="''${1:-status}" resp ssid psk
+          case "$sub" in
+              status)
+                  resp=$(router_ask "$ROUTER_STATS_PORT" 5 POLL)
+                  jq -e 'type == "object"' <<<"$resp" >/dev/null 2>&1 || { router_unreachable; return 1; }
+                  echo "Connected: $(jq -r '.current // "" | if . == "" then "(none)" else . end' <<<"$resp")"
+                  echo "Networks the router knows:"
+                  jq -r '.connections // [] | .[] | "  \(.ssid)\(if .connected == false then "  (never connected)" else "" end)"' <<<"$resp"
+                  echo "Save them in hydrix-config: hydrix wifi pull"
+                  ;;
+              connect)
+                  ssid="''${2:-}"
+                  [[ -n "$ssid" ]] || { log_error "Usage: shard router wifi connect <ssid>"; return 1; }
+                  if [[ -t 0 ]]; then
+                      read -rsp "Password for ''${ssid} (empty for an open network): " psk
+                      echo
+                  else
+                      IFS= read -r psk || psk=""
+                  fi
+                  [[ "$ssid$psk" != *$'\n'* ]] || { log_error "No newlines in an SSID or password"; return 1; }
+                  log "Connecting the router to ''${BOLD}''${ssid}''${NC}..."
+                  resp=$(router_ask "$ROUTER_STATS_PORT" 30 ADD "$ssid" "$psk")
+                  if ! jq -e '.ok' <<<"$resp" >/dev/null 2>&1; then
+                      log_error "$(jq -r '.error // "no answer from the router"' <<<"''${resp:-null}" 2>/dev/null || echo "no answer from the router")"
+                      return 1
+                  fi
+                  if [[ "$(jq -r '.connected // true' <<<"$resp")" == true ]]; then
+                      log_success "Connected to ''${ssid}"
+                  else
+                      log_warn "Added, not connected (out of range?)"
+                  fi
+                  log "Until the router restarts; to keep it: hydrix wifi pull"
+                  ;;
+              forget)
+                  ssid="''${2:-}"
+                  [[ -n "$ssid" ]] || { log_error "Usage: shard router wifi forget <ssid>"; return 1; }
+                  resp=$(router_ask "$ROUTER_STATS_PORT" 10 REMOVE "$ssid")
+                  jq -e '.ok' <<<"$resp" >/dev/null 2>&1 || { log_error "$(jq -r '.error // "no answer from the router"' <<<"''${resp:-null}" 2>/dev/null || echo "no answer from the router")"; return 1; }
+                  log_success "The router forgot ''${ssid} (hydrix wifi remove drops it from hydrix-config too)"
+                  ;;
+              *) log_error "Usage: shard router wifi [status | connect <ssid> | forget <ssid>]"; return 1 ;;
+          esac
+      }
+
+      cmd_router_help() {
+          cat <<EOF
+      ''${BOLD}shard router''${NC} - The router VM
+
+      ''${BOLD}USAGE''${NC}
+          shard router status                 Router, hostroute and bridges
+          shard router vpn [status]           Each network's route: its VPN tunnel, direct, blocked
+          shard router vpn <network> on|off   Route a network through its VPN tunnel, or direct
+          shard router wifi [status]          The network the router is on, and the ones it knows
+          shard router wifi connect <ssid>    Connect (asks for the password), until it restarts
+          shard router wifi forget <ssid>     Drop a network from the router
+          shard router lan ...                The same as shard pentest lan (uplink LAN access)
+
+      Saving networks into hydrix-config (secrets/wifi.yaml) is hydrix wifi.
+      EOF
+      }
+
+      cmd_router() {
+          case "''${1:-help}" in
+              status) cmd_router_status ;;
+              vpn) shift; cmd_router_vpn "$@" ;;
+              wifi) shift; cmd_router_wifi "$@" ;;
+              lan) shift; cmd_pentest_lan "$@" ;;
+              help|-h|--help) cmd_router_help ;;
+              *) log_error "Unknown router command: $1"; cmd_router_help; return 1 ;;
+          esac
+      }
+
+      # shard pentest lan: a VM network's access to the router uplink's LAN, and uplink port
+      # forwards to a VM (the router forwards to the VM's <subnet>.<CID>).
+      cmd_pentest_lan() {
+          local sub="''${1:-status}" cid
+          lan_cid() {
+              cid=$(jq -r --arg k "$1" '.[$k].cid // empty' "$VM_REGISTRY" 2>/dev/null)
+              [[ "$cid" =~ ^[0-9]+$ ]] || { log_error "No VM ''${1} in the registry"; return 1; }
+          }
+          lan_send() {
+              local resp
+              resp=$(router_ask "$LAN_CONTROL_PORT" 10 "$1")
+              [[ -n "$resp" ]] || { router_unreachable; return 1; }
+              printf '%s\n' "$resp"
+          }
+          case "$sub" in
+              status) lan_send LAN_STATUS ;;
+              enable|disable)
+                  [[ -n "''${2:-}" ]] || { log_error "Usage: shard pentest lan $sub <vm>"; return 1; }
+                  lan_cid "$2" || return 1
+                  if [[ "$sub" == enable ]]; then lan_send "ENABLE_LAN $cid"; else lan_send "DISABLE_LAN $cid"; fi
+                  ;;
+              forward)
+                  local act="''${2:-}" port="''${3:-}" vm="''${4:-}"
+                  if [[ ( "$act" != add && "$act" != remove ) || ! "$port" =~ ^[0-9]+$ || -z "$vm" ]]; then
+                      log_error "Usage: shard pentest lan forward add|remove <port> <vm>"
+                      return 1
+                  fi
+                  lan_cid "$vm" || return 1
+                  if [[ "$act" == add ]]; then lan_send "PORT_ADD $cid $port"; else lan_send "PORT_REMOVE $cid $port"; fi
+                  ;;
+              *)
+                  log_error "Usage: shard pentest lan [status | enable <vm> | disable <vm> | forward add|remove <port> <vm>]"
+                  return 1
+                  ;;
           esac
       }
 
@@ -4657,7 +4834,7 @@
 
       cmd_git_help() {
           cat <<EOF
-      ''${BOLD}shard git''${NC} - Git operations via git-sync VM (lockdown mode)
+      ''${BOLD}shard git''${NC} - Git operations via git-sync VM (works on an isolated host)
 
       ''${BOLD}USAGE''${NC}
           shard git <command> [repo]
@@ -5107,6 +5284,11 @@
 
         ''${BOLD}Task pentest VMs:''${NC}
           pentest task<N> <name>  Bind an engagement to a task slot (see: shard pentest help)
+          pentest lan <cmd>       A VM network's access to the router uplink's LAN
+
+        ''${BOLD}Router:''${NC}
+          router <cmd>            VPN routing per network, WiFi connections, status
+                                  (see: shard router help)
 
         ''${BOLD}Store tiers:''${NC}
           cache <cmd>             Host cache for tier builders: export, clear, status
@@ -5141,7 +5323,7 @@
           comms                    Communications, persistent
           lurking                  Darknet/Tor, ephemeral (maximum privacy)
           router                   WiFi passthrough router
-          hostroute                Rootless host network gate (toggled via 'hostnet on|off')
+          hostroute                Rootless host network gate (hydrix isolate on stops it, off starts it)
           builder                  Builder for isolated host (populates host store)
           gitsync                  Git-sync for isolated host (push/pull repos)
           files                    Encrypted file transfer hub (see: shard files)
@@ -5454,6 +5636,9 @@
               pentest|task)
                   cmd_pentest "$@"
                   ;;
+              router)
+                  cmd_router "$@"
+                  ;;
               git)
                   cmd_git "$@"
                   ;;
@@ -5554,6 +5739,18 @@
         test (count $argv) -lt 2; or contains -- $toks[3] $argv[2..]
     end
 
+    # __shard_word_at N WORD...: completing the Nth word after `shard`, the first ones WORD...
+    function __shard_word_at
+        set -l toks (commandline -opc)
+        set -e toks[1]
+        test (count $toks) -eq (math $argv[1] - 1); or return 1
+        set -l i 1
+        for w in $argv[2..]
+            test "$toks[$i]" = "$w"; or return 1
+            set i (math $i + 1)
+        end
+    end
+
     function __shard_gen_numbers
         set -l toks (commandline -opc)
         set -l vm (jq -r --arg k $toks[4] '.[$k].vmName // $k' /etc/hydrix/vm-registry.json 2>/dev/null)
@@ -5602,6 +5799,25 @@
     complete -c shard -n __shard_use_subcommand -a files -d 'Encrypted inter-VM file transfer'
     complete -c shard -n __shard_use_subcommand -a pentest -d 'Bind engagements to task slots'
     complete -c shard -n __shard_use_subcommand -a task -d 'Alias for pentest'
+    complete -c shard -n __shard_use_subcommand -a router -d 'Router VM: VPN, WiFi, status'
+    complete -c shard -n __shard_use_subcommand -f
+    complete -c shard -n "__shard_word_at 2 router" -f -a "status vpn wifi lan help"
+    complete -c shard -n "__shard_word_at 3 router vpn" -f -a "status (jq -r 'keys[]' /etc/hydrix/vm-registry.json 2>/dev/null)"
+    complete -c shard -n "__shard_word_at 4 router vpn" -f -a "on off"
+    complete -c shard -n "__shard_word_at 3 router wifi" -f -a "status connect forget"
+    for p in pentest task router
+        complete -c shard -n "__shard_word_at 3 $p lan" -f -a "status enable disable forward"
+        complete -c shard -n "__shard_word_at 4 $p lan enable; or __shard_word_at 4 $p lan disable" -f -a "(__shard_vm_names)"
+        complete -c shard -n "__shard_word_at 4 $p lan forward" -f -a "add remove"
+        complete -c shard -n "__shard_word_at 6 $p lan forward" -f -a "(__shard_vm_names)"
+    end
+    for p in pentest task
+        complete -c shard -n "__shard_word_at 2 $p" -f -a "list lan end purge start help"
+        complete -c shard -n "__shard_word_at 2 $p" -f -a "(jq -r 'keys[] | capture(\"(?<t>task[0-9]+)\$\").t' /etc/hydrix/vm-registry.json 2>/dev/null | sort -u)" -d 'Task slot'
+    end
+    complete -c shard -n "__shard_word_at 2 builder" -f -a "build switch fetch update start stop status shell help"
+    complete -c shard -n "__shard_word_at 2 git" -f -a "clone push pull fetch status repos auth help"
+    complete -c shard -n "__shard_word_at 2 files" -f -a "transfer help"
     complete -c shard -n __shard_use_subcommand -a test -d 'Full workflow smoke test'
     complete -c shard -n __shard_use_subcommand -a purge -d 'Delete all persistent data'
     complete -c shard -n __shard_use_subcommand -a gc -d 'Clean up orphaned VM directories'

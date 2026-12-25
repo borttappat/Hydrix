@@ -4,7 +4,7 @@
 # Hydrix no longer reads hydrix.router.wifi.networks (credentials in the Nix
 # store). This one-time migration creates secrets/wifi.yaml (sops-encrypted)
 # from that list, then guides you through the rest. New setups need no
-# migration: wifi-sync creates secrets/wifi.yaml on its first save.
+# migration: hydrix wifi creates secrets/wifi.yaml on its first save.
 #
 # Prereqs: hydrix.secrets.enable = true, rebuild done (age key exists),
 #          sops CLI available, .sops.yaml configured with your age key as recipient.
@@ -107,4 +107,4 @@ echo "     (hydrix.router.wifi.networks no longer exists)."
 echo ""
 echo "  4. rebuild"
 echo "  5. shard -bR router"
-echo "  6. wifi-sync   # verify"
+echo "  6. hydrix wifi   # verify"

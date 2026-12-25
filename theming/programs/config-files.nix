@@ -51,7 +51,11 @@
         if f.executable
         then "x"
         else "-"
-      } ${lib.escapeShellArg "${f.source}"}
+      } ${lib.escapeShellArg "${
+        if f.hydrixSource != null
+        then f.hydrixSource
+        else f.source
+      }"}
     '';
   in {
     options.hydrix.configFiles.files = lib.mkOption {
@@ -65,6 +69,14 @@
           app = lib.mkOption {
             type = lib.types.str;
             description = "The program the file belongs to (helix, fish, ...).";
+          };
+          hydrixSource = lib.mkOption {
+            type = lib.types.nullOr lib.types.path;
+            default = null;
+            description = ''
+              Hydrix's own version when the config's settings can replace source (helix's
+              configText): hydrix fork, diff and merge compare with this. Null: source.
+            '';
           };
           executable = lib.mkOption {
             type = lib.types.bool;

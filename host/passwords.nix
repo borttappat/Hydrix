@@ -7,7 +7,7 @@
 #
 # Both backends speak the same protocol (shared/vault/backend.py), so the frontends only
 # differ in where `vault_call` sends a request:
-#   vault        fzf TUI (no arguments) and scriptable subcommands
+#   hydrix vault fzf TUI (no arguments) and scriptable subcommands
 #   vault-pick   the same TUI in a floating terminal (Mod+P); copies after it closes, into
 #                the window that was focused (see vaultPick)
 # Copies go to the host clipboard with wl-copy --sensitive and are cleared after
@@ -140,16 +140,16 @@
 
         usage() {
           cat <<USAGE
-        usage: vault                     interactive (fzf)
-               vault status|unlock|lock
-               vault ls
-               vault get PATH [FIELD]    print a field (password username url notes totp)
-               vault copy PATH [FIELD]   copy a field, cleared after ''${VAULT_CLEAR}s
-               vault add [PATH]          prompts; empty password = generated
-               vault edit PATH [FIELD]
-               vault mv PATH NEWPATH     rename or move to another group
-               vault rm PATH             to the recycle bin
-               vault gen [LENGTH]
+        usage: hydrix vault                     interactive (fzf)
+               hydrix vault status|unlock|lock
+               hydrix vault ls
+               hydrix vault get PATH [FIELD]    print a field (password username url notes totp)
+               hydrix vault copy PATH [FIELD]   copy a field, cleared after ''${VAULT_CLEAR}s
+               hydrix vault add [PATH]          prompts; empty password = generated
+               hydrix vault edit PATH [FIELD]
+               hydrix vault mv PATH NEWPATH     rename or move to another group
+               hydrix vault rm PATH             to the recycle bin
+               hydrix vault gen [LENGTH]
         USAGE
         }
 
@@ -334,7 +334,36 @@ in {
   };
 
   config = lib.mkIf (cfg.backend != "none") {
-    environment.systemPackages = [vault vaultPick];
+    hydrix.cli.commands.vault = {
+      run = "${vault}/bin/vault";
+      description = "Password vault";
+      usage = ''
+        vault [ls|get|copy|add|edit|mv|rm|gen|status|unlock|lock]
+                                  passwords: the fzf picker without arguments
+                                  (hydrix vault help)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 vault' -a ls -d 'List entries'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a get -d 'Print an entry field'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a copy -d 'Copy an entry field (30s)'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a add -d 'Add an entry'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a edit -d 'Edit an entry'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a mv -d 'Move or rename an entry'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a rm -d 'Delete an entry'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a gen -d 'Generate a password [LENGTH]'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a status -d 'Locked or unlocked'
+        complete -c hydrix -n '__hydrix_at 1 vault' -a unlock -d Unlock
+        complete -c hydrix -n '__hydrix_at 1 vault' -a lock -d Lock
+      '';
+    };
+    environment.systemPackages = [
+      vaultPick
+      # Old name for one release.
+      (pkgs.writeShellScriptBin "vault" ''
+        echo "vault is now hydrix vault" >&2
+        exec ${vault}/bin/vault "$@"
+      '')
+    ];
     systemd.tmpfiles.rules = ["d /home/${user}/vault 0755 ${user} users -"];
   };
 }

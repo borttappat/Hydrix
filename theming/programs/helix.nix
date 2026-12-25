@@ -6,6 +6,7 @@
 #   - Writable ~/.config/helix/config.toml activation when configText is set
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -86,6 +87,8 @@ in {
       hydrix.configFiles.files = lib.mkIf (configFile != null) {
         ".config/helix/config.toml" = {
           source = configFile;
+          # A config's own configText is not Hydrix's version: forks compare with the default.
+          hydrixSource = pkgs.writeText "helix-config.toml" options.hydrix.graphical.helix.configText.default;
           app = "helix";
         };
       };

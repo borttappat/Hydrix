@@ -48,7 +48,7 @@ in {
     # Host IP, gateway and DNS live on br-host (routed through microvm-hostroute).
     # The host NEVER holds an IP on br-mgmt (router-vm's management bridge): when
     # microvm-hostroute is DOWN, br-host has zero peers and no L2/L3 path exists
-    # between host and router. Starting hostroute (`hostnet on`) brings up host
+    # between host and router. Starting hostroute (`hydrix isolate off`) brings up host
     # internet without reconfiguring host networking or switching specialisations.
     networking.interfaces = lib.mapAttrs (_: _: { useDHCP = false; })
       (bridgeConfigs // extraBridgeConfigs // infraBridgeConfigs // wanBridgeConfig)
@@ -93,9 +93,8 @@ in {
       '';
     };
 
-    # NOTE: No default gateway in base config.
-    # Base config = lockdown mode (host has no internet access).
-    # The 'administrative' specialisation adds the default gateway.
+    # No default gateway here: the host is isolated until hostroute starts
+    # (hydrix isolate off), which provides the route.
 
     # Disable IPv6 link-local on all VM bridges — host has no IPv6 VM networking
     # and link-local addresses would otherwise make the host reachable at L3.

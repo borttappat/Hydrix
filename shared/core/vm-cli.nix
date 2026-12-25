@@ -1,7 +1,9 @@
 # The `hydrix` command inside VMs: subcommands other modules register in
 # hydrix.vmCli.commands (font from theming/fonts/font-try.nix, package from
 # vm/dev/hydrix-package.nix), with their usage and fish completion. The host's hydrix is
-# host/hydrix-cli.nix.
+# host/hydrix-cli.nix; modules register host subcommands the same way in hydrix.cli.commands
+# (isolate from host/hostnet.nix, vault from host/passwords.nix). Both options are in
+# ../cli-options.nix, which every system imports.
 {
   config,
   lib,
@@ -46,29 +48,6 @@
     ${lib.concatMapStrings (n: cmds.${n}.completion) names}
   '';
 in {
-  options.hydrix.vmCli.commands = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.submodule {
-      options = {
-        run = lib.mkOption {
-          type = lib.types.str;
-          description = "Executable run with the arguments after the subcommand.";
-        };
-        usage = lib.mkOption {
-          type = lib.types.lines;
-          description = "Its lines in `hydrix help`, starting with the subcommand.";
-        };
-        completion = lib.mkOption {
-          type = lib.types.lines;
-          default = "";
-          description = "Fish completions (complete -c hydrix ...; __hydrix_at N WORD... is defined).";
-        };
-      };
-    });
-    default = {};
-    internal = true;
-    description = "Subcommands of the `hydrix` command in VMs.";
-  };
-
   config = lib.mkIf (!(config.hydrix.isHost or false) && cmds != {}) {
     environment.systemPackages = [hydrix completion];
   };

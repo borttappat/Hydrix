@@ -8,7 +8,7 @@
 #   hydrix-qs-audio      Audio mixer & quick output switcher (Mod+Shift+A)
 #   hydrix-qs-wallpaper  Wallpaper & wal theme picker with hi-res preview and wallpaper-only mode (Mod+W)
 #   hydrix-qs-vault      Vault credential picker with VM-isolated copy (Mod+P, replaces vault-pick)
-#   hydrix-qs-vms        Floating VM control panel (Mod+M, press t for full hydrix-tui)
+#   hydrix-qs-vms        Floating VM control panel (Mod+M)
 #   hydrix-qs-files      Floating VM/Host file & PDF browser (Mod+O, opens PDFs in zathura)
 #   hydrix-qs-power      Session & power menu (Mod+Shift+Q)
 {

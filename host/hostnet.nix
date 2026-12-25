@@ -7,7 +7,7 @@
 #     - Host NEVER holds an IP on br-mgmt (router VM's management bridge)
 #     - microvm-hostroute sits between br-host and br-mgmt and stays DOWN at boot:
 #         * DOWN (default): no L2/L3 path between host and router (isolated)
-#         * UP (`hostnet on` / `shard -s hostroute`): host internet via router
+#         * UP (`hydrix isolate off` / `shard -s hostroute`): host internet via router
 #     - Standalone break-glass recovery lives in its own pinned boot entry
 #       (`hydrix-breakglass update`), never rebuilt by regular `rebuild`.
 #
@@ -25,6 +25,74 @@
   # Optional build tag for GRUB entries, set only when `rebuild -t <tag>` is used.
   buildTag = builtins.getEnv "HYDRIX_BUILD_TAG";
   labelTagSuffix = lib.optionalString (buildTag != "") "-${buildTag}";
+
+  # hydrix isolate [on|off|toggle|status]: the host network gate. Isolated (on) means
+  # microvm-hostroute is stopped, so the host has no path to the router; off starts it.
+  # shard -s/-S hostroute does the same without asking.
+  isolate = pkgs.writeShellScript "hydrix-isolate" ''
+    set -euo pipefail
+    GREEN='\033[0;32m'
+    YELLOW='\033[1;33m'
+    BOLD='\033[1m'
+    NC='\033[0m'
+    UNIT="microvm@microvm-hostroute.service"
+    HOST_BRIDGE="${netCfg.hostBridge}"
+    GATEWAY_IP="${netCfg.hostGatewayIp}"
+    usage() {
+      echo "usage: hydrix isolate [on | off [-y] | toggle | status]"
+      echo "  on      stop microvm-hostroute: the host has no network (VMs unaffected)"
+      echo "  off     start it: host internet through the router (asks; -y does not)"
+      echo "  toggle  the other one (the default)"
+      echo "  status  the host network and Tailscale state"
+    }
+    online() { systemctl is-active --quiet "$UNIT" 2>/dev/null; }
+    cmd="''${1:-toggle}"
+    shift || true
+    if [ "$cmd" = toggle ]; then
+      if online; then cmd=on; else cmd=off; fi
+    fi
+    case "$cmd" in
+      on)
+        if ! online; then
+          echo -e "''${GREEN}Host already isolated''${NC} (hostroute stopped)"
+          exit 0
+        fi
+        shard -S hostroute
+        echo -e "''${GREEN}Host isolated''${NC} (no host network; VMs unaffected)"
+        ;;
+      off)
+        if online; then
+          echo -e "''${YELLOW}Host already online''${NC} (hostroute running)"
+          exit 0
+        fi
+        if [[ "''${1:-}" != "-y" && "''${1:-}" != "--yes" && -t 0 ]]; then
+          echo -e "''${BOLD}Give the host internet access?''${NC}"
+          echo "  Starts microvm-hostroute ($HOST_BRIDGE -> br-mgmt -> router) until hydrix isolate on."
+          read -rp "Proceed? [y/N] " -n 1 -r
+          echo
+          [[ $REPLY =~ ^[Yy]$ ]] || { echo "Cancelled"; exit 0; }
+        fi
+        shard -s hostroute
+        echo -e "''${YELLOW}Host online''${NC} (via hostroute -> router)"
+        ;;
+      status)
+        if online; then
+          echo -e "Host: ''${YELLOW}online''${NC} (microvm-hostroute running)"
+          echo "  Gateway:    $GATEWAY_IP on $HOST_BRIDGE"
+          if systemctl is-active --quiet tailscaled.service 2>/dev/null; then
+            echo "  Tailscale:  active"
+          else
+            echo "  Tailscale:  stopped (start it: sudo systemctl start tailscaled)"
+          fi
+        else
+          echo -e "Host: ''${GREEN}isolated''${NC} (microvm-hostroute stopped)"
+          echo "  Go online with: hydrix isolate off"
+        fi
+        ;;
+      -h|--help|help) usage ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  '';
 in {
   config = lib.mkIf (cfg.isHost && cfg.router.type != "none") {
     system.nixos.label = lib.mkOverride 90 "hydrix${labelTagSuffix}";
@@ -37,6 +105,20 @@ in {
 
     # Builder VM for isolated host nix fetches/builds when hostroute is down
     hydrix.builder.enable = lib.mkDefault true;
+
+    hydrix.cli.commands.isolate = {
+      run = "${isolate}";
+      description = "Host offline (on) or online (off)";
+      usage = ''
+        isolate [on|off [-y]|toggle|status]
+                                  the host network: on stops microvm-hostroute (no host
+                                  network), off starts it; no argument toggles
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 isolate' -a 'on off toggle status'
+        complete -c hydrix -n '__hydrix_at 2 isolate off' -s y -l yes -d 'Do not ask'
+      '';
+    };
 
     environment.systemPackages = with pkgs; [
       # Machine-readable check: exits 0 iff host currently has network egress
@@ -51,125 +133,22 @@ in {
         ''}
       '')
 
-      # Host network gate CLI (starts/stops rootless microvm-hostroute)
+      # Old name for one release: hostnet on/off is hydrix isolate off/on.
       (writeShellScriptBin "hostnet" ''
-        set -euo pipefail
-
-        RED='\033[0;31m'
-        GREEN='\033[0;32m'
-        YELLOW='\033[1;33m'
-        BOLD='\033[1m'
-        NC='\033[0m'
-
-        UNIT="microvm@microvm-hostroute.service"
-        HOST_BRIDGE="${netCfg.hostBridge}"
-        GATEWAY_IP="${netCfg.hostGatewayIp}"
-
-        is_up() {
-          systemctl is-active --quiet "$UNIT" 2>/dev/null
-        }
-
-        cmd="''${1:-status}"
-        shift || true
-
-        case "$cmd" in
-          on|up|start)
-            if is_up; then
-              echo -e "''${GREEN}Host network is already ON (hostroute running)''${NC}"
-              exit 0
-            fi
-            if [[ "''${1:-}" != "-y" && "''${1:-}" != "--yes" && -t 0 ]]; then
-              echo -e "''${BOLD}Enable host internet access?''${NC}"
-              echo "  Starts rootless microvm-hostroute ($HOST_BRIDGE -> br-mgmt -> router)."
-              echo "  Host processes can reach the internet until 'hostnet off'."
-              read -rp "Proceed? [y/N] " -n 1 -r
-              echo
-              if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-                echo "Cancelled"
-                exit 0
-              fi
-            fi
-            shard -s hostroute
-            echo -e "''${GREEN}Host network ON''${NC} (via hostroute -> router)"
-            ;;
-
-          off|down|stop)
-            if ! is_up; then
-              echo -e "''${GREEN}Host network is already OFF (host isolated)''${NC}"
-              exit 0
-            fi
-            shard -S hostroute
-            echo -e "''${GREEN}Host network OFF''${NC} (host isolated; VMs unaffected)"
-            ;;
-
-          toggle)
-            if is_up; then
-              exec "$0" off "$@"
-            else
-              exec "$0" on "$@"
-            fi
-            ;;
-
-          status)
-            if is_up; then
-              echo -e "Host network: ''${YELLOW}ONLINE''${NC} (microvm-hostroute running)"
-              echo "  Gateway:    $GATEWAY_IP on $HOST_BRIDGE"
-              if systemctl is-active --quiet tailscaled.service 2>/dev/null; then
-                echo "  Tailscale:  active"
-              else
-                echo "  Tailscale:  stopped (start manually: sudo systemctl start tailscaled)"
-              fi
-            else
-              echo -e "Host network: ''${GREEN}ISOLATED''${NC} (microvm-hostroute stopped)"
-              echo "  Host has no L2/L3 path to router-vm."
-              echo "  Enable with: hostnet on"
-            fi
-            ;;
-
-          -h|--help|help)
-            echo "Usage: hostnet <on [-y] | off | toggle | status>"
-            echo ""
-            echo "Controls host internet access by starting/stopping the rootless"
-            echo "microvm-hostroute gateway VM between $HOST_BRIDGE and br-mgmt."
-            ;;
-
-          *)
-            echo -e "''${RED}Unknown hostnet subcommand: $cmd''${NC}" >&2
-            echo "Usage: hostnet <on [-y] | off | toggle | status>" >&2
-            exit 1
-            ;;
+        case "''${1:-status}" in
+          on|up|start) new=off ;;
+          off|down|stop) new=on ;;
+          *) new="''${1:-status}" ;;
         esac
+        echo "hostnet is now hydrix isolate (isolate on = no host network): hydrix isolate $new" >&2
+        shift || true
+        exec ${isolate} "$new" "$@"
       '')
 
-      # Router & bridge status
+      # Old name for one release.
       (writeShellScriptBin "router-status" ''
-        echo "Router Status"
-        echo "============="
-        echo "Type: ${cfg.router.type}"
-        ${if cfg.router.type == "microvm" then ''
-          _router_vm=$(jq -r '.routerVmName // "microvm-router"' /etc/hydrix/host-config.json 2>/dev/null || echo "microvm-router")
-          echo "Router VM:    $(systemctl is-active "microvm@$_router_vm" 2>/dev/null || echo 'inactive')"
-          echo "Hostroute VM: $(systemctl is-active microvm@microvm-hostroute 2>/dev/null || echo 'inactive')"
-        '' else ''
-          echo "Libvirt: $(sudo virsh domstate router 2>/dev/null || echo 'not defined')"
-        ''}
-        echo ""
-        echo "Bridges:"
-        for br in ${lib.concatStringsSep " " (
-          netCfg.bridges
-          ++ lib.unique (lib.attrValues netCfg.infraTapBridges)
-          ++ map (n: "br-${n.name}") netCfg.extraNetworks
-        )}; do
-          state=$(ip link show "$br" 2>/dev/null | grep -o 'state [A-Z]*' || echo 'NOT FOUND')
-          echo "  $br: $state"
-        done
-        echo ""
-        echo "Host gateway:"
-        if hydrix-net-online; then
-          ip route show default 2>/dev/null || echo "  None"
-        else
-          echo "  Isolated (hostroute stopped; ${netCfg.hostBridge} has no active gateway peer)"
-        fi
+        echo "router-status is now shard router status" >&2
+        exec shard router status
       '')
     ];
   };

@@ -43,14 +43,6 @@
       complete -c rebuild -s h -l help -d Help
     '';
 
-    hostnet = ''
-      complete -c hostnet -f
-      complete -c hostnet -n '__hydrix_nth 0' -a on -d 'Start hostroute: host internet'
-      complete -c hostnet -n '__hydrix_nth 0' -a off -d 'Stop hostroute: host isolated'
-      complete -c hostnet -n '__hydrix_nth 0' -a toggle -d 'On or off'
-      complete -c hostnet -n '__hydrix_nth 0' -a status -d 'Host network and Tailscale state'
-      complete -c hostnet -n '__fish_seen_subcommand_from on toggle' -s y -l yes -d 'Do not ask'
-    '';
 
     hydrix-breakglass = ''
       complete -c hydrix-breakglass -f
@@ -85,29 +77,7 @@
       complete -c audio -n '__hydrix_nth 1 volume' -a '+ -'
     '';
 
-    vault = ''
-      complete -c vault -f
-      complete -c vault -n '__hydrix_nth 0' -a ls -d 'List entries'
-      complete -c vault -n '__hydrix_nth 0' -a get -d 'Print an entry field'
-      complete -c vault -n '__hydrix_nth 0' -a copy -d 'Copy an entry field (30s)'
-      complete -c vault -n '__hydrix_nth 0' -a add -d 'Add an entry'
-      complete -c vault -n '__hydrix_nth 0' -a edit -d 'Edit an entry'
-      complete -c vault -n '__hydrix_nth 0' -a mv -d 'Move or rename an entry'
-      complete -c vault -n '__hydrix_nth 0' -a rm -d 'Delete an entry'
-      complete -c vault -n '__hydrix_nth 0' -a gen -d 'Generate a password [LENGTH]'
-      complete -c vault -n '__hydrix_nth 0' -a status -d 'Locked or unlocked'
-      complete -c vault -n '__hydrix_nth 0' -a unlock -d Unlock
-      complete -c vault -n '__hydrix_nth 0' -a lock -d Lock
-    '';
 
-    wifi-sync = ''
-      complete -c wifi-sync -f
-      complete -c wifi-sync -n '__hydrix_nth 0' -a add -d 'SSID PASSWORD: router and wifi.yaml'
-      complete -c wifi-sync -n '__hydrix_nth 0' -a pull -d 'Save router connections to wifi.yaml'
-      complete -c wifi-sync -n '__hydrix_nth 0' -a list -d 'Networks in wifi.yaml'
-      complete -c wifi-sync -n '__hydrix_nth 0' -a remove -d 'SSID: from wifi.yaml and the router'
-      complete -c wifi-sync -n '__hydrix_nth 0' -a count -d 'Pending networks'
-    '';
 
     hydrix-news = ''
       complete -c hydrix-news -f
@@ -118,16 +88,6 @@
       complete -c hydrix-news -l mark-read -d 'Mark every entry read'
     '';
 
-    pentest-lan = ''
-      complete -c pentest-lan -f
-      complete -c pentest-lan -n '__hydrix_nth 0' -a enable -d "A VM reaches the uplink's LAN"
-      complete -c pentest-lan -n '__hydrix_nth 0' -a disable -d 'Take LAN access away'
-      complete -c pentest-lan -n '__hydrix_nth 0' -a status -d 'LAN grants and forwards'
-      complete -c pentest-lan -n '__hydrix_nth 0' -a forward -d 'add|remove PORT VM'
-      complete -c pentest-lan -n '__hydrix_nth 1 enable; or __hydrix_nth 1 disable' -a '(__hydrix_vms)' -d VM
-      complete -c pentest-lan -n '__hydrix_nth 1 forward' -a 'add remove'
-      complete -c pentest-lan -n '__hydrix_nth 3 forward add; or __hydrix_nth 3 forward remove' -a '(__hydrix_vms)' -d VM
-    '';
 
     hydrix-glitch = ''
       function __hydrix_glitch_keys

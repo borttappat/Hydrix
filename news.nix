@@ -807,6 +807,70 @@
     '';
   }
   {
+    id = "2026-12-25-shard-router";
+    date = "2026-12-25";
+    level = "action";
+    title = "Router and LAN commands moved into shard, wifi-sync is hydrix wifi";
+    body = ''
+      shard is everything that talks to a VM, hydrix the host and the config:
+        shard router status               was router-status
+        shard router vpn [<net> on|off]   was vpn-status and vpn-assign on the host
+        shard router wifi [connect|forget SSID]
+                                          the router's connection, without saving it
+        shard pentest lan ...             was pentest-lan (same arguments; also
+                                          shard router lan)
+        hydrix wifi [add|pull|list|remove]
+                                          was wifi-sync (break-glass keeps wifi-sync)
+      The old names still work for one release and say the new command. vpn-assign
+      itself stays the router console's full tool (shard -c router). Removed:
+      nixbuild (use rebuild), pyenvshell and hardware-identify.
+    '';
+  }
+  {
+    id = "2026-12-25-hydrix-isolate-vault";
+    date = "2026-12-25";
+    level = "action";
+    title = "hostnet is hydrix isolate, vault is hydrix vault";
+    body = ''
+      The host network gate is hydrix isolate: on isolates the host (stops
+      microvm-hostroute), off puts it online, no argument toggles, status as
+      before. Note the flip: hostnet on is hydrix isolate off. shard -s and
+      -S hostroute do the same without asking. The fish abbreviation hn is
+      gone; hi is hydrix isolate. The password TUI is hydrix vault, with the
+      same subcommands. hostnet and vault still work for one release and say
+      the new command; change scripts and binds that call them.
+      Also gone: nixwal (wrote a file nothing read) and pomo (the bar's pomo
+      pill still shows a pomo of your own that writes /tmp/pomodoro_state).
+    '';
+  }
+  {
+    id = "2026-12-25-fork-settings-base";
+    date = "2026-12-25";
+    level = "info";
+    title = "Forking helix or zellij keeps Hydrix's version as the base";
+    body = ''
+      With hydrix.graphical.helix.configText or hydrix.zellij.configText set,
+      hydrix fork used your own text as the base, so a later hydrix merge saw
+      all of Hydrix's defaults as changes. The base is now Hydrix's version.
+      To move your configText into a fork: drop it from your config, rebuild
+      (your file is kept as config.toml.bak or config.kdl.bak), then run
+      hydrix fork helix --bak (or zellij), git add -A local and rebuild again.
+    '';
+  }
+  {
+    id = "2026-12-25-tui-removed";
+    date = "2026-12-25";
+    level = "info";
+    title = "hydrix-tui is removed";
+    body = ''
+      Everything it did has a command: shard for VMs, hydrix package for
+      packages, rebuild for the host, and the VM panel (Mod+M). Running
+      hydrix-tui prints that for one release. The VM panel's TUI button (t)
+      is gone, and without QuickShell popups the VM menu action opens
+      vm-select.
+    '';
+  }
+  {
     id = "2026-12-25-builder-queue";
     date = "2026-12-25";
     level = "info";

@@ -380,7 +380,7 @@ in {
     {
       environment.systemPackages = [shardPkg];
 
-      # Machine identity for scripts - present in all modes (fallback, administrative, lockdown)
+      # Machine identity for scripts - present on every host build, break-glass included,
       # so 'shard build router' resolves the correct per-machine VM name everywhere.
       environment.etc."hydrix/host-config.json" = {
         text = builtins.toJSON {

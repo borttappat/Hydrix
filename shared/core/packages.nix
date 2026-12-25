@@ -33,7 +33,7 @@
     vim
     nano
     python3
-    # no yt-dlp: the host is offline unless `hostnet on`
+    # no yt-dlp: the host is offline unless `hydrix isolate off`
     (mpv.override {youtubeSupport = false;})
     file
     tree

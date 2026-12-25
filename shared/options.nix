@@ -35,8 +35,8 @@ in {
         default = lib.any (v: v.packageSource) (lib.attrValues cfg.networking.vmRegistry);
         defaultText = lib.literalExpression "true when a VM's meta.nix sets packageSource = true";
         description = ''
-          Host side of `hydrix package` (list, review, pull, status, remove), the package menu in
-          hydrix-tui and the bar's SYNC pill. On by default once any VM's meta.nix sets
+          Host side of `hydrix package` (list, review, pull, status, remove) and the bar's SYNC
+          pill. On by default once any VM's meta.nix sets
           `packageSource = true`.
         '';
       };
@@ -640,7 +640,7 @@ in {
         description = ''
           Path to the encrypted wifi.yaml file in your hydrix-config repo.
           Set this in your machine config: hydrix.secrets.wifiSecretsFile = ../secrets/wifi.yaml;
-          wifi-sync creates it on its first save; setup-wifi-secrets migrates an old
+          hydrix wifi creates it on its first save; setup-wifi-secrets migrates an old
           modules/wifi.nix network list into it.
         '';
       };

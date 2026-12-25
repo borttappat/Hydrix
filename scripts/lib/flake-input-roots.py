@@ -1,6 +1,6 @@
 """GC roots for the flake inputs a host has fetched.
 
-A lockdown host evaluates offline, so a garbage collection must not take an input source
+An isolated host evaluates offline, so a garbage collection must not take an input source
 it cannot download again. Rooting every input in flake.lock would force fetching inputs
 evaluation never touches (a git input only one option uses, a test-only dependency), so
 this roots only those already in the store: each locked input's store path follows from
@@ -10,7 +10,7 @@ usage: flake-input-roots.py [--store-root <dir>] <nix bin dir> <flake.lock> <roo
        flake-input-roots.py --list-fetch <nix bin dir> <flake.lock>
        flake-input-roots.py --print-paths [--store-root <dir>] <nix bin dir> <flake.lock>
 
---list-fetch prints, one per line, the profile pins a lockdown host cannot evaluate yet: their
+--list-fetch prints, one per line, the profile pins an isolated host cannot evaluate yet: their
 source is not in the store, or (a pinned flake) one of its own locked inputs is not.
 "flake=<ref>" is a pinned flake (fetched with every input of its lock), "tree=<ref>" any other
 source. Only github sources with a full rev are listed (the builder fetches nothing else);

@@ -136,7 +136,7 @@
     vmMenu =
       if popups
       then "hydrix-qs-vms"
-      else "${term} -e hydrix-tui";
+      else "vm-select";
     vmSelect = "vm-select";
     vault =
       if popups

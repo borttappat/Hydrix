@@ -2,7 +2,7 @@
 #
 # Provides: pywal color sequences, fzf/zoxide integration, Ctrl+R history,
 # vi key bindings (gated by hydrix.graphical.fish.viKeyBindings),
-# lockdown git wrapper (host only), and the __save_last_dir plumbing.
+# isolated-host git wrapper (host only), and the __save_last_dir plumbing.
 #
 # Defaults a config replaces or adds to: abbreviations (hydrix.graphical.fish.abbreviations),
 # colors and cursor (hydrix.graphical.fish.theme), a few functions (mkcd, extract,

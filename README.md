@@ -16,7 +16,7 @@ Discl **AI** mer - **AI** was used in setting this project up, do not use unless
 
 The installer produces a working system on the Intel laptops it has been tested on; AMD hardware is still untested (testers needed).
 
-Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hostnet on` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hostnet off` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix-breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
+Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hydrix isolate off` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hydrix isolate on` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix-breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
 
 Hydrix is not Qubes. There is no Xen: VMs run under KVM on a NixOS host that also runs the compositor, so the host stays the single point of trust. Expect to read through the code and tune it to your own threat model. The heavy lifting is done by [microvm.nix](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro.
 
@@ -56,9 +56,9 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 
 - **MicroVM compartmentalization** - profile VMs (browsing, pentest, dev, comms, lurking) and infrastructure VMs (router, hostroute, builder, gitsync, files, vault, usb-sandbox, hostsync)
-- **WiFi VFIO passthrough & rootless host network gate (`hostroute`)** - host boots isolated with a single NixOS boot entry per generation and zero L3 presence on `br-mgmt` or any VM bridge; `hostnet on|off` starts/stops a rootless, zero-`virtiofsd`, kernel-`nftables`-only middle-layer VM (`microvm-hostroute`, CID 218) between `br-host` and `br-mgmt`
+- **WiFi VFIO passthrough & rootless host network gate (`hostroute`)** - host boots isolated with a single NixOS boot entry per generation and zero L3 presence on `br-mgmt` or any VM bridge; `hydrix isolate off|on` starts/stops a rootless, zero-`virtiofsd`, kernel-`nftables`-only middle-layer VM (`microvm-hostroute`, CID 218) between `br-host` and `br-mgmt`
 - **Standalone break-glass recovery (`hydrix-breakglass`)** - minimal TTY-only recovery system (`git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager`, `sops`, disk/LUKS tools, direct WiFi, unblocked USB) built once and pinned in `current`/`prev` boot slots, never rebuilt by regular `rebuild`, with `nixpkgs` drift detection
-- **wifi-sync** - manage WiFi networks encrypted in `secrets/wifi.yaml` via the router VM over vsock; supports normal mode (add/pull/list/remove via router NM) and break-glass mode (capture current host connection)
+- **hydrix wifi** - manage WiFi networks encrypted in `secrets/wifi.yaml` via the router VM over vsock; supports normal mode (add/pull/list/remove via router NM) and break-glass mode (capture current host connection)
 
 - **Task pentest slots** - pre-declared isolated VM slots (task1-3) assignable to named engagements without a host rebuild; a bound slot's windows, clipboard group and notifications show the engagement (`[pentest-google]`)
 
@@ -106,13 +106,13 @@ Each NixOS generation produces **one host boot entry** (no `lockdown`/`administr
 | State | Host Internet | Network Path | Use Case |
 |-------|---------------|--------------|----------|
 | **Isolated** (default at boot) | None | `br-host` dead end (`hostroute` stopped); no IP on `br-mgmt` | Daily secure use; builds run offline locally or via `microvm-builder` |
-| **Online** (`hostnet on`) | Via `hostroute -> router` | `br-host` → rootless `microvm-hostroute` (CID 218) → `br-mgmt` → router | Temporary host internet (Tailscale, gaming, host browser); `hostnet off` isolates again in ~1s |
+| **Online** (`hydrix isolate off`) | Via `hostroute -> router` | `br-host` → rootless `microvm-hostroute` (CID 218) → `br-mgmt` → router | Temporary host internet (Tailscale, gaming, host browser); `hydrix isolate on` isolates again in ~1s |
 | **Break-Glass** (standalone boot entry) | Direct WiFi, no VMs | Host `NetworkManager` (VFIO disabled, USB storage unblocked) | Minimal TTY recovery (`hydrix-breakglass`), built once and pinned in `current`/`prev` slots |
 
 ```bash
-hostnet status             # Show ISOLATED vs ONLINE
-hostnet on                 # Start rootless microvm-hostroute (prompts y/N)
-hostnet off                # Stop microvm-hostroute (VMs unaffected; stops tailscaled)
+hydrix isolate status   # Show ISOLATED vs ONLINE
+hydrix isolate off      # Start rootless microvm-hostroute (prompts y/N)
+hydrix isolate on       # Stop microvm-hostroute (VMs unaffected; stops tailscaled)
 
 hydrix-breakglass status   # Show installed break-glass slots
 hydrix-breakglass update   # Build/update standalone break-glass recovery entry

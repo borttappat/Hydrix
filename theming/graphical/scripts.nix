@@ -8,7 +8,6 @@
 #   apply-colorscheme <file.json>   Apply a pywal JSON scheme (temporary)
 #   restore-colorscheme             Revert to the nix-configured colorscheme
 #   refresh-colors                  Reload all color-aware apps from wal cache
-#   nixwal                          Update nix-specific wal cache files
 #   init-wal-cache                  Initialize pywal cache from colorscheme
 #
 # LOCKSCREEN COMMANDS
@@ -27,7 +26,6 @@
 #
 # UTILITY
 # -------
-#   pomo                            Pomodoro timer with notification
 {
   config,
   lib,
@@ -434,9 +432,6 @@
     mkdir -p "$(dirname "$WAL_ACTIVE")"
     touch "$WAL_ACTIVE"
 
-    # Run nixwal to update nix-specific cache
-    ${nixWalScript}/bin/nixwal
-
     # Refresh all color-aware apps
     ${refreshColorsScript}/bin/refresh-colors
 
@@ -482,9 +477,6 @@
     # Remove the active marker
     rm -f "$WAL_ACTIVE"
 
-    # Run nixwal to update nix-specific cache
-    ${nixWalScript}/bin/nixwal
-
     # Refresh all color-aware apps
     ${refreshColorsScript}/bin/refresh-colors
 
@@ -508,23 +500,6 @@
     ''}
 
     echo "Default colorscheme restored"
-  '';
-
-  # Convert pywal colors to a format usable by other tools
-  nixWalScript = pkgs.writeShellScriptBin "nixwal" ''
-    #!/usr/bin/env bash
-    SOURCE="$HOME/.cache/wal/colors"
-    TARGET="$HOME/.config/wal/nix-colors"
-    mkdir -p "$(dirname "$TARGET")"
-
-    if [ -f "$SOURCE" ]; then
-        rm -f "$TARGET"
-        while IFS= read -r line; do
-            line="''${line//#/}"
-            echo "\"$line\"" >> "$TARGET"
-        done < "$SOURCE"
-        echo "Generated $TARGET"
-    fi
   '';
 
   # Main theme applicator (wallpaper + colors + RGB lighting)
@@ -560,9 +535,6 @@
         ${setWallpaperScript} "$SELECTED_WALLPAPER"
       fi
     fi
-
-    # Run nixwal to update nix-specific cache
-    ${nixWalScript}/bin/nixwal
 
     # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
@@ -611,9 +583,6 @@
     if [ -n "$SELECTED_WALLPAPER" ] && [ -f "$SELECTED_WALLPAPER" ]; then
       ${setWallpaperScript} "$SELECTED_WALLPAPER"
     fi
-
-    # Run nixwal to update nix-specific cache
-    ${nixWalScript}/bin/nixwal
 
     # Refresh all color-aware apps (bar, zathura, firefox, swaync, etc)
     ${refreshColorsScript}/bin/refresh-colors
@@ -774,178 +743,6 @@
     fi
   '';
 
-  # Pomodoro timer script
-  # CLI: pomo start|stop|pause|reset|<none>
-  # State file: /tmp/pomodoro_state (STATE START_TIME)
-  # - STATE: WORK, PAUSE, PAUSED_WORK, PAUSED_PAUSE
-  # - START_TIME: Unix timestamp when current phase started (or remaining seconds when paused)
-  pomoScript = pkgs.writeShellScriptBin "pomo" ''
-    #!/usr/bin/env bash
-    STATE_FILE="/tmp/pomodoro_state"
-    WORK_DURATION=1500   # 25 minutes
-    PAUSE_DURATION=300   # 5 minutes
-
-    get_state() {
-      if [ -f "$STATE_FILE" ]; then
-        cat "$STATE_FILE"
-      else
-        echo ""
-      fi
-    }
-
-    write_state() {
-      echo "$1 $2" > "$STATE_FILE"
-    }
-
-    start_timer() {
-      local current=$(get_state)
-      if [ -z "$current" ]; then
-        # Fresh start - begin WORK phase
-        write_state "WORK" "$(date +%s)"
-        echo "Pomodoro started: WORK phase (25 min)"
-      elif [[ "$current" == PAUSED_* ]]; then
-        # Resume from pause
-        local state=$(echo "$current" | awk '{print $1}')
-        local remaining=$(echo "$current" | awk '{print $2}')
-        local original_state="''${state#PAUSED_}"
-        # Calculate new start time based on remaining seconds
-        local now=$(date +%s)
-        if [ "$original_state" = "WORK" ]; then
-          local new_start=$((now - (WORK_DURATION - remaining)))
-        else
-          local new_start=$((now - (PAUSE_DURATION - remaining)))
-        fi
-        write_state "$original_state" "$new_start"
-        echo "Pomodoro resumed: $original_state phase"
-      else
-        echo "Pomodoro is already running"
-      fi
-    }
-
-    pause_timer() {
-      local current=$(get_state)
-      if [ -z "$current" ]; then
-        echo "No timer running"
-        return 1
-      fi
-
-      local state=$(echo "$current" | awk '{print $1}')
-      local start_time=$(echo "$current" | awk '{print $2}')
-
-      if [[ "$state" == PAUSED_* ]]; then
-        echo "Timer is already paused"
-        return 0
-      fi
-
-      local now=$(date +%s)
-      local elapsed=$((now - start_time))
-      local duration
-      if [ "$state" = "WORK" ]; then
-        duration=$WORK_DURATION
-      else
-        duration=$PAUSE_DURATION
-      fi
-      local remaining=$((duration - elapsed))
-      if [ "$remaining" -lt 0 ]; then
-        remaining=0
-      fi
-
-      write_state "PAUSED_$state" "$remaining"
-      echo "Pomodoro paused: $remaining seconds remaining"
-    }
-
-    stop_timer() {
-      if [ -f "$STATE_FILE" ]; then
-        rm -f "$STATE_FILE"
-        echo "Pomodoro stopped"
-      else
-        echo "No timer running"
-      fi
-    }
-
-    reset_timer() {
-      write_state "WORK" "$(date +%s)"
-      echo "Pomodoro reset: WORK phase (25 min)"
-    }
-
-    # Advance to the next phase (WORK -> PAUSE -> WORK ...), fresh timer
-    advance_phase() {
-      local current=$(get_state)
-      if [ -z "$current" ]; then
-        echo "No timer running. Use 'pomo start' to begin."
-        return 1
-      fi
-
-      local state="''${current%% *}"
-      state="''${state#PAUSED_}"
-
-      if [ "$state" = "WORK" ]; then
-        write_state "PAUSE" "$(date +%s)"
-        echo "Starting PAUSE phase (5 min)"
-      else
-        write_state "WORK" "$(date +%s)"
-        echo "Starting WORK phase (25 min)"
-      fi
-    }
-
-    # No-arg entry point: resume if paused, advance if the running phase has
-    # expired, otherwise pause the running phase.
-    toggle_pause() {
-      local current=$(get_state)
-      if [ -z "$current" ]; then
-        start_timer
-        return
-      fi
-
-      local state=$(echo "$current" | awk '{print $1}')
-
-      if [[ "$state" == PAUSED_* ]]; then
-        start_timer
-        return
-      fi
-
-      local start_time=$(echo "$current" | awk '{print $2}')
-      local now=$(date +%s)
-      local duration
-      [ "$state" = "WORK" ] && duration=$WORK_DURATION || duration=$PAUSE_DURATION
-      local remaining=$((duration - (now - start_time)))
-
-      if [ "$remaining" -le 0 ]; then
-        advance_phase
-      else
-        pause_timer
-      fi
-    }
-
-    case "''${1:-}" in
-      start)
-        start_timer
-        ;;
-      stop)
-        stop_timer
-        ;;
-      pause)
-        pause_timer
-        ;;
-      reset)
-        reset_timer
-        ;;
-      "")
-        # No argument: acknowledge alert and advance, or toggle pause
-        toggle_pause
-        ;;
-      *)
-        echo "Usage: pomo [start|stop|pause|reset]"
-        echo "  start  - Start or resume timer"
-        echo "  stop   - Stop and clear timer"
-        echo "  pause  - Pause current timer"
-        echo "  reset  - Reset to WORK phase"
-        echo "  (none) - Acknowledge alert / toggle pause"
-        exit 1
-        ;;
-    esac
-  '';
-
   # Path to the colorscheme JSON file (user dir first, then framework)
   colorschemeJsonPath = config.hydrix.resolveColorscheme colorscheme;
   colorschemeJsonExists = builtins.pathExists colorschemeJsonPath;
@@ -1003,14 +800,12 @@ in {
       [
         applySchemeScript
         restoreSchemeScript
-        nixWalScript
         walRgbScript
         randomWalRgbScript
         wallpaperScript
         wallpaperBlackScript
         refreshColorsScript
         initWalCacheScript
-        pomoScript
         writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
       ]
       ++ lib.optionals isHost [

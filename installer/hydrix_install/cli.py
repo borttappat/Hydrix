@@ -159,7 +159,7 @@ def _gather_wifi(cfg: InstallConfig, log: Logger) -> None:
             return
 
     while True:
-        ssid = prompt("WiFi SSID (leave empty to configure post-boot with wifi-sync)")
+        ssid = prompt("WiFi SSID (leave empty to configure post-boot with hydrix wifi)")
         if not ssid:
             cfg.wifi_ssid = ""
             cfg.wifi_password = ""
@@ -203,7 +203,7 @@ def _print_final_summary(cfg: InstallConfig, log: Logger) -> None:
     print("  First boot starts isolated (hostroute stopped; router-stable, builder,")
     print("  hostroute, and standalone break-glass recovery are prebuilt & installed;")
     print("  flake inputs seeded for offline eval).")
-    print("  Enable temporary host internet anytime with: hostnet on  (and: hostnet off)")
+    print("  Enable temporary host internet anytime with: hydrix isolate off  (and: hydrix isolate on)")
     print("  To build the infra-tier router after login:")
     print("    shard -b builder-infra router && shard -S router-stable && shard -s router")
     if cfg.sops_master_pubkey:

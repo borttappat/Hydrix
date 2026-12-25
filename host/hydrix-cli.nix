@@ -21,6 +21,13 @@
     '')
     components);
 
+  # Subcommands other modules register (shared/core/vm-cli.nix: hydrix.cli.commands).
+  extra = config.hydrix.cli.commands;
+  extraNames = builtins.attrNames extra;
+  extraUsage = lib.concatStringsSep "\n" (lib.concatMap (n:
+    map (l: "  " + l) (lib.filter (l: l != "") (lib.splitString "\n" extra.${n}.usage)))
+  extraNames);
+
   # `hydrix font` (theming/fonts/font-try.nix), shared with the VMs' hydrix.
   fontTry = config.hydrix.graphical.font.tryCommand or null;
 
@@ -72,6 +79,7 @@
                                   families, open a terminal in it (private fontconfig) and
                                   print the settings for your config
         font list                 font packages in your nixpkgs (what try completes)
+      ${extraUsage}
       EOF
       }
 
@@ -752,6 +760,10 @@
           exit 1''
       }
           ;;
+        ${lib.concatMapStrings (n: ''
+          ${n}) shift; exec ${extra.${n}.run} "$@" ;;
+        '')
+        extraNames}
         ""|-h|--help|help) usage ;;
         *) echo "hydrix: unknown command $1" >&2; usage >&2; exit 2 ;;
       esac
@@ -795,6 +807,8 @@
     complete -c hydrix -n '__hydrix_at 0' -a package -d 'Packages built in VMs'
     complete -c hydrix -n '__hydrix_at 0' -a font -d 'Try a font'
     complete -c hydrix -n '__hydrix_at 0' -a help -d 'Usage'
+    ${lib.concatMapStrings (n: "complete -c hydrix -n '__hydrix_at 0' -a ${n} -d ${lib.escapeShellArg extra.${n}.description}
+" + extra.${n}.completion) extraNames}
 
     complete -c hydrix -n '__hydrix_at 1 diff' -a '(__hydrix_targets)'
     complete -c hydrix -n '__hydrix_at 1 diff' -a "$components" -d Component

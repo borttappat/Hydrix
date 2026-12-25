@@ -1128,7 +1128,7 @@ in {
     };
 
     # Weather relay for the host's eww widget, which has no internet of its
-    # own in lockdown mode. router-stats-server's WEATHER command records the
+    # own while isolated. router-stats-server's WEATHER command records the
     # host's coordinate list in /run/hydrix-router/weather-request (already validated
     # to digits and ".,- "); this fetches the Open-Meteo forecast for it when it
     # changes and every 15 minutes after, into /run/router-weather/weather.json.

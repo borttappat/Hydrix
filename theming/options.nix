@@ -118,7 +118,7 @@ in {
       default = true;
       description = ''
         Install Firefox on the host system. Set to false to keep browsing in VMs only
-        (the host is offline unless `hostnet on`).
+        (the host is offline unless `hydrix isolate off`).
       '';
     };
 
@@ -665,7 +665,7 @@ in {
           s = "shard";
           sb = "shard builder";
           sbu = "shard builder update";
-          hn = "hostnet";
+          hi = "hydrix isolate";
           hbg = "hydrix-breakglass";
           hf = "focus";
         }

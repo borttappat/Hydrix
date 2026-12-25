@@ -58,11 +58,12 @@
   # VPN ROUTING
   # =========================================================================
   # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
-  # and its conf is in secrets/mullvad.yaml. At runtime, in the router console:
+  # and its conf is in secrets/mullvad.yaml. At runtime, from the host:
   #
-  #   vpn-assign browsing off      # direct, bypassing the tunnel
-  #   vpn-assign browsing on       # back through wg-browsing
-  #   vpn-assign browsing blocked  # kill switch
+  #   shard router vpn browsing off   # direct, bypassing the tunnel
+  #   shard router vpn browsing on    # back through wg-browsing
+  #
+  # and in the router console (shard -c router): vpn-assign browsing blocked (kill switch).
 
   # =========================================================================
   # EXTRA PACKAGES

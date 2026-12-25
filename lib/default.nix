@@ -37,6 +37,7 @@
 
   optionsModules = [
     ../shared/options.nix
+    ../shared/cli-options.nix
     ../shared/repos-options.nix
     ../host/options.nix
     ../vm/options.nix
@@ -168,7 +169,7 @@
             ../host/libvirt/virt.nix
             ../host/base/sops.nix
 
-            # Host scripts (rebuild, shard CLI, hydrix-tui, etc.)
+            # Host scripts (rebuild, shard CLI, etc.)
             ../host/base/hydrix-scripts.nix
 
             # MicroVM host management (virtiofsd, TAP interfaces)
@@ -348,7 +349,7 @@
       };
 
     # =========================================================================
-    # mkMicrovmBuilder - Create the MicroVM builder for lockdown mode
+    # mkMicrovmBuilder - Create the MicroVM builder for isolated-host builds
     # =========================================================================
     # hostUsername: Username on the host machine (for mounting ~/hydrix-config)
     # name/cid/tapId/tapMac/storeTier: a second builder that owns a tier store

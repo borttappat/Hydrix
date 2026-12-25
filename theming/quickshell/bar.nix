@@ -20,6 +20,8 @@
   overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
   isHost = config.hydrix.isHost;
+  # Unsaved router networks (hydrix wifi count); 0 on a system without it.
+  wifiCmd = config.hydrix.cli.commands.wifi.run or "false";
   hostPollInterval = toString (config.hydrix.vmMetrics.hostPollInterval or 5);
 
   hyprlandPkg = pkgs.hyprland;
@@ -405,10 +407,10 @@
         echo '{"text":"","tooltip":"","unsaved":false}'
         exit 0
       fi
-      pending=$(wifi-sync count "$poll" 2>/dev/null || echo 0)
+      pending=$(${wifiCmd} count "$poll" 2>/dev/null || echo 0)
       if [ "$pending" -gt 0 ]; then
         jq -cn --arg t "WIFI +$pending" \
-          --arg tt "$pending unsaved network(s) - run: wifi-sync pull" \
+          --arg tt "$pending unsaved network(s) - run: hydrix wifi pull" \
           '{text:$t,tooltip:$tt,unsaved:true}'
       else
         jq -cn --arg t "WIFI $current" '{text:$t,tooltip:"",unsaved:false}'

@@ -7,7 +7,7 @@
 #
 # Usage:
 #   rebuild                    # Rebuild host (auto-detects machine by serial)
-#   hostnet on | off | status  # Toggle host internet via microvm-hostroute
+#   hydrix isolate [on|off]    # Host isolated (on) or online via microvm-hostroute (off)
 #   hydrix-breakglass update   # Update standalone pinned break-glass boot entry
 #   shard -b browsing          # Build a profile VM
 #

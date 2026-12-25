@@ -44,7 +44,7 @@ Options:
   -h, --help               Show this help
 
 Host networking & recovery:
-  hostnet on | off | status   Toggle host internet via microvm-hostroute
+  hydrix isolate [on|off]     Host isolated (on) or online through microvm-hostroute (off)
   hydrix-breakglass update    Update standalone pinned break-glass boot entry
 EOF
     exit 0
@@ -141,7 +141,7 @@ report_config_backups() {
     echo
     log "Config files you edited were rewritten; your copies are kept as .bak:"
     sed 's|^|::   ~/|; s|$|.bak|' "$list"
-    log "hydrix config diff shows them; hydrix config adopt <app> keeps one for good"
+    log "hydrix config diff shows them; hydrix fork <app> --bak keeps one for good"
 }
 
 clean_hm_backups() {

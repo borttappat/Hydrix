@@ -4,7 +4,7 @@
 # forward to the mtime of /var/lib/systemd/timesync/clock (what timesyncd saved last).
 # A hardware clock (RTC) driver that loads later, acpi-tad on some laptops, then
 # registers as rtc0 and the kernel sets the system time from it once more: after a
-# dead CMOS battery, back to the firmware's default date, years off. Offline (lockdown)
+# dead CMOS battery, back to the firmware's default date, years off. Offline (isolated)
 # nothing corrects that, and timesyncd then saves the wrong time, so the next boot's
 # floor is wrong too. It hides the whole fish history, among other things: fish loads
 # only entries older than the shell's start (hydrix-config
@@ -151,7 +151,7 @@ in {
       default = config.hydrix.isHost && config.hydrix.router.type == "microvm";
       description = ''
         Set the host clock from the router VM's NTP-synchronized time every few minutes
-        (router-stats-server TIME, vsock 14506), so it is right in lockdown mode too.
+        (router-stats-server TIME, vsock 14506), so it is right on an isolated host too.
         Only a reply the router marks synchronized counts; one before the last known
         time, more than three years ahead or more than five minutes back is refused.
         Writes the RTC and saves the time as the last known good one.

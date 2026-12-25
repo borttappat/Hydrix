@@ -238,11 +238,6 @@ ShellRoot {
         popup.requestClose();
     }
 
-    function openFullTui() {
-        pendingLaunch = themeObj.launcherTerminal + " -e hydrix-tui";
-        popup.requestClose();
-    }
-
     function toneColor(tone) {
         if (tone === "ok") return themeObj.color2;
         if (tone === "warn") return themeObj.color3;
@@ -318,27 +313,6 @@ ShellRoot {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: shellRoot.openNotifications()
-                }
-            },
-            Rectangle {
-                radius: themeObj.panelRadius
-                color: tuiMouse.containsMouse ? themeObj.color4 : Qt.rgba(themeObj.color8.r, themeObj.color8.g, themeObj.color8.b, 0.2)
-                implicitWidth: tuiLbl.implicitWidth + 12
-                implicitHeight: tuiLbl.implicitHeight + 6
-                Text {
-                    id: tuiLbl
-                    anchors.centerIn: parent
-                    text: "TUI (t)"
-                    font.family: themeObj.fontFamily
-                    font.pixelSize: Math.max(10, themeObj.fontSizePx - 1)
-                    color: tuiMouse.containsMouse ? themeObj.color0 : themeObj.foreground
-                }
-                MouseArea {
-                    id: tuiMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: shellRoot.openFullTui()
                 }
             }
         ]
@@ -424,8 +398,6 @@ ShellRoot {
                     shellRoot.performAction("generations"); event.accepted = true;
                 } else if (event.key === Qt.Key_N) {
                     shellRoot.openNotifications(); event.accepted = true;
-                } else if (event.key === Qt.Key_T) {
-                    shellRoot.openFullTui(); event.accepted = true;
                 }
             }
 

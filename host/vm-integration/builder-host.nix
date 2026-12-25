@@ -1,6 +1,6 @@
 # Builder Host Module - Host-side support for the builder microVM
 #
-# The builder VM allows rebuilding Hydrix in lockdown mode by running
+# The builder VM allows rebuilding Hydrix on an isolated host by running
 # nix builds inside a separate microVM with network access.
 #
 # The builder functionality is integrated into the shard CLI:
@@ -20,7 +20,7 @@
 in {
   config = lib.mkIf cfg.enable {
     # Declare the builder VM so it is built on first boot (hydrix-firstboot-vms)
-    # and included in infrastructure-only builds (e.g. fresh lockdown installs).
+    # and included in infrastructure-only builds (e.g. fresh isolated installs).
     # autostart = false: builder is not started automatically — only on demand.
     hydrix.microvmHost.vms."microvm-builder" = {
       enable = lib.mkDefault true;

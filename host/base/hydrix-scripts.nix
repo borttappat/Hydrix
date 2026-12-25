@@ -1,83 +1,8 @@
-# Hydrix Scripts Module
-#
-# Wraps Hydrix shell scripts and adds them to the system PATH.
-# Scripts are available system-wide without needing ./scripts/ prefix.
-#
-# ============================================================================
-# SCRIPT REFERENCE
-# ============================================================================
-#
-# BUILD & SYSTEM MANAGEMENT
-# -------------------------
-#   rebuild [mode]            Rebuild host system (auto-detects lockdown mode)
-#                             Modes: lockdown (base), administrative, admin, fallback
-#                             No args = rebuild current mode
-#                             In lockdown: auto-uses builder VM (no host network)
-#   new-profile [name]        Scaffold new VM profile from ~/hydrix-config/templates/
-#                             Auto-discovers next free CID/workspace (CID=subnet=WS)
-#                             Copies _template/, substitutes values, git-adds, rebuilds
-#
-# MICROVM MANAGEMENT
-# ------------------
-#   shard <cmd> [name]        MicroVM CLI (see `shard help`)
-#     shard list              List available microVMs
-#     shard status            Show running microVMs
-#     shard build <name>      Build/rebuild a microVM
-#     shard start <name>      Start a microVM (waits for display readiness)
-#     shard stop <name>       Stop a microVM
-#     shard app <name> <cmd>  Launch app in microVM
-#     shard console <name>    Attach to microVM console
-#
-# LIBVIRT VM MANAGEMENT
-# ---------------------
-#   hydrix-tui                Unified VM management TUI
-#   deploy-windows, libvirt-tune  Windows guests (host/libvirt/virt.nix, hydrix.libvirt.enable)
-#
-# PACKAGE SYNC (hydrix package)
-# ------------------------------
-#   hydrix package <cmd>      Host side (host/hydrix-cli.nix runs hydrix-package.sh)
-#     hydrix package list     List staged packages from VMs
-#     hydrix package pull <p> Pull package to profile
-#     hydrix package status   Show packages per profile
-#   hydrix-tui, then d        Package sync menu (pull and remove call hydrix package)
-#
-# COLORSCHEME & THEMING
-# ---------------------
-#   walrgb <image>            Set wallpaper and generate pywal colors (theming/graphical/scripts.nix)
-#   randomwalrgb              Random wallpaper (theming/graphical/scripts.nix)
-#   save-colorscheme          Save current pywal scheme to colorschemes/
-#   refresh-colors            Reload all color-aware apps from wal cache
-#   restore-colorscheme       Revert to nix-configured colorscheme
-#
-# VPN MANAGEMENT
-# --------------
-#   vpn-assign <vm> <exit>    Assign Mullvad exit node to VM bridge
-#   vpn-status                Show VPN status for all bridges
-#
-# HOST NETWORKING & RECOVERY
-# --------------------------
-#   hostnet on|off|status     Start/stop rootless microvm-hostroute network gate
-#   hydrix-breakglass update  Build/install pinned standalone break-glass entry
-#   router-status             Show router VM, hostroute VM, and bridge status
-#
-# UTILITIES
-# ---------
-#   pyenvshell                Activate Python virtual environment
-#   nixbuild                  Alias for rebuild (backwards compat)
-#   hydrix-info                Show keybindings/scripts/quality-of-life reference
-#                             (extracted from DOCUMENTATION.md at build time)
-#
-# VM-ONLY COMMANDS (inside microVMs)
-# ----------------------------------
-#   hydrix package new <url>  Build package from GitHub URL (vm/dev/hydrix-package.nix)
-#   hydrix package run <name> Run locally built package
-#   hydrix package list       List local packages
-#   hydrix package stage <p>  Stage package for host integration
-#   wal-sync                  Sync colors from host
-#   set-colorscheme-mode <m>  Set color inheritance, libvirt VMs (full/dynamic/none)
-#   get-colorscheme-mode      Show current color inheritance mode, libvirt VMs
-#
-# ============================================================================
+# The host's scripts from scripts/: rebuild, new-profile, hydrix-breakglass, the colorscheme
+# and secrets setup scripts, each run from ~/hydrix-config (a file of the same name in its
+# scripts/ wins), plus hydrix wifi and hydrix-info. Imported by the host and break-glass.
+# The command reference is DOCUMENTATION.md ("Scripts Reference"); `hydrix help` and
+# `shard help` list the rest.
 {
   config,
   lib,
@@ -127,30 +52,30 @@
     # Note: 'shard' command is added in microvm-host.nix with path substitution
     # For interactive microVM management, use 'shard' CLI directly:
     #   shard list/status/build/start/stop/app
-    # ===== VM MANAGEMENT TUI =====
-    hydrix-tui = "hydrix-tui.sh";
-
     # ===== COLORSCHEME & THEMING =====
     save-colorscheme = "save-colorscheme.sh";
 
-    # ===== VPN =====
-    vpn-assign = "vpn-assign.sh";
-    vpn-status = "vpn-status.sh";
-
     # ===== WIFI =====
-    wifi-sync = "wifi-sync.sh";
     setup-wifi-secrets = "setup-wifi-secrets.sh";
     setup-mullvad-secrets = "setup-mullvad-secrets.sh";
 
     # ===== SECRETS =====
     hydrix-sops-setup = "hydrix-sops-setup.sh";
-
-    # ===== UTILITIES =====
-    pyenvshell = "pyenvshell.sh";
-    hardware-identify = "hardware-identify.sh";
   };
 
   scriptPackages = lib.mapAttrsToList mkHydrixScript hydrixScripts;
+
+  # hydrix wifi: networks the router knows, saved into hydrix-config (secrets/wifi.yaml). Break-glass
+  # has no `hydrix` command, so there it stays wifi-sync (it captures the direct connection).
+  wifi = mkHydrixScript "wifi-sync" "wifi-sync.sh";
+  breakglass = lib.hasInfix "MODE=breakglass" (config.environment.etc."HYDRIX_MODE".text or "");
+
+  # Old names for one release: each says the new command and runs it.
+  renamed = name: new: run:
+    pkgs.writeShellScriptBin name ''
+      echo "${name} is now ${new}" >&2
+      exec ${run} "$@"
+    '';
 
   # Extracted once at build time from DOCUMENTATION.md's own section order
   # (Keybindings -> Scripts Reference -> Quality of Life are contiguous in
@@ -168,16 +93,42 @@
   '';
 in {
   config = lib.mkIf (config.hydrix.isHost) {
+    hydrix.cli.commands.wifi = {
+      run = "${wifi}/bin/wifi-sync";
+      description = "WiFi networks saved in hydrix-config";
+      usage = ''
+        wifi [add|pull|list|remove]
+                                  WiFi networks saved in hydrix-config (secrets/wifi.yaml):
+                                  status without arguments, pull saves the router's
+                                  (connecting the router: shard router wifi)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 wifi' -a add -d 'SSID PASSWORD: router and wifi.yaml'
+        complete -c hydrix -n '__hydrix_at 1 wifi' -a pull -d 'Save router connections to wifi.yaml'
+        complete -c hydrix -n '__hydrix_at 1 wifi' -a list -d 'Networks in wifi.yaml'
+        complete -c hydrix -n '__hydrix_at 1 wifi' -a remove -d 'SSID: from wifi.yaml and the router'
+      '';
+    };
+
     environment.systemPackages =
       scriptPackages
+      ++ (
+        if breakglass
+        then [wifi]
+        else [
+          (renamed "wifi-sync" "hydrix wifi" "${wifi}/bin/wifi-sync")
+          (renamed "vpn-status" "shard router vpn" "shard router vpn")
+          (renamed "vpn-assign" "shard router vpn <network> on|off (on the host)" "shard router vpn")
+        ]
+      )
       ++ [
         hydrixInfo
-        # Backwards compatibility alias
-        (pkgs.writeShellScriptBin "nixbuild" ''
-          exec rebuild "$@"
-        '')
         (pkgs.writeShellScriptBin "vm-sync-tui" ''
-          echo "vm-sync-tui was removed: use hydrix-tui (d) or hydrix package" >&2
+          echo "vm-sync-tui was removed: use hydrix package" >&2
+          exit 1
+        '')
+        (pkgs.writeShellScriptBin "hydrix-tui" ''
+          echo "hydrix-tui was removed: shard (VMs), hydrix package, rebuild, the VM panel (Mod+M)" >&2
           exit 1
         '')
       ];

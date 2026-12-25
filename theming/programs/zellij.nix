@@ -1,7 +1,7 @@
 # zellij multiplexer, themed from wal colors.
 #
 # ~/.config/zellij/config.kdl is a managed config file (hydrix.zellij.configText, through
-# hydrix.configFiles: edits kept as .bak, adoptable). zellij loads its theme once at session
+# hydrix.configFiles: edits kept as .bak, forkable). zellij loads its theme once at session
 # start and has no live reload, so zellij-apply-colors writes the `hydrix` theme the config
 # names to ~/.config/zellij/themes/hydrix.kdl from ~/.cache/wal/colors.json, and
 # refresh-colors calls it on every colorscheme change. Both `zellij` and `zj` read them;
@@ -10,6 +10,7 @@
 # theme). Enable with hydrix.zellij.enable; the impl is gated on graphical too.
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -65,6 +66,7 @@ in {
     home-manager.users.${username} = {lib, ...}: {
       hydrix.configFiles.files.".config/zellij/config.kdl" = {
         source = pkgs.writeText "zellij-config.kdl" cfg.configText;
+        hydrixSource = pkgs.writeText "zellij-config.kdl" options.hydrix.zellij.configText.default;
         app = "zellij";
       };
 

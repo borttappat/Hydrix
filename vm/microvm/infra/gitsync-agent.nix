@@ -1,5 +1,5 @@
 # Git VM agent (hydrix.gitsync.agent): pushes, pulls and fetches the host's clones on the
-# host's command, from lockdown mode too (the VM reaches GitHub through the router).
+# host's command, from an isolated host too (the VM reaches GitHub through the router).
 #
 # Repos: every hydrix.repos.entries entry with push = true, shared from its host path at
 # /mnt/repos/<name> (uid-squashed to the host user, no mknod/setfcap). Credentials: the
@@ -163,7 +163,7 @@
       "+-------------------------------------------------+"
       "|  HYDRIX GIT VM                                  |"
       "+-------------------------------------------------+"
-      "|  Push/pull the host's repos, also in lockdown   |"
+      "|  Push/pull the host's repos, also when isolated |"
       "|                                                 |"
     ]
     ++ lib.optionals cfg.gh.enable [

@@ -104,7 +104,7 @@
             shard builder fetch "$drv" >&2 || exit 1
           fi
           out=$(nix-store --realise "$drv" | head -n 1) || {
-            echo "hydrix font try: could not fetch $attr (offline? hostnet on, or the builder)" >&2
+            echo "hydrix font try: could not fetch $attr (offline? hydrix isolate off, or the builder)" >&2
             exit 1
           }
         fi

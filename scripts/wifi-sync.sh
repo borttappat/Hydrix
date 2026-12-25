@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wifi-sync - Manage known WiFi networks in secrets/wifi.yaml (sops)
+# hydrix wifi (wifi-sync in break-glass) - Manage known WiFi networks in secrets/wifi.yaml (sops)
 #
 # Normal mode (router VM reachable via vsock):
 #   wifi-sync              Show status: current SSID, known list, router connections
@@ -23,6 +23,13 @@ elif [[ -f "$HOME/hydrix-config/flake.nix" ]]; then
   CONFIG_DIR="$HOME/hydrix-config"
 else
   echo "Error: hydrix-config not found" >&2; exit 1
+fi
+
+# Break-glass has no hydrix command: there this is wifi-sync.
+if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE 2>/dev/null; then
+  ME="wifi-sync"
+else
+  ME="hydrix wifi"
 fi
 
 WIFI_YAML="$CONFIG_DIR/secrets/wifi.yaml"
@@ -144,7 +151,7 @@ case "$CMD" in
         known=$(echo "$local_nets" | jq --arg s "$current" 'any(.[]; .ssid == $s)')
         [[ "$known" == "true" ]] \
           && log "${GREEN}Connected: $current (known)${NC}" \
-          || warn "Connected: $current - NOT in wifi.yaml. Run: wifi-sync pull"
+          || warn "Connected: $current - NOT in wifi.yaml. Run: $ME pull"
       else
         log "Connected: (none)"
       fi
@@ -156,7 +163,7 @@ case "$CMD" in
       echo "$connections" | jq -r '.[].ssid | "  \(.)"' 2>/dev/null
       if [[ "$pending_count" -gt 0 ]]; then
         log ""
-        warn "Not yet in wifi.yaml ($pending_count) - run: wifi-sync pull"
+        warn "Not yet in wifi.yaml ($pending_count) - run: $ME pull"
         echo "$pending" | jq -r '.[].ssid | "  \(.)"' 2>/dev/null
       fi
     else
@@ -177,7 +184,7 @@ case "$CMD" in
     ;;
 
   add)
-    [[ $# -ge 3 ]] || error "Usage: wifi-sync add SSID PASSWORD"
+    [[ $# -ge 3 ]] || error "Usage: $ME add SSID PASSWORD"
     ssid="$2"; pass="$3"
     is_admin || error "Router not reachable. In break-glass mode, just run: wifi-sync"
     log "Sending ADD to router: ${BOLD}$ssid${NC}"
@@ -227,7 +234,7 @@ case "$CMD" in
     ;;
 
   remove)
-    [[ $# -ge 2 ]] || error "Usage: wifi-sync remove SSID"
+    [[ $# -ge 2 ]] || error "Usage: $ME remove SSID"
     target="$2"
     # Removes from the credential store when saved there, and from the router
     # either way: a router-only profile (e.g. left by a failed connection
@@ -284,8 +291,8 @@ case "$CMD" in
     ;;
 
   *)
-    cat <<'USAGE'
-Usage: wifi-sync [command] [args]
+    cat <<USAGE
+Usage: $ME [command] [args]
 
   (none)            Normal: show status.  Break-glass: capture current connection.
   add SSID PASS     Push to router NM + save credentials (requires router VM)

@@ -105,7 +105,7 @@ in {
         default = config.hydrix.router.type == "microvm";
         defaultText = lib.literalExpression ''config.hydrix.router.type == "microvm"'';
         description = ''
-          The host's `pentest-lan` command: grant a VM network access to the router
+          The host's `shard pentest lan` command: grant a VM network access to the router
           uplink's LAN, or forward uplink ports to a VM (router-lan-control, vsock 14516).
         '';
       };
@@ -120,7 +120,7 @@ in {
             (tmpfs) and the router reverts to its baseline on every boot: WiFi
             networks added at runtime via nmcli are lost on restart, while those
             in secrets/wifi.yaml (hydrix.secrets.wifiSecretsFile) are delivered
-            on every boot. Save runtime networks with `wifi-sync pull`. Enable
+            on every boot. Save runtime networks with `hydrix wifi pull`. Enable
             this only for a router that must keep state of its own.
           '';
         };
@@ -620,7 +620,7 @@ in {
         description = ''
           Enable the rootless, ephemeral hostroute microVM that sits between the
           host (br-host) and the router VM (br-mgmt). When hostroute is down, the
-          host has no L2/L3 path to the router; starting it (`hostnet on`) brings
+          host has no L2/L3 path to the router; starting it (`hydrix isolate off`) brings
           up host internet access without switching specialisations.
         '';
       };
@@ -631,7 +631,7 @@ in {
     # =========================================================================
 
     builder = {
-      enable = lib.mkEnableOption "Builder VM host integration for lockdown mode builds";
+      enable = lib.mkEnableOption "Builder VM host integration for isolated-host builds";
     };
 
     # =========================================================================
@@ -639,7 +639,7 @@ in {
     # =========================================================================
 
     gitsync = {
-      enable = lib.mkEnableOption "Git-sync VM host integration for lockdown mode git operations";
+      enable = lib.mkEnableOption "Git-sync VM host integration for isolated-host git operations";
     };
 
     # =========================================================================
