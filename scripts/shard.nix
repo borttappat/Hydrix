@@ -438,6 +438,12 @@
 
       vm_store_tier() { registry_field "$1" storeTier; }
 
+      # Wrapped in with_builder_lock: the sessions that use or need the host store.
+      cmd_builder_build() { with_builder_lock _cmd_builder_build "$@"; }
+      cmd_builder_fetch() { with_builder_lock _cmd_builder_fetch "$@"; }
+      cmd_builder_update() { with_builder_lock _cmd_builder_update "$@"; }
+      cmd_tier_build() { with_builder_lock _cmd_tier_build "$@"; }
+
       # What the host builds for a VM: its runner, or for a tier VM the runner plus the
       # kernel outputs (system.build.tierHost, microvm-profile-base.nix).
       vm_build_attr() {
@@ -454,19 +460,78 @@
               "$VM_REGISTRY" 2>/dev/null | head -1
       }
 
+      # One builder session at a time. While microvm-builder runs the host nix-daemon is
+      # stopped, so a second build, fetch or update, or a tier build (it evaluates on the
+      # host), must not share it or stop it under the first: it waits here and says for
+      # what. Held while the outermost locked command runs; nested calls and child shards
+      # reuse it. Released with flock -u, so background processes started meanwhile (which
+      # inherit the descriptor) never keep it.
+      BUILDER_LOCK_FILE="''${XDG_RUNTIME_DIR:-/tmp}/hydrix-builder.lock"
+      builder_lock_owner() {
+          LC_ALL=C tr -d '\000-\037\177' < "''${BUILDER_LOCK_FILE}.owner" 2>/dev/null || true
+      }
+      builder_lock() {
+          local owner t0
+          exec {BUILDER_LOCK_FD}>>"$BUILDER_LOCK_FILE"
+          if ! flock -n "$BUILDER_LOCK_FD"; then
+              owner=$(builder_lock_owner)
+              log_warn "Waiting for the builder: ''${BOLD}''${owner:-another shard command}''${NC} is using it (Ctrl+C cancels)"
+              t0=$(timer_start)
+              flock "$BUILDER_LOCK_FD" || { log_error "Could not wait for the builder"; return 1; }
+              log "Builder free after $(timer_end "$t0")s, continuing"
+          fi
+          printf "'%s' (pid %s, since %s)\n" "''${SHARD_CMDLINE:-shard}" "$$" "$(date +%H:%M)" \
+              > "''${BUILDER_LOCK_FILE}.owner"
+          export _HYDRIX_BUILDER_LOCK=$$
+      }
+      builder_unlock() {
+          [[ "''${_HYDRIX_BUILDER_LOCK:-}" == "$$" && -n "''${BUILDER_LOCK_FD:-}" ]] || return 0
+          flock -u "$BUILDER_LOCK_FD" 2>/dev/null || true
+          exec {BUILDER_LOCK_FD}>&-
+          unset _HYDRIX_BUILDER_LOCK BUILDER_LOCK_FD
+      }
+      with_builder_lock() {
+          if [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then
+              "$@"
+              return
+          fi
+          builder_lock || return 1
+          local rc=0
+          "$@" || rc=$?
+          builder_unlock
+          return $rc
+      }
+      # True while another shard holds the builder (never waits).
+      builder_lock_busy() {
+          [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]] && return 1
+          local fd rc=1
+          exec {fd}>>"$BUILDER_LOCK_FILE"
+          flock -n "$fd" || rc=0
+          exec {fd}>&-
+          return $rc
+      }
+
       # Send a build request ("BUILD <flake attr>", or "BUILDDRV <name> <drv>" to a tier
       # builder) to a builder VM and render its progress with nom, as nh does;
       # fails unless the builder ends with DONE. The builder streams Nix internal-json, which
       # is untrusted: nix-log-sanitize strips control characters from it before nom or the
       # log see it. nom reads each .drv from the host store: the host builder writes them
       # there, and for a tier build cache_export_tier has instantiated the same graph on the
-      # host. The log replays with: nom --json < ~/.local/state/hydrix/last-build.log
+      # host. Every request gets its own log (the newest 10 are kept), last-build.log links
+      # the newest, and BUILDER_LAST_LOG names this one for the caller. Replay: nom --json < <log>
       builder_send_build() {
           local cid="$1" request="$2" rc=0 sp sock_rc=0 interrupted=0
           local state="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix"
-          local build_log="$state/last-build.log" raw="$state/last-build.raw" err="$state/last-build.socat"
-          mkdir -p "$state"
+          local build_log raw err
+          mkdir -p "$state/builds"
+          build_log=$(mktemp --suffix=.log "$state/builds/build-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+          raw="''${build_log%.log}.raw"
+          err="''${build_log%.log}.socat"
           : > "$raw"
+          ln -sfn "$build_log" "$state/last-build.log"
+          BUILDER_LAST_LOG="$build_log"
+          find "$state/builds" -name 'build-*.log' -printf '%T@ %p\n' | sort -rn | tail -n +11 \
+              | cut -d' ' -f2- | xargs -r rm -f
           # The connection drains into a file at full speed, never straight into the display.
           # In internal-json mode Nix sends bursts of small progress events once builds start;
           # piped into the display, back-pressure dropped the vsock connection (host socat
@@ -496,9 +561,16 @@
               rc=1
           elif ! grep -q "^DONE" "$build_log"; then
               rc=1
-              log_error "The builder's output ended without DONE or ERROR (socat exit ''${sock_rc})"
-              [[ -s "$err" ]] && head -n 5 "$err" | LC_ALL=C tr -d '\000-\010\013-\037\177'
+              if [[ "$cid" == "$BUILDER_CID" ]] && ! is_running "$BUILDER_NAME"; then
+                  log_error "''${BUILDER_NAME} stopped before it answered (stopped by another command, or it crashed)"
+              else
+                  log_error "The builder closed the connection without a result (socat exit ''${sock_rc})"
+              fi
+              # Its last plain lines (not Nix progress events) usually say why.
+              grep -v '^@nix ' "$build_log" | tail -n 5 | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/  /'
+              [[ -s "$err" ]] && head -n 5 "$err" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/  /'
           fi
+          rm -f "$err"
           if [[ $rc -ne 0 ]]; then
               log "Full build output: ''${build_log} (replay: nom --json < ''${build_log})"
           fi
@@ -509,7 +581,7 @@
       # exports what the tier system shares with the host store to the host cache, then the
       # tier builder builds the system from that cache. current moves only at the end, so a
       # failed step leaves the VM on its previous build.
-      cmd_tier_build() {
+      _cmd_tier_build() {
           local vm_name="$1" tier="$2"
           local builder
           builder=$(tier_builder "$tier")
@@ -523,7 +595,8 @@
           fi
 
           # The host evaluates: impossible while the host builder holds the store (its
-          # nix-daemon is stopped then).
+          # nix-daemon is stopped then). A builder session in progress is waited for
+          # (with_builder_lock).
           if is_running "$BUILDER_NAME"; then
               log_error "''${BUILDER_NAME} is running and holds the host store: shard builder stop, then build again"
               return 1
@@ -547,6 +620,21 @@
                   2> "$eval_err") || eval_rc=$?
           cat "$eval_err" >&2
           if [[ $eval_rc -ne 0 ]]; then
+              # flake.nix names an input flake.lock does not lock as it says (a changed url):
+              # fetching sources cannot fix that, a new lock can.
+              local stale_input
+              stale_input=$(grep -m1 -oE "while updating the flake input '[A-Za-z0-9_-]+'" "$eval_err" \
+                  | grep -oE "'[A-Za-z0-9_-]+'" | tr -d "'" || true)
+              if [[ -n "$stale_input" ]]; then
+                  rm -f "$eval_err"
+                  log_error "flake.lock no longer matches flake.nix for input ''${BOLD}''${stale_input}''${NC}"
+                  if host_is_isolated; then
+                      log "Lock it through the builder, then build again: shard builder update ''${stale_input}"
+                  else
+                      log "Lock it, then build again: nix flake update ''${stale_input}"
+                  fi
+                  return 1
+              fi
               # When the host is isolated, evaluation can need a source the host never fetched (a
               # pin added since the last shard builder update, or one without a narHash):
               # the host builder fetches it, then this build runs once more.
@@ -3507,7 +3595,7 @@
       # Builder: full workflow (start -> build all targets in VM -> stop -> host builds)
       # Accepts multiple targets - eval cache stays warm across builds in one session:
       #   shard builder build browsing pentest dev
-      cmd_builder_build() {
+      _cmd_builder_build() {
           [[ $# -eq 0 ]] && { log_error "Usage: shard builder build <target> [target...]"; return 1; }
           local targets=("$@")
 
@@ -3609,7 +3697,7 @@
               elif [[ "$target" == "host" ]]; then
                   # Builder output is untrusted: take only a plain toplevel path from it.
                   HOST_TOPLEVEL=$(grep -m 1 -oE '^DONE /nix/store/[0-9a-z]{32}-nixos-system-[A-Za-z0-9._+-]+$' \
-                      "''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/last-build.log" | cut -d' ' -f2)
+                      "$BUILDER_LAST_LOG" | cut -d' ' -f2)
               fi
           done
 
@@ -3711,7 +3799,7 @@
       # builds it, the host does not). Stops the builder again if this started it: while it
       # runs the host nix-daemon is down, so nothing on the host can evaluate. For several
       # fetches in a row, shard builder start first; a builder already running stays up.
-      cmd_builder_fetch() {
+      _cmd_builder_fetch() {
           local target="$1" started=0 rc=0
           [[ -z "$target" ]] && { log_error "Usage: shard builder fetch <target|/nix/store/...drv>"; return 1; }
 
@@ -3757,13 +3845,12 @@
       # host store, so the next evaluation works offline. Usage: builder update
       # [--output-lock-file <file>] [input ...]; with --output-lock-file the lock goes to <file>
       # and flake.lock stays as it is (`hydrix update` previews it).
-      cmd_builder_update() {
+      _cmd_builder_update() {
           local started=0 rc=0 lock n changes out=""
           if [[ "''${1:-}" == --output-lock-file ]]; then
               out="''${2:?--output-lock-file needs a path}"
               shift 2
           fi
-          local log_file="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/last-build.log"
           for n in "$@"; do
               [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || { log_error "Not an input name: $n"; return 1; }
           done
@@ -3785,9 +3872,9 @@
           else
               log "Updating ''${BOLD}''${*:-every input}''${NC} in ''${BUILDER_NAME}..."
               builder_send_build "$BUILDER_CID" "UPDATE $*" || rc=1
-              # Read the reply now: the fetch below writes the same log.
-              lock=$(grep -m1 '^LOCK ' "$log_file" | cut -d' ' -f2 || true)
-              grep -q '^UNCHANGED' "$log_file" && unchanged=1
+              # Read the reply now: the fetch below gets a log of its own.
+              lock=$(grep -m1 '^LOCK ' "$BUILDER_LAST_LOG" | cut -d' ' -f2 || true)
+              grep -q '^UNCHANGED' "$BUILDER_LAST_LOG" && unchanged=1
               if [[ $rc -eq 0 ]]; then
                   if [[ ''${#pins[@]} -gt 0 ]]; then
                       log "Fetching ''${#pins[@]} pinned source(s) that profiles use during evaluation..."
@@ -3850,6 +3937,10 @@
 
       # Builder: stop alias
       cmd_builder_stop() {
+          if builder_lock_busy; then
+              log_error "''${BUILDER_NAME} is in use by ''${BOLD}$(builder_lock_owner)''${NC}; it stops itself when that ends"
+              return 1
+          fi
           cmd_stop "$BUILDER_NAME"
       }
 
@@ -5255,8 +5346,9 @@
 
       # Main
       main() {
+          SHARD_CMDLINE="shard $*"
           BACKUP_NOTICE_FILE=$(mktemp -t shard-backup-notice.XXXXXX)
-          trap backup_notices EXIT
+          trap 'builder_unlock; backup_notices' EXIT
 
           if [[ $# -lt 1 ]]; then
               usage

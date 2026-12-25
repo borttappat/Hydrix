@@ -807,6 +807,22 @@
     '';
   }
   {
+    id = "2026-12-25-builder-queue";
+    date = "2026-12-25";
+    level = "info";
+    title = "Builder commands wait for each other";
+    body = ''
+      A shard build, fetch or update that needs microvm-builder (or a tier
+      build, which needs the host store) now waits while another one uses it,
+      and says which command it waits for. Before, two at once shared the
+      builder and its log, and one could stop it under the other.
+      shard builder stop refuses while a command uses it. Each builder request
+      gets its own log in ~/.local/state/hydrix/builds/ (last-build.log links
+      the newest). A tier build whose flake.lock no longer matches flake.nix
+      now says to run shard builder update <input> instead of offering a fetch.
+    '';
+  }
+  {
     id = "2026-12-25-host-username";
     date = "2026-12-25";
     level = "info";
