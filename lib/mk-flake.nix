@@ -443,6 +443,12 @@
   tierView = name: {
     hydrix.microvm.storeSource = "/var/lib/hydrix/stores/views/${name}/nix/store";
   };
+  # A VM on a tier sees its view of the tier store, any other one its view of the host store
+  # (vm/microvm/store.nix): no VM shares the whole host store except the host builder.
+  storeView = name: tier:
+    if tier != null
+    then tierView name
+    else {hydrix.microvm.hostStoreView = name;};
 
   tierKernels =
     if builtins.pathExists tierKernelsPath
@@ -519,7 +525,7 @@
             (taskCfg.module or {})
             (taskCfg.overrides.${m.name} or {})
           ]
-          ++ lib.optional (tier != null) (tierView name)
+          ++ [(storeView name tier)]
           ++ lib.optional (tierKernels.enable or false) tierKernels.profile
           ++ map (k: overrides.${k}) (builtins.filter (k: overrides ? ${k}) (lib.optional isTask "tasks" ++ [v.key]))
           ++ layer "base"
@@ -560,7 +566,7 @@
           }
         ]
         ++ lib.optional (v.meta.filesAgent or false) {hydrix.files.agent.enable = lib.mkDefault true;}
-        ++ lib.optional (v.meta ? storeTier) (tierView v.vmName);
+        ++ [(storeView v.vmName (v.meta.storeTier or null))];
     };
   }) (builtins.filter (v: !(isBuiltin v)) (ofKind "infra")));
 
@@ -586,7 +592,7 @@
   };
 
   routerMeta = (lib.findFirst (v: v.key == "router") {meta = {};} (ofKind "infra")).meta;
-  routerTier = name: lib.optional (routerMeta ? storeTier) (tierView name);
+  routerTier = name: [(storeView name (routerMeta.storeTier or null))];
 
   routerConfigs = builtins.listToAttrs (builtins.concatMap (machineName: let
     mc = machineConfigs.${machineName}.config;
@@ -603,7 +609,8 @@
         ++ [(allowedAccess mc')]
         ++ routerTier router))
       (routerConfig machineName hydrixLib.mkMicrovmRouterStable "microvm-router-stable-${machineName}" (_:
-          lib.optional (builtins.pathExists routerStableDefault) routerStableDefault))
+          lib.optional (builtins.pathExists routerStableDefault) routerStableDefault
+          ++ [(storeView "microvm-router-stable-${machineName}" null)]))
     ]
     ++ extraRouterConfigs {
       inherit machineName routerConfig tierView routerTier allowedAccess;

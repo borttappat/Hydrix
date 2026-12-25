@@ -807,6 +807,22 @@
     '';
   }
   {
+    id = "2026-12-25-host-store-views";
+    date = "2026-12-25";
+    level = "info";
+    title = "VMs on the host store see only their own closure";
+    body = ''
+      A VM with no storeTier (router-stable, and any profile or infra VM you keep off
+      the tiers) no longer shares the whole host /nix/store, which holds the host's
+      system and its encrypted secrets. Before each start, hydrix-store-view@<vm> copies
+      just that VM's closure into /var/lib/hydrix/stores/views/<vm>, and the VM boots
+      from that. Only the host builder still sees the whole host store. The first start
+      of each such VM after this update copies its closure, so it takes longer; on btrfs
+      the copies are reflinks and use no extra space. Restart them to switch over:
+      shard -bR <vm>.
+    '';
+  }
+  {
     id = "2026-12-25-shard-router";
     date = "2026-12-25";
     level = "action";
@@ -925,6 +941,20 @@
       glitch.conf keys where they fit. hydrix font try completes font
       packages from your nixpkgs (hydrix font list) and suggests close names
       for one it cannot find. shard builder fetch also takes a .drv path.
+    '';
+  }
+  {
+    id = "2026-12-25-rebuild-output";
+    date = "2026-12-25";
+    level = "info";
+    title = "rebuild and shard output is split into stages";
+    body = ''
+      rebuild and shard builds print each stage under an nh-style > header
+      after a blank line: building, activating, checking the system, news
+      and done (with the total time). rebuild keeps shard's colors and
+      restores the network once. Inside a builder workflow the nix-daemon and
+      store remount steps, the builder's OK/DONE lines and its usage hints are
+      left out (shard -v shows the steps).
     '';
   }
 ]

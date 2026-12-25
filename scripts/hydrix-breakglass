@@ -232,7 +232,7 @@ cmd_check_drift() {
         return 0
     fi
     if [[ -L "$GCROOT_PREV" && -e "$GCROOT_PREV" ]]; then
-        warn "Break-glass 'prev' slot is still unconfirmed — run 'hydrix-breakglass confirm' after boot-testing"
+        warn "Break-glass 'prev' slot is still unconfirmed: run 'hydrix-breakglass confirm' after boot-testing"
     fi
 
     local flake_dir lock_rev bg_rev="" cur_sys
@@ -248,7 +248,7 @@ cmd_check_drift() {
     [[ -n "$bg_rev" ]] || return 0
 
     if [[ "${lock_rev:0:${#bg_rev}}" != "$bg_rev" ]]; then
-        warn "Break-glass nixpkgs (${bg_rev:0:7}) differs from flake.lock (${lock_rev:0:7}) — run 'hydrix-breakglass update' after verifying reboot"
+        warn "Break-glass nixpkgs (${bg_rev:0:7}) differs from flake.lock (${lock_rev:0:7}): run 'hydrix-breakglass update' after verifying reboot"
     fi
 }
 

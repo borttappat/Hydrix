@@ -68,7 +68,12 @@
         --summary)
           n=$(unread | wc -l)
           [ "$n" -eq 0 ] && exit 0
-          printf '\nHydrix news: %s unread (hydrix-news to read)\n' "$n"
+          # A stage header like rebuild's own (> after a blank line), green when colored
+          if { [ -t 1 ] || [ "''${CLICOLOR_FORCE:-0}" != 0 ]; } && [ -z "''${NO_COLOR:-}" ]; then
+            printf '\n\033[32;1m>\033[0m \033[1mHydrix news: %s unread\033[0m (hydrix-news to read)\n' "$n"
+          else
+            printf '\n> Hydrix news: %s unread (hydrix-news to read)\n' "$n"
+          fi
           unread | jq -r '"  \(.date)  [\(.level)] \(.title)"'
           ;;
         --mark-read) unread | jq -r .id >> "$state" ;;

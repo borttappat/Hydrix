@@ -9,6 +9,12 @@
 # (regInfo=, loaded into the guest's Nix database at boot) lose their string context and the
 # runner gets no system symlink: the host builds the runner without realising the system.
 # The tier builder builds system.build.tierSystem, which holds both, into the tier store.
+#
+# A VM on the host store (no tier) with hydrix.microvm.hostStoreView set shares a view of
+# only its closure, /var/lib/hydrix/stores/views/<name>/nix/store, instead of the whole host
+# store: the host copies it there before each start (hydrix-store-view@<name>,
+# host/microvm/store-view.nix). Mounted like a tier store; its system stays in the host store,
+# so the runner keeps init=, regInfo= and its system symlink as microvm.nix makes them.
 {
   config,
   lib,
@@ -19,6 +25,7 @@
   # Only profile VMs have shareStore; every other VM shares.
   shared = cfg.shareStore or true;
   tierStore = shared && cfg.storeSource != "/nix/store";
+  hostView = shared && cfg.storeSource == "/nix/store" && cfg.hostStoreView != null;
   # Same derivation as microvm.nix's regInfo (store-disk.nix), built in the tier store.
   tierRegInfo = pkgs.closureInfo {rootPaths = [config.system.build.toplevel];};
 in {
@@ -27,7 +34,10 @@ in {
       microvm.shares = [
         {
           tag = "nix-store";
-          source = cfg.storeSource;
+          source =
+            if hostView
+            then "/var/lib/hydrix/stores/views/${cfg.hostStoreView}/nix/store"
+            else cfg.storeSource;
           mountPoint = "/nix/.ro-store";
           proto = "virtiofs";
           # Host-enforced (virtiofsd --readonly): guest root could remount its own ro mount rw.
@@ -37,13 +47,20 @@ in {
       ];
     })
 
-    (lib.mkIf tierStore {
+    (lib.mkIf (tierStore || hostView) {
       microvm.storeOnDisk = lib.mkForce false;
-      microvm.systemSymlink = false;
       microvm.writableStoreOverlay = lib.mkDefault "/nix/.rw-store";
       # microvm.nix enables nix-daemon with a writable store layer; a VM without Nix has none.
       systemd.services.nix-daemon.enable = lib.mkIf (!config.nix.enable) false;
       systemd.sockets.nix-daemon.enable = lib.mkIf (!config.nix.enable) false;
+      fileSystems = {
+        "/nix/.ro-store".neededForBoot = true;
+        "/nix/store".overlay.lowerdir = lib.mkForce ["/nix/.ro-store"];
+      };
+    })
+
+    (lib.mkIf tierStore {
+      microvm.systemSymlink = false;
       microvm.kernelParams = lib.mkForce (config.boot.kernelParams
         ++ ["init=${builtins.unsafeDiscardStringContext config.system.build.toplevel}/init"]
         ++ lib.optional (config.microvm.registerClosure && config.nix.enable)
@@ -75,10 +92,6 @@ in {
           path = config.boot.kernelPackages.kernel.modules;
         }
       ];
-      fileSystems = {
-        "/nix/.ro-store".neededForBoot = true;
-        "/nix/store".overlay.lowerdir = lib.mkForce ["/nix/.ro-store"];
-      };
     })
   ];
 }

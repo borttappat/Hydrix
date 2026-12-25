@@ -61,6 +61,18 @@ in {
       description = "virtiofsd extraArgs for writable shares that hold the host user's own files.";
     };
 
+    microvm.hostStoreView = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      internal = true;
+      description = ''
+        The VM's name, set by hydrix.lib.mkFlake for every VM on the host store: its store
+        share is then /var/lib/hydrix/stores/views/<name>/nix/store, a copy of only its
+        closure (host service hydrix-store-view@<name>, refreshed before each start), not the
+        whole host /nix/store. Null shares the whole host store.
+      '';
+    };
+
     microvm.storeSource = lib.mkOption {
       type = lib.types.str;
       default = "/nix/store";

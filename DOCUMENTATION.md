@@ -4681,7 +4681,14 @@ one per tier, each by its own builder VM:
 | infra | `/var/lib/hydrix/stores/infra` | `infra/builder-infra` (CID 217) | router, files, gitsync, hostsync, usb-sandbox, vault |
 
 The host never builds tier packages and never reads a tier store's contents; it only checks
-that a built path exists there. Four VMs stay on the host store on purpose: the host
+that a built path exists there. No VM shares the whole host store except the host `builder`:
+a VM on the host store (no `storeTier`) boots from a view of only its own closure,
+`/var/lib/hydrix/stores/views/<vm>/nix/store`, which the host service
+`hydrix-store-view@<vm>` copies from the host store before every start, whoever starts it
+(`shard`, the boot autostart, router-stable's fallback), and `shard -w` adds a new system to
+before switching. On btrfs the copies are reflinks; elsewhere the first start copies the whole
+closure (about 2 GB for router-stable) and later ones only what changed. If the copy fails,
+the VM does not start. Four VMs stay on the host store on purpose: the host
 `builder` (it writes the host store and builds everything else, tier builders included),
 the tier builders themselves (a builder cannot build its own tier before it exists),
 `router-stable`, the break-glass router (when a router build or a tier is broken, it still

@@ -291,7 +291,7 @@ in {
   # Note: microvm.nixosModules.host is imported by mkHost in lib/default.nix
   # Options for hydrix.microvmHost are declared in modules/options.nix
 
-  imports = [./vm-elastic.nix];
+  imports = [./vm-elastic.nix ./store-view.nix];
 
   config = lib.mkMerge [
     {hydrix.microvmHost.firstbootVms = lib.attrNames firstbootVMs;}

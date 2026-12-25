@@ -83,11 +83,19 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-log() { echo ":: $*"; }
-err() { echo "!! $*" >&2; }
-
 COLOR=0
 [[ -t 1 && -z "${NO_COLOR:-}" ]] && COLOR=1
+
+# The same markers as shard: cyan ::, red !!, and the nh-style > stage header after a
+# blank line, which is the only separation between stages.
+if [[ $COLOR -eq 1 ]]; then
+    C_LOG=$'\e[36m' C_ERR=$'\e[31m' C_STEP=$'\e[32;1m' C_BOLD=$'\e[1m' C_OFF=$'\e[0m'
+else
+    C_LOG="" C_ERR="" C_STEP="" C_BOLD="" C_OFF=""
+fi
+log() { echo "${C_LOG}::${C_OFF} $*"; }
+err() { echo "${C_ERR}!!${C_OFF} $*" >&2; }
+step() { echo; echo "${C_STEP}>${C_OFF} ${C_BOLD}$*${C_OFF}"; }
 
 filter_activation() {
     awk -v color="$COLOR" -f "${SCRIPT_DIR}/lib/activation-filter.awk"
@@ -138,7 +146,6 @@ FLAKE_DIR="$(detect_flake_dir)"
 report_config_backups() {
     local list="${XDG_STATE_HOME:-$HOME/.local/state}/hydrix/config-backups"
     [[ -s "$list" && -n "${REBUILD_STAMP:-}" && "$list" -nt "$REBUILD_STAMP" ]] || return 0
-    echo
     log "Config files you edited were rewritten; your copies are kept as .bak:"
     sed 's|^|::   ~/|; s|$|.bak|' "$list"
     log "hydrix config diff shows them; hydrix fork <app> --bak keeps one for good"
@@ -201,7 +208,7 @@ do_build_via_builder() {
         echo "+ shard ${builder_args[*]}"
     fi
 
-    shard "${builder_args[@]}" 2>&1 | filter_activation
+    CLICOLOR_FORCE=$COLOR shard "${builder_args[@]}" 2>&1 | filter_activation
     if [[ ${PIPESTATUS[0]} -eq 0 ]]; then
         return 0
     else
@@ -368,7 +375,6 @@ report_outdated_vms() {
         [[ "$(readlink "$dir/current")" != "$(readlink "$dir/booted")" ]] && outdated+=("$vm")
     done
     if [[ ${#outdated[@]} -gt 0 ]]; then
-        echo
         log "Running VMs on an older build:"
         for vm in "${outdated[@]}"; do
             log "  $vm"
@@ -446,6 +452,7 @@ check_bases() {
 }
 
 post_build() {
+    step "Checking the system"
     shard root-inputs || true
 
     local hm_service="home-manager-$USER.service"
@@ -500,14 +507,16 @@ post_build() {
         check_microvms
     fi
 
+    report_config_backups
+
     # Unread Hydrix news (news.nix), after the switch so a new entry shows at once
     if command -v hydrix-news >/dev/null 2>&1; then
-        hydrix-news --summary || true
+        CLICOLOR_FORCE=$COLOR hydrix-news --summary || true
     fi
-    report_config_backups
 }
 
 main() {
+    local started=$SECONDS
     REBUILD_STAMP=$(mktemp)
     trap 'rm -f "$REBUILD_STAMP"' EXIT
     clean_hm_backups
@@ -532,13 +541,13 @@ main() {
             shard builder update hydrix || exit 1
         fi
 
+        # shard builder switch restores the network itself
         if ! do_build_via_builder; then
             exit 1
         fi
 
-        restore_network
         post_build
-        log "Done (isolated host)"
+        step "Done in $((SECONDS - started))s (isolated host)"
     else
         if systemctl is-active --quiet microvm@microvm-builder.service 2>/dev/null; then
             err "Builder VM is running - host nix-daemon is stopped"
@@ -559,7 +568,7 @@ main() {
         fi
 
         post_build
-        log "Done"
+        step "Done in $((SECONDS - started))s"
     fi
 }
 

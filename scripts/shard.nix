@@ -214,8 +214,9 @@
       # shellcheck disable=SC2034
       readonly GITSYNC_STATUS_PORT
 
-      # Colors (disabled when piped or NO_COLOR is set, matching rebuild/nh)
-      if [[ -t 1 && -z "''${NO_COLOR:-}" ]]; then
+      # Colors (disabled when piped or NO_COLOR is set, matching rebuild/nh). rebuild pipes
+      # shard through its activation filter and sets CLICOLOR_FORCE so the colors stay.
+      if [[ ( -t 1 || "''${CLICOLOR_FORCE:-0}" != 0 ) && -z "''${NO_COLOR:-}" ]]; then
           readonly COLOR=1
           readonly RED=$'\e[31m'
           readonly GREEN=$'\e[32m'
@@ -252,8 +253,12 @@
       log_warn() { echo -e "''${YELLOW}::''${NC} $*"; }
       log_error() { echo -e "''${RED}!!''${NC} $*" >&2; }
       log_time() { echo -e "''${MAGENTA}::''${NC} ''${DIM}$*''${NC}"; }
-      # nh-style stage header: building, comparing, activating, done
-      step() { echo -e "''${GREEN}''${BOLD}>''${NC} ''${BOLD}$*''${NC}"; }
+      # nh-style stage header: building, comparing, activating, done. The blank line before
+      # it is the only separation between stages, so callers print none of their own.
+      step() { echo ""; echo -e "''${GREEN}''${BOLD}>''${NC} ''${BOLD}$*''${NC}"; }
+      # Builder start/stop bookkeeping: shown when the builder is run by hand, a detail
+      # inside a builder workflow (with_builder_lock), where the build is the point.
+      log_builder() { if [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then log_detail "$@"; else log "$@"; fi; }
       log_detail() { [[ "$SHARD_VERBOSE" == 1 ]] && log "$@"; return 0; }
 
       # Return 0 when the host has no internet egress (microvm-hostroute stopped
@@ -547,9 +552,11 @@
           # and the caller still stops its builder.
           trap 'kill "$sp" 2>/dev/null; interrupted=1' INT
           # tee -p keeps writing the log if nom exits, so the display cannot end the build.
+          # The OK and DONE protocol lines stay in the log only: the step header says as much.
           tail -n +1 -f --pid="$sp" "$raw" \
               | python3 -u ${./lib/nix-log-sanitize.py} \
               | tee -p "$build_log" \
+              | { grep --line-buffered -vE '^(OK|DONE) ' || true; } \
               | nom --json
           wait "$sp" || sock_rc=$?
           trap - INT
@@ -1201,7 +1208,6 @@
               line+=", closure $(awk -v b="$BUILD_CLOSURE_SIZE" 'BEGIN { split("B KiB MiB GiB TiB", u, " ")
                   for (i = 1; b >= 1024 && i < 5; i++) b /= 1024; printf "%.1f %s", b, u[i] }')"
           fi
-          echo ""
           step "$line"
       }
 
@@ -1959,11 +1965,11 @@
           # Builder VM: stop host nix-daemon and remount store as read-write
           if is_builder "$vm_name"; then
               if host_daemon_running; then
-                  log "Stopping host nix-daemon (required for builder)..."
+                  log_builder "Stopping host nix-daemon (required for builder)..."
                   sudo systemctl stop nix-daemon.service nix-daemon.socket
               fi
               # Remount /nix/store as read-write for builder to write to
-              log "Remounting /nix/store as read-write..."
+              log_builder "Remounting /nix/store as read-write..."
               sudo mount -o remount,rw,bind /nix/store
           fi
 
@@ -1988,7 +1994,7 @@
           # Headless VMs (router, builder) - different ready check
           if is_headless "$vm_name"; then
               if is_builder "$vm_name"; then
-                  log "Waiting for builder vsock..."
+                  log_builder "Waiting for builder vsock..."
                   if ! wait_for_builder 60; then
                       log_error "Timeout waiting for builder"
                       log "Check logs with: shard logs ''${vm_name}"
@@ -1996,11 +2002,13 @@
                   fi
                   local total_time
                   total_time=$(timer_end "$start")
-                  log_success "Builder ready! Total boot time: ''${BOLD}''${total_time}s''${NC}"
-                  echo ""
-                  echo -e "  ''${DIM}Build:''${NC} shard builder build <flake>"
-                  echo -e "  ''${DIM}Status:''${NC} shard builder status"
-                  echo -e "  ''${DIM}Shell:''${NC} shard console ''${vm_name}"
+                  log_success "Builder ready in ''${BOLD}''${total_time}s''${NC}"
+                  if [[ -z "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then
+                      echo ""
+                      echo -e "  ''${DIM}Build:''${NC} shard builder build <flake>"
+                      echo -e "  ''${DIM}Status:''${NC} shard builder status"
+                      echo -e "  ''${DIM}Shell:''${NC} shard console ''${vm_name}"
+                  fi
                   gen_mark_good "$vm_name"
               else
                   # Router - just report started
@@ -2221,11 +2229,11 @@
 
           # Builder VM: remount store read-only and restart host nix-daemon
           if is_builder "$vm_name"; then
-              log "Remounting /nix/store as read-only..."
+              log_builder "Remounting /nix/store as read-only..."
               # Wait a moment for virtiofsd to release the mount
               sleep 1
               restore_store_ro || true
-              log "Restarting host nix-daemon..."
+              log_builder "Restarting host nix-daemon..."
               sudo systemctl start nix-daemon.socket
               log_success "Host nix-daemon restarted"
           fi
@@ -3237,6 +3245,28 @@
               return 1
           fi
 
+          # A VM on its view of the host store (hydrix-store-view@) sees the new system only
+          # once it is in the view: added, nothing it booted with removed.
+          local view_src="/var/lib/microvms/''${vm_name}/current/share/microvm/virtiofs/nix-store/source"
+          if [[ -z "$tier" && -f "$view_src" && "$(cat "$view_src")" == "''${TIER_VIEWS}/''${vm_name}/nix/store" ]]; then
+              local closure list out rc=0
+              if ! closure=$(sudo nix-store -qR "$path"); then
+                  log_error "Could not read the closure of ''${path}"
+                  return 1
+              fi
+              list=$(mktemp)
+              printf '%s\n' "$closure" > "$list"
+              out=$(sudo ${pkgs.python3}/bin/python3 ${./lib/tier-view.py} \
+                  --copy "$list" "''${TIER_VIEWS}/''${vm_name}/nix/store" add 2>&1) || rc=$?
+              rm -f "$list"
+              if [[ $rc -ne 0 ]]; then
+                  log_error "Store view of ''${vm_name} failed:"
+                  printf '%s\n' "$out" | tail -n 5 | LC_ALL=C tr -d '\000-\010\013-\037\177'
+                  return 1
+              fi
+              log_detail "Store view: $(printf '%s' "$out" | LC_ALL=C tr -d '\000-\010\013-\037\177')"
+          fi
+
           # Dump nix DB registration for new closure paths so VM can register them.
           # Without this, the VM's nix DB doesn't know about host-built store paths
           # and home-manager activation fails during switch-to-configuration.
@@ -3590,6 +3620,14 @@
       PYEOF
       }
 
+      # After a host build on its own; shard builder switch applies it right away.
+      host_apply_hint() {
+          [[ -n "''${_switch_step:-}" ]] && return 0
+          echo ""
+          log "To apply:"
+          echo "  rebuild"
+      }
+
       # Builder: full workflow (start -> build all targets in VM -> stop -> host builds)
       # Accepts multiple targets - eval cache stays warm across builds in one session:
       #   shard builder build browsing pentest dev
@@ -3661,7 +3699,7 @@
               flake_target=$(resolve_builder_flake_attr "$target")
               request="BUILD $flake_target"
               # Within shard -b the VM's header is already out (build_t0 is cmd_build's)
-              if [[ -n "''${build_t0:-}" ]]; then
+              if [[ -n "''${build_t0:-}" || -n "''${_switch_step:-}" ]]; then
                   log_detail "Building ''${target} in ''${BUILDER_NAME}..."
               else
                   step "Building ''${target}"
@@ -3738,9 +3776,7 @@
                   fi
                   if [[ -n "$HOST_TOPLEVEL" ]] && nix-store --check-validity "$HOST_TOPLEVEL" 2>/dev/null; then
                       log_success "Host toplevel: ''${HOST_TOPLEVEL}"
-                      echo ""
-                      log "To apply:"
-                      echo "  rebuild"
+                      host_apply_hint
                       continue
                   fi
                   HOST_TOPLEVEL=""
@@ -3754,9 +3790,7 @@
                       host_failed=true
                       continue
                   fi
-                  echo ""
-                  log "To apply:"
-                  echo "  rebuild"
+                  host_apply_hint
               else
                   local vm_name
                   vm_name=$(resolve_vm_name "$target")
@@ -3777,9 +3811,9 @@
 
           local total_time
           total_time=$(timer_end "$total_start")
-          echo ""
 
           if [[ ''${#failed_targets[@]} -gt 0 ]] || $host_failed; then
+              echo ""
               log_error "Completed with errors in ''${BOLD}''${total_time}s''${NC}"
               [[ ''${#failed_targets[@]} -gt 0 ]] && log_error "Builder failures: ''${failed_targets[*]}"
               return 1
@@ -3790,6 +3824,7 @@
           local count=''${#targets[@]}
           local label
           [[ $count -gt 1 ]] && label="''${count} targets: ''${targets[*]}" || label="''${targets[0]}"
+          echo ""
           log_success "Build complete: ''${BOLD}''${label}''${NC} in ''${BOLD}''${total_time}s''${NC}"
       }
 
@@ -3951,14 +3986,15 @@
           total_start=$(timer_start)
 
           # Step 1: Build via builder workflow (or local cache fast path)
-          log "Building host configuration..."
+          step "Building host configuration"
+          local _switch_step=1
           if ! cmd_builder_build host; then
               log_error "Build failed, not switching"
               return 1
           fi
 
           # Step 2: Switch to the built host configuration
-          log "Applying configuration..."
+          step "Activating configuration"
           local host_config
           host_config=$(detect_host_config)
           local impure_flag=""
@@ -3976,7 +4012,6 @@
               restore_network
               local total_time
               total_time=$(timer_end "$total_start")
-              echo ""
               log_success "Switch complete in ''${BOLD}''${total_time}s''${NC}"
           else
               log_error "Switch failed"
@@ -5501,7 +5536,7 @@
               for v in "''${vms[@]}"; do
                   vm="$(resolve_vm_name "$v")"
                   case "$f" in
-                      b) step "Building $(vm_short_name "$vm")"; cmd_build "$vm"; echo "" ;;
+                      b) step "Building $(vm_short_name "$vm")"; cmd_build "$vm" ;;
                       s) log "Starting ''${BOLD}''${vm}''${NC}..."; cmd_start "$vm"; echo "" ;;
                       S) log "Stopping ''${BOLD}''${vm}''${NC}..."; cmd_stop "$vm"; echo "" ;;
                       r)
@@ -5512,7 +5547,6 @@
                           else
                               log "VM not running. Use 'shard start' to launch it."
                           fi
-                          echo ""
                           ;;
                       R) cmd_restart "$vm"; echo "" ;;
                       W) cmd_switch_status "$vm" ;;
@@ -5557,7 +5591,6 @@
                       vm="$(resolve_vm_name "$vm")"
                       step "Building $(vm_short_name "$vm")"
                       cmd_build "$vm"
-                      echo ""
                   done
                   ;;
               rebuild)
@@ -5571,7 +5604,6 @@
                       else
                           log "VM not running. Use 'shard start' to launch it."
                       fi
-                      echo ""
                   done
                   ;;
               start)
