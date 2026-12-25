@@ -69,7 +69,7 @@
 #
 # VM-ONLY COMMANDS (inside microVMs)
 # ----------------------------------
-#   hydrix package new <url>  Build package from GitHub URL (vm/dev/vm-dev.nix)
+#   hydrix package new <url>  Build package from GitHub URL (vm/dev/hydrix-package.nix)
 #   hydrix package run <name> Run locally built package
 #   hydrix package list       List local packages
 #   hydrix package stage <p>  Stage package for host integration

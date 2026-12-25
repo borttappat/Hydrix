@@ -472,9 +472,10 @@ class Flake:
         return self.insert_attr(f'env.NIX_CFLAGS_COMPILE = "{" ".join(new)}";')
 
     def replace_install_phase(self, name):
-        if "vm-dev-stamp" in self.text:
+        # .vm-dev-stamp: flakes written before the rename to hydrix package.
+        if "hydrix-package-stamp" in self.text or "vm-dev-stamp" in self.text:
             return False
-        lines_pre = ["preBuild = ''", "  touch .vm-dev-stamp", "'';"]
+        lines_pre = ["preBuild = ''", "  touch .hydrix-package-stamp", "'';"]
         lines_inst = [
             "installPhase = ''",
             "  runHook preInstall",
@@ -482,10 +483,10 @@ class Flake:
             f"  if [ -f {name} ] && [ -x {name} ]; then",
             f"    install -Dm755 {name} $out/bin/{name}",
             "  else",
-            "    find . -type f -perm -u+x -newer .vm-dev-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \\",
+            "    find . -type f -perm -u+x -newer .hydrix-package-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \\",
             "      -exec install -Dm755 -t $out/bin {} +",
             "  fi",
-            "  [ -n \"$(ls -A $out/bin)\" ] || { echo 'vm-dev: the build produced no executables' >&2; exit 1; }",
+            "  [ -n \"$(ls -A $out/bin)\" ] || { echo 'hydrix package: the build produced no executables' >&2; exit 1; }",
             "  runHook postInstall",
             "'';",
         ]
@@ -709,7 +710,7 @@ def diagnose(log, flake, name, pkg_dir, system):
     if last == "installCheckPhase" and not issues:
         issues.append(Edit("noinstallcheck", "install checks fail, disabling them",
                            lambda f: f.set_attr("doInstallCheck", "false")))
-    if "vm-dev: the build produced no executables" in log:
+    if "the build produced no executables" in log:
         issues.append(Edit("noexe", "the build produced no executables (library only, or built "
                            "outside the source root): write installPhase by hand", lambda f: False))
     elif flake.kind == "stdenv" and (

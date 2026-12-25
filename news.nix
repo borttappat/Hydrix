@@ -774,6 +774,19 @@
     '';
   }
   {
+    id = "2026-12-25-font-try-vms";
+    date = "2026-12-25";
+    level = "info";
+    title = "hydrix font try works in profile VMs";
+    body = ''
+      hydrix font try <package> and hydrix font list now run inside every
+      graphical profile VM too. The font comes from the nixpkgs the VM was
+      built from, the same one your config installs, fetched over the VM's
+      own network, so an offline host needs nothing. hydrix in a VM now has
+      font as well as package (with packageSource), with tab completion.
+    '';
+  }
+  {
     id = "2026-12-25-fish-completions";
     date = "2026-12-25";
     level = "info";

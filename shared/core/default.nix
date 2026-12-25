@@ -11,5 +11,6 @@
     ./audio.nix
     ./shell.nix
     ./git-identity.nix
+    ./vm-cli.nix
   ];
 }

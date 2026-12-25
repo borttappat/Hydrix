@@ -3,7 +3,7 @@
 # are store paths:
 # - devTool: per-package flakes in ~/dev/packages (build/run/list/remove/edit/update/install)
 # - newTool: create a flake from a GitHub URL with language detection
-# - fixTool: build, diagnose and edit a package flake until it builds (vm-dev-fix.py)
+# - fixTool: build, diagnose and edit a package flake until it builds (hydrix-package-fix.py)
 # - stageTool: stage packages for the host in ~/staging
 #
 # Supported languages:
@@ -45,7 +45,7 @@
   # Externalized flake templates - no more triple-escaping in heredocs
   # `nixpkgs` resolves through the VM's flake registry to the nixpkgs the VM itself was
   # built from, which is also what the host builds staged packages with.
-  templateDir = pkgs.runCommand "vm-dev-templates" {} ''
+  templateDir = pkgs.runCommand "hydrix-package-templates" {} ''
         mkdir -p $out
 
         cat > $out/rust.nix << 'EOF'
@@ -538,7 +538,7 @@
             buildInputs = with pkgs; [ ];
             # Install @NAME@, or else every executable the build produced
             preBuild = '''
-              touch .vm-dev-stamp
+              touch .hydrix-package-stamp
             ''';
             installPhase = '''
               runHook preInstall
@@ -546,10 +546,10 @@
               if [ -f @NAME@ ] && [ -x @NAME@ ]; then
                 install -Dm755 @NAME@ $out/bin/@NAME@
               else
-                find . -type f -perm -u+x -newer .vm-dev-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \
+                find . -type f -perm -u+x -newer .hydrix-package-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \
                   -exec install -Dm755 -t $out/bin {} +
               fi
-              [ -n "$(ls -A $out/bin)" ] || { echo 'vm-dev: the build produced no executables' >&2; exit 1; }
+              [ -n "$(ls -A $out/bin)" ] || { echo 'hydrix package: the build produced no executables' >&2; exit 1; }
               runHook postInstall
             ''';
           };
@@ -737,7 +737,7 @@
             buildInputs = with pkgs; [ ];
             # Install @NAME@, or else every executable the build produced
             preBuild = '''
-              touch .vm-dev-stamp
+              touch .hydrix-package-stamp
             ''';
             installPhase = '''
               runHook preInstall
@@ -745,10 +745,10 @@
               if [ -f @NAME@ ] && [ -x @NAME@ ]; then
                 install -Dm755 @NAME@ $out/bin/@NAME@
               else
-                find . -type f -perm -u+x -newer .vm-dev-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \
+                find . -type f -perm -u+x -newer .hydrix-package-stamp ! -name '*.so*' ! -name '*.o' ! -name '*.a' \
                   -exec install -Dm755 -t $out/bin {} +
               fi
-              [ -n "$(ls -A $out/bin)" ] || { echo 'vm-dev: the build produced no executables' >&2; exit 1; }
+              [ -n "$(ls -A $out/bin)" ] || { echo 'hydrix package: the build produced no executables' >&2; exit 1; }
               runHook postInstall
             ''';
           };
@@ -1631,7 +1631,48 @@
   '';
 
   fixTool = pkgs.writeShellScript "hydrix-package-fix" ''
-    exec ${pkgs.python3}/bin/python3 ${./vm-dev-fix.py} "$@"
+    exec ${pkgs.python3}/bin/python3 ${./hydrix-package-fix.py} "$@"
+  '';
+
+  # `hydrix package ...` in the VM: the arguments after `package`.
+  packageCli = pkgs.writeShellScript "hydrix-package-vm" ''
+    usage() {
+      cat <<'EOF'
+    usage: hydrix package <command>   (in a VM; the host has its own hydrix package)
+
+      new <github-url> [name]    create ~/dev/packages/<name> and fix it until it builds
+      build <name>               build it again
+      run <name> [args]          run it (fixes the build first if needed)
+      fix <name> [-n] [--max N]  build, diagnose and edit flake.nix until it builds
+                                 (-n: diagnose only, --max N: build rounds)
+      update [name]              re-pin nixpkgs to this VM's system nixpkgs (all without
+                                 a name)
+      stage <name> | --all       stage for the host as ~/staging/<name>/package.nix
+      list                       packages here, and which are staged
+      edit <name>                edit its flake.nix
+      install <name|url>         install into your user profile (persistent)
+      remove <name>              delete ~/dev/packages/<name>
+
+    Then on the host: hydrix package list, hydrix package pull <name>.
+    EOF
+    }
+
+    case "''${1:-}" in
+      new) shift; exec ${devTool} build "$@" ;;
+      build) shift; exec ${devTool} rebuild "$@" ;;
+      run|fix|update|edit|install) exec ${devTool} "$@" ;;
+      remove|rm) shift; exec ${devTool} remove "$@" ;;
+      list|ls) exec ${stageTool} status ;;
+      stage)
+        case "''${2:-}" in
+          --all|-a) exec ${stageTool} push --all ;;
+          ""|-*) usage >&2; exit 2 ;;
+          *) exec ${stageTool} push --name "$2" ;;
+        esac
+        ;;
+      ""|help|-h|--help) usage ;;
+      *) echo "hydrix package: unknown command $1" >&2; usage >&2; exit 2 ;;
+    esac
   '';
 in {
   # Only in VMs whose meta.nix sets packageSource = true (hydrix.package.source.enable).
@@ -1643,53 +1684,17 @@ in {
       }
     ];
 
-    # The VM side of `hydrix package` (the host side is host/hydrix-cli.nix).
-    environment.systemPackages = [
-      (pkgs.writeShellScriptBin "hydrix" ''
-        usage() {
-          cat <<'EOF'
-        usage: hydrix package <command>   (in a VM; the host has its own hydrix package)
-
-          new <github-url> [name]    create ~/dev/packages/<name> and fix it until it builds
-          build <name>               build it again
-          run <name> [args]          run it (fixes the build first if needed)
-          fix <name> [-n] [--max N]  build, diagnose and edit flake.nix until it builds
-                                     (-n: diagnose only, --max N: build rounds)
-          update [name]              re-pin nixpkgs to this VM's system nixpkgs (all without
-                                     a name)
-          stage <name> | --all       stage for the host as ~/staging/<name>/package.nix
-          list                       packages here, and which are staged
-          edit <name>                edit its flake.nix
-          install <name|url>         install into your user profile (persistent)
-          remove <name>              delete ~/dev/packages/<name>
-
-        Then on the host: hydrix package list, hydrix package pull <name>.
-        EOF
-        }
-
-        case "''${1:-}" in
-          package) shift ;;
-          ""|help|-h|--help) usage; exit 0 ;;
-          *) echo "hydrix: inside a VM only 'hydrix package' exists" >&2; exit 2 ;;
-        esac
-
-        case "''${1:-}" in
-          new) shift; exec ${devTool} build "$@" ;;
-          build) shift; exec ${devTool} rebuild "$@" ;;
-          run|fix|update|edit|install) exec ${devTool} "$@" ;;
-          remove|rm) shift; exec ${devTool} remove "$@" ;;
-          list|ls) exec ${stageTool} status ;;
-          stage)
-            case "''${2:-}" in
-              --all|-a) exec ${stageTool} push --all ;;
-              ""|-*) usage >&2; exit 2 ;;
-              *) exec ${stageTool} push --name "$2" ;;
-            esac
-            ;;
-          ""|help|-h|--help) usage ;;
-          *) echo "hydrix package: unknown command $1" >&2; usage >&2; exit 2 ;;
-        esac
-      '')
-    ];
+    # The VM side of `hydrix package` (the host side is host/hydrix-cli.nix), a subcommand
+    # of the VM's hydrix (shared/core/vm-cli.nix).
+    hydrix.vmCli.commands.package = {
+      run = "${packageCli}";
+      usage = ''
+        package <command>          build GitHub projects here and stage them for the host
+                                   (hydrix package help)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 package' -a 'new build run fix update stage list edit install remove help'
+      '';
+    };
   };
 }

@@ -77,7 +77,7 @@ in {
     ../../display/waypipe-vm.nix
 
     # hydrix package (VM side), shared with libvirt VMs
-    ../../dev/vm-dev.nix
+    ../../dev/hydrix-package.nix
 
     # Files transfer agent (vsock 14506) for host-orchestrated encrypted file ops
     ../../dev/files-agent.nix
@@ -557,7 +557,7 @@ in {
     # TODO: Re-enable once 9p/virtiofs sharing is working
     # systemd.services.host-store-cache = { ... };
 
-    # hydrix package (VM side) provided by ../../dev/vm-dev.nix
+    # hydrix package (VM side) provided by ../../dev/hydrix-package.nix
 
     # ===== Home Manager mount dependency =====
     # When using persistent home, Home Manager must wait for /home to be mounted
@@ -574,7 +574,7 @@ in {
     };
 
     # ===== hydrix package: ~/dev/packages and ~/staging =====
-    # Persistence is asserted with source.enable (vm/dev/vm-dev.nix).
+    # Persistence is asserted with source.enable (vm/dev/hydrix-package.nix).
     systemd.services.hydrix-dev-init = lib.mkIf (config.hydrix.package.source.enable && config.hydrix.microvm.persistence.enable) {
       description = "Create ~/dev/packages and ~/staging for hydrix package";
       wantedBy = ["multi-user.target"];

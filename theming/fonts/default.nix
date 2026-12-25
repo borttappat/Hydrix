@@ -9,6 +9,8 @@
 }: let
   font = config.hydrix.graphical.font;
 in {
+  imports = [./font-try.nix];
+
   config = lib.mkIf config.hydrix.graphical.enable {
     fonts.packages =
       lib.optional (font.package != null) font.package

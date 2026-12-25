@@ -4,9 +4,9 @@
 # with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
 # components (../lib/components.nix) in the config's local/; `hydrix news` is hydrix-news;
 # `hydrix config` lists, diffs and adopts the config files Hydrix writes
-# (../theming/programs/config-files.nix); `hydrix font try` previews a nixpkgs font in a
-# terminal through a private fontconfig; `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
-# the VM side is ../vm/dev/vm-dev.nix).
+# (../theming/programs/config-files.nix); `hydrix font` is ../theming/fonts/font-try.nix (the
+# VMs' hydrix runs it too); `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
+# the VM side is ../vm/dev/hydrix-package.nix).
 # Nothing is built or switched; flake.lock changes only with `update --apply`.
 {
   config,
@@ -21,6 +21,9 @@
     '')
     components);
 
+  # `hydrix font` (theming/fonts/font-try.nix), shared with the VMs' hydrix.
+  fontTry = config.hydrix.graphical.font.tryCommand or null;
+
   packageHost = pkgs.writeShellScript "hydrix-package-host" ''
     export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
     exec ${pkgs.bash}/bin/bash ${../scripts/hydrix-package.sh} "$@"
@@ -28,7 +31,7 @@
 
   hydrix = pkgs.writeShellApplication {
     name = "hydrix";
-    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils pkgs.git pkgs.findutils pkgs.fontconfig pkgs.util-linux];
+    runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils pkgs.git pkgs.findutils];
     text = ''
       usage() {
         cat <<'EOF'
@@ -637,133 +640,6 @@
         echo "Then: git add -A local && rebuild"
       }
 
-      cmd_font_try() {
-        local attr="" family="" size="" dir name info drv out tmp
-        while [ $# -gt 0 ]; do
-          case "$1" in
-            --size)
-              [ $# -ge 2 ] || { echo "hydrix font try: --size takes a number" >&2; exit 2; }
-              size="$2"
-              shift 2
-              ;;
-            -*) echo "hydrix font try: unknown option $1" >&2; exit 2 ;;
-            *) if [ -z "$attr" ]; then attr="$1"; else family="$1"; fi; shift ;;
-          esac
-        done
-        if ! [[ "$attr" =~ ^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$ ]]; then
-          echo "usage: hydrix font try <nixpkgs package> [family] [--size N]" >&2
-          echo "  e.g. hydrix font try jetbrains-mono, hydrix font try nerd-fonts.fira-code" >&2
-          exit 2
-        fi
-        if [ -n "$size" ] && ! [[ "$size" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-          echo "hydrix font try: --size takes a number" >&2
-          exit 2
-        fi
-        dir=$(flake_dir)
-        name=$(resolve_target host)
-        # The package from this system's own nixpkgs, evaluated offline.
-        info=$(quiet nix eval --offline --no-write-lock-file --json "$dir#nixosConfigurations.$name" --apply \
-          "c: let p = c.pkgs.lib.attrByPath (c.pkgs.lib.splitString \".\" \"$attr\") null c.pkgs; in
-            if p == null || !(p ? drvPath) then null
-            else { drv = p.drvPath; size = c.config.hydrix.graphical.font.size; }") || exit 1
-        if [ "$info" = null ]; then
-          echo "hydrix font try: no package $attr in this system's nixpkgs" >&2
-          mapfile -t near < <(cmd_font_list 2>/dev/null | grep -i -F -- "''${attr%%[-_.]*}" | head -n 8)
-          if [ ''${#near[@]} -gt 0 ]; then
-            echo "Did you mean:" >&2
-            printf '  %s\n' "''${near[@]}" >&2
-          else
-            echo "hydrix font list shows the font packages; search.nixos.org has the rest" >&2
-          fi
-          exit 1
-        fi
-        drv=$(jq -r .drv <<<"$info")
-        [ -n "$size" ] || size=$(jq -r .size <<<"$info")
-        if ! out=$(nix-store --realise "$drv" 2>/dev/null | head -n 1) || [ -z "$out" ]; then
-          if command -v shard >/dev/null; then
-            echo "Fetching $attr through the builder VM..."
-            shard builder fetch "$drv" || exit 1
-          fi
-          out=$(nix-store --realise "$drv" | head -n 1) || {
-            echo "hydrix font try: could not fetch $attr (offline? hostnet on, or the builder)" >&2
-            exit 1
-          }
-        fi
-        mapfile -t families < <(find "$out" -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.ttc' \
-          -o -iname '*.pcf*' -o -iname '*.bdf' -o -iname '*.otb' \) -print0 \
-          | xargs -0 -r fc-scan --format '%{family[0]}\n' | sort -u)
-        if [ ''${#families[@]} -eq 0 ]; then
-          echo "hydrix font try: $attr has no font files" >&2
-          exit 1
-        fi
-        echo "Families in $attr:"
-        printf '  %s\n' "''${families[@]}"
-        [ -n "$family" ] || family="''${families[0]}"
-        tmp=$(mktemp -d)
-        cat > "$tmp/fonts.conf" <<CONF
-      <?xml version="1.0"?>
-      <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-      <fontconfig>
-        <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-        <dir>$out</dir>
-        <cachedir>$tmp/cache</cachedir>
-      </fontconfig>
-      CONF
-        printf '%s\n' "$family, $size pt" "" "The quick brown fox jumps over the lazy dog" \
-          "0O o 1lI| {}[]() <= >= != -> => ~ @ # % &" "" "exit or close the window when done" > "$tmp/sample"
-        cat > "$tmp/show" <<'SH'
-      cat "$1"
-      exec "''${SHELL:-sh}"
-      SH
-        cat > "$tmp/run" <<'SH'
-      alacritty --title "$2" -o "font.normal.family=\"$3\"" -o "font.size=$4" -e sh "$1/show" "$1/sample"
-      rm -rf "$1"
-      SH
-        # The window gets the font through FONTCONFIG_FILE only; the system's fonts stay as they are.
-        FONTCONFIG_FILE="$tmp/fonts.conf" setsid sh "$tmp/run" "$tmp" "hydrix font try: $family" "$family" "$size" \
-          >/dev/null 2>&1 &
-        cat <<EOF
-
-      Opened a terminal in "$family" at $size pt. To use it, in your config
-      (layers/common.nix):
-
-        hydrix.graphical.font = {
-          family = "$family";
-          package = pkgs.$attr;
-          size = $size;
-        };
-
-      Every size follows font.size; then rebuild (and shard -r <vm> for VMs).
-      EOF
-      }
-
-      # Font packages in this system's nixpkgs, by name (fonts, mono, code, nerd-fonts.*, ...),
-      # for completion and suggestions; cached per flake.lock.
-      cmd_font_list() {
-        local dir name cache
-        dir=$(flake_dir)
-        name=$(resolve_target host)
-        cache="''${XDG_CACHE_HOME:-$HOME/.cache}/hydrix/font-packages-$(sha256sum "$dir/flake.lock" | cut -c1-16)"
-        if [ ! -s "$cache" ]; then
-          mkdir -p "$(dirname "$cache")"
-          quiet nix eval --offline --no-write-lock-file --raw "$dir#nixosConfigurations.$name.pkgs" --apply '
-            p: let
-              word = "(.*[-_])?(font|fonts|mono|code|plex|iosevka|sans|serif|ttf|otf|terminus|gohufont|spleen|monaspace|maple)([-_].*)?";
-              top = builtins.filter (n: builtins.match word n != null) (builtins.attrNames p);
-              nerd = map (n: "nerd-fonts." + n) (builtins.filter (n: n != "recurseForDerivations") (builtins.attrNames p.nerd-fonts));
-            in builtins.concatStringsSep "\n" (top ++ nerd) + "\n"' > "$cache.tmp" && mv "$cache.tmp" "$cache"
-        fi
-        cat "$cache"
-      }
-
-      cmd_font() {
-        case "''${1:-}" in
-          try) shift; cmd_font_try "$@" ;;
-          list) cmd_font_list ;;
-          *) echo "usage: hydrix font try <nixpkgs package> [family] [--size N] | hydrix font list" >&2; exit 2 ;;
-        esac
-      }
-
       case "''${1:-}" in
         diff) shift; cmd_diff "$@" ;;
         fork) shift; cmd_fork "$@" ;;
@@ -773,7 +649,16 @@
         update) shift; cmd_update "$@" ;;
         config) shift; cmd_config "$@" ;;
         news) shift; exec hydrix-news "$@" ;;
-        font) shift; cmd_font "$@" ;;
+        font)
+          shift
+          ${
+        if fontTry != null
+        then ''exec ${fontTry}/bin/hydrix-font "$@"''
+        else ''
+          echo "hydrix font needs the graphical environment" >&2
+          exit 1''
+      }
+          ;;
         package)
           shift
           ${

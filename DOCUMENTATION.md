@@ -3133,13 +3133,21 @@ and the splash title are design sizes of their own.
 
 ### Trying a Font
 
-`hydrix font try <nixpkgs font>` fetches a font package, lists the families in it and opens a
-terminal in that font at `font.size` through a private fontconfig, so nothing on the system
-changes. It prints the three settings to paste into your config. While the host is offline
-the fetch goes through the builder VM (`shard builder fetch <drv>`). Tab completes the
-package (`hydrix font list`: font packages in your nixpkgs, by name, cached per `flake.lock`),
-and a name it cannot find gets suggestions. The command is host-only; VMs install the same
-fonts from their build, so what the host shows is what a VM gets.
+`hydrix font try <nixpkgs font> [family] [--size N]` fetches a font package, lists the families
+in it and opens a terminal in that font at `font.size` through a private fontconfig, so nothing
+on the system changes. It prints the three settings to paste into your config. It works on the
+host and in every graphical profile VM (Hydrix `theming/fonts/font-try.nix`):
+
+- **In a VM** the package comes from `nixpkgs`, which the VM's flake registry points at the
+  nixpkgs it was built from, fetched over the VM's own network (`nix build nixpkgs#<font>`).
+  That is the same nixpkgs your config builds from, so the font you try is the one it installs,
+  and an offline host needs nothing. The window shows on the VM's workspace.
+- **On the host** it comes from your config's own system, evaluated offline; while the host is
+  offline the fetch goes through the builder VM (`shard builder fetch <drv>`).
+
+Tab completes the package (`hydrix font list`: font packages in that nixpkgs, by name, cached),
+and a name it cannot find gets suggestions. In VMs, `hydrix` has `font` and, with
+`packageSource`, `package` (Hydrix `shared/core/vm-cli.nix`).
 
 ### Host and VM Pipelines
 

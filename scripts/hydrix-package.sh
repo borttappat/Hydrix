@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host side of `hydrix package` (run by host/hydrix-cli.nix; the VM side is
-# vm/dev/vm-dev.nix).
+# vm/dev/hydrix-package.nix).
 #
 # Queries running VMs via vsock to list and pull staged packages.
 # Packages are staged inside a VM with: hydrix package stage <pkg>
