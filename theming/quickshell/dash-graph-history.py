@@ -145,12 +145,15 @@ class CgroupResolver:
         self._reg_mtime = -1.0
         self._vm_map = {}  # vmName -> key
         self._cg_cache = {}  # vmName -> cgroup abs path
+        self.known_vms = set()  # all registry VM keys
+        self.booted_vms = set()  # registry VM keys with /var/lib/microvms/<vm>/booted
 
     def _reload_registry(self):
         try:
             st = os.stat(self.registry_path)
         except OSError:
             self._vm_map = {}
+            self.known_vms = set()
             self._reg_mtime = -1.0
             return
         if st.st_mtime == self._reg_mtime:
@@ -163,6 +166,7 @@ class CgroupResolver:
                 if isinstance(entry, dict) and entry.get("vmName"):
                     mapping[entry["vmName"]] = key
             self._vm_map = mapping
+            self.known_vms = set(mapping.values())
             self._reg_mtime = st.st_mtime
         except (OSError, ValueError, TypeError):
             pass
@@ -215,12 +219,14 @@ class CgroupResolver:
         self._reload_registry()
         out = {}
         active_vm_names = set()
+        booted_keys = set()
         for vm_name, key in self._vm_map.items():
             booted = os.path.join(self.vms_dir, vm_name, "booted")
             if not os.path.islink(booted):
                 self._cg_cache.pop(vm_name, None)
                 continue
             active_vm_names.add(vm_name)
+            booted_keys.add(key)
             cg = self._find_cgroup(vm_name)
             if not cg:
                 continue
@@ -228,6 +234,7 @@ class CgroupResolver:
             mem_b = read_cgroup_mem_bytes(cg)
             if cpu_us is not None or mem_b is not None:
                 out[key] = (cpu_us, mem_b)
+        self.booted_vms = booted_keys
         for dead in list(self._cg_cache.keys()):
             if dead not in active_vm_names:
                 self._cg_cache.pop(dead, None)
@@ -407,6 +414,8 @@ class GraphHistoryTracker:
         vm_samples: dict,
         router_net=None,
         has_net_update: bool = False,
+        known_vms=None,
+        booted_vms=None,
     ):
         """
         Records one sample tick. Returns JSON-serializable dict, or None on the
@@ -472,6 +481,25 @@ class GraphHistoryTracker:
         self._push_map(self.cpu_hist, cpu_cur)
         self._push_map(self.ram_hist, ram_cur)
         self._push_map(self.net_hist, self._last_net_rates)
+
+        # Drop stopped microVMs immediately so shut-down VMs disappear from all graphs
+        # rather than lingering with trailing zeros for the 2-minute window.
+        active_vms = set(booted_vms) if booted_vms is not None else set(vm_samples.keys())
+        stopped_vms = set()
+        for k in list(self.cpu_hist.keys()):
+            if k != "host" and k not in active_vms:
+                del self.cpu_hist[k]
+                stopped_vms.add(k)
+        for k in list(self.ram_hist.keys()):
+            if k != "host" and k not in active_vms:
+                del self.ram_hist[k]
+                stopped_vms.add(k)
+        if known_vms is not None:
+            stopped_vms |= set(known_vms) - active_vms
+        for k in stopped_vms:
+            self.net_hist.pop(k, None)
+            self._last_net_rates.pop(k, None)
+
         self.cpu_total_hist.append(total_cpu_pct)
         self.ram_total_hist.append(ram_used_b)
 
@@ -565,6 +593,8 @@ def main():
         resolver.sample_running_vms(),
         router_net=fetch_router_net(router_cache),
         has_net_update=True,
+        known_vms=resolver.known_vms,
+        booted_vms=resolver.booted_vms,
     )
     time.sleep(min(0.5, step_sec))
 
@@ -572,13 +602,16 @@ def main():
     while True:
         has_net = (tick % 5) == 0
         rnet = fetch_router_net(router_cache) if has_net else None
+        vm_samples = resolver.sample_running_vms()
         payload = tracker.step(
             time.monotonic(),
             read_proc_stat(),
             read_proc_meminfo(),
-            resolver.sample_running_vms(),
+            vm_samples,
             router_net=rnet,
             has_net_update=has_net,
+            known_vms=resolver.known_vms,
+            booted_vms=resolver.booted_vms,
         )
         tick += 1
         if payload is not None:

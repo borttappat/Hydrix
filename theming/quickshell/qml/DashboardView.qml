@@ -11,12 +11,24 @@ Item {
     required property var theme
     required property var store
 
-    // Resolves per-series colors reactively on walrgb and hydrix-focus updates.
+    readonly property var stoppedVmSet: {
+        const stopList = (store.vmStatus && store.vmStatus.stopped) || [];
+        const set = {};
+        for (let i = 0; i < stopList.length; i++) {
+            set[stopList[i].name] = true;
+        }
+        return set;
+    }
+
+    // Resolves per-series colors reactively on walrgb, hydrix-focus, and VM state updates,
+    // hiding any VM that has been shut down immediately.
     function coloredSeries(rawList, _walRev, _focusOv) {
         const list = rawList || [];
+        const stopped = root.stoppedVmSet;
         const out = [];
         for (let i = 0; i < list.length; i++) {
             const s = list[i];
+            if (stopped[s.id]) continue;
             out.push({
                 id: s.id,
                 color: theme.vmColor(s.id),
@@ -998,10 +1010,12 @@ Item {
                     for (let i = 0; i < runList.length; i++) {
                         runningSet[runList[i].name] = true;
                     }
+                    const stopped = root.stoppedVmSet;
                     const out = [];
                     for (let i = 0; i < raw.length; i++) {
                         const item = raw[i];
                         const key = item.key || item.vm || "";
+                        if (stopped[key]) continue;
                         const isGraphed = Boolean(store.activeNetVms && store.activeNetVms[key]);
                         const hasRate = (Number(item.rate) || 0) > 0;
                         const isRunning = Boolean(runningSet[key]);
