@@ -506,7 +506,7 @@
     # old palette is never drawn after the reload.
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
     # hyprimate-sync applies its values live (hyprctl eval), no reload needed for them.
-    if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then hydrix-hyprimate-sync || true; fi
+    ${lib.optionalString (scripts ? hyprimateSync) "${scripts.hyprimateSync} || true"}
     # Reload only when a file hyprland.lua sources changed, or the caller says a config file
     # changed (HYDRIX_HYPR_RELOAD, the rebuild): every reload re-lays out the monitors and
     # makes plugins rebuild their state, a visible hitch for nothing when the colours are

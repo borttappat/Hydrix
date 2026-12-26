@@ -267,6 +267,11 @@ in {
             then "exec ${hyprScripts.applyColors} \"$@\""
             else null
           )
+          ++ colorHelper "hydrix-hyprimate-sync" (
+            if hyprScripts ? hyprimateSync
+            then "exec ${hyprScripts.hyprimateSync} \"$@\""
+            else null
+          )
           ++ colorHelper "hydrix-vm-label-rules" (
             if hyprScripts ? labelRules
             then "exec ${hyprScripts.labelRules} \"$@\""

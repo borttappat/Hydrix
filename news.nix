@@ -819,8 +819,9 @@
       own program on every colorscheme change, for example
       hydrix.graphical.colorHooks.myBar.command = "pkill -USR1 my-bar";.
       generate-gtk-colors, write-alacritty-colors, zathura-reload-colors,
-      zellij-apply-colors, swaync-apply-colors, hypr-apply-colors and
-      hydrix-vm-label-rules are no longer meant to be typed; on the host the
+      zellij-apply-colors, swaync-apply-colors, hypr-apply-colors,
+      hydrix-hyprimate-sync and hydrix-vm-label-rules are no longer meant to
+      be typed; on the host the
       old names still run them for one release. In VMs, refresh-color-apps is
       gone (refresh-colors runs every hook).
     '';

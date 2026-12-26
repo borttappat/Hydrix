@@ -245,7 +245,7 @@ in {
       package.loaded["hyprimate-runtime"] = nil
       pcall(require, "hyprimate-runtime")
     '';
-    environment.systemPackages = [syncScript];
+    hydrix.hyprland.scripts.hyprimateSync = "${syncScript}/bin/hydrix-hyprimate-sync";
     home-manager.users.${config.hydrix.username} = {lib, ...}: {
       home.activation.hydrixHyprimateSync = lib.hm.dag.entryAfter ["writeBoundary"] ''
         run ${syncScript}/bin/hydrix-hyprimate-sync || true
