@@ -15,9 +15,9 @@
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        Directory of QML files for the ${module} only, laid over its files (./modules.nix) after
-        overrideDir: every file in it is used, its own new files included, and a file it lacks
-        stays Hydrix's. `hydrix fork quickshell-${module}` sets it to the config's
+        Directory of QML files for the ${module} only, laid over its files (Hydrix's
+        theming/quickshell/modules.nix lists them) after overrideDir: every file in it is
+        used, its own new files included, and a file it lacks stays Hydrix's. `hydrix fork quickshell-${module}` sets it to the config's
         local/quickshell-${module}/.
       '';
     };

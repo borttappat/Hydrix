@@ -7,7 +7,7 @@
 #   hydrix preview bar --swap          # stops the live bar, shows the preview in its place, restores on Ctrl+C
 #   hydrix preview bar --dualbar       # force dualbar layout in preview
 #   hydrix preview bar --no-glitch
-#   hydrix preview bar --live ~/hydrix-config/local/quickshell/bar
+#   hydrix preview bar --live ~/hydrix-config/local/quickshell-bar
 #
 {
   config,
@@ -663,7 +663,7 @@
         --monobar    preview single top bar
         --dualbar    preview top + bottom bars
         --no-glitch  run with pill glitch effects disabled
-        --live PATH  load QML from DIR or bar.qml (e.g. ~/hydrix-config/local/quickshell)
+        --live PATH  load QML from DIR or bar.qml (e.g. ~/hydrix-config/local/quickshell-bar)
       EOF
       }
 

@@ -154,7 +154,8 @@
 
   # ── forked ─────────────────────────────────────────────────────────────────
   # checks/forked/local/hyprland-settings sets one blur value and nothing else: with
-  # Hydrix's copy replaced, its other settings are gone.
+  # Hydrix's copy replaced, its other settings are gone. checks/forked/local/quickshell-bar
+  # reaches the bar alone.
   forked = self.lib.mkFlake {
     root = ./forked;
     inputs = {
@@ -167,6 +168,11 @@
     };
   };
   forkedSettings = forked.nixosConfigurations.box.config.hydrix.hyprland.config.settings;
+  # checks/forked/local/quickshell-bar: the bar's overrideDir, and no other module's.
+  forkedQs = forked.nixosConfigurations.box.config.hydrix.quickshell;
+  qsModulesSet =
+    lib.filter (m: forkedQs.${m}.overrideDir != null)
+    (builtins.attrNames (import ../theming/quickshell/modules.nix));
 
   # ── binds ──────────────────────────────────────────────────────────────────
   # The template uses Hydrix's keyed binds (no old-style list), and no two default binds
@@ -204,7 +210,9 @@ in {
   forked =
     if forkedSettings.decoration.blur.size or null != 7 || forkedSettings ? input
     then throw "checks.forked: local/hyprland-settings did not replace Hydrix's component (blur ${builtins.toJSON (forkedSettings.decoration.blur or null)}, input set: ${lib.boolToString (forkedSettings ? input)})"
-    else pkgs.writeText "hydrix-check-forked" "local/hyprland-settings replaces the component";
+    else if qsModulesSet != ["bar"] || forkedQs.overrideDir != null
+    then throw "checks.forked: local/quickshell-bar set the overrideDir of ${builtins.toJSON qsModulesSet} (suite-wide: ${lib.boolToString (forkedQs.overrideDir != null)}), not the bar's alone"
+    else pkgs.writeText "hydrix-check-forked" "local/hyprland-settings replaces the component; local/quickshell-bar reaches the bar alone";
 
   binds =
     if templateList != []

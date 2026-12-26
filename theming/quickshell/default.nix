@@ -7,8 +7,11 @@
 #   - Unified floating popup suite (help, todo, bluetooth, audio, wallpaper, vault, vms, files, power)
 #   - Optional left-half desktop dashboard + lockscreen widgets
 #
-# The QML (./qml) is the forkable component `quickshell`: `hydrix fork quickshell` copies it
-# into the config's local/quickshell/, which mkFlake sets as hydrix.quickshell.overrideDir.
+# Each module's QML is a forkable component (../../lib/components.nix): ./modules.nix lists its
+# files, `hydrix fork quickshell-<module>` copies them into the config's local/quickshell-<module>/,
+# which mkFlake sets as hydrix.quickshell.<module>.overrideDir, read by that module alone
+# (./qml-dir.nix). `hydrix fork quickshell` takes every module's QML at once
+# (hydrix.quickshell.overrideDir).
 {...}: {
   imports = [
     ./dashboard.nix

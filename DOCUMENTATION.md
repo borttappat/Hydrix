@@ -205,7 +205,8 @@ single values is not enough.
 |---|---|
 | `hyprland-settings` | Hyprland preferences: layout, blur, input feel, animations, window rules, wlsunset |
 | `hyprland-binds` | the default bind set ([§ Keybindings](#keybindings)) and the resize submap |
-| `quickshell` | the QuickShell QML: bar, dashboard, launcher, notifications, popups ([§ Customizing the QML](#customizing-the-qml)) |
+| `quickshell-bar`, `quickshell-dashboard`, `quickshell-launcher`, `quickshell-notifications`, `quickshell-popups` | one QuickShell module's QML each, used by that module alone ([§ Customizing the QML](#customizing-the-qml)) |
+| `quickshell` | every module's QML at once |
 
 A component holds values or, for `quickshell`, QML only. The options it sets stay declared by Hydrix, so a fork can
 change or drop any value without breaking the rest of Hydrix or your config. What follows
@@ -227,8 +228,10 @@ $ git add local && rebuild           # from now on your copy replaces Hydrix's
 | `hydrix restore <name>` | replace your fork with Hydrix's copy now and stay forked (old fork to `.bak`) |
 | `hydrix unfork <name>` | go back to Hydrix's copy (the fork moves to `.bak`) |
 
-`mkFlake` uses `local/<name>/` whenever that directory has a `default.nix`: the directory is the
-switch, since an option cannot choose which file gets imported. Backups are numbered
+`mkFlake` uses `local/<name>/` whenever that directory has a `default.nix` (for the QuickShell
+components, whenever the directory exists): the directory is the switch, since an option cannot
+choose which file gets imported. A fork holds Hydrix's whole copy, so a file you never edit
+stays at the version you forked until `hydrix merge` brings Hydrix's changes in. Backups are numbered
 (`.bak`, `.bak-1`, ...) and ignored; delete them once you no longer need them. Run
 `hydrix update` before taking a Hydrix update to see which forked components it changes, then
 `hydrix diff <name> --upstream` and `hydrix merge <name>` after updating the lock. Your
@@ -2278,7 +2281,7 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 
 The bar is QuickShell's (`hydrix.quickshell.bar`, Hydrix `theming/quickshell/bar.nix`, pills in
 `qml/bar/BarView.qml`). `hydrix.quickshell.bar.barType` (`"monobar"` or `"dualbar"`) is the
-layout switch; `hydrix fork quickshell` takes the QML over ([§ Customizing the QML](#customizing-the-qml)).
+layout switch; `hydrix fork quickshell-bar` takes the bar's QML over ([§ Customizing the QML](#customizing-the-qml)).
 The PWR pill shows `powerprofilesctl`'s profile, or the ACPI platform profile; set
 `hydrix.quickshell.bar.powerProfileCommand` to a command that prints the profile name when your
 machine switches profiles some other way (a vendor tool, your own script).
@@ -2972,13 +2975,38 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 
 ### Customizing the QML
 
-The QML is the component `quickshell` ([§ Components](#components)): `hydrix fork quickshell`
-copies Hydrix's `theming/quickshell/qml/` into your `local/quickshell/`, where every file
-replaces Hydrix's at build time (a file you delete falls back to Hydrix's), and `hydrix merge
-quickshell` brings Hydrix's later changes in. The preview commands (`bar.preview`,
-`dashboard.preview`, `launcher.preview`, `notifications.preview`) take `--live
-~/hydrix-config/local/quickshell` for editing without rebuilding. Without a fork,
-`hydrix.quickshell.overrideDir` still overlays any directory of QML files the same way.
+Each module's QML is its own component ([§ Components](#components)), listed with its files in
+Hydrix `theming/quickshell/modules.nix`:
+
+| Component | Module | Preview |
+|---|---|---|
+| `quickshell-bar` | status bar | `hydrix preview bar` |
+| `quickshell-dashboard` | desktop dashboard, todo | `hydrix preview dashboard` |
+| `quickshell-launcher` | launcher / dmenu | `hydrix preview launcher` |
+| `quickshell-notifications` | notification center and cards | `hydrix preview notify` |
+| `quickshell-popups` | help, bluetooth, audio, wallpaper, vault, vms, files, power | the popup commands' `--live` |
+
+`hydrix fork quickshell-bar` copies the bar's files (including the shared `Theme.qml` and
+`RowGlitch.qml`) into `local/quickshell-bar/`, and only the bar uses them
+(`hydrix.quickshell.bar.overrideDir`): a `Theme.qml` edited there leaves the dashboard and the
+popups on Hydrix's. Every file in the fork is used, so a fork can add its own (a new pill in
+`bar/`); a file you delete goes back to Hydrix's copy of it, which is how to drop one change
+and keep the rest. The fork holds the module's whole file set, so the previews load it as it is
+(each needs its own `preview` option, e.g. `hydrix.quickshell.bar.preview = true`):
+
+```
+$ hydrix fork quickshell-bar
+$ hydrix preview bar --live ~/hydrix-config/local/quickshell-bar
+$ git add local && rebuild
+```
+
+`hydrix fork quickshell` takes every module's QML at once into `local/quickshell/`
+(`hydrix.quickshell.overrideDir`): a file there replaces Hydrix's in every module that uses it,
+and only the module's own file names are read, so it cannot add files. A module's own fork wins
+over it. Without a fork, either option overlays any directory of QML files the same way.
+
+The pills' data (the `hydrix-bar-*` scripts) is Nix in `bar.nix`, not in the component: a pill
+you add reads its data from QML (a `Process` polled by a `Timer`, as `bar/BarData.qml` does).
 
 ---
 

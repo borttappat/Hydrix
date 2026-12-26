@@ -20,6 +20,11 @@
       ${name}) echo "${lib.removePrefix "${toString ../.}/" (toString c.path)}" ;;
     '')
     components);
+  # The files a component holds, for one that is only some of its directory (`files`).
+  componentFileCases = lib.concatStrings (lib.mapAttrsToList (name: c: ''
+      ${name}) echo ${lib.escapeShellArgs c.files} ;;
+    '')
+    (lib.filterAttrs (_: c: c ? files) components));
 
   # Subcommands other modules register (shared/core/vm-cli.nix: hydrix.cli.commands).
   extra = config.hydrix.cli.commands;
@@ -363,7 +368,8 @@
         if [ -n "$new_src" ]; then
           for n in $(component_names); do
             [ -d "$dir/local/$n" ] && [ -d "$dir/local/.base/$n" ] || continue
-            diff -rq "$dir/local/.base/$n" "$new_src/$(component_path "$n")" >/dev/null 2>&1 \
+            component_tree "$new_src" "$n" "$tmp"
+            diff -rq "$dir/local/.base/$n" "$tree" >/dev/null 2>&1 \
               || changed+="  $n: hydrix diff $n --upstream and hydrix merge $n after --apply"$'\n'
           done
         fi
@@ -389,6 +395,34 @@
       }
       component_names() {
         echo "${lib.concatStringsSep " " (builtins.attrNames components)}"
+      }
+      component_files() {
+        case "$1" in
+      ${componentFileCases}    *) return 1 ;;
+        esac
+      }
+
+      # Sets tree: a component as one Hydrix source holds it, its directory or, for one with a
+      # file list, a new directory of just those files, under $3 if given (the caller removes
+      # it), else under $TMPDIR, removed on exit.
+      component_tree() {
+        local src files f
+        src="$1/$(component_path "$2")"
+        if ! files=$(component_files "$2"); then
+          tree="$src"
+          return
+        fi
+        if [ -n "''${3:-}" ]; then
+          tree=$(mktemp -d -p "$3")
+        else
+          tree=$(mktemp -d)
+          trap 'rm -rf "$tree"' EXIT
+        fi
+        for f in $files; do
+          [ -f "$src/$f" ] || continue
+          mkdir -p "$tree/$(dirname "$f")"
+          cp --no-preserve=mode,ownership "$src/$f" "$tree/$f"
+        done
       }
 
       # The Hydrix source the config is locked to, and its revision (rev or narHash).
@@ -486,8 +520,10 @@
           return
         fi
         echo "Resolving the locked Hydrix..." >&2
-        upstream="$(hydrix_source "$dir")/$rel"
-        [ -d "$upstream" ] || { echo "hydrix: $rel is not in the locked Hydrix" >&2; exit 1; }
+        hsrc=$(hydrix_source "$dir")
+        [ -d "$hsrc/$rel" ] || { echo "hydrix: $rel is not in the locked Hydrix" >&2; exit 1; }
+        component_tree "$hsrc" "$name"
+        upstream="$tree"
       }
       require_fork() {
         [ -d "$fork" ] || { echo "hydrix: $name is not forked (hydrix fork $name)" >&2; exit 1; }

@@ -11,7 +11,7 @@
 #   hydrix preview launcher dmenu --prompt "pick> "
 #   hydrix preview launcher run
 #   hydrix preview launcher --no-glitch
-#   hydrix preview launcher --live ~/hydrix-config/local/quickshell/launcher
+#   hydrix preview launcher --live ~/hydrix-config/local/quickshell-launcher
 #
 # hydrix.quickshell.launcher.enable = false leaves hydrix.graphical.ui.launcher.menu
 # to the config (a menu of its own with the same interface).
@@ -241,7 +241,7 @@
         (default)    runs drun and prints the chosen command (safe, launches nothing)
         --exec       launches the chosen drun/run command via hyprctl
         --no-glitch  run with opening glitch disabled
-        --live PATH  load QML from DIR or launcher.qml (e.g. ~/hydrix-config/local/quickshell)
+        --live PATH  load QML from DIR or launcher.qml (e.g. ~/hydrix-config/local/quickshell-launcher)
       EOF
             exit 0 ;;
           *) args+=("$1"); shift ;;

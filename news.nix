@@ -1106,6 +1106,24 @@
     '';
   }
   {
+    id = "2026-12-26-quickshell-module-forks";
+    date = "2026-12-26";
+    level = "info";
+    title = "Each QuickShell module can be forked alone";
+    body = ''
+      hydrix fork quickshell-bar (or -dashboard, -launcher, -notifications,
+      -popups) copies only that module's QML files into
+      local/quickshell-<module>/, and only that module uses them: a forked
+      Theme.qml in the bar's fork leaves the dashboard and the popups on
+      Hydrix's. Every file in a module fork is used, files you add included;
+      delete one to go back to Hydrix's copy of it. diff, merge, restore and
+      unfork work on them as on any component. New options:
+      hydrix.quickshell.<module>.overrideDir. hydrix fork quickshell (every
+      module at once) keeps working; a module's own fork wins over it.
+      The preview commands' --live examples now name the module folders.
+    '';
+  }
+  {
     id = "2026-12-26-default-nixpkgs";
     date = "2026-12-26";
     level = "info";

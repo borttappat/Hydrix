@@ -16,7 +16,7 @@
 #   hydrix preview notify --history    # preview live hydrix-notify history.jsonl
 #   hydrix preview notify --swap       # temporarily test standalone NotificationServer
 #   hydrix preview notify --no-glitch
-#   hydrix preview notify --live ~/hydrix-config/local/quickshell/notifications.qml
+#   hydrix preview notify --live ~/hydrix-config/local/quickshell-notifications
 #
 # Enable:
 #   hydrix.quickshell.notifications.enable = true;
@@ -147,7 +147,7 @@
                      and restart swaync.service on exit (Ctrl+C)
         --popups     force top-right popups on (with --swap)
         --no-glitch  run with glitch effects disabled (clean fade)
-        --live PATH  load QML from DIR or notifications.qml (e.g. ~/hydrix-config/local/quickshell)
+        --live PATH  load QML from DIR or notifications.qml (e.g. ~/hydrix-config/local/quickshell-notifications)
       EOF
       }
 

@@ -7,7 +7,7 @@
 #   hydrix preview dashboard            # floating window (g: test glitch, Esc: quit)
 #   hydrix preview dashboard --swap     # live on WS1 (stops eww if running, restores on exit)
 #   hydrix preview dashboard --no-glitch
-#   hydrix preview dashboard --live ~/hydrix-config/local/quickshell
+#   hydrix preview dashboard --live ~/hydrix-config/local/quickshell-dashboard
 #
 # Production:
 #   hydrix.quickshell.dashboard.enable = true;
@@ -856,7 +856,7 @@
         --swap       temporarily stop eww/quickshell service, show QuickShell
                      live on WS1, and restore the stopped service on exit (Ctrl+C)
         --no-glitch  run with row glitch effects disabled
-        --live DIR   load QML from DIR (e.g. ~/hydrix-config/local/quickshell)
+        --live DIR   load QML from DIR (e.g. ~/hydrix-config/local/quickshell-dashboard)
       EOF
       }
 
@@ -921,7 +921,7 @@
             cat <<'EOF'
       usage: hydrix-qs-todo [--no-glitch] [--live PATH]
         --no-glitch  run with open/close glitch bursts disabled (clean fade)
-        --live PATH  load QML from DIR or todo.qml (e.g. ~/hydrix-config/local/quickshell)
+        --live PATH  load QML from DIR or todo.qml (e.g. ~/hydrix-config/local/quickshell-dashboard)
       EOF
             exit 0 ;;
           *) echo "unknown arg: $1" >&2; exit 1 ;;
