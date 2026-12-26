@@ -68,6 +68,44 @@ in {
       '';
     };
 
+    colorHooks = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          command = lib.mkOption {
+            type = lib.types.str;
+            description = "Runs as the user, in a subshell, after the wal cache changed; a failure is reported and the rest carries on.";
+          };
+          order = lib.mkOption {
+            type = lib.types.int;
+            default = 500;
+            description = "Lower runs first (the compositor is 100).";
+          };
+          init = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = ''
+              Writes a file other programs read when they start: also runs at login
+              (init-wal-cache) and, in a microVM, before the others when the host's colors
+              arrive.
+            '';
+          };
+        };
+      });
+      default = {};
+      example = lib.literalExpression ''
+        {
+          myBar = { command = "pkill -USR1 my-bar"; };
+        }
+      '';
+      description = ''
+        What reloads each program's colors, by name. Each Hydrix program module adds its own
+        (hyprland, gtk, alacritty, zathura, zellij, swaync, pywalfox, glitch); hydrix colors
+        refresh runs them all, on the host and in VMs. Add one to recolor your own program, or
+        set `<name>.command = "true";` to skip one. Unlike walrgbExtraCommands, these also run
+        when colors are restored or pushed into a VM.
+      '';
+    };
+
     pywal.pin.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;

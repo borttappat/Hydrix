@@ -100,6 +100,17 @@
       echo "${name} leaves PATH next release: bind the ${action} action" >&2
       exec ${hyprScripts.${action}} "$@"
     '');
+  # Color helpers that left PATH: hydrix colors refresh runs them (hydrix.graphical.colorHooks).
+  hooks = config.hydrix.graphical.colorHooks or {};
+  colorHelper = name: run:
+    lib.optional (run != null) (pkgs.writeShellScriptBin name ''
+      echo "${name} leaves PATH next release: hydrix colors refresh runs it" >&2
+      ${run}
+    '');
+  hookRun = hook:
+    if hooks ? ${hook}
+    then hooks.${hook}.command
+    else null;
   # Helpers that moved to /etc/hydrix/libexec (shard and rebuild run them from there).
   libexec = config.environment.etc;
   leaving = name: new:
@@ -246,6 +257,21 @@ in {
           ++ internal "hydrix-apps" "apps"
           ++ internal "vm-select" "vmSelect"
           ++ internal "hypr-float-terminal" "floatTerminal"
+          ++ colorHelper "generate-gtk-colors" (hookRun "gtk")
+          ++ colorHelper "write-alacritty-colors" (hookRun "alacritty")
+          ++ colorHelper "zathura-reload-colors" (hookRun "zathura")
+          ++ colorHelper "zellij-apply-colors" (hookRun "zellij")
+          ++ colorHelper "swaync-apply-colors" (hookRun "swaync")
+          ++ colorHelper "hypr-apply-colors" (
+            if hyprScripts ? applyColors
+            then "exec ${hyprScripts.applyColors} \"$@\""
+            else null
+          )
+          ++ colorHelper "hydrix-vm-label-rules" (
+            if hyprScripts ? labelRules
+            then "exec ${hyprScripts.labelRules} \"$@\""
+            else null
+          )
           ++ leaving "waypipe-connect" "shard display <vm>"
           ++ leaving "waypipe-connect-all" "shard display"
           ++ leaving "vm-push-display-mode" "shard display stop"

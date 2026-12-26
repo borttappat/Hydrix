@@ -223,12 +223,17 @@ in {
     environment.systemPackages = [
       package
       pkgs.libnotify
-      swayncApplyColors
       # The notification panel; with hydrix.glitch the same command lists the history.
       (pkgs.writeShellScriptBin "hydrix-notify-panel" ''
         exec ${client} --skip-wait --toggle-panel
       '')
     ];
+
+    # swaync reloads its CSS itself once the file changes.
+    hydrix.graphical.colorHooks.swaync = {
+      command = "${swayncApplyColors}/bin/swaync-apply-colors";
+      init = true;
+    };
 
     home-manager.users.${username} = {lib, ...}: {
       hydrix.configFiles.files = {

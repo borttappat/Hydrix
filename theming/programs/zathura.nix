@@ -286,8 +286,15 @@ in {
         else [
           (lib.hiPrio zathuraWrapped)
           pkgs.zathura
-          zathuraReloadColors
         ];
+
+      # Open windows, over zathura's D-Bus interface; new ones read the wal cache at launch.
+      hydrix.graphical.colorHooks = lib.mkIf (!handOffToStylix) {
+        zathura = {
+          command = "${zathuraReloadColors}/bin/zathura-reload-colors 2>/dev/null || true";
+          init = true;
+        };
+      };
     })
   ];
 }

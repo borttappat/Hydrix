@@ -947,6 +947,7 @@ in
       pushDisplayMode = "${vmPushDisplayMode}/bin/vm-push-display-mode";
       connectAll = "${waypipeConnectAll}/bin/waypipe-connect-all";
       connect = "${waypipeConnect}/bin/waypipe-connect";
+      labelRules = "${vmLabelRules}/bin/hydrix-vm-label-rules";
     };
     environment.etc = {
       "hydrix/libexec/hypr-ws-app".source = "${hyprWsApp}/bin/hypr-ws-app";
@@ -956,7 +957,6 @@ in
     };
 
     environment.systemPackages = [
-      vmLabelRules
       waypipeHost
       pkgs.socat
       pkgs.cliphist

@@ -59,7 +59,8 @@
   '';
 in {
   config = lib.mkIf (cfg.enable && config.hydrix.graphical.enable) {
-    environment.systemPackages = [pkgs.zellij pkgs.wl-clipboard applyColors zj];
+    environment.systemPackages = [pkgs.zellij pkgs.wl-clipboard zj];
+    hydrix.graphical.colorHooks.zellij.command = "${applyColors}/bin/zellij-apply-colors 2>/dev/null || true";
 
     # The theme on activation so the first launch is themed; refresh-colors rewrites it on
     # every colorscheme change. Function form so `lib` here is home-manager's (lib.hm.dag).

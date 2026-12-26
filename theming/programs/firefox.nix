@@ -667,6 +667,8 @@
     && (!isHost || ffCfg.hostEnable);
 in {
   config = lib.mkIf firefoxEnabled {
+    # Running Firefox windows, through the pywalfox extension.
+    hydrix.graphical.colorHooks.pywalfox.command = "${pkgs.pywalfox-native}/bin/pywalfox update 2>/dev/null || true";
     warnings =
       map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is leaving Hydrix's extension registry; to keep it, add its entry to hydrix.graphical.firefox.extensionRegistry in your config (firefox-extension-add ${amoSlug retiredExtensions.${n}.url}).")
       (lib.unique (builtins.filter usesRetired currentExtensions))

@@ -34,6 +34,8 @@
 }: let
   # hydrix glitch, by store path (set while hydrix.glitch is on).
   glitchCli = config.hydrix.glitch.tools.cli or null;
+  # hydrix.graphical.colorHooks, each program module's color reload (../color-hooks.nix)
+  colorHooks = import ../color-hooks.nix {inherit config lib pkgs;};
   cfg = config.hydrix.graphical;
   # In a subshell: a failing or exiting extra command never stops walrgb.
   extraCommands = lib.optionalString (cfg.walrgbExtraCommands != "") ''
@@ -264,78 +266,10 @@
       systemctl --user restart --no-block wal-cache-notify.service 2>/dev/null || true
     ''}
 
-    # Extract colors
-    COLOR0=$(${jq} -r '.colors.color0' "$WAL_COLORS")
-    COLOR1=$(${jq} -r '.colors.color1' "$WAL_COLORS")
-    COLOR2=$(${jq} -r '.colors.color2' "$WAL_COLORS")
-    COLOR3=$(${jq} -r '.colors.color3' "$WAL_COLORS")
-    COLOR4=$(${jq} -r '.colors.color4' "$WAL_COLORS")
-    COLOR5=$(${jq} -r '.colors.color5' "$WAL_COLORS")
-    COLOR6=$(${jq} -r '.colors.color6' "$WAL_COLORS")
-    COLOR7=$(${jq} -r '.colors.color7' "$WAL_COLORS")
-    COLOR8=$(${jq} -r '.colors.color8' "$WAL_COLORS")
-    BG=$(${jq} -r '.special.background' "$WAL_COLORS")
-    FG=$(${jq} -r '.special.foreground' "$WAL_COLORS")
-
-    # === Window manager reload ===
-    if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-      # Hyprland: write colors.lua, reload compositor, re-apply VM borders
-      echo "  Applying hyprland colors..."
-      if command -v hypr-apply-colors >/dev/null 2>&1; then
-        hypr-apply-colors
-      fi
-    fi
-
-    # === Firefox (pywalfox) ===
-    if command -v pywalfox >/dev/null 2>&1; then
-        echo "  Updating Firefox..."
-        pywalfox update 2>/dev/null || true
-    fi
-
-    # === Zathura ===
-    # New windows already get fresh colors at launch (zathura is wrapped,
-    # see theming/programs/zathura.nix); this pushes the update live into
-    # any already-open windows via zathura's D-Bus interface.
-    if command -v zathura-reload-colors >/dev/null 2>&1; then
-        echo "  Updating open zathura windows..."
-        zathura-reload-colors
-    fi
-
-    # === GTK wal colors ===
-    echo "  Generating GTK wal colors..."
-    if command -v generate-gtk-colors >/dev/null 2>&1; then
-        generate-gtk-colors
-    fi
-
-    # === Notifications (swaync reloads its CSS itself; hydrix-glitch repaints active surfaces) ===
-    if command -v swaync-apply-colors >/dev/null 2>&1; then
-        echo "  Updating notification colors..."
-        swaync-apply-colors
-    fi
-    ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
-    if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then
-        hydrix-hyprimate-sync 2>/dev/null || true
-    fi
-
-    # === GTK (for virt-manager, nautilus, etc) ===
-    # GTK reads colors from the theme, we use wal-gtk if available
-    if command -v wal-gtk >/dev/null 2>&1; then
-        echo "  Updating GTK theme..."
-        wal-gtk 2>/dev/null || true
-    fi
-
-    # === Alacritty ===
-    # Update runtime colors TOML for live_config_reload (all alacritty instances reload)
-    if command -v write-alacritty-colors >/dev/null 2>&1; then
-        echo "  Updating alacritty runtime colors..."
-        write-alacritty-colors
-    fi
-
-    # === Multiplexer (zellij) ===
-    # Regenerate the themed config; running sessions repaint on relaunch (zj).
-    if command -v zellij-apply-colors >/dev/null 2>&1; then
-        zellij-apply-colors 2>/dev/null || true
-    fi
+    # Every program's own reload (hydrix.graphical.colorHooks): the compositor first, then
+    # pywalfox, gtk, alacritty, zathura, zellij, notifications and whatever else registered.
+    echo "  Running the color hooks..."
+    ${colorHooks} all
 
     # Send wal escape sequences to terminals (host only - VMs use live_config_reload)
     # VMs don't need sequences because alacritty imports colors-runtime.toml
@@ -686,10 +620,7 @@
     if [ "$FORCE_REGEN" = "false" ] && [ -f "$WAL_CACHE/colors.json" ]; then
         if [ -f "$WAL_CACHE/.active" ] || [ "$(find "$WAL_CACHE/colors.json" -mtime -1 2>/dev/null)" ]; then
             echo "Wal cache exists and is recent or active, generating per-app color files..."
-            if command -v generate-gtk-colors >/dev/null 2>&1; then generate-gtk-colors; fi
-            if command -v swaync-apply-colors >/dev/null 2>&1; then swaync-apply-colors; fi
-            if command -v write-alacritty-colors >/dev/null 2>&1; then write-alacritty-colors; fi
-            if command -v zathura-reload-colors >/dev/null 2>&1; then zathura-reload-colors; fi
+            ${colorHooks} init
             exit 0
         fi
     fi
@@ -745,12 +676,10 @@
     mkdir -p "$HOME/.config/alacritty"
     touch "$HOME/.config/alacritty/colors-runtime.toml"
 
-    # Notification colors, for swaync to read on start
+    # Per-app color files (notifications, GTK, ...), for programs to read when they start
     if [ -f "$WAL_CACHE/colors.json" ]; then
-        if command -v swaync-apply-colors >/dev/null 2>&1; then
-            echo "Generating notification colors..."
-            swaync-apply-colors
-        fi
+        echo "Generating per-app color files..."
+        ${colorHooks} init
     fi
   '';
 
@@ -865,11 +794,18 @@ in {
 
     # Add scripts to system packages
     # The host has these as hydrix colors (the old names are stubs, host/base/hydrix-scripts.nix).
+    # Alacritty's runtime colors; a microVM taking the host's colors sets its own
+    # (host/vm-theme-sync.nix).
+    hydrix.graphical.colorHooks.alacritty = {
+      command = lib.mkDefault "${writeAlacrittyColorsScript}/bin/write-alacritty-colors";
+      init = true;
+    };
+
+    # init-wal-cache and write-alacritty-colors are off PATH: the login service and the
+    # color hooks run them by store path.
     environment.systemPackages =
       [
         wallpaperBlackScript
-        initWalCacheScript
-        writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
       ]
       ++ lib.optionals (!isHost) [
         applySchemeScript

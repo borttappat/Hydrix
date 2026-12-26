@@ -287,7 +287,7 @@ in {
         [
           "systemctl --user set-environment WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
           "systemctl --user start hyprland-session.target"
-          "sh -c 'wal -Rnq; hypr-apply-colors'"
+          "sh -c 'wal -Rnq; ${config.hydrix.hyprland.scripts.applyColors or "hypr-apply-colors"}'"
           "${startHypridle}"
         ]
         ++ lib.optional (!config.hydrix.sddm.enable) "${lockScreenBin}/bin/hydrix-hypr-lock";

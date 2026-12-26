@@ -447,6 +447,8 @@ in {
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
+      # Repaints the indicator's active surfaces in the new colors.
+      hydrix.graphical.colorHooks.glitch.command = "${cli}/bin/hydrix-glitch reload-colors 2>/dev/null || true";
       hydrix.glitch.tools = {
         frames = framesCmd;
         cli = "${cli}/bin/hydrix-glitch";

@@ -2678,6 +2678,21 @@ On the host (after `hydrix colors set` / `random` / `restore`):
 
 See "Stylix (Opt-in Theming)" below for how this list changes if Stylix is enabled.
 
+Each of these is a color hook, `hydrix.graphical.colorHooks.<name>` (`hyprland`, `gtk`,
+`alacritty`, `zathura`, `zellij`, `swaync`, `pywalfox`, `glitch`), registered by the
+program's own module. `hydrix colors refresh` (and `set`, `random`, `restore`) runs them in
+order, the compositor first; at login and when the host's colors reach a microVM the hooks
+marked `init` (files programs read at start: GTK, alacritty, notifications) run first and at
+once, the rest in the background. Recolor your own program by adding one:
+
+```nix
+hydrix.graphical.colorHooks.myBar.command = "pkill -USR1 my-bar";
+```
+
+`<name>.command = "true";` turns one off. The helpers behind Hydrix's hooks
+(`generate-gtk-colors`, `write-alacritty-colors`, `zathura-reload-colors`,
+`zellij-apply-colors`, `swaync-apply-colors`, `hypr-apply-colors`) are not on PATH.
+
 #### VM Color Commands
 
 These commands are available inside every VM with `vmThemeSync` enabled:
@@ -2686,8 +2701,7 @@ These commands are available inside every VM with `vmThemeSync` enabled:
 |---------|-------------|
 | `wal-sync` | Pull host's current colors into VM local cache and refresh |
 | `restore-colorscheme` | Restore VM's own profile colorscheme (from `/etc/hydrix-colorscheme`) |
-| `refresh-colors` | Regenerate `colors-runtime.toml` + push sequences to all open terminals |
-| `write-alacritty-colors` | Regenerate `colors-runtime.toml` only (no sequence push) |
+| `refresh-colors` | Run the color hooks (`colors-runtime.toml`, GTK, ...) and push sequences to all open terminals |
 | `walrgb <image>` | Generate colors from image, apply fully within VM |
 
 All VM color operations are fully contained, writes never reach the host's `~/.cache/wal`.

@@ -130,7 +130,11 @@ in {
     }))
 
     (lib.mkIf config.hydrix.graphical.enable {
-      environment.systemPackages = lib.optional (!handOffToStylix) generateGtkColorsScript;
+      # Off PATH: the color hooks run it (hydrix colors refresh, login, VM color pushes).
+      hydrix.graphical.colorHooks.gtk = lib.mkIf (!handOffToStylix) {
+        command = "${generateGtkColorsScript}/bin/generate-gtk-colors";
+        init = true;
+      };
 
       home-manager.users.${username} = {
         pkgs,

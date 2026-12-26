@@ -116,6 +116,7 @@
     else "audio";
   # Helpers off PATH, by store path (hydrix.hyprland.scripts).
   scripts = config.hydrix.hyprland.scripts;
+  colorHooks = config.hydrix.graphical.colorHooks;
   wsApp = scripts.wsApp or "shard run";
   vmFileManager = "${wsApp} ${term} -e ${config.hydrix.fileManager}";
   needsPopups = what: ''${pkgs.libnotify}/bin/notify-send "Hydrix" "${what} needs hydrix.quickshell.popups.enable"'';
@@ -500,7 +501,7 @@
       "''${color0#\#}" "''${color7#\#}" "''${color4#\#}" "''${color1#\#}" > "$LOCK_OUT"
 
     ${hyprVmBorders}/bin/hypr-vm-borders refresh
-    if command -v hydrix-vm-label-rules >/dev/null 2>&1; then hydrix-vm-label-rules || true; fi
+    ${lib.optionalString (scripts ? labelRules) "${scripts.labelRules} || true"}
     # Window colours are setprop overrides, which a reload keeps: recolour them first so the
     # old palette is never drawn after the reload.
     ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply
@@ -660,10 +661,7 @@
       if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
         ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply 2>/dev/null || true
       fi
-      if command -v swaync-apply-colors >/dev/null 2>&1; then
-        swaync-apply-colors 2>/dev/null || true
-      fi
-      ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
+      ${lib.concatMapStrings (n: lib.optionalString (colorHooks ? ${n}) "(${colorHooks.${n}.command}) 2>/dev/null || true\n") ["swaync" "glitch"]}
     }
 
     case "''${1:-status}" in
@@ -1023,7 +1021,16 @@ in
       '';
     };
 
-    hydrix.hyprland.scripts.floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
+    hydrix.hyprland.scripts = {
+      floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
+      applyColors = "${hyprApplyColors}/bin/hypr-apply-colors";
+    };
+
+    # The compositor first: colors.lua, borders and a reload when they changed.
+    hydrix.graphical.colorHooks.hyprland = {
+      command = ''[ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || ${hyprApplyColors}/bin/hypr-apply-colors'';
+      order = 100;
+    };
 
     hydrix.hyprland.rendered = {
       "hydrix-generated.lua" = generatedLuaText;
@@ -1039,7 +1046,6 @@ in
     ];
 
     environment.systemPackages = [
-      hyprApplyColors
       clipLog
       pkgs.hypridle
       pkgs.swaybg

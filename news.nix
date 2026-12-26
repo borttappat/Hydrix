@@ -807,6 +807,25 @@
     '';
   }
   {
+    id = "2026-12-26-color-hooks";
+    date = "2026-12-26";
+    level = "info";
+    title = "Color hooks: each program registers its own color reload";
+    body = ''
+      hydrix.graphical.colorHooks.<name> holds what recolors each program
+      (hyprland, gtk, alacritty, zathura, zellij, swaync, pywalfox, glitch).
+      hydrix colors refresh, set, random and restore run them on the host, and
+      so does a microVM when the host's colors arrive. Add one to recolor your
+      own program on every colorscheme change, for example
+      hydrix.graphical.colorHooks.myBar.command = "pkill -USR1 my-bar";.
+      generate-gtk-colors, write-alacritty-colors, zathura-reload-colors,
+      zellij-apply-colors, swaync-apply-colors, hypr-apply-colors and
+      hydrix-vm-label-rules are no longer meant to be typed; on the host the
+      old names still run them for one release. In VMs, refresh-color-apps is
+      gone (refresh-colors runs every hook).
+    '';
+  }
+  {
     id = "2026-12-26-shard-display";
     date = "2026-12-26";
     level = "action";
