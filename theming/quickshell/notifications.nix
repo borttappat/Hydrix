@@ -12,11 +12,11 @@
 #
 # Preview safely:
 #   hydrix.quickshell.notifications.preview = true;
-#   hydrix-qs-notify-preview              # floating sandbox (n: sample, c: clear, Esc: quit)
-#   hydrix-qs-notify-preview --history    # preview live hydrix-notify history.jsonl
-#   hydrix-qs-notify-preview --swap       # temporarily test standalone NotificationServer
-#   hydrix-qs-notify-preview --no-glitch
-#   hydrix-qs-notify-preview --live ~/hydrix-config/local/quickshell/notifications.qml
+#   hydrix preview notify              # floating sandbox (n: sample, c: clear, Esc: quit)
+#   hydrix preview notify --history    # preview live hydrix-notify history.jsonl
+#   hydrix preview notify --swap       # temporarily test standalone NotificationServer
+#   hydrix preview notify --no-glitch
+#   hydrix preview notify --live ~/hydrix-config/local/quickshell/notifications.qml
 #
 # Enable:
 #   hydrix.quickshell.notifications.enable = true;
@@ -152,7 +152,7 @@
 
       usage() {
         cat <<'EOF'
-      usage: hydrix-qs-notify-preview [--history] [--swap] [--popups] [--no-glitch] [--live PATH]
+      usage: hydrix preview notify [--history] [--swap] [--popups] [--no-glitch] [--live PATH]
         (default)    floating sandbox preview (n: sample, c: clear, Esc/q: quit);
                      never claims D-Bus so hydrix-glitch/swaync stay untouched
         --history    open the live hydrix-notify history.jsonl center
@@ -219,12 +219,16 @@ in {
     hydrix.glitch.notifications.enable = lib.mkIf (cfg.enable && cfg.daemon) (lib.mkOverride 1100 false);
     hydrix.graphical.ui.notifications.daemon = lib.mkIf (cfg.enable && cfg.daemon) (lib.mkOverride 1100 "none");
 
+    hydrix.cli.previews.notify = {
+      run = "${previewCmd}/bin/hydrix-qs-notify-preview";
+      description = "QuickShell notifications in a sandbox window";
+    };
+
     home-manager.users.${username} = {
       home.packages =
         [
           pkgs.quickshell
           pkgs.libnotify
-          previewCmd
         ]
         ++ lib.optionals cfg.enable [
           panelToggle

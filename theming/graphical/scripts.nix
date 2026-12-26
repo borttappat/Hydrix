@@ -32,6 +32,8 @@
   pkgs,
   ...
 }: let
+  # hydrix glitch, by store path (set while hydrix.glitch is on).
+  glitchCli = config.hydrix.glitch.tools.cli or null;
   cfg = config.hydrix.graphical;
   # In a subshell: a failing or exiting extra command never stops walrgb.
   extraCommands = lib.optionalString (cfg.walrgbExtraCommands != "") ''
@@ -297,9 +299,7 @@
         echo "  Updating notification colors..."
         swaync-apply-colors
     fi
-    if command -v hydrix-glitch >/dev/null 2>&1; then
-        hydrix-glitch reload-colors 2>/dev/null || true
-    fi
+    ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
     if command -v hydrix-hyprimate-sync >/dev/null 2>&1; then
         hydrix-hyprimate-sync 2>/dev/null || true
     fi

@@ -4,10 +4,10 @@
 #
 # Testing side-by-side (even if modules/eww.nix is also imported):
 #   hydrix.quickshell.dashboard.preview = true;
-#   hydrix-qs-dashboard-preview            # floating window (g: test glitch, Esc: quit)
-#   hydrix-qs-dashboard-preview --swap     # live on WS1 (stops eww if running, restores on exit)
-#   hydrix-qs-dashboard-preview --no-glitch
-#   hydrix-qs-dashboard-preview --live ~/hydrix-config/local/quickshell
+#   hydrix preview dashboard            # floating window (g: test glitch, Esc: quit)
+#   hydrix preview dashboard --swap     # live on WS1 (stops eww if running, restores on exit)
+#   hydrix preview dashboard --no-glitch
+#   hydrix preview dashboard --live ~/hydrix-config/local/quickshell
 #
 # Production:
 #   hydrix.quickshell.dashboard.enable = true;
@@ -868,7 +868,7 @@
 
       usage() {
         cat <<'EOF'
-      usage: hydrix-qs-dashboard-preview [--swap] [--no-glitch] [--live DIR]
+      usage: hydrix preview dashboard [--swap] [--no-glitch] [--live DIR]
         (default)    floating preview window (g: test row glitch, Esc/q: quit)
         --swap       temporarily stop eww/quickshell service, show QuickShell
                      live on WS1, and restore the stopped service on exit (Ctrl+C)
@@ -989,6 +989,13 @@ in {
         pcall(require, "eww-dashboard")
       '';
 
+      hydrix.cli.previews = lib.optionalAttrs installed {
+        dashboard = {
+          run = "${previewCmd}/bin/hydrix-qs-dashboard-preview";
+          description = "the QuickShell dashboard in a window, or live on WS1 (--swap)";
+        };
+      };
+
       hydrix.cli.commands = lib.optionalAttrs (!hasEwwModule) {
         todo = {
           run = "${todo}/bin/todo";
@@ -1024,7 +1031,6 @@ in {
             dashTodoListen
             dashFocusListen
             dashGraphHistory
-            previewCmd
           ]
           ++ lib.optionals cfg.enable [
             syncGaps

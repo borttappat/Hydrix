@@ -807,6 +807,22 @@
     '';
   }
   {
+    id = "2026-12-26-hydrix-breakglass-libvirt-preview-glitch";
+    date = "2026-12-26";
+    level = "action";
+    title = "breakglass, libvirt, the previews and glitch move under hydrix";
+    body = ''
+      hydrix-breakglass is hydrix breakglass (break-glass itself keeps the
+      old name). deploy-windows and libvirt-tune are hydrix libvirt windows
+      and hydrix libvirt tune. hydrix-glitch is hydrix glitch (the service and
+      its binary keep their name). The previews are hydrix preview splash,
+      grub, sddm, bar, dashboard, launcher and notify, for whichever you
+      turned on (hydrix preview lists them). The old names print the new
+      command and run it, for one release: update aliases and scripts that
+      call them.
+    '';
+  }
+  {
     id = "2026-12-26-hydrix-secrets";
     date = "2026-12-26";
     level = "action";

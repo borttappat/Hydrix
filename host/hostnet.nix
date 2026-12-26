@@ -9,7 +9,7 @@
 #         * DOWN (default): no L2/L3 path between host and router (isolated)
 #         * UP (`hydrix isolate off` / `shard -s hostroute`): host internet via router
 #     - Standalone break-glass recovery lives in its own pinned boot entry
-#       (`hydrix-breakglass update`), never rebuilt by regular `rebuild`.
+#       (`hydrix breakglass update`), never rebuilt by regular `rebuild`.
 #
 #   Users who want custom NixOS `specialisation.<name>` entries can declare
 #   them freely in their machine config; the framework defines none by default.

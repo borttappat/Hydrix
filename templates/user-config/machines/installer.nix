@@ -11,7 +11,7 @@
 # Single boot entry per generation:
 #   hydrix isolate [on|off]     Host isolated (on) or online via microvm-hostroute (off)
 #   rebuild                     Rebuild this host entry
-#   hydrix-breakglass update    Update standalone pinned break-glass recovery entry
+#   hydrix breakglass update    Update standalone pinned break-glass recovery entry
 
 { config, lib, pkgs, hydrix, ... }:
 
@@ -324,7 +324,7 @@
   #     regular = "JetBrainsMono-Regular.ttf";      # relative to share/fonts/truetype
   #     bold = "JetBrainsMono-Bold.ttf";
   #   };
-  #   preview = true;                               # hydrix-grub-preview: the menu booted in QEMU
+  #   preview = true;                               # hydrix preview grub: the menu booted in QEMU
   # };
 
   # QuickShell desktop dashboard (Hydrix theming/quickshell/dashboard.nix):
@@ -345,7 +345,7 @@
   # default.nix for that VM.
   # services.openssh.enable = true;
 
-  # libvirt/QEMU/virt-manager for standalone VMs (deploy-windows, any ISO) is on by default
+  # libvirt/QEMU/virt-manager for standalone VMs (hydrix libvirt windows, any ISO) is on by default
   # hydrix.libvirt.enable = false;            # leave the QEMU/virt-manager closure out
   # hydrix.libvirt.grabKey = "65507,65513";   # Left Ctrl+Alt - find keysyms with `xev`
   # hydrix.libvirt.console.chromeless = false; # DEFAULT: true - no decoration/menus; tap Alt to show them

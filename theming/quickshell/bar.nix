@@ -3,11 +3,11 @@
 #
 # Preview without touching the live bar:
 #   hydrix.quickshell.bar.preview = true;
-#   hydrix-qs-bar-preview                 # floating preview window (g: glitch, m: mono/dual, Esc: quit)
-#   hydrix-qs-bar-preview --swap          # stops the live bar, shows the preview in its place, restores on Ctrl+C
-#   hydrix-qs-bar-preview --dualbar       # force dualbar layout in preview
-#   hydrix-qs-bar-preview --no-glitch
-#   hydrix-qs-bar-preview --live ~/hydrix-config/local/quickshell/bar
+#   hydrix preview bar                 # floating preview window (g: glitch, m: mono/dual, Esc: quit)
+#   hydrix preview bar --swap          # stops the live bar, shows the preview in its place, restores on Ctrl+C
+#   hydrix preview bar --dualbar       # force dualbar layout in preview
+#   hydrix preview bar --no-glitch
+#   hydrix preview bar --live ~/hydrix-config/local/quickshell/bar
 #
 {
   config,
@@ -670,7 +670,7 @@
 
       usage() {
         cat <<'EOF'
-      usage: hydrix-qs-bar-preview [--swap] [--monobar|--dualbar] [--no-glitch] [--live PATH]
+      usage: hydrix preview bar [--swap] [--monobar|--dualbar] [--no-glitch] [--live PATH]
         (default)    floating preview window (g: glitch, m: mono/dual, Esc/q: quit)
         --swap       temporarily stop quickshell-bar.service, show the preview live,
                      and restart it on exit (Ctrl+C)
@@ -725,11 +725,15 @@
   };
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && installed) {
+    hydrix.cli.previews.bar = {
+      run = "${previewCmd}/bin/hydrix-qs-bar-preview";
+      description = "the QuickShell bar in a window, or live in its place (--swap)";
+    };
+
     home-manager.users.${username} = {
       home.packages =
         [
           pkgs.quickshell
-          previewCmd
           wsNameScript
         ]
         ++ lib.optionals cfg.enable [runDaemon];

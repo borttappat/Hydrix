@@ -29,7 +29,7 @@ in {
 
       preview =
         lib.mkEnableOption ''
-          the hydrix-qs-dashboard-preview command for windowed or live-QML testing'';
+          the hydrix preview dashboard command for windowed or live-QML testing'';
 
       monitors = lib.mkOption {
         type = lib.types.enum ["all" "internal"];
@@ -183,7 +183,7 @@ in {
           type = lib.types.bool;
           default = gl.bursts or true;
           defaultText = lib.literalExpression "config.hydrix.glitch.bursts";
-          description = "Declared default for runtime bursts (overridable via hydrix-glitch off|on|toggle).";
+          description = "Declared default for runtime bursts (overridable via hydrix glitch off|on|toggle).";
         };
         frames = lib.mkOption {
           type = lib.types.ints.unsigned;
@@ -213,7 +213,7 @@ in {
       };
 
       preview = lib.mkEnableOption ''
-        the hydrix-qs-bar-preview command to test bar changes without
+        the hydrix preview bar command to test bar changes without
         restarting the live bar'';
 
       powerProfileCommand = lib.mkOption {
@@ -238,7 +238,7 @@ in {
           type = lib.types.bool;
           default = gl.enable or false;
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
-          description = "Enable pill glitches (also respects hydrix-glitch off|on|toggle).";
+          description = "Enable pill glitches (also respects hydrix glitch off|on|toggle).";
         };
         bursts = lib.mkOption {
           type = lib.types.bool;
@@ -285,7 +285,7 @@ in {
       };
 
       preview = lib.mkEnableOption ''
-        the hydrix-qs-notify-preview command to test QuickShell notifications
+        the hydrix preview notify command to test QuickShell notifications
         without disabling swaync or hydrix-glitch notifications'';
 
       popups = lib.mkOption {
@@ -299,7 +299,7 @@ in {
           type = lib.types.bool;
           default = gl.enable or false;
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
-          description = "Glitch arriving notification cards (respects hydrix-glitch off|on|toggle).";
+          description = "Glitch arriving notification cards (respects hydrix glitch off|on|toggle).";
         };
         bursts = lib.mkOption {
           type = lib.types.bool;
@@ -338,7 +338,7 @@ in {
       };
 
       preview = lib.mkEnableOption ''
-        the hydrix-qs-launcher-preview command to test the QuickShell launcher
+        the hydrix preview launcher command to test the QuickShell launcher
         without making it the menu'';
 
       showTerminalApps = lib.mkOption {
@@ -358,7 +358,7 @@ in {
           type = lib.types.bool;
           default = gl.enable or false;
           defaultText = lib.literalExpression "config.hydrix.glitch.enable";
-          description = "Enable opening glitch on the launcher panel (respects hydrix-glitch off|on|toggle).";
+          description = "Enable opening glitch on the launcher panel (respects hydrix glitch off|on|toggle).";
         };
         bursts = lib.mkOption {
           type = lib.types.bool;

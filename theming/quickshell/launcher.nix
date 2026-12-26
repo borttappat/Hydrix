@@ -6,12 +6,12 @@
 #
 # Preview safely without changing hydrix.graphical.ui.launcher.menu or Mod+D:
 #   hydrix.quickshell.launcher.preview = true;
-#   hydrix-qs-launcher-preview              # drun, prints choice instead of launching
-#   hydrix-qs-launcher-preview --exec       # drun and launches chosen command
-#   hydrix-qs-launcher-preview dmenu --prompt "pick> "
-#   hydrix-qs-launcher-preview run
-#   hydrix-qs-launcher-preview --no-glitch
-#   hydrix-qs-launcher-preview --live ~/hydrix-config/local/quickshell/launcher
+#   hydrix preview launcher              # drun, prints choice instead of launching
+#   hydrix preview launcher --exec       # drun and launches chosen command
+#   hydrix preview launcher dmenu --prompt "pick> "
+#   hydrix preview launcher run
+#   hydrix preview launcher --no-glitch
+#   hydrix preview launcher --live ~/hydrix-config/local/quickshell/launcher
 #
 # hydrix.quickshell.launcher.enable = false leaves hydrix.graphical.ui.launcher.menu
 # to the config (a menu of its own with the same interface).
@@ -249,7 +249,7 @@
           dmenu|drun|run) [ -z "$mode" ] && mode="$1" || args+=("$1"); shift ;;
           -h|--help)
             cat <<'EOF'
-      usage: hydrix-qs-launcher-preview [drun|run|dmenu] [--exec] [--no-glitch] [--live DIR] [dmenu flags]
+      usage: hydrix preview launcher [drun|run|dmenu] [--exec] [--no-glitch] [--live DIR] [dmenu flags]
         (default)    runs drun and prints the chosen command (safe, launches nothing)
         --exec       launches the chosen drun/run command via hyprctl
         --no-glitch  run with opening glitch disabled
@@ -283,11 +283,15 @@ in {
     # Below a config's mkDefault or plain assignment.
     hydrix.graphical.ui.launcher.menu = lib.mkIf cfg.enable (lib.mkOverride 1100 "${launcherBin}/bin/hydrix-qs-launcher");
 
+    hydrix.cli.previews.launcher = {
+      run = "${previewCmd}/bin/hydrix-qs-launcher-preview";
+      description = "the QuickShell launcher, printing the choice instead of running it";
+    };
+
     home-manager.users.${username} = {
       home.packages = [
         pkgs.quickshell
         launcherBin
-        previewCmd
       ];
     };
   };

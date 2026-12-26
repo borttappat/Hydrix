@@ -41,7 +41,7 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
   - [USB Sandbox](#usb-sandbox-microvm-usb-sandbox)
   - [Passwords (vault VM)](#passwords-hydrixpasswords-vault-vm)
   - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hydrix-isolate)
-  - [Break-Glass Recovery (`hydrix-breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
+  - [Break-Glass Recovery (`hydrix breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
   - [Builder VM](#builder-vm-isolated-host-builds)
 - [Vsock Communication](#vsock-communication)
 - [VM Store Sharing](#vm-store-sharing)
@@ -679,7 +679,7 @@ hydrix-net-online       # Silent check (exit 0 when online, 1 when isolated)
 Emergency recovery is a **standalone, minimal TTY-only NixOS system** (`breakglass-<machine>`) completely decoupled from the main host build. It is built once and never evaluated or rebuilt during normal `rebuild` runs — cutting host rebuild eval time roughly in half.
 
 **What it includes:**
-- Minimal recovery TTY environment: `git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager` (`nmcli`, `nmtui`), `sops`, `age`, disk/LUKS tools (`cryptsetup`, `btrfs-progs`, `parted`, `gptfdisk`, `dosfstools`, `e2fsprogs`), `curl`, `rsync`, `pciutils`, `usbutils`, plus `rebuild`, `shard`, and `hydrix-breakglass`.
+- Minimal recovery TTY environment: `git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager` (`nmcli`, `nmtui`), `sops`, `age`, disk/LUKS tools (`cryptsetup`, `btrfs-progs`, `parted`, `gptfdisk`, `dosfstools`, `e2fsprogs`), `curl`, `rsync`, `pciutils`, `usbutils`, plus `rebuild`, `shard`, and `hydrix breakglass`.
 - Direct WiFi (`NetworkManager` enabled, VFIO disabled), unblocked USB storage, no Hyprland/SDDM/Plymouth/libvirt/microVMs, Intel `xe` driver excluded from break-glass initrd (clean console framebuffer), default NixOS LTS kernel (`pkgs.linuxPackages`), and `memoryWipe` (`init_on_free=1`) preserved.
 - Customizations: add packages via `hydrix.breakglass.extraPackages` or create an optional `~/hydrix-config/modules/breakglass.nix` (auto-imported into `breakglass-<machine>` when present) to override kernel, packages, or console settings.
 
@@ -691,13 +691,13 @@ Emergency recovery is a **standalone, minimal TTY-only NixOS system** (`breakgla
 **Commands:**
 
 ```bash
-hydrix-breakglass status    # Show booted kernel, installed current/prev slots, timestamps
-hydrix-breakglass update    # Build breakglass-<machine> (via builder if isolated), rotate current -> prev
-hydrix-breakglass confirm   # Drop prev slot once the new entry has been verified
-hydrix-breakglass gc        # Prune stale break-glass GC roots
+hydrix breakglass status    # Show booted kernel, installed current/prev slots, timestamps
+hydrix breakglass update    # Build breakglass-<machine> (via builder if isolated), rotate current -> prev
+hydrix breakglass confirm   # Drop prev slot once the new entry has been verified
+hydrix breakglass gc        # Prune stale break-glass GC roots
 ```
 
-**Drift notification:** every `rebuild` runs `hydrix-breakglass --check-drift`, which compares the `nixpkgs` revision in `flake.lock` against the `nixpkgs` revision baked into the installed break-glass entry (ignoring kernel version differences since break-glass stays on LTS). When `nixpkgs` moves, `rebuild` prints a one-line reminder to run `hydrix-breakglass update` after verifying your reboot.
+**Drift notification:** every `rebuild` runs `hydrix breakglass --check-drift`, which compares the `nixpkgs` revision in `flake.lock` against the `nixpkgs` revision baked into the installed break-glass entry (ignoring kernel version differences since break-glass stays on LTS). When `nixpkgs` moves, `rebuild` prints a one-line reminder to run `hydrix breakglass update` after verifying your reboot.
 
 ### Builder VM (Isolated-Host Builds)
 
@@ -967,7 +967,7 @@ shard pentest lan status
 The host has no L3 presence on `br-mgmt` or any VM bridge. All VM bridges exist as pure L2 plumbing:
 - No IPv4 addresses on `br-mgmt` or any VM bridge — ever
 - IPv6 link-local auto-assignment is disabled on all bridges (`br-host`, `br-mgmt`, and every VM bridge) via sysctl (`net.ipv6.conf.<br>.disable_ipv6`)
-- The host never routes: `net.ipv4.ip_forward = 0`. libvirt's `default` network (`virbr0`) is isolated (no `<forward>`), so libvirt never switches forwarding back on; standalone libvirt VMs attach to router-served bridges (`hydrix.libvirt.defaultBridge`, `deploy-windows --bridge`) and get internet from the router
+- The host never routes: `net.ipv4.ip_forward = 0`. libvirt's `default` network (`virbr0`) is isolated (no `<forward>`), so libvirt never switches forwarding back on; standalone libvirt VMs attach to router-served bridges (`hydrix.libvirt.defaultBridge`, `hydrix libvirt windows --bridge`) and get internet from the router
 
 Host internet egress instead uses a **separate, dedicated bridge (`br-host`, `192.168.99.0/24`)** that is never attached to the router VM or any profile VM:
 
@@ -2891,7 +2891,7 @@ regardless of any of this.
 The notification daemon runs with the Hyprland stack (`hydrix.hyprland.enable`), so microVMs
 never run one. By default it is the `hydrix-glitch` indicator (`hydrix.glitch.notifications`,
 see [Glitch](#glitch)): host notifications bottom right, VM ones top right, history in
-`hydrix-glitch notify list` and the QuickShell notification center (`Mod+Shift+N`), no actions. It sets
+`hydrix glitch notify list` and the QuickShell notification center (`Mod+Shift+N`), no actions. It sets
 `notifications.daemon = "none"`, so the rest of this section, swaync, applies only with
 `hydrix.glitch.enable` or `hydrix.glitch.notifications.enable` off. The summary rules and the
 VM relay below hold for both.
@@ -2954,7 +2954,7 @@ toggles, so it must never carry hand edits.
 Hydrix's primary desktop UI stack on Hyprland, paired with **Hyprland 0.57+ (Lua)**,
 **hyprlock**, and **SDDM** (with Plymouth rendered by Rust `hydrix-glitch frames`). Every
 QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
-`hydrix.graphical.{font,ui}`, and honors `hydrix.glitch` / `hydrix-glitch off|on|toggle`.
+`hydrix.graphical.{font,ui}`, and honors `hydrix.glitch` / `hydrix glitch off|on|toggle`.
 
 | Component | Option (default) | What it provides |
 |---|---|---|
@@ -2991,10 +2991,10 @@ its fades, and only drops the glitching (see "Bursts at runtime"). Each surface 
 | Boot splash | `splash.enable` | Bursts on the Plymouth title (`plymouth.nix`, rendered by `hydrix-glitch frames`), wal colors after each colorscheme change |
 | Login | `login.enable` | "LOGIN" in the SDDM theme (`hydrix.sddm.title`), re-rendered with wal colors; the clock, date, password field and Tab options burst live like the lockscreen (`hydrix.sddm.glitch`, wal colors through `theme.conf.user`) |
 | Lock | `lock.enable` | "LOCKED" frames at `~/.cache/hydrix/lock-title/locked*.png` and the hyprlock patch that plays them, for a lockscreen layout to use (`tools`) |
-| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix-glitch say [--top] [--vm KEY] TEXT`; shard's VM start stages (`microvmHost.statusCommand`), on the monitor showing that VM's workspace when one does |
+| Indicator | `indicator.*` | The workspace name (and its VM) where the splash title sits after each switch, glitching in and, while it fades, out (`glitchOut`); `hydrix glitch say [--top] [--vm KEY] TEXT`; shard's VM start stages (`microvmHost.statusCommand`), on the monitor showing that VM's workspace when one does |
 | VM console | `console.*` | A starting VM's console lines, small, stacked above the bottom title: the newest glitches in, older ones dim, then the `WAYPIPE:` steps; the block glitches out once the tunnel is up (`microvmHost.consoleCommand`, `hydrix-glitch console VM`). Only on the monitor showing the VM's workspace, focused or not; held while none does |
 | Login summary | `console.loginSummary` | Once per login, in the console block and the host's colors: the running VMs, then `CONNECTED TO WIFI - <SSID>` (the router's, over router-stats-server `POLL`; the host's NetworkManager without a router) or `NO WIFI CONNECTION ACTIVE` (user service `hydrix-glitch-login-summary`) |
-| Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix-glitch notify`; off: swaync, summaries still reach the indicator |
+| Notifications | `notifications.*` | The indicator as notification daemon instead of swaync: host ones bottom right, VM ones top right, history in `hydrix glitch notify`; off: swaync, summaries still reach the indicator |
 | Menu | `launcher.*` | The QuickShell launcher's glitch: `strength`, `openFrames`, `closeFrames` |
 | Windows | `windows.*`, `windows.hyprimate.*` | GPU window open/close shader via `hyprimate` (`windows.hyprimate.enable`, recommended on Hyprland 0.57+), or legacy `hydrix-glitch` overlay (`open`, `focus`, `fill`) |
 
@@ -3007,14 +3007,14 @@ gradient's two stops, the host's or, for a VM's workspace or notification, that 
 
 Everything draws with `hydrix-ui` (`theming/glitch/hydrix-ui/`, a Cargo workspace: the `ui`
 library with the glitch, text, panels and wal colors, and `hydrix-glitch`). `hydrix-glitch` is the user service (`hydrix-glitch daemon`: indicator,
-notifications, windows; layer namespace `hydrix-glitch-indicator`) and the command line:
+notifications, windows; layer namespace `hydrix-glitch-indicator`). Its command line is `hydrix glitch`:
 
 ```
-hydrix-glitch on | off | toggle | status   # bursts, until the next activation
-hydrix-glitch get KEY | set KEY VALUE      # a runtime setting (glitch.conf)
-hydrix-glitch say [--top] [--vm KEY] TEXT   # --vm: where that VM's workspace shows
-hydrix-glitch console VM < LINES           # a VM's boot console, until stdin closes
-hydrix-glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]
+hydrix glitch on | off | toggle | status   # bursts, until the next activation
+hydrix glitch get KEY | set KEY VALUE      # a runtime setting (glitch.conf)
+hydrix glitch say [--top] [--vm KEY] TEXT  # --vm: where that VM's workspace shows
+hydrix glitch console VM < LINES           # a VM's boot console, until stdin closes
+hydrix glitch notify [list [N] | mute | unmute | size [+|-|SCALE] | clear | status]
 ```
 
 A user's own layouts read `hydrix.glitch.tools`, set while enabled: `cli`, `frames`
@@ -3078,13 +3078,13 @@ naming its declared value and option (`windows.unit = 80  # declared: 60 (window
 `notifications.show_ms`, `launcher.strength`, `launcher.open_frames`, `launcher.close_frames`,
 `windows.strength`, `windows.focus_strength`, `windows.focus_frames`, `windows.fill_strength`,
 `windows.spread`, `windows.unit`, `windows.density`, `windows.move_ms`. The menu reads it at
-every open, the service before anything it shows. Edit it by hand or with `hydrix-glitch set`
-(`hydrix-glitch notify size +|-` for the notification size), then move the values worth keeping
+every open, the service before anything it shows. Edit it by hand or with `hydrix glitch set`
+(`hydrix glitch notify size +|-` for the notification size), then move the values worth keeping
 into the config: with `localSettings` (default on) every home-manager activation (rebuild,
 boot) writes it from the declared values again, keeping an edited file as `glitch.conf.bak`
 ([§ Config files](#config-files)). What is switched on (surfaces, window kinds) stays declared.
 
-**Bursts at runtime.** `hydrix-glitch off` writes `bursts = off`: workspace names,
+**Bursts at runtime.** `hydrix glitch off` writes `bursts = off`: workspace names,
 notifications, the menu and whole-window openings keep their timing and fades with clean
 frames; window border and focus bursts, which only draw the glitch, show nothing. The lock
 screen follows at its next lock: its title is re-rendered (an `onToggle` hook), clock, date
@@ -3157,8 +3157,8 @@ To check it after a rebuild:
 | Command | Shows |
 |---|---|
 | `cat /etc/hydrix/boot-font/grub.txt` | the files used, and the override below |
-| `hydrix-grub-preview` | the boot menu as GRUB draws it: a copy of the installed `/boot` booted in QEMU, the screenshot shown fullscreen until any key or click (`hydrix.grub.theme.preview = true`) |
-| `hydrix-plymouth-preview` | the splash in a window, with only the boot font, as in the initrd (`hydrix.plymouth.preview = true`) |
+| `hydrix preview grub` | the boot menu as GRUB draws it: a copy of the installed `/boot` booted in QEMU, the screenshot shown fullscreen until any key or click (`hydrix.grub.theme.preview = true`) |
+| `hydrix preview splash` | the splash in a window, with only the boot font, as in the initrd (`hydrix.plymouth.preview = true`) |
 
 When the scan picks the wrong files, or fails, set them by hand, in the machine file or
 `layers/hosts.nix`. Find the family and files with
@@ -3177,7 +3177,7 @@ When the scan picks the wrong files, or fails, set them by hand, in the machine 
 }
 ```
 
-`hydrix-grub-preview` runs after a rebuild, before a reboot. It reads `/boot` (with sudo when
+`hydrix preview grub` runs after a rebuild, before a reboot. It reads `/boot` (with sudo when
 the ESP is root-only) without writing to it, leaves out `kernels/` and `EFI/`, and copies the
 rest onto a throwaway disk image whose FAT volume has the ESP's UUID, so `grub.cfg` finds its
 theme, wal override and fonts the way it does at boot. GRUB comes from this system's build,
@@ -3317,7 +3317,7 @@ INIT WAYPIPE` or `<LABEL> VM BOOTED` (`STARTED` for headless VMs), `<LABEL> WAYP
 failure (`<LABEL> VM NOT RESPONDING`, `<LABEL> WAYPIPE NOT CONFIRMED`); `<LABEL> WAYPIPE RETRYING` when a
 `waypipe-connect` cycle fails, after which shard keeps watching its retries for up to 90s. Only starts without
 a terminal call it (the hydrix-apps VM menu, scripts); in a terminal shard's own output shows the stages.
-The VM's registry key is in `HYDRIX_STATUS_VM` (`hydrix-glitch say --vm`). It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
+The VM's registry key is in `HYDRIX_STATUS_VM` (`hydrix glitch say --vm`). It runs as the user calling shard, at most 2s per stage, and failures are ignored. While shard
 watches, `waypipe-connect` keeps its `<LABEL> connected` notification in the history only
 (`HYDRIX_NOTIFY_QUIET_UNTIL`); a tunnel that comes up after that (a later cycle, or `Tunnel live
 (late)`: the VM connecting to a listener whose confirm window had passed, as an app launch does)
@@ -4039,7 +4039,7 @@ passes the whole device, and the guest parses it.
 A stick pulled out without `hydrix usb detach` gets a new address when plugged back in. `hydrix usb list`,
 `hydrix usb attach` and `hydrix usb detach` release such stale attachments by the address recorded at attach
 time, including the entry left in the VM, so an old address can never pick up a different device.
-SPICE's own USB redirection is off (virt-manager `auto-redirect` false, and `deploy-windows` creates
+SPICE's own USB redirection is off (virt-manager `auto-redirect` false, and `hydrix libvirt windows` creates
 VMs with `--redirdev none`), so no device reaches a libvirt guest except through `hydrix usb attach`.
 Older VMs keep their `<redirdev type='spicevmc'>` entries, which are harmless with auto-redirect
 off; remove them with `virsh edit` to close that path completely.
@@ -4913,11 +4913,11 @@ rebuild -t <tag>        # Tag this GRUB generation (uses --impure for HYDRIX_BUI
 rebuild -v              # Verbose output
 
 # Standalone break-glass recovery (never rebuilt by `rebuild`)
-hydrix-breakglass status
-hydrix-breakglass update
+hydrix breakglass status
+hydrix breakglass update
 ```
 
-At the end of every `rebuild`, `hydrix-breakglass --check-drift` compares the `nixpkgs` revision in `flake.lock` against the installed break-glass entry and reminds you to run `hydrix-breakglass update` once you verify the new generation after a reboot.
+At the end of every `rebuild`, `hydrix breakglass --check-drift` compares the `nixpkgs` revision in `flake.lock` against the installed break-glass entry and reminds you to run `hydrix breakglass update` once you verify the new generation after a reboot.
 
 ### Builder VM (Isolated Host)
 
@@ -5105,9 +5105,9 @@ of closure, and no Hydrix script uses it.
 
 Hydrix ships no predefined libvirt images (the old `base-*`/`vm-*` outputs, `build-base` and
 `deploy-vm` are gone; profile and task microVMs cover those roles). Create Windows guests with
-`deploy-windows` (below) and anything else from an ISO in virt-manager.
+`hydrix libvirt windows` (below) and anything else from an ISO in virt-manager.
 
-**Networking.** The host never routes, so a libvirt VM gets internet only from a bridge the router serves. `virbr0` (libvirt's `default` network) is isolated and has no internet. `deploy-windows` uses `--bridge <br>` when given, else `hydrix.libvirt.defaultBridge`.
+**Networking.** The host never routes, so a libvirt VM gets internet only from a bridge the router serves. `virbr0` (libvirt's `default` network) is isolated and has no internet. `hydrix libvirt windows` uses `--bridge <br>` when given, else `hydrix.libvirt.defaultBridge`.
 
 A dedicated network for standalone VMs keeps them out of your profile VMs' segments. It is declared in `flake.nix` (the router is a separate build and only sees networks passed there); the template's `flake.nix` has it, and `hydrix.libvirt.defaultBridge` is `br-libvirt` whenever a `standaloneNetworks` entry is named `libvirt`:
 
@@ -5136,11 +5136,11 @@ hydrix.libvirt.console.menuKey = "Alt_L";   # default
 hydrix.libvirt.grabKey = "65515";           # Super_L releases the grab
 ```
 
-Guests resize to the window (`resize-guest`, set in virt-manager's dconf by Hydrix). `deploy-windows`
+Guests resize to the window (`resize-guest`, set in virt-manager's dconf by Hydrix). `hydrix libvirt windows`
 gives new VMs a 64 MB qxl framebuffer (`vgamem`): the old 16 MB default cannot hold a 2880x1800
 desktop, so a guest could not reach the laptop panel's resolution. For an existing VM, set it while
 the VM is shut off: `virsh edit <vm>`, and in `<video><model type='qxl' .../>` set
-`vgamem='65536'`, or let `libvirt-tune` do it (below).
+`vgamem='65536'`, or let `hydrix libvirt tune` do it (below).
 
 **Windows VMs.** A guest only follows the window size with the SPICE guest tools installed (QXL
 display driver and SPICE agent); without them it keeps a fixed resolution and the console letterboxes
@@ -5148,15 +5148,15 @@ it. Both come from the virtio-win ISO, which Hydrix takes from nixpkgs (`pkgs.vi
 download by hand):
 
 ```bash
-deploy-windows --name win11 --iso ~/Downloads/Win11.iso   # --memory 8192 --vcpus 4 --disk 80 --bridge br-libvirt
+hydrix libvirt windows --name win11 --iso ~/Downloads/Win11.iso   # --memory 8192 --vcpus 4 --disk 80 --bridge br-libvirt
                                                           # --unattend <iso>: CD with autounattend.xml in its root
-libvirt-tune <vm>                                          # existing VM (shut off): shows changes, asks y/N
+hydrix libvirt tune <vm>                                          # existing VM (shut off): shows changes, asks y/N
 ```
 
-`deploy-windows` creates a Windows 11 VM with UEFI, TPM 2.0, a SATA disk (no driver needed during
+`hydrix libvirt windows` creates a Windows 11 VM with UEFI, TPM 2.0, a SATA disk (no driver needed during
 setup), an e1000e NIC on `hydrix.libvirt.defaultBridge`, QXL with a 64 MB framebuffer, no SPICE USB
 redirection, and the virtio-win CD attached, then opens the console at once so the firmware's
-"Press any key to boot from CD" prompt is still showing (`--no-console` skips that). `libvirt-tune` brings any existing VM (for example one
+"Press any key to boot from CD" prompt is still showing (`--no-console` skips that). `hydrix libvirt tune` brings any existing VM (for example one
 made in virt-manager's wizard) to the same display and USB settings, and attaches the virtio-win CD
 to a Windows guest that has none. In Windows, once: run `virtio-win-guest-tools.exe` from that CD and
 reboot.
@@ -5246,7 +5246,7 @@ the config, `git status`) and, on the host, `rb` for `rebuild`. Hydrix's fish se
 | `sb` | `shard builder` | Builder VM |
 | `sbu` | `shard builder update` | Update flake inputs through the builder |
 | `hi` | `hydrix isolate` | Toggle the host network gate |
-| `hbg` | `hydrix-breakglass` | Break-glass recovery entry |
+| `hbg` | `hydrix breakglass` | Break-glass recovery entry |
 | `hf` | `focus` | Focus mode |
 
 **Multi-VM commands** - every word and flag form of `shard` already accepts
@@ -5691,7 +5691,7 @@ All scripts are wrapped via Nix and available in PATH after installation.
 | Command | Purpose |
 |---------|---------|
 | `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
-| `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
+| `hydrix breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
 | `hydrix news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
 | `hydrix info` | Keybindings, commands and tips from this document, in a pager |
 | `hydrix profile new [<name>]` | Scaffold a profile VM from `templates/profiles/_template` ([§ Adding a New Profile VM](#adding-a-new-profile-vm)) |
@@ -6024,14 +6024,14 @@ Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match need
 
 ### On-Demand Ephemeral XWayland (`xrun`)
 
-When `hydrix.hyprland.xwayland.enable = false`, Hyprland runs pure Wayland with no persistent X11 server (no idle X11 socket, no cross-app X11 keystroke/clipboard snooping surface). For occasional X11-only host applications (such as Steam or `hydrix-plymouth-preview`), Hydrix provides `xrun` (`theming/wm/hyprland/default.nix`, backed by `xwayland-satellite`):
+When `hydrix.hyprland.xwayland.enable = false`, Hyprland runs pure Wayland with no persistent X11 server (no idle X11 socket, no cross-app X11 keystroke/clipboard snooping surface). For occasional X11-only host applications (such as Steam or `hydrix preview splash`), Hydrix provides `xrun` (`theming/wm/hyprland/default.nix`, backed by `xwayland-satellite`):
 
 ```bash
 xrun <command> [args...]
 ```
 
 - Picks the first free display `:50..:99`, starts a private `xwayland-satellite` instance, runs `<command>` with `DISPLAY=:<N>`, and tears down `xwayland-satellite` automatically as soon as the command exits (leaving zero lingering X11 processes).
-- `hydrix-plymouth-preview` uses `xrun` automatically whenever `DISPLAY` is unset.
+- `hydrix preview splash` uses `xrun` automatically whenever `DISPLAY` is unset.
 - To wrap an X11-only host app transparently (for example `steam` in `machines/<serial>.nix`), place a higher-priority wrapper in `environment.systemPackages`:
 
 ```nix

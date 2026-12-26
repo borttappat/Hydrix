@@ -970,7 +970,7 @@ EOF
   '';
 
   previewScript = pkgs.writeShellScriptBin "hydrix-plymouth-preview" ''
-    # Usage: hydrix-plymouth-preview [--shutdown] [theme-dir]   (HOLD=<seconds> to change duration)
+    # Usage: hydrix preview splash [--shutdown] [theme-dir]   (HOLD=<seconds> to change duration)
     # theme-dir defaults to the active theme (${themeDir}); point it at a
     # copy of that folder to try script edits before a rebuild.
     set -eu
@@ -978,7 +978,7 @@ EOF
       if command -v xrun >/dev/null 2>&1; then
         exec xrun "$0" "$@"
       fi
-      echo "hydrix-plymouth-preview: needs an X display (XWayland or xrun)" >&2
+      echo "hydrix preview splash: needs an X display (XWayland or xrun)" >&2
       exit 1
     fi
     mode=boot
@@ -1196,7 +1196,7 @@ in {
     };
 
     preview = lib.mkEnableOption ''
-      the hydrix-plymouth-preview command, which runs the splash in a window
+      the hydrix preview splash command, which runs the splash in a window
       (Plymouth's x11 renderer, no root or TTY needed) with sample boot lines'';
 
     showShutdownMessages = lib.mkOption {
@@ -1466,7 +1466,10 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = lib.optional cfg.preview previewScript;
+    hydrix.cli.previews.splash = lib.mkIf cfg.preview {
+      run = "${previewScript}/bin/hydrix-plymouth-preview";
+      description = "the Plymouth boot splash in a window";
+    };
     environment.etc."hydrix/boot-font/plymouth.txt".source = cfg.resolvedFont.report;
 
     boot.plymouth = {

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# hydrix-breakglass - Manage the standalone pinned break-glass recovery boot entry
+# hydrix breakglass - Manage the standalone pinned break-glass recovery boot entry
 #
 # Subcommands:
-#   hydrix-breakglass status         Show installed break-glass vs booted host kernel
-#   hydrix-breakglass update         Build & install current slot (keeps previous in prev/)
-#   hydrix-breakglass confirm        Drop prev slot after verifying current boots cleanly
-#   hydrix-breakglass gc             Clean orphaned files under /boot/hydrix-breakglass
-#   hydrix-breakglass --check-drift  Quiet 1-line check (used at the end of `rebuild`)
+#   hydrix breakglass status         Show installed break-glass vs booted host kernel
+#   hydrix breakglass update         Build & install current slot (keeps previous in prev/)
+#   hydrix breakglass confirm        Drop prev slot after verifying current boots cleanly
+#   hydrix breakglass gc             Clean orphaned files under /boot/hydrix-breakglass
+#   hydrix breakglass --check-drift  Quiet 1-line check (used at the end of `rebuild`)
 
 set -euo pipefail
 
@@ -20,6 +20,9 @@ log()  { echo -e ":: $*"; }
 ok()   { echo -e "${GREEN}:: $*${NC}"; }
 warn() { echo -e "${YELLOW}:: $*${NC}"; }
 err()  { echo -e "${RED}!! $*${NC}" >&2; }
+
+# The name to tell the user: break-glass itself has no `hydrix` command.
+if grep -qs MODE=breakglass /etc/HYDRIX_MODE; then ME=hydrix-breakglass; else ME="hydrix breakglass"; fi
 
 GCROOT_CUR="/nix/var/nix/gcroots/hydrix-breakglass-current"
 GCROOT_PREV="/nix/var/nix/gcroots/hydrix-breakglass-prev"
@@ -212,7 +215,7 @@ cmd_status() {
         fi
     else
         echo -e "Break-glass (current):  ${YELLOW}not installed${NC}"
-        echo "  Run: hydrix-breakglass update"
+        echo "  Run: ${ME} update"
     fi
 
     if [[ -L "$GCROOT_PREV" && -e "$GCROOT_PREV" ]]; then
@@ -220,7 +223,7 @@ cmd_status() {
         prev_sys=$(readlink -f "$GCROOT_PREV")
         prev_kver=$(kernel_of_system "$prev_sys")
         echo -e "Break-glass (prev):     ${YELLOW}Linux $prev_kver (unconfirmed)${NC}"
-        echo "  Reboot into Break-Glass (current) to verify, then run: hydrix-breakglass confirm"
+        echo "  Reboot into Break-Glass (current) to verify, then run: ${ME} confirm"
     else
         echo "Break-glass (prev):     none (confirmed)"
     fi
@@ -228,11 +231,11 @@ cmd_status() {
 
 cmd_check_drift() {
     if [[ ! -L "$GCROOT_CUR" || ! -e "$GCROOT_CUR" ]]; then
-        warn "Break-glass recovery entry not installed yet. Run: hydrix-breakglass update"
+        warn "Break-glass recovery entry not installed yet. Run: ${ME} update"
         return 0
     fi
     if [[ -L "$GCROOT_PREV" && -e "$GCROOT_PREV" ]]; then
-        warn "Break-glass 'prev' slot is still unconfirmed: run 'hydrix-breakglass confirm' after boot-testing"
+        warn "Break-glass 'prev' slot is still unconfirmed: run '${ME} confirm' after boot-testing"
     fi
 
     local flake_dir lock_rev bg_rev="" cur_sys
@@ -248,7 +251,7 @@ cmd_check_drift() {
     [[ -n "$bg_rev" ]] || return 0
 
     if [[ "${lock_rev:0:${#bg_rev}}" != "$bg_rev" ]]; then
-        warn "Break-glass nixpkgs (${bg_rev:0:7}) differs from flake.lock (${lock_rev:0:7}): run 'hydrix-breakglass update' after verifying reboot"
+        warn "Break-glass nixpkgs (${bg_rev:0:7}) differs from flake.lock (${lock_rev:0:7}): run '${ME} update' after verifying reboot"
     fi
 }
 
@@ -326,7 +329,7 @@ cmd_update() {
 
     ok "Break-glass updated to Linux ${new_kver}"
     if [[ -L "$GCROOT_PREV" ]]; then
-        warn "Previous break-glass kept in 'prev' slot until you boot-test and run: hydrix-breakglass confirm"
+        warn "Previous break-glass kept in 'prev' slot until you boot-test and run: ${ME} confirm"
     fi
 }
 
@@ -362,7 +365,7 @@ cmd_gc() {
 
 usage() {
     cat <<EOF | "${HYDRIX_HELP:-cat}"
-Usage: hydrix-breakglass <command>
+Usage: $ME <command>
 
 Commands:
   status         Show installed break-glass slots and nixpkgs sync status

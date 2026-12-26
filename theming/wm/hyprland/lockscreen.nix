@@ -346,7 +346,7 @@
     ''}
     trap 'kill $helpers 2>/dev/null; rm -rf "$dir"' EXIT
     ${lib.optionalString glitchOn ''
-      # Bursts off at runtime (hydrix-glitch off): the password field without them.
+      # Bursts off at runtime (hydrix glitch off): the password field without them.
       # The clock, date, blocks and title already render their frames clean.
       state=$(${glitch.tools.cli} get bursts 2>/dev/null) || state=${
         if glitch.bursts

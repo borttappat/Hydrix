@@ -16,7 +16,7 @@
 # default theme.
 #
 # Enable with:  hydrix.sddm.enable = true
-# Preview with: hydrix.sddm.preview = true, then run hydrix-sddm-preview
+# Preview with: hydrix.sddm.preview = true, then run hydrix preview sddm
 #               inside a graphical session (windowed test mode, Esc quits).
 {
   config,
@@ -159,7 +159,7 @@ in {
       };
 
     preview = lib.mkEnableOption ''
-      the hydrix-sddm-preview command, which opens the theme in a window
+      the hydrix preview sddm command, which opens the theme in a window
       without switching display manager'';
 
     package = lib.mkPackageOption pkgs ["kdePackages" "sddm"] {};
@@ -357,7 +357,10 @@ in {
 
   config = lib.mkMerge [
     (lib.mkIf cfg.preview {
-      environment.systemPackages = [preview];
+      hydrix.cli.previews.sddm = {
+        run = "${preview}/bin/hydrix-sddm-preview";
+        description = "the SDDM login theme in a window";
+      };
     })
 
     (lib.mkIf cfg.enable {

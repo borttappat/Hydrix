@@ -23,15 +23,18 @@ let
   virtioWinLink = "/var/lib/hydrix/libvirt/virtio-win.iso";
   virtioWinDisk = "path=${virtioWinLink},device=cdrom,bus=sata,readonly=on,source.seclabel.model=dac,source.seclabel.relabel=no";
 
-  # deploy-windows: a new Windows VM with the Hydrix display and USB defaults. The SPICE
+  help = import ../../scripts/lib/help.nix {inherit pkgs;};
+
+  # hydrix libvirt windows: a new Windows VM with the Hydrix display and USB defaults. The SPICE
   # guest tools come from the attached virtio-win CD after setup; then the guest resolution
   # follows the window.
   deployWindowsScript = pkgs.writeShellScriptBin "deploy-windows" ''
     set -euo pipefail
     usage() {
-      cat <<EOF
-    Usage: deploy-windows --name <name> --iso <windows.iso> [options]
+      ${help} <<EOF
+    Usage: hydrix libvirt windows --name <name> --iso <windows.iso> [options]
 
+    Options:
       --memory <MB>     RAM (default 8192)
       --vcpus <N>       vCPUs (default 4)
       --disk <GB>       disk size (default 80)
@@ -43,7 +46,7 @@ let
                         the "Press any key to boot from CD" prompt)
 
     UEFI, TPM 2.0 and SATA disk (no driver needed during setup), e1000e NIC, QXL with a
-    64 MB framebuffer, no SPICE USB redirection (use: usb attach), and the virtio-win CD.
+    64 MB framebuffer, no SPICE USB redirection (use: hydrix usb attach), and the virtio-win CD.
     After Windows setup, run virtio-win-guest-tools.exe from that CD and reboot: the
     display then follows the window size.
     EOF
@@ -60,14 +63,14 @@ let
         --disk) DISK=$2; shift 2 ;;
         --bridge) BRIDGE=$2; shift 2 ;;
         -h | --help) usage; exit 0 ;;
-        *) echo "deploy-windows: unknown argument $1" >&2; usage >&2; exit 1 ;;
+        *) echo "hydrix libvirt windows: unknown argument $1" >&2; usage >&2; exit 1 ;;
       esac
     done
     [ -n "$NAME" ] && [ -n "$ISO" ] || { usage >&2; exit 1; }
-    [ -f "$ISO" ] || { echo "deploy-windows: no such ISO: $ISO" >&2; exit 1; }
+    [ -f "$ISO" ] || { echo "hydrix libvirt windows: no such ISO: $ISO" >&2; exit 1; }
     extra=()
     if [ -n "$UNATTEND" ]; then
-      [ -f "$UNATTEND" ] || { echo "deploy-windows: no such ISO: $UNATTEND" >&2; exit 1; }
+      [ -f "$UNATTEND" ] || { echo "hydrix libvirt windows: no such ISO: $UNATTEND" >&2; exit 1; }
       extra=(--disk "path=$(readlink -f "$UNATTEND"),device=cdrom,bus=sata,readonly=on")
     fi
     if [ -n "$BRIDGE" ]; then net="bridge=$BRIDGE,model=e1000e"; else net="network=default,model=e1000e"; fi
@@ -97,24 +100,24 @@ let
     echo "After Windows setup: run virtio-win-guest-tools.exe from the virtio-win CD, then reboot."
   '';
 
-  # libvirt-tune <vm>: give an existing VM (e.g. one made in the virt-manager wizard) the same
+  # hydrix libvirt tune <vm>: give an existing VM (e.g. one made in the virt-manager wizard) the same
   # defaults: 64 MB QXL framebuffer, no SPICE USB redirection, and the virtio-win CD for a
   # Windows guest that has none. Shows the changes and asks first; the VM must be shut off.
   libvirtTuneScript = pkgs.writeShellScriptBin "libvirt-tune" ''
     set -euo pipefail
     C=qemu:///system
     vm=''${1:-}
-    case "$vm" in -h | --help | help) echo "usage: libvirt-tune <vm> [-y]  (QXL 64 MB, no SPICE USB redirection; VM shut off)"; exit 0 ;; esac
-    [ -n "$vm" ] || { echo "usage: libvirt-tune <vm> [-y]" >&2; exit 1; }
-    state=$(virsh --connect $C domstate "$vm" 2>/dev/null) || { echo "libvirt-tune: no domain $vm" >&2; exit 1; }
-    [ "$state" = "shut off" ] || { echo "libvirt-tune: shut $vm down first (it is $state)" >&2; exit 1; }
+    case "$vm" in -h | --help | help) echo "usage: hydrix libvirt tune <vm> [-y]  (QXL 64 MB, no SPICE USB redirection; VM shut off)"; exit 0 ;; esac
+    [ -n "$vm" ] || { echo "usage: hydrix libvirt tune <vm> [-y]" >&2; exit 1; }
+    state=$(virsh --connect $C domstate "$vm" 2>/dev/null) || { echo "hydrix libvirt tune: no domain $vm" >&2; exit 1; }
+    [ "$state" = "shut off" ] || { echo "hydrix libvirt tune: shut $vm down first (it is $state)" >&2; exit 1; }
     xml=$(virsh --connect $C dumpxml --inactive "$vm")
     todo=()
     if grep -q "<model type='qxl'" <<< "$xml" && ! grep -q "vgamem='65536'" <<< "$xml"; then
       todo+=("video: QXL framebuffer to 64 MB (vgamem 65536)")
     fi
     if grep -q "<redirdev " <<< "$xml"; then
-      todo+=("redirdev: remove SPICE USB redirection (USB goes in through: usb attach)")
+      todo+=("redirdev: remove SPICE USB redirection (USB goes in through: hydrix usb attach)")
     fi
     windows=0
     grep -q 'microsoft.com/win' <<< "$xml" && windows=1
@@ -136,6 +139,14 @@ let
       esac
     done
     echo "Done. In a Windows guest, run virtio-win-guest-tools.exe from the virtio-win CD once, then reboot."
+  '';
+
+  libvirtCmd = pkgs.writeShellScript "hydrix-libvirt" ''
+    case "''${1:-}" in
+      windows) shift; exec ${deployWindowsScript}/bin/deploy-windows "$@" ;;
+      tune) shift; exec ${libvirtTuneScript}/bin/libvirt-tune "$@" ;;
+      *) echo "usage: hydrix libvirt windows|tune ... (hydrix help)" >&2; exit 2 ;;
+    esac
   '';
 
 in
@@ -220,10 +231,40 @@ in
       "kernel.unprivileged_userns_clone" = 1;
     };
 
-    # Virtualization packages + management scripts
+    hydrix.cli.commands.libvirt = {
+      run = "${libvirtCmd}";
+      description = "Standalone libvirt VMs";
+      usage = ''
+        libvirt windows --name <name> --iso <windows.iso> [options]
+                                  a new Windows VM with the Hydrix display and USB defaults
+                                  (hydrix libvirt windows --help)
+        libvirt tune <vm> [-y]    give an existing VM the same defaults (VM shut off)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 libvirt' -a windows -d 'A new Windows VM'
+        complete -c hydrix -n '__hydrix_at 1 libvirt' -a tune -d 'Hydrix defaults for an existing VM'
+        complete -c hydrix -n '__hydrix_at 2 libvirt tune' -a '(virsh --connect qemu:///system list --all --name 2>/dev/null)'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l name -x -d 'VM name'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l iso -r -F -d 'Windows ISO'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l unattend -r -F -d 'autounattend.xml CD'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l memory -x -d 'RAM in MB'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l vcpus -x -d vCPUs
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l disk -x -d 'Disk in GB'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l bridge -x -d 'Network bridge'
+        complete -c hydrix -n '__fish_seen_subcommand_from windows' -l no-console -d 'Do not open the console'
+      '';
+    };
+
+    # Virtualization packages, and the old script names for one release
     environment.systemPackages = [
-      deployWindowsScript
-      libvirtTuneScript
+      (pkgs.writeShellScriptBin "deploy-windows" ''
+        echo "deploy-windows is now hydrix libvirt windows" >&2
+        exec ${deployWindowsScript}/bin/deploy-windows "$@"
+      '')
+      (pkgs.writeShellScriptBin "libvirt-tune" ''
+        echo "libvirt-tune is now hydrix libvirt tune" >&2
+        exec ${libvirtTuneScript}/bin/libvirt-tune "$@"
+      '')
     ] ++ (with pkgs; [
       qemu_kvm
       virtManager

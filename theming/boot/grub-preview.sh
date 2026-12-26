@@ -1,4 +1,4 @@
-# hydrix-grub-preview: boot the installed GRUB menu in a throwaway QEMU and save a screenshot.
+# hydrix preview grub: boot the installed GRUB menu in a throwaway QEMU and save a screenshot.
 #
 # Copies /boot (grub.cfg, the theme, the wal override, fonts; not kernels/ or EFI/) into a
 # disk image whose FAT volume has the ESP's UUID, so grub.cfg's `search --fs-uuid` finds it as
@@ -7,7 +7,7 @@
 # (grub package with x86_64-efi), MODE (gfxmodeEfi, WIDTHxHEIGHT).
 
 usage() {
-  echo "usage: hydrix-grub-preview [--boot DIR] [--out FILE.png] [--wait SECONDS] [--no-open]" >&2
+  echo "usage: hydrix preview grub [--boot DIR] [--out FILE.png] [--wait SECONDS] [--no-open]" >&2
   exit 2
 }
 
@@ -43,13 +43,13 @@ else
   sudo tar -C "$boot" --exclude=./kernels --exclude=./EFI -cf - . | tar -C "$tmp/esp" -xf -
 fi
 cfg=$tmp/esp/grub/grub.cfg
-[ -f "$cfg" ] || { echo "hydrix-grub-preview: no grub/grub.cfg in $boot" >&2; exit 1; }
+[ -f "$cfg" ] || { echo "hydrix preview grub: no grub/grub.cfg in $boot" >&2; exit 1; }
 chmod -R u+rwX "$tmp/esp"
 sed -i -E 's/^([[:space:]]*set timeout=)[0-9-]+/\1-1/' "$cfg"
 
 uuid=$(grep -m1 -oE -- '--fs-uuid [0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}' "$cfg" | cut -d' ' -f2 || true)
 if [ -z "$uuid" ]; then
-  echo "hydrix-grub-preview: grub.cfg does not search a FAT /boot by UUID; only that layout is supported" >&2
+  echo "hydrix preview grub: grub.cfg does not search a FAT /boot by UUID; only that layout is supported" >&2
   exit 1
 fi
 
@@ -92,7 +92,7 @@ echo "Booting GRUB in QEMU ($accel, ${w}x$h)..."
 prev='' same=0
 for _ in $(seq "$wait_max"); do
   sleep 1
-  kill -0 "$qemu_pid" 2>/dev/null || { echo "hydrix-grub-preview: QEMU exited:" >&2; cat "$tmp/qemu.log" >&2; exit 1; }
+  kill -0 "$qemu_pid" 2>/dev/null || { echo "hydrix preview grub: QEMU exited:" >&2; cat "$tmp/qemu.log" >&2; exit 1; }
   printf 'screendump %s\n' "$tmp/shot.ppm" | socat - "UNIX-CONNECT:$tmp/mon" >/dev/null 2>&1 || continue
   [ -s "$tmp/shot.ppm" ] || continue
   sum=$(md5sum < "$tmp/shot.ppm")
@@ -100,7 +100,7 @@ for _ in $(seq "$wait_max"); do
   prev=$sum
   [ "$same" -ge 2 ] && break
 done
-[ "$same" -ge 2 ] || echo "hydrix-grub-preview: the screen kept changing; saving the last frame" >&2
+[ "$same" -ge 2 ] || echo "hydrix preview grub: the screen kept changing; saving the last frame" >&2
 
 kill "$qemu_pid" 2>/dev/null || true
 wait "$qemu_pid" 2>/dev/null || true

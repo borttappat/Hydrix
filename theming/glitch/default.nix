@@ -3,12 +3,12 @@
 # Everything draws with hydrix-ui (hydrix-ui/, Rust: the shared ui library,
 # and hydrix-glitch), placed and sized like the Plymouth
 # splash title (theming/boot/plymouth.nix), so a burst on the desktop lands where
-# the splash's did. `hydrix-glitch` is also the command line: on/off/toggle
+# the splash's did. `hydrix glitch` is the command line: on/off/toggle
 # (bursts), status, get/set (runtime settings), say, notify.
 #
 # - indicator (service hydrix-glitch): after each workspace switch the workspace
 #   name (and its VM) shows for showMs where the splash title sits, glitched, then
-#   fades. Once per login startupText. `hydrix-glitch say [--top] TEXT` shows any text the same way
+#   fades. Once per login startupText. `hydrix glitch say [--top] TEXT` shows any text the same way
 #   (queued; --top: top right, below the bar); shard sends VM start stages
 #   through it (hydrix.microvmHost.statusCommand). A layer-shell surface over
 #   everything that never takes input. Glitch colors: the text in wal color1,
@@ -17,7 +17,7 @@
 # - notifications: the indicator is the notification daemon instead of swaync:
 #   host notifications bottom right, VM ones top right, all kept in
 #   $XDG_RUNTIME_DIR/hydrix-notify until reboot; category hydrix-log ones only
-#   there. `hydrix-glitch notify list [N] | mute | unmute | size [+|-|SCALE] |
+#   there. `hydrix glitch notify list [N] | mute | unmute | size [+|-|SCALE] |
 #   clear | status`; `hydrix-notify-panel` lists them in a floating terminal.
 # - console: the same service shows a starting VM's console lines, small, above
 #   the bottom title; shard pipes the VM's journal through `hydrix-glitch console
@@ -386,16 +386,16 @@
     # hydrix-glitch service whenever it changes. "declared" is what your config
     # sets (hydrix.glitch.<option>): to keep a tweak, set it there.
     #
-    #   hydrix-glitch on | off | toggle   the bursts (the bar and the lock screen follow)
-    #   hydrix-glitch set KEY VALUE       any line below
-    #   hydrix-glitch notify size + | -   notifications.scale
+    #   hydrix glitch on | off | toggle   the bursts (the bar and the lock screen follow)
+    #   hydrix glitch set KEY VALUE       any line below
+    #   hydrix glitch notify size + | -   notifications.scale
 
     # Glitch bursts on every surface. off: the same surfaces, timing and fades, clean.
     ${setting "bursts" (onOff cfg.bursts) "bursts"}
     # Global animation speed multiplier across windows, popups, bar and overlays (higher = faster).
     ${n "speed" cfg.speed "speed"}
 
-    # Workspace names and hydrix-glitch say: ms clean after the burst, ms to fade.
+    # Workspace names and hydrix glitch say: ms clean after the burst, ms to fade.
     ${n "indicator.show_ms" cfg.indicator.showMs "indicator.showMs"}
     ${n "indicator.fade_ms" cfg.indicator.fadeMs "indicator.fadeMs"}
 
@@ -561,7 +561,32 @@ in {
     })
 
     (lib.mkIf desktop {
-      home-manager.users.${config.hydrix.username}.home.packages = [cli];
+      hydrix.cli.commands.glitch = {
+        run = "${cli}/bin/hydrix-glitch";
+        description = "The glitch look at runtime";
+        usage = ''
+          glitch <command>          on, off, toggle (the bursts, until the next rebuild or
+                                    reboot), status, get/set KEY [VALUE] (glitch.conf), say
+                                    TEXT, notify list|mute|unmute|size|clear, reload-colors
+        '';
+        completion = ''
+          function __hydrix_glitch_keys
+              string replace -rf '^([a-z_.]+) = .*' '$1' < ~/.config/hydrix/glitch.conf 2>/dev/null
+          end
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a on -d 'Bursts on until the next activation'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a off -d 'Bursts off until the next activation'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a toggle -d 'Bursts on or off'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a status -d 'Bursts and runtime settings'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a get -d 'A runtime setting'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a set -d 'Set a runtime setting'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a say -d 'Show text like a workspace name'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a notify -d 'Notification history, mute, size'
+          complete -c hydrix -n '__hydrix_at 1 glitch' -a reload-colors -d 'Re-read wal and border colors'
+          complete -c hydrix -n '__hydrix_at 2 glitch get; or __hydrix_at 2 glitch set' -a '(__hydrix_glitch_keys)'
+          complete -c hydrix -n '__hydrix_at 2 glitch notify' -a 'list mute unmute size clear status'
+          complete -c hydrix -n '__hydrix_at 3 glitch notify size' -a '+ -'
+        '';
+      };
     })
 
     # Back to the declared values (hydrix.configFiles keeps an edited file as .bak); when that

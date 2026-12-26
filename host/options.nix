@@ -491,7 +491,7 @@ in {
         defaultText = lib.literalMD ''`"br-libvirt"` when a standaloneNetworks entry is named `libvirt`, else `null`'';
         example = "br-libvirt";
         description = ''
-          Bridge deploy-windows attaches new VMs to when --bridge is not given.
+          Bridge hydrix libvirt windows attaches new VMs to when --bridge is not given.
           Point it at a router-served network declared for standalone VMs (a
           standaloneNetworks entry), so they get DHCP, DNS and internet from the
           router like any microVM. The host itself never routes.
@@ -589,7 +589,7 @@ in {
         default = true;
         description = ''
           Wire static bootloader entries (GRUB / Limine) for the standalone
-          pinned break-glass recovery system (`hydrix-breakglass update`) and
+          pinned break-glass recovery system (`hydrix breakglass update`) and
           track verified host boots for kernel drift hints.
         '';
       };

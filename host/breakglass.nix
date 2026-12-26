@@ -6,7 +6,7 @@
 # Purpose:
 #   - Pinned via /nix/var/nix/gcroots/hydrix-breakglass-{current,prev}
 #   - Never evaluated or rebuilt during regular `rebuild`
-#   - Updated manually via `hydrix-breakglass update` once the main host has
+#   - Updated manually via `hydrix breakglass update` once the main host has
 #     survived a full update+reboot cycle
 #   - Boots directly into a TTY console with direct WiFi (no VFIO), USB storage
 #     allowed on host, and full Nix/git/LUKS/disk rescue tooling
@@ -31,7 +31,7 @@ in {
 
     networking.hostName = lib.mkForce "${cfg.hostname}-breakglass";
 
-    # Mode marker for scripts (`rebuild`, `wifi-sync`, `hydrix-breakglass`, etc.)
+    # Mode marker for scripts (`rebuild`, `wifi-sync`, `hydrix breakglass`, etc.)
     environment.etc."HYDRIX_MODE".text = lib.mkForce ''
       MODE=breakglass
       DESCRIPTION="Standalone break-glass recovery - direct WiFi, TTY only"
@@ -40,7 +40,7 @@ in {
       WARNING="VM isolation bypassed (recovery entry)"
     '';
 
-    # Standalone entry: installed by `hydrix-breakglass update`, not nixos-rebuild
+    # Standalone entry: installed by `hydrix breakglass update`, not nixos-rebuild
     boot.loader.grub.enable = lib.mkForce false;
     boot.loader.systemd-boot.enable = lib.mkForce false;
     boot.loader.efi.canTouchEfiVariables = lib.mkForce false;

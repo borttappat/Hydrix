@@ -32,6 +32,23 @@ in {
     internal = true;
     description = "Subcommands of the `hydrix` command in VMs.";
   };
+  options.hydrix.cli.previews = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.submodule {
+      options = {
+        run = lib.mkOption {
+          type = lib.types.str;
+          description = "Executable run with the arguments after `hydrix preview <name>`.";
+        };
+        description = lib.mkOption {
+          type = lib.types.str;
+          description = "One line for `hydrix preview` and its completion.";
+        };
+      };
+    });
+    default = {};
+    internal = true;
+    description = "Previews behind `hydrix preview <name>` (boot splash, GRUB, SDDM, QuickShell parts).";
+  };
   options.hydrix.cli.commands = lib.mkOption {
     type = commandType;
     default = {};

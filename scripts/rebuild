@@ -45,7 +45,7 @@ Options:
 
 Host networking & recovery:
   hydrix isolate [on|off]     Host isolated (on) or online through microvm-hostroute (off)
-  hydrix-breakglass update    Update standalone pinned break-glass boot entry
+  hydrix breakglass update    Update standalone pinned break-glass boot entry
 EOF
     exit 0
 }
@@ -497,7 +497,9 @@ post_build() {
         build_infra_vms
     fi
     report_outdated_vms
-    if command -v hydrix-breakglass >/dev/null 2>&1; then
+    if command -v hydrix >/dev/null 2>&1; then
+        hydrix breakglass --check-drift || true
+    elif command -v hydrix-breakglass >/dev/null 2>&1; then
         hydrix-breakglass --check-drift || true
     fi
     if $CHECK_BASES || $REBUILD_STALE; then

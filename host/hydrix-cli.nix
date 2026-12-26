@@ -33,6 +33,28 @@
 
   help = import ../scripts/lib/help.nix {inherit pkgs;};
 
+  # hydrix preview <name>: the previews modules register (hydrix.cli.previews).
+  previews = config.hydrix.cli.previews;
+  previewNames = builtins.attrNames previews;
+  preview = pkgs.writeShellScript "hydrix-preview" ''
+    usage() {
+      ${help} <<'EOF'
+    Usage: hydrix preview <name> [args]   (hydrix preview <name> --help)
+
+    Previews:
+    ${lib.concatMapStrings (n: "  ${n}  ${previews.${n}.description}\n") previewNames}
+    EOF
+    }
+    case "''${1:-}" in
+    ${lib.concatMapStrings (n: ''
+        ${n}) shift; exec ${previews.${n}.run} "$@" ;;
+      '')
+      previewNames}
+      "" | help | -h | --help) usage ;;
+      *) echo "hydrix preview: no preview $1" >&2; usage >&2; exit 2 ;;
+    esac
+  '';
+
   packageHost = pkgs.writeShellScript "hydrix-package-host" ''
     export HYDRIX_HELP=${help}
     export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
@@ -855,6 +877,29 @@
   '';
 in {
   config = lib.mkIf config.hydrix.isHost {
-    environment.systemPackages = [hydrix completion];
+    hydrix.cli.commands.preview = lib.mkIf (previews != {}) {
+      run = "${preview}";
+      description = "Preview the boot splash, GRUB, SDDM or QuickShell";
+      usage = ''
+        preview <name> [args]     ${lib.concatStringsSep ", " previewNames} in a window,
+                                  without a reboot (hydrix preview lists them)
+      '';
+      completion = lib.concatMapStrings (n: ''
+        complete -c hydrix -n '__hydrix_at 1 preview' -a ${n} -d ${lib.escapeShellArg previews.${n}.description}
+      '')
+      previewNames;
+    };
+
+    environment.systemPackages =
+      [hydrix completion]
+      # Old names for one release.
+      ++ map (n: let
+        run = previews.${n}.run;
+      in
+        pkgs.writeShellScriptBin (baseNameOf run) ''
+          echo "${baseNameOf run} is now hydrix preview ${n}" >&2
+          exec ${run} "$@"
+        '')
+      previewNames;
   };
 }

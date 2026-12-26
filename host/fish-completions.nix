@@ -44,14 +44,6 @@
     '';
 
 
-    hydrix-breakglass = ''
-      complete -c hydrix-breakglass -f
-      complete -c hydrix-breakglass -n '__hydrix_nth 0' -a status -d 'Installed slots and drift'
-      complete -c hydrix-breakglass -n '__hydrix_nth 0' -a update -d 'Build and install the current slot'
-      complete -c hydrix-breakglass -n '__hydrix_nth 0' -a confirm -d 'Drop the previous slot'
-      complete -c hydrix-breakglass -n '__hydrix_nth 0' -a gc -d 'Collect old break-glass builds'
-      complete -c hydrix-breakglass -n '__hydrix_nth 0' -l check-drift -d 'Compare with flake.lock nixpkgs'
-    '';
 
 
 
@@ -59,26 +51,6 @@
 
 
 
-    hydrix-glitch = ''
-      function __hydrix_glitch_keys
-          string replace -rf '^([a-z_.]+) = .*' '$1' < ~/.config/hydrix/glitch.conf 2>/dev/null
-      end
-      complete -c hydrix-glitch -f
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a on -d 'Bursts on until the next activation'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a off -d 'Bursts off until the next activation'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a toggle -d 'Bursts on or off'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a status -d 'Bursts and runtime settings'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a get -d 'A runtime setting'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a set -d 'Set a runtime setting'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a say -d 'Show text like a workspace name'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a notify -d 'Notification history, mute, size'
-      complete -c hydrix-glitch -n '__hydrix_nth 0' -a reload-colors -d 'Re-read wal and border colors'
-      complete -c hydrix-glitch -n '__hydrix_nth 1 get; or __hydrix_nth 1 set' -a '(__hydrix_glitch_keys)'
-      complete -c hydrix-glitch -n '__fish_seen_subcommand_from say' -l top -d 'Top right, below the bar'
-      complete -c hydrix-glitch -n '__fish_seen_subcommand_from say' -l vm -x -a '(__hydrix_vms)' -d "On that VM's monitor"
-      complete -c hydrix-glitch -n '__hydrix_nth 1 notify' -a 'list mute unmute size clear status'
-      complete -c hydrix-glitch -n '__hydrix_nth 2 notify size' -a '+ -'
-    '';
 
     hydrix-focus = ''
       complete -c hydrix-focus -f

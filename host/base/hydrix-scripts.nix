@@ -1,6 +1,6 @@
-# The host's scripts from scripts/: rebuild, hydrix-breakglass and save-colorscheme, each run
-# from ~/hydrix-config (a file of the same name in its scripts/ wins), plus hydrix wifi,
-# hydrix secrets, hydrix profile and hydrix info, and the old names of renamed commands.
+# The host's scripts from scripts/: rebuild and save-colorscheme, each run from
+# ~/hydrix-config (a file of the same name in its scripts/ wins), plus hydrix wifi, secrets,
+# breakglass, profile and info, and the old names of renamed commands.
 # Imported by the host and break-glass.
 # The command reference is DOCUMENTATION.md ("Scripts Reference"); `hydrix help` and
 # `shard help` list the rest.
@@ -48,7 +48,6 @@
   hydrixScripts = {
     # ===== BUILD & SYSTEM =====
     rebuild = "rebuild";
-    hydrix-breakglass = "hydrix-breakglass";
 
     save-colorscheme = "save-colorscheme.sh";
   };
@@ -59,6 +58,9 @@
   # has no `hydrix` command, so there it stays wifi-sync (it captures the direct connection).
   wifi = mkHydrixScript "wifi-sync" "wifi-sync.sh";
   breakglass = lib.hasInfix "MODE=breakglass" (config.environment.etc."HYDRIX_MODE".text or "");
+
+  # hydrix breakglass: the pinned standalone recovery entry (break-glass keeps the old name).
+  breakglassCmd = mkHydrixScript "hydrix-breakglass" "hydrix-breakglass";
 
   # hydrix secrets: the master key and the one-time migrations into secrets/.
   sopsSetup = mkHydrixScript "hydrix-sops-setup" "hydrix-sops-setup.sh";
@@ -139,6 +141,23 @@ in {
       '';
     };
 
+    hydrix.cli.commands.breakglass = {
+      run = "${breakglassCmd}/bin/hydrix-breakglass";
+      description = "The break-glass recovery boot entry";
+      usage = ''
+        breakglass [status|update|confirm|gc]
+                                  the pinned standalone recovery entry: status (the
+                                  default), update (build and install, keeping the previous
+                                  one), confirm (drop the previous one once it booted), gc
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 breakglass' -a status -d 'Installed slots and drift'
+        complete -c hydrix -n '__hydrix_at 1 breakglass' -a update -d 'Build and install the current slot'
+        complete -c hydrix -n '__hydrix_at 1 breakglass' -a confirm -d 'Drop the previous slot'
+        complete -c hydrix -n '__hydrix_at 1 breakglass' -a gc -d 'Collect old break-glass builds'
+      '';
+    };
+
     hydrix.cli.commands.secrets = {
       run = "${secrets}";
       description = "The sops master key and secrets/";
@@ -174,7 +193,7 @@ in {
       scriptPackages
       ++ (
         if breakglass
-        then [wifi newProfile hydrixInfo sopsSetup wifiMigrate mullvadMigrate]
+        then [wifi newProfile hydrixInfo sopsSetup wifiMigrate mullvadMigrate breakglassCmd]
         else
           [
             (renamed "wifi-sync" "hydrix wifi" "${wifi}/bin/wifi-sync")
@@ -185,6 +204,8 @@ in {
           ++ renamedCmd "hydrix-sops-setup" "secrets" ""
           ++ renamedCmd "setup-wifi-secrets" "secrets" "migrate wifi"
           ++ renamedCmd "setup-mullvad-secrets" "secrets" "migrate mullvad"
+          ++ renamedCmd "hydrix-glitch" "glitch" ""
+          ++ renamedCmd "hydrix-breakglass" "breakglass" ""
           ++ renamedCmd "hydrix-news" "news" ""
           ++ renamedCmd "hydrix-info" "info" ""
           ++ renamedCmd "new-profile" "profile" "new"

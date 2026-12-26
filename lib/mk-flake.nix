@@ -674,7 +674,7 @@
   };
 
   # libvirtImages/vmImages built predefined base-*/vm-* disk images; removed. libvirt itself
-  # stays (hydrix.libvirt.enable: libvirtd, virt-manager, deploy-windows, libvirt-tune).
+  # stays (hydrix.libvirt.enable: libvirtd, virt-manager, hydrix libvirt windows, hydrix libvirt tune).
   removedArgs = builtins.filter (a: rawArgs ? ${a}) ["libvirtImages" "vmImages"];
 in
   lib.warnIf (removedArgs != [])

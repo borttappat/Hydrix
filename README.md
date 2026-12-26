@@ -16,7 +16,7 @@ Discl **AI** mer - **AI** was used in setting this project up, do not use unless
 
 The installer produces a working system on the Intel laptops it has been tested on; AMD hardware is still untested (testers needed).
 
-Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hydrix isolate off` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hydrix isolate on` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix-breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
+Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hydrix isolate off` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hydrix isolate on` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
 
 Hydrix is not Qubes. There is no Xen: VMs run under KVM on a NixOS host that also runs the compositor, so the host stays the single point of trust. Expect to read through the code and tune it to your own threat model. The heavy lifting is done by [microvm.nix](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro.
 
@@ -47,7 +47,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [x] **Socat terminal output**: raw-mode attach/detach (`shard console <name>`) verified working. Removed the `screen` fallback: it was broken since `console.sock` is a UNIX socket rather than a character device, so screen tried to exec the socket path as a command instead of connecting to it. Console geometry: the serial line carries no window size, so the guest (`vm/common/serial-console.nix`, imported by all infra VMs) queries the attached terminal's size before each prompt and applies it with `stty`, so output follows the host window as it is resized.
 - [x] **Phase out xpra**: xpra, i3, and sway have been fully removed from the framework. Hyprland + waypipe is the only supported desktop stack.
 - [x] **Live-switch edge cases** (`shard switch`): fixed two silent-failure paths: the host-side nix-store DB registration step now surfaces errors instead of swallowing them, and `vm-switch` no longer mislabels hard failures (e.g. exit 100, incompatible init requiring reboot) as "OK, some units failed". Other edge cases may still surface; report if found.
-- [x] **Libvirt images removed**: the predefined `base-*`/`vm-*` libvirt images, `build-base` and `deploy-vm` are gone; profile and task microVMs cover those roles. libvirt itself stays (`hydrix.libvirt.enable`: virt-manager, `deploy-windows`, `libvirt-tune`).
+- [x] **Libvirt images removed**: the predefined `base-*`/`vm-*` libvirt images, `build-base` and `deploy-vm` are gone; profile and task microVMs cover those roles. libvirt itself stays (`hydrix.libvirt.enable`: virt-manager, `hydrix libvirt windows`, `hydrix libvirt tune`).
 - [x] **Host clock after an RTC reset**: the host never lets the clock go back past the last known good time (`host/clock.nix`), so a dead CMOS battery no longer sends an isolated host years into the past, and sets it from the router's NTP-synchronized time every few minutes.
 
 ---
@@ -57,7 +57,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 - **MicroVM compartmentalization** - profile VMs (browsing, pentest, dev, comms, lurking) and infrastructure VMs (router, hostroute, builder, gitsync, files, vault, usb-sandbox, hostsync)
 - **WiFi VFIO passthrough & rootless host network gate (`hostroute`)** - host boots isolated with a single NixOS boot entry per generation and zero L3 presence on `br-mgmt` or any VM bridge; `hydrix isolate off|on` starts/stops a rootless, zero-`virtiofsd`, kernel-`nftables`-only middle-layer VM (`microvm-hostroute`, CID 218) between `br-host` and `br-mgmt`
-- **Standalone break-glass recovery (`hydrix-breakglass`)** - minimal TTY-only recovery system (`git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager`, `sops`, disk/LUKS tools, direct WiFi, unblocked USB) built once and pinned in `current`/`prev` boot slots, never rebuilt by regular `rebuild`, with `nixpkgs` drift detection
+- **Standalone break-glass recovery (`hydrix breakglass`)** - minimal TTY-only recovery system (`git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager`, `sops`, disk/LUKS tools, direct WiFi, unblocked USB) built once and pinned in `current`/`prev` boot slots, never rebuilt by regular `rebuild`, with `nixpkgs` drift detection
 - **hydrix wifi** - manage WiFi networks encrypted in `secrets/wifi.yaml` via the router VM over vsock; supports normal mode (add/pull/list/remove via router NM) and break-glass mode (capture current host connection)
 
 - **Task pentest slots** - pre-declared isolated VM slots (task1-3) assignable to named engagements without a host rebuild; a bound slot's windows, clipboard group and notifications show the engagement (`[pentest-google]`)
@@ -66,7 +66,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Network isolation by default** - VM networks cannot reach each other, the host, or the physical LAN the router is connected to; source addresses are pinned per network (anti-spoofing) and the host never routes. `pentest-lan` grants a network LAN access or forwards an uplink port to a VM at runtime, scoped exceptions (`allowedAccessTo`, `lanControl.forwards`) are declared in config
 
 - **Encrypted inter-VM file transfer** - files VM with per-bridge TAP access and vsock passphrase delivery; profiles opt out with `filesAccess = false`
-- **Standalone libvirt VMs** (Windows etc.) - attached to router-served bridges (`hydrix.libvirt.defaultBridge`), so they get the same DHCP, isolation and VPN options as microVMs. `deploy-windows` creates a Windows 11 VM ready for the SPICE guest tools (virtio-win CD attached), `libvirt-tune <vm>` brings any VM to the same display and USB defaults, and `hydrix.libvirt.console.chromeless` gives their windows no menus or decoration
+- **Standalone libvirt VMs** (Windows etc.) - attached to router-served bridges (`hydrix.libvirt.defaultBridge`), so they get the same DHCP, isolation and VPN options as microVMs. `hydrix libvirt windows` creates a Windows 11 VM ready for the SPICE guest tools (virtio-win CD attached), `hydrix libvirt tune <vm>` brings any VM to the same display and USB defaults, and `hydrix.libvirt.console.chromeless` gives their windows no menus or decoration
 
 - **Builder VM & fast local rebuilds** - builds host and VM closures while the host stays isolated, fetching via the router VM and updating flake inputs (`shard builder update`, `rebuild -u`). `rebuild` evaluates purely (enabling Nix's flake eval cache) and skips booting the builder VM completely whenever all upstream packages are already cached in `/nix/store`
 - **Store tiers** - profile VMs and task slots run from the profile store (built by `builder-profile`), the infra VMs (router, files, gitsync, hostsync, usb-sandbox, vault) from the infra store (built by `builder-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier builders only their own, and the host keeps only what it runs itself. The host builder, `router-stable`, and self-contained `hostroute` (`storeOnDisk = true` squashfs, zero `virtiofsd`) stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
@@ -84,7 +84,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Trimmed guest kernel** (opt-in, one per tier) - drops hardware classes a microVM never sees, with signed modules and lockdown; compiled locally, so off by default (`modules/tier-kernels.nix`)
 
 - **Stable fallback router** - immutable break-glass router VM for when the main router config breaks
-- **On-demand ephemeral XWayland (`xrun`)** - run Hyprland pure Wayland (`hydrix.hyprland.xwayland.enable = false`) while launching occasional X11-only host apps (e.g. Steam, `hydrix-plymouth-preview`) on a private `xwayland-satellite` display torn down automatically on exit
+- **On-demand ephemeral XWayland (`xrun`)** - run Hyprland pure Wayland (`hydrix.hyprland.xwayland.enable = false`) while launching occasional X11-only host apps (e.g. Steam, `hydrix preview splash`) on a private `xwayland-satellite` display torn down automatically on exit
 
 Some more visual/graphical features:
 
@@ -94,7 +94,7 @@ Some more visual/graphical features:
 - **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `layers/guests.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
 - **VM metrics polling** - QuickShell status bar and dashboard pull live CPU, RAM, disk, uptime, and router/VPN status via vsock
 - **Notification forwarding** - VM desktop notifications shown as tagged host popups over vsock, opt-in per VM via `hydrix.microvm.notifyForward.enable`; payloads are treated as untrusted (escaped, rate-limited, urgency capped)
-- **Glitch look** (`hydrix.glitch`, on by default) - one look across Plymouth boot splash (rendered by Rust `hydrix-glitch frames`), SDDM, `hyprlock`, QuickShell bar/dashboard/launcher/popups, notifications, workspace/VM console indicator, and optional GPU window open/close animations via `hyprimate` (`hydrix.glitch.windows.hyprimate.enable`), all in wal colors. `hydrix.glitch.enable = false` disables glitching; `hydrix-glitch off` drops bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
+- **Glitch look** (`hydrix.glitch`, on by default) - one look across Plymouth boot splash (rendered by Rust `hydrix-glitch frames`), SDDM, `hyprlock`, QuickShell bar/dashboard/launcher/popups, notifications, workspace/VM console indicator, and optional GPU window open/close animations via `hyprimate` (`hydrix.glitch.windows.hyprimate.enable`), all in wal colors. `hydrix.glitch.enable = false` disables glitching; `hydrix glitch off` drops bursts at runtime. See [DOCUMENTATION.md § Glitch](DOCUMENTATION.md#glitch)
 - **Pywal colorscheme system** - three independent color layers per VM: declarative base scheme, live host wal-cache sync via virtiofs, and per-VM focus border color on the host
 
 ---
@@ -107,15 +107,15 @@ Each NixOS generation produces **one host boot entry** (no `lockdown`/`administr
 |-------|---------------|--------------|----------|
 | **Isolated** (default at boot) | None | `br-host` dead end (`hostroute` stopped); no IP on `br-mgmt` | Daily secure use; builds run offline locally or via `microvm-builder` |
 | **Online** (`hydrix isolate off`) | Via `hostroute -> router` | `br-host` → rootless `microvm-hostroute` (CID 218) → `br-mgmt` → router | Temporary host internet (Tailscale, gaming, host browser); `hydrix isolate on` isolates again in ~1s |
-| **Break-Glass** (standalone boot entry) | Direct WiFi, no VMs | Host `NetworkManager` (VFIO disabled, USB storage unblocked) | Minimal TTY recovery (`hydrix-breakglass`), built once and pinned in `current`/`prev` slots |
+| **Break-Glass** (standalone boot entry) | Direct WiFi, no VMs | Host `NetworkManager` (VFIO disabled, USB storage unblocked) | Minimal TTY recovery (`hydrix breakglass`), built once and pinned in `current`/`prev` slots |
 
 ```bash
 hydrix isolate status   # Show ISOLATED vs ONLINE
 hydrix isolate off      # Start rootless microvm-hostroute (prompts y/N)
 hydrix isolate on       # Stop microvm-hostroute (VMs unaffected; stops tailscaled)
 
-hydrix-breakglass status   # Show installed break-glass slots
-hydrix-breakglass update   # Build/update standalone break-glass recovery entry
+hydrix breakglass status   # Show installed break-glass slots
+hydrix breakglass update   # Build/update standalone break-glass recovery entry
 ```
 
 Shared host-only config (packages, manual services like `tailscale` or `sshd`) goes in `hydrix-config/layers/hosts.nix`, and per-machine overrides go in `machines/<serial>.nix`. Optional break-glass overrides go in `modules/breakglass.nix`.
@@ -138,7 +138,7 @@ fresh config holds only the layer files, the machines and the profiles you picke
 
 ## Getting Started
 
-Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt isolated-host VMs (`router-stable`, `builder`, `hostroute`), an installed standalone break-glass recovery entry (`hydrix-breakglass`), and seeded offline flake inputs.
+Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt isolated-host VMs (`router-stable`, `builder`, `hostroute`), an installed standalone break-glass recovery entry (`hydrix breakglass`), and seeded offline flake inputs.
 
 ### Remote install over SSH (recommended: works on any Linux or NixOS target)
 

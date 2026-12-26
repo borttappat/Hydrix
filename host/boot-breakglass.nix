@@ -1,8 +1,8 @@
 # Host-side Break-Glass Integration
 #
 # Wires the static bootloader entry (GRUB or Limine) that chains to the pinned
-# standalone break-glass recovery system installed by `hydrix-breakglass update`,
-# and records successful host boots so `rebuild` / `hydrix-breakglass status` can
+# standalone break-glass recovery system installed by `hydrix breakglass update`,
+# and records successful host boots so `rebuild` / `hydrix breakglass status` can
 # tell when the host has survived an update+reboot cycle on a newer kernel.
 {
   config,
@@ -44,7 +44,7 @@ in {
     '');
 
     # Record each successful host boot (kernel release + booted system path) so
-    # `hydrix-breakglass status` and `rebuild` only suggest updating break-glass
+    # `hydrix breakglass status` and `rebuild` only suggest updating break-glass
     # after the main host has actually survived a full update+reboot cycle.
     systemd.services.hydrix-boot-verified = {
       description = "Record verified host boot kernel for break-glass drift tracking";

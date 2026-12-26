@@ -286,7 +286,7 @@ in {
     };
 
     preview = lib.mkEnableOption ''
-      the hydrix-grub-preview command, which boots a copy of the installed /boot
+      the hydrix preview grub command, which boots a copy of the installed /boot
       (grub.cfg, theme, wal colors, fonts) in QEMU and saves a screenshot of the menu
       at gfxmodeEfi'';
 
@@ -343,7 +343,10 @@ in {
     boot.loader.grub.theme = "${hydrixGrubTheme}/grub/themes/hydrix";
 
     environment.etc."hydrix/boot-font/grub.txt".source = cfg.resolvedFont.report;
-    environment.systemPackages = lib.optional cfg.preview previewScript;
+    hydrix.cli.previews.grub = lib.mkIf cfg.preview {
+      run = "${previewScript}/bin/hydrix-grub-preview";
+      description = "the installed GRUB menu, booted in QEMU";
+    };
 
     # Style the GRUB terminal/console text (submenus, countdown, editor).
     # terminal-box handles the background; these control text color.

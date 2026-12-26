@@ -120,6 +120,8 @@
   options,
   ...
 }: let
+  # hydrix glitch, by store path (set while hydrix.glitch is on).
+  glitchCli = config.hydrix.glitch.tools.cli or null;
   cfg = config.hydrix.vmThemeSync;
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
@@ -334,9 +336,7 @@ in {
             if command -v swaync-apply-colors >/dev/null 2>&1; then
               swaync-apply-colors 2>/dev/null || true
             fi
-            if command -v hydrix-glitch >/dev/null 2>&1; then
-              hydrix-glitch reload-colors 2>/dev/null || true
-            fi
+            ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
           }
 
           case "''${1:-toggle}" in

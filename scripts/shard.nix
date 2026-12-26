@@ -5342,7 +5342,7 @@
 
       -a and -w take an extra argument and can't be combined with other flags or several VMs; -g
       takes an action and stands alone too. Lab environments (Windows, AD): libvirt
-      (hydrix.libvirt.enable, deploy-windows).
+      (hydrix.libvirt.enable, hydrix libvirt windows).
       EOF
       }
 

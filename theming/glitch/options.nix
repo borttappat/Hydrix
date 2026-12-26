@@ -4,7 +4,7 @@
 # installed: Plymouth, SDDM and hyprlock stay plain, and the menu and
 # notifications are QuickShell's. Each surface has its own enable, defaulting to the
 # master switch, to leave single ones out. bursts = false keeps every surface
-# and only drops the glitch itself; `hydrix-glitch on|off` flips it at runtime.
+# and only drops the glitch itself; `hydrix glitch on|off` flips it at runtime.
 {
   config,
   lib,
@@ -47,7 +47,7 @@ in {
         The glitch bursts themselves. false keeps every surface, its timing and its
         fades (workspace names, notifications, the menu, the lock and login titles)
         and draws them clean; the splash is plain Plymouth. At runtime
-        `hydrix-glitch on|off|toggle` flips it (`bursts` in glitch.conf, see
+        `hydrix glitch on|off|toggle` flips it (`bursts` in glitch.conf, see
         `localSettings`) until the next rebuild or reboot: the services, the menu and
         the lock screen follow at once, the login and splash titles keep the declared
         value, other surfaces through `onToggle`.
@@ -58,7 +58,7 @@ in {
       type = lib.types.listOf lib.types.str;
       default = [];
       description = ''
-        Executables run with `on` or `off` after `hydrix-glitch on|off|toggle`, and
+        Executables run with `on` or `off` after `hydrix glitch on|off|toggle`, and
         after an activation that changes `bursts` back to the declared value: for
         surfaces drawn from build-time files, such as a stylesheet with and without
         its bursts. Failures are ignored.
@@ -74,7 +74,7 @@ in {
         (windows, QuickShell popups/launcher/notifications/bar/dashboard,
         workspace indicator, boot console, splash, login and lock). Higher is
         faster (e.g. 1.25 is 25% faster, 0.5 is half speed). Also tunable live
-        via `hydrix-glitch set speed <N>` in glitch.conf.
+        via `hydrix glitch set speed <N>` in glitch.conf.
       '';
     };
     frames = lib.mkOption {
@@ -113,7 +113,7 @@ in {
     };
 
     indicator = {
-      enable = surface "workspace switches: the workspace name shows where the splash title sits, and `hydrix-glitch say` shows any text the same way";
+      enable = surface "workspace switches: the workspace name shows where the splash title sits, and `hydrix glitch say` shows any text the same way";
       showMs = ms 1000 "How long a workspace name stays clean after its burst.";
       fadeMs = ms 200 "How long it takes to fade out.";
       glitchOut = lib.mkOption {
@@ -137,7 +137,7 @@ in {
         description = ''
           The indicator is the notification daemon in place of swaync: host notifications
           show bottom right, VM ones top right, all are kept in a history until reboot
-          (`hydrix-glitch notify`). Off with the indicator on: swaync stays and hands each summary
+          (`hydrix glitch notify`). Off with the indicator on: swaync stays and hands each summary
           to the indicator.
         '';
       };
@@ -150,7 +150,7 @@ in {
       scale = lib.mkOption {
         type = lib.types.numbers.between 0.2 2.0;
         default = 1.0;
-        description = "Notification text size, relative to workspace names (`hydrix-glitch notify size` or `notifications.scale` in glitch.conf change it at runtime).";
+        description = "Notification text size, relative to workspace names (`hydrix glitch notify size` or `notifications.scale` in glitch.conf change it at runtime).";
       };
     };
 
@@ -335,9 +335,9 @@ in {
         boot) with the active runtime settings: `bursts`, the indicator's and
         notifications' times, the notification size, launcher and window strengths,
         frames and shape, the move time. Each line notes its declared value. Edits
-        (by hand or `hydrix-glitch set KEY VALUE`) apply without a rebuild and last
+        (by hand or `hydrix glitch set KEY VALUE`) apply without a rebuild and last
         until the next activation, which keeps an edited file as glitch.conf.bak.
-        Off: the declared values only, and `hydrix-glitch on|off` has no file to write.
+        Off: the declared values only, and `hydrix glitch on|off` has no file to write.
       '';
     };
 
