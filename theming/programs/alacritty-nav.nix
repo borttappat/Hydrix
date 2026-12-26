@@ -99,15 +99,6 @@ in {
     ];
 
     home-manager.users.${config.hydrix.username} = {
-      # The old name, for one release. Low priority: a config from an older template installs
-      # its own vikeys.
-      home.packages = [
-        (lib.lowPrio (pkgs.writeShellScriptBin "vikeys" ''
-          echo "vikeys is now hydrix keys" >&2
-          exec ${pkgs.coreutils}/bin/cat ${keysFile}
-        ''))
-      ];
-
       programs.alacritty.settings = {
         keyboard.bindings = [
           (fontSizeBind cfg.fontSizeKeys.up "up")

@@ -377,7 +377,7 @@
 
   # Passwords (DOCUMENTATION.md "Passwords"): "vm" = KeePassXC in the offline vault VM
   # (hydrix.infra.vault.enable in layers/hosts.nix), "host" = keepassxc-cli on the host, "none" = bring your own.
-  # Frontends: `vault` (TUI) and `vault-pick` (Mod+P).
+  # Frontends: `hydrix vault` (TUI) and `vault-pick` (Mod+P).
   # hydrix.passwords.backend = "vm";
   # The database is ~/vault/Passwords.kdbx. To carry it between machines, keep ~/vault in
   # your own PRIVATE git repo and declare it in layers/hosts.nix (hydrix.repos.entries: `vault = {};`): shard git ensure

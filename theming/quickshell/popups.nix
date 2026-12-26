@@ -499,6 +499,8 @@
   # Vault picker preserves hypr-clip-guard VM clipboard isolation by recording the
   # previously focused window, closing the overlay first, refocusing it, and only
   # then calling `vault copy`.
+  # The vault frontend by store path (host/passwords.nix); it is not on PATH.
+  vaultRun = config.hydrix.cli.commands.vault.run or "hydrix vault";
   vaultCmd = pkgs.writeShellApplication {
     name = "hydrix-qs-vault";
     runtimeInputs = [pkgs.quickshell hyprlandPkg pkgs.jq pkgs.coreutils pkgs.wl-clipboard pkgs.libnotify];
@@ -540,7 +542,7 @@
       export QT_SCALE_FACTOR=1
       export HYDRIX_QS_CONFIG="$cfg_file"
       export HYDRIX_QS_VAULT_OUT="$tmp_out"
-      export HYDRIX_QS_VAULT_CMD="vault"
+      export HYDRIX_QS_VAULT_CMD="${vaultRun}"
       quickshell -p "$qml_path" || true
 
       [ -s "$tmp_out" ] || exit 0
@@ -552,7 +554,7 @@
         hyprctl dispatch "hl.dsp.focus({ window = 'address:$prev' })" >/dev/null 2>&1 || true
         sleep 0.05
       fi
-      exec vault copy "$path" "$field"
+      exec ${vaultRun} copy "$path" "$field"
     '';
   };
 in {

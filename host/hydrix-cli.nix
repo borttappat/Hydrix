@@ -582,54 +582,10 @@
         [ "$any" = 1 ] || { echo "hydrix: no managed config file ''${1:-} (hydrix config list)" >&2; exit 1; }
       }
 
-      # Kept for one release: hydrix fork <app> --live is the way now.
-      cmd_config_adopt() {
-        echo "hydrix: config adopt is now hydrix fork <app> --live (or --bak); this still works for one release" >&2
-        local m dir what="" from=live app rel src f dest n=0 any=0 bak
-        while [ $# -gt 0 ]; do
-          case "$1" in
-            --bak) from=bak ;;
-            -*) echo "hydrix: unknown option $1" >&2; exit 2 ;;
-            *) what="$1" ;;
-          esac
-          shift
-        done
-        [ -n "$what" ] || { echo "hydrix: adopt needs an app or a path (hydrix config list)" >&2; exit 2; }
-        m=$(config_manifest)
-        dir=$(flake_dir)
-        while IFS=$'\t' read -r app rel src _; do
-          any=1
-          f="$HOME/$rel"
-          [ "$from" = bak ] && f="$f.bak"
-          [ -f "$f" ] || { echo "  skipped ~/''${f#"$HOME"/}: not there"; continue; }
-          dest="$dir/local/files/$app/$rel"
-          if cmp -s "$src" "$f" && [ ! -e "$dest" ]; then
-            echo "  skipped ~/''${f#"$HOME"/}: same as declared"
-            continue
-          fi
-          if [ -e "$dest" ]; then
-            cmp -s "$dest" "$f" && { echo "  skipped ~/''${f#"$HOME"/}: adopted already"; continue; }
-            bak=$(backup_name "$dest")
-            mv "$dest" "$bak"
-            echo "  previous copy in ''${bak#"$dir"/}"
-          fi
-          mkdir -p "$(dirname "$dest")"
-          cp --no-preserve=mode,ownership "$f" "$dest"
-          [ -x "$HOME/$rel" ] && chmod +x "$dest"
-          echo "  adopted ~/''${f#"$HOME"/} -> ''${dest#"$dir"/}"
-          n=$((n + 1))
-        done < <(config_select "$m" "$what")
-        [ "$any" = 1 ] || { echo "hydrix: no managed config file $what (hydrix config list)" >&2; exit 1; }
-        if [ "$n" -gt 0 ]; then
-          echo "From now on these replace Hydrix's version. Then: git add local && rebuild"
-        fi
-      }
-
       cmd_config() {
         case "''${1:-}" in
           list|ls) shift; cmd_config_list "$@" ;;
           diff) shift; cmd_config_diff "$@" ;;
-          adopt) shift; cmd_config_adopt "$@" ;;
           ""|-h|--help|help) usage ;;
           *) echo "hydrix: unknown config command $1" >&2; usage >&2; exit 2 ;;
         esac
@@ -926,16 +882,6 @@ in {
       previewNames;
     };
 
-    environment.systemPackages =
-      [hydrix completion]
-      # Old names for one release.
-      ++ map (n: let
-        run = previews.${n}.run;
-      in
-        pkgs.writeShellScriptBin (baseNameOf run) ''
-          echo "${baseNameOf run} is now hydrix preview ${n}" >&2
-          exec ${run} "$@"
-        '')
-      previewNames;
+    environment.systemPackages = [hydrix completion];
   };
 }

@@ -298,10 +298,6 @@
     esac
   '';
 in {
-  imports = [
-    (lib.mkRenamedOptionModule ["hydrix" "usbSandbox" "blockHostStorage"] ["hydrix" "usb" "blockHostStorage"])
-  ];
-
   options.hydrix.usb.blockHostStorage = lib.mkOption {
     type = lib.types.bool;
     default = true;

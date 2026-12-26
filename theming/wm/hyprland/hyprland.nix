@@ -157,8 +157,6 @@
       if popups
       then "hydrix-qs-vault"
       else "vault-pick";
-    # The bridge is gone (a paste key pastes across VMs); kept a release so binds evaluate.
-    clipBridge = ''${pkgs.libnotify}/bin/notify-send -a clipboard "The clipboard bridge is gone" "Paste in the other VM with Ctrl+V or a middle click"'';
     files =
       if popups
       then "hydrix-qs-files"
@@ -727,7 +725,7 @@
       off) : > "$CONF"; rm -f "$STATE"; ${pkgs.hyprland}/bin/hyprctl reload 2>/dev/null || true ;;
       toggle) [[ -f "$STATE" ]] && exec "$0" off || exec "$0" on ;;
       status) [[ -f "$STATE" ]] && echo "on" || echo "off" ;;
-      *) echo "Usage: hypr-vm-borders [on|off|toggle|status|init|refresh]" >&2; exit 1 ;;
+      *) echo "Usage: hydrix borders static [on|off|toggle|status]" >&2; exit 1 ;;
     esac
   '';
 

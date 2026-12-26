@@ -1084,11 +1084,7 @@ static std::string handleStatusDump(CgFormat fmt) {
     return out;
 }
 
-static std::string handleHyprctl(CgFormat fmt, std::string req) {
-    CVarList vars(req, 0, ' ');
-    if (vars.size() >= 2 && vars[1] == "bridge")
-        return fmt == CG_FORMAT_NORMAL ? "clip-guard bridge: removed; a paste key in the other VM pastes across\n"
-                                       : "{\"armed\":false,\"removed\":true}";
+static std::string handleHyprctl(CgFormat fmt, std::string) {
     return handleStatusDump(fmt);
 }
 
@@ -1103,7 +1099,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addNotification(handle, "[clip-guard] loaded for Hyprland " + ver.tag, CHyprColor{0.2, 0.8, 0.4, 1.0}, 3000);
 
     initLogFile();
-    infoEvent("start", "-", "-", getpid(), "hypr-clip-guard 0.8.0 loaded in Hyprland " + ver.tag);
+    infoEvent("start", "-", "-", getpid(), "hypr-clip-guard 0.8.1 loaded in Hyprland " + ver.tag);
 
     s_windowOpenListener  = Event::bus()->m_events.window.open.listen(onWindowOpen);
     s_windowOpenEarlyListener = Event::bus()->m_events.window.openEarly.listen(onWindowOpenEarly);

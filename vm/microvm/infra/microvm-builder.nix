@@ -41,11 +41,6 @@ in {
   imports = [
     # Features, jobs, binary caches (the builder skips shared/core)
     ../../../shared/nix-settings.nix
-    # The host cache is unsigned now (read with ?trusted=1, see nix.settings below)
-    (lib.mkRemovedOptionModule ["hydrix" "builder" "hostCachePublicKey"] ''
-      The host cache is no longer signed: a tier builder reads it read-only and trusted
-      (file:///mnt/cache-host?trusted=1). Remove the setting; no key is needed.
-    '')
     ../../options.nix
     # QEMU Guest profile for virtio modules
     (modulesPath + "/profiles/qemu-guest.nix")

@@ -255,17 +255,8 @@ in
       '';
     };
 
-    # Virtualization packages, and the old script names for one release
-    environment.systemPackages = [
-      (pkgs.writeShellScriptBin "deploy-windows" ''
-        echo "deploy-windows is now hydrix libvirt windows" >&2
-        exec ${deployWindowsScript}/bin/deploy-windows "$@"
-      '')
-      (pkgs.writeShellScriptBin "libvirt-tune" ''
-        echo "libvirt-tune is now hydrix libvirt tune" >&2
-        exec ${libvirtTuneScript}/bin/libvirt-tune "$@"
-      '')
-    ] ++ (with pkgs; [
+    # Virtualization packages
+    environment.systemPackages = (with pkgs; [
       qemu_kvm
       virtManager
       virt-viewer

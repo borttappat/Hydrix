@@ -953,10 +953,6 @@
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) (
     {
-      warnings =
-        lib.optional (options.hydrix.quickshell.dashboard.phone.height.highestPrio < 1500)
-        "hydrix.quickshell.dashboard.phone.height was removed (the PHONE block left Hydrix; add your own with hydrix.quickshell.dashboard.blocks): delete the setting.";
-
       hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
           command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
           inherit x;

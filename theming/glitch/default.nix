@@ -442,7 +442,6 @@ in {
   imports = [
     ./plymouth.nix
     ./hyprimate.nix
-    (lib.mkRemovedOptionModule ["hydrix" "glitch" "launcher" "enable"] "hydrix-launcher is gone: the QuickShell launcher is Hydrix's menu (hydrix.quickshell.launcher). launcher.strength and the frame counts still set its glitch.")
   ];
 
   config = lib.mkMerge [

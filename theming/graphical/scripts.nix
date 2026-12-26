@@ -793,7 +793,7 @@ in {
     };
 
     # Add scripts to system packages
-    # The host has these as hydrix colors (the old names are stubs, host/base/hydrix-scripts.nix).
+    # VMs keep the script names; the host runs them as hydrix colors.
     # Alacritty's runtime colors; a microVM taking the host's colors sets its own
     # (host/vm-theme-sync.nix).
     hydrix.graphical.colorHooks.alacritty = {

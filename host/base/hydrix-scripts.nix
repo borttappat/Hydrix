@@ -1,6 +1,6 @@
 # The host's scripts from scripts/: rebuild, run from ~/hydrix-config (a file of the same
 # name in its scripts/ wins), plus hydrix wifi, secrets,
-# breakglass, profile and info, and the old names of renamed commands.
+# breakglass, profile and info.
 # Imported by the host and break-glass.
 # The command reference is DOCUMENTATION.md ("Scripts Reference"); `hydrix help` and
 # `shard help` list the rest.
@@ -57,7 +57,7 @@
   wifi = mkHydrixScript "wifi-sync" "wifi-sync.sh";
   breakglass = lib.hasInfix "MODE=breakglass" (config.environment.etc."HYDRIX_MODE".text or "");
 
-  # hydrix breakglass: the pinned standalone recovery entry (break-glass keeps the old name).
+  # hydrix breakglass: the pinned standalone recovery entry (break-glass, which has no hydrix command, keeps this name).
   breakglassCmd = mkHydrixScript "hydrix-breakglass" "hydrix-breakglass";
 
   # hydrix secrets: the master key and the one-time migrations into secrets/.
@@ -84,47 +84,9 @@
     esac
   '';
 
-  # Old names for one release: each says the new command and runs it.
-  renamed = name: new: run:
-    pkgs.writeShellScriptBin name ''
-      echo "${name} is now ${new}" >&2
-      exec ${run} "$@"
-    '';
-  cmds = config.hydrix.cli.commands;
-  renamedCmd = name: sub: args:
-    lib.optional (cmds ? ${sub}) (renamed name "hydrix ${sub}${lib.optionalString (args != "") " ${args}"}" "${cmds.${sub}.run} ${args}");
-  # Helpers that left PATH (binds run them through named actions).
-  hyprScripts = config.hydrix.hyprland.scripts or {};
-  internal = name: action:
-    lib.optional (hyprScripts ? ${action}) (pkgs.writeShellScriptBin name ''
-      echo "${name} leaves PATH next release: bind the ${action} action" >&2
-      exec ${hyprScripts.${action}} "$@"
-    '');
-  # Color helpers that left PATH: hydrix colors refresh runs them (hydrix.graphical.colorHooks).
-  hooks = config.hydrix.graphical.colorHooks or {};
-  colorHelper = name: run:
-    lib.optional (run != null) (pkgs.writeShellScriptBin name ''
-      echo "${name} leaves PATH next release: hydrix colors refresh runs it" >&2
-      ${run}
-    '');
-  hookRun = hook:
-    if hooks ? ${hook}
-    then hooks.${hook}.command
-    else null;
-  # Helpers that moved to /etc/hydrix/libexec (shard and rebuild run them from there).
-  libexec = config.environment.etc;
-  leaving = name: new:
-    lib.optional (libexec ? "hydrix/libexec/${name}") (pkgs.writeShellScriptBin name ''
-      echo "${name} leaves PATH next release${lib.optionalString (new != "") ": ${new}"}" >&2
-      exec /etc/hydrix/libexec/${name} "$@"
-    '');
-
-  # Extracted once at build time from DOCUMENTATION.md's own section order
-  # (Keybindings -> Scripts Reference -> Quality of Life are contiguous in
-  # the actual body, ending at Troubleshooting — NOT the order the table of
-  # contents lists them in, which doesn't match) — not read from disk at
-  # runtime, so this works the same whether Hydrix is a local checkout or a
-  # fetched flake input.
+  # DOCUMENTATION.md from Keybindings up to Troubleshooting (Keybindings, Scripts Reference,
+  # Quality of Life are contiguous in the body, unlike the table of contents), extracted at
+  # build time so it works the same from a local checkout or a fetched flake input.
   hydrixInfoDoc = pkgs.runCommand "hydrix-info.md" {} ''
     ${pkgs.gawk}/bin/awk '/^## Keybindings/{f=1} /^## Troubleshooting/{f=0} f' \
       ${../../DOCUMENTATION.md} > $out
@@ -212,86 +174,9 @@ in {
       '';
     };
 
+    # Break-glass has no `hydrix` command: there the scripts keep their own names.
     environment.systemPackages =
       scriptPackages
-      ++ (
-        if breakglass
-        then [wifi newProfile hydrixInfo sopsSetup wifiMigrate mullvadMigrate breakglassCmd]
-        else
-          [
-            (renamed "wifi-sync" "hydrix wifi" "${wifi}/bin/wifi-sync")
-            (renamed "vpn-status" "shard router vpn" "shard router vpn")
-            (renamed "vpn-assign" "shard router vpn <network> on|off (on the host)" "shard router vpn")
-          ]
-          ++ lib.optional config.hydrix.repos.enable (renamed "ensure-repos" "shard git ensure" "shard git ensure")
-          ++ renamedCmd "hydrix-sops-setup" "secrets" ""
-          ++ renamedCmd "setup-wifi-secrets" "secrets" "migrate wifi"
-          ++ renamedCmd "setup-mullvad-secrets" "secrets" "migrate mullvad"
-          ++ renamedCmd "hydrix-glitch" "glitch" ""
-          ++ renamedCmd "hydrix-breakglass" "breakglass" ""
-          ++ renamedCmd "hydrix-hypr-lock" "lock" ""
-          ++ renamedCmd "lock-timeout" "lock" "timeout"
-          ++ renamedCmd "monitor-layout" "display" "layout"
-          ++ renamedCmd "hyprland-gaps-adjust" "display" "gaps"
-          ++ renamedCmd "hydrix-toggle-mouse-focus" "display" "mouse-focus"
-          ++ renamedCmd "focus" "focus" ""
-          ++ renamedCmd "focus-menu" "focus" "menu"
-          ++ renamedCmd "hydrix-focus" "borders" ""
-          ++ renamedCmd "hypr-vm-borders" "borders" "static"
-          ++ renamedCmd "walrgb" "colors" "set"
-          ++ renamedCmd "randomwalrgb" "colors" "random"
-          ++ renamedCmd "wallpaper" "colors" "wallpaper"
-          ++ renamedCmd "apply-colorscheme" "colors" "apply"
-          ++ renamedCmd "restore-colorscheme" "colors" "restore"
-          ++ renamedCmd "save-colorscheme" "colors" "save"
-          ++ renamedCmd "refresh-colors" "colors" "refresh"
-          ++ renamedCmd "hydrix-news" "news" ""
-          ++ renamedCmd "hydrix-info" "info" ""
-          ++ renamedCmd "new-profile" "profile" "new"
-          ++ renamedCmd "exit-wayland" "session" "exit"
-          ++ renamedCmd "todo" "todo" ""
-          ++ renamedCmd "audio" "audio" ""
-          ++ renamedCmd "usb" "usb" ""
-          ++ renamedCmd "hydrix-menu" "launcher" ""
-          ++ lib.optional (hyprScripts ? wsApp) (renamed "hypr-ws-app" "shard run" "shard run")
-          ++ internal "hydrix-apps" "apps"
-          ++ internal "vm-select" "vmSelect"
-          ++ internal "hypr-float-terminal" "floatTerminal"
-          ++ colorHelper "generate-gtk-colors" (hookRun "gtk")
-          ++ colorHelper "write-alacritty-colors" (hookRun "alacritty")
-          ++ colorHelper "zathura-reload-colors" (hookRun "zathura")
-          ++ colorHelper "zellij-apply-colors" (hookRun "zellij")
-          ++ colorHelper "swaync-apply-colors" (hookRun "swaync")
-          ++ colorHelper "hypr-apply-colors" (
-            if hyprScripts ? applyColors
-            then "exec ${hyprScripts.applyColors} \"$@\""
-            else null
-          )
-          ++ colorHelper "hydrix-hyprimate-sync" (
-            if hyprScripts ? hyprimateSync
-            then "exec ${hyprScripts.hyprimateSync} \"$@\""
-            else null
-          )
-          ++ colorHelper "hydrix-vm-label-rules" (
-            if hyprScripts ? labelRules
-            then "exec ${hyprScripts.labelRules} \"$@\""
-            else null
-          )
-          ++ leaving "waypipe-connect" "shard display <vm>"
-          ++ leaving "waypipe-connect-all" "shard display"
-          ++ leaving "vm-push-display-mode" "shard display stop"
-          ++ leaving "push-colors-to-vms" ""
-          ++ leaving "microvm-tap-lookup" ""
-      )
-      ++ [
-        (pkgs.writeShellScriptBin "vm-clip-bridge" ''
-          echo "vm-clip-bridge was removed: a paste key (Ctrl+V, middle click) in the other VM pastes across" >&2
-          exit 1
-        '')
-        (pkgs.writeShellScriptBin "hydrix-tui" ''
-          echo "hydrix-tui was removed: shard (VMs), hydrix package, rebuild, the VM panel (Mod+M)" >&2
-          exit 1
-        '')
-      ];
+      ++ lib.optionals breakglass [wifi newProfile hydrixInfo sopsSetup wifiMigrate mullvadMigrate breakglassCmd];
   };
 }

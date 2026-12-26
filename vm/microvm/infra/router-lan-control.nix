@@ -2,7 +2,7 @@
 #
 # Vsock control endpoint (port 14516, host only) for letting a VM network reach
 # the physical LAN the router's uplink is on, and for forwarding uplink ports
-# to a VM. Driven by the host's `pentest-lan` command.
+# to a VM. Driven by the host's `shard pentest lan`.
 #
 # The router firewall (microvm-router.nix) drops traffic from VM networks to
 # private addresses on the uplink side unless the network's TAP is in the
@@ -217,7 +217,7 @@ in {
     description = ''
       Uplink TCP ports forwarded to VMs from boot, so devices on the router
       uplink's LAN can reach a service in a VM (e.g. a media server). Same
-      mechanism as `pentest-lan forward add`; replies route back via the main
+      mechanism as `shard pentest lan forward add`; replies route back via the main
       table, so the target may be VPN-routed.
     '';
   };

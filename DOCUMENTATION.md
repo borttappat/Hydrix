@@ -274,8 +274,7 @@ $ git add -A local && rebuild
 | `hydrix fork <app> [--live\|--bak]` | copy Hydrix's files for that app (or, `--live`, the files in your home; `--bak`, their `.bak`) to `local/files/<app>/` |
 
 `hydrix fork` lists the apps too, and marks a forked one whose Hydrix copy changed since you
-forked it (as of the last activation). `hydrix config adopt` (the earlier way, one file or an
-app, no base) still works for one release and says what to use instead.
+forked it (as of the last activation).
 
 `~/.config/hypr/hyprland.lua` keeps its own rule: it is rewritten only when its declared
 version changes (and Hyprland reloads), so a live edit lasts until then; an edit it replaces is
@@ -2689,9 +2688,7 @@ once, the rest in the background. Recolor your own program by adding one:
 hydrix.graphical.colorHooks.myBar.command = "pkill -USR1 my-bar";
 ```
 
-`<name>.command = "true";` turns one off. The helpers behind Hydrix's hooks
-(`generate-gtk-colors`, `write-alacritty-colors`, `zathura-reload-colors`,
-`zellij-apply-colors`, `swaync-apply-colors`, `hypr-apply-colors`) are not on PATH.
+`<name>.command = "true";` turns one off. The helpers behind Hydrix's hooks are not on PATH.
 
 #### VM Color Commands
 
@@ -2737,9 +2734,8 @@ Without this, the virtiofs mount would be empty on first boot and VMs would have
 | `hydrix colors refresh` | Reload all apps with current colors |
 | `hydrix colors save <name>` | Save current colors as new scheme |
 
-On the host these replace `walrgb`, `randomwalrgb`, `wallpaper`, `apply-colorscheme`,
-`restore-colorscheme`, `refresh-colors` and `save-colorscheme` (still there for one release,
-printing the new name). VMs keep the script names.
+Inside VMs the same steps are scripts: `walrgb`, `randomwalrgb`, `wallpaper`,
+`apply-colorscheme`, `restore-colorscheme` and `refresh-colors` (VM Color Commands).
 
 ---
 
@@ -4217,7 +4213,7 @@ hash, so the background clearer never holds the secret).
 #### How it works
 
 ```
-vault / vault-pick (host, Hydrix host/passwords.nix)
+hydrix vault / vault-pick (host, Hydrix host/passwords.nix)
    │  one request per call: VERB plus base64 arguments
    ├── backend "vm":   vsock 14514 ──▶ microvm-vault: socat (as user vault)
    └── backend "host": local process                 │
@@ -4317,7 +4313,7 @@ your own **private** git repository and declare it in `modules/repos.nix` (`vaul
 `vault = { clone = false; };` until the remote exists): `shard git ensure` clones it into an empty
 `~/vault` on every machine and the git VM shares it. Commit on the host and `shard git push vault` after
 changes, and `shard git pull vault` on the other machine. Edit on one machine at a time: two
-edited copies of the binary file cannot be merged by git. A built-in `vault sync` that merges
+edited copies of the binary file cannot be merged by git. A built-in `hydrix vault sync` that merges
 both sides entry by entry (protocol `MERGE`) is a possible later addition
 (`hydrix-config/plans/vault-rework.md`, Step 5).
 
@@ -5178,17 +5174,15 @@ After `rebuild`, `br-libvirt` exists on the host and the router serves `192.168.
 
 **Console windows** (`hydrix.libvirt.console`): with `chromeless = true` (the default), virt-manager's VM
 windows (console and details) have no window decoration, menu bar or toolbar, so a guest's
-console looks like any other tiled window with the normal Hyprland border. Tap `menuKey` on its own
-(default `Alt_L`, a Gdk key name) to show or hide the menu bar and toolbar, as with Alt in Firefox.
-The tap still reaches the guest, so pick a key the guest ignores (e.g. `Menu`) if a lone Alt does
-something there. Leaving the console's keyboard and pointer grab uses `hydrix.libvirt.grabKey`
+console looks like any other tiled window with the normal Hyprland border. Tap Left Alt on its own
+to show or hide the menu bar and toolbar, as with Alt in Firefox. The tap still reaches the guest;
+to use another key (a Gdk key name such as `Menu`), change `_HYDRIX_MENU_KEY` in the patch. Leaving the console's keyboard and pointer grab uses `hydrix.libvirt.grabKey`
 (Left Ctrl+Alt by default), after which Hyprland keybinds work again. It is a small patch to
 virt-manager's `vmwindow.py` (Hydrix `host/libvirt/virt-manager-chromeless.patch`, Python only),
 applied only when the option is on.
 
 ```nix
 hydrix.libvirt.console.chromeless = false;  # normal virt-manager windows
-hydrix.libvirt.console.menuKey = "Alt_L";   # default
 hydrix.libvirt.grabKey = "65515";           # Super_L releases the grab
 ```
 
@@ -5728,7 +5722,6 @@ hydrix.hyprland.actions.browser = "shard run qutebrowser";
 | `files` | `Mod+O` | File and PDF browser (VM and host tabs) |
 | `vmMenu` / `vmSelect` | `Mod+M` / `Mod+Shift+M` | VM control panel / VM app launcher |
 | `hydrix vault` | `Mod+P` | Password picker |
-| `clipBridge` | none | Removed (a paste key pastes across VMs); kept one release as a notice |
 | `routerConsole` | `Mod+Shift+R` | Router serial console |
 | `bluetooth` / `audioPanel` | `Mod+Shift+B` / `Mod+Shift+A` | Panels |
 | `todo` | `Mod+Shift+T` | Todo list |
@@ -6153,7 +6146,7 @@ A VM's group is its label (`browsing`, `pentest-task1`, or `pentest-google` for 
 
 #### Pasting Between VMs
 
-A copy made in VM-A reaches VM-B only when you paste in VM-B: a paste chord (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in a VM-B window, or a middle click for the primary selection. hypr-clip-guard sees the key or button in the compositor, grants that one client the selection, resends the offer just before the client handles the event, and drops the grant at once. Focusing VM-B without pasting still gives it nothing, and the grant only applies to the focus-gated hooks (`wl_data_device`, primary selection), never to data-control clients (`wlr`/`ext`), so a background clipboard manager in another VM cannot take it. VMs cannot send keys or clicks to the compositor (their clients get only the unprivileged protocols of their security context), so only a real keystroke or click grants a paste. Vault copies (`wl-copy --sensitive`) stay where they were copied to. The one-shot bridge (`Mod+Shift+P`, `vm-clip-bridge`) was removed: it handed the clipboard over on focus, without a paste.
+A copy made in VM-A reaches VM-B only when you paste in VM-B: a paste chord (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in a VM-B window, or a middle click for the primary selection. hypr-clip-guard sees the key or button in the compositor, grants that one client the selection, resends the offer just before the client handles the event, and drops the grant at once. Focusing VM-B without pasting still gives it nothing, and the grant only applies to the focus-gated hooks (`wl_data_device`, primary selection), never to data-control clients (`wlr`/`ext`), so a background clipboard manager in another VM cannot take it. VMs cannot send keys or clicks to the compositor (their clients get only the unprivileged protocols of their security context), so only a real keystroke or click grants a paste. Vault copies (`wl-copy --sensitive`) stay where they were copied to.
 
 #### Architecture
 

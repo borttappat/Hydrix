@@ -24,7 +24,7 @@ in
     case "$mode" in
       dmenu | drun | run) shift ;;
       *)
-        echo "usage: hydrix-menu dmenu [--prompt P] [--lines N] [--width W] [--password] | drun | run" >&2
+        echo "usage: hydrix launcher dmenu [--prompt P] [--lines N] [--width W] [--password] | drun | run" >&2
         exit 2
         ;;
     esac

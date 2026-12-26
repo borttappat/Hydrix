@@ -360,14 +360,7 @@ in {
         complete -c hydrix -n '__hydrix_at 1 vault' -a lock -d Lock
       '';
     };
-    environment.systemPackages = [
-      vaultPick
-      # Old name for one release.
-      (pkgs.writeShellScriptBin "vault" ''
-        echo "vault is now hydrix vault" >&2
-        exec ${vault}/bin/vault "$@"
-      '')
-    ];
+    environment.systemPackages = [vaultPick];
     systemd.tmpfiles.rules = ["d /home/${user}/vault 0755 ${user} users -"];
   };
 }

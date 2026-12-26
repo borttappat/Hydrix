@@ -54,49 +54,11 @@
     };
   };
 
-  # Removed from Hydrix's registry 2026-12-20. They still resolve, with a warning, until the
-  # next release; a config keeps one by adding its own extensionRegistry entry.
-  retiredExtensions = {
-    detach-tab = {
-      id = "claymont@mail.com_detach-tab";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/detach-tab/latest.xpi";
-      description = "Detach tabs to new windows";
-    };
-    bitwarden = {
-      id = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi";
-      description = "Password manager";
-    };
-    foxyproxy = {
-      id = "foxyproxy@eric.h.jung";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/foxyproxy-standard/latest.xpi";
-      description = "Proxy management for pentesting";
-    };
-    singlefile = {
-      id = "{531906d3-e22f-4a6c-a102-8057b88a1a63}";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/single-file/latest.xpi";
-      description = "Save complete web pages";
-    };
-    darkreader = {
-      id = "addon@darkreader.org";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi";
-      description = "Dark mode for all websites";
-    };
-    styl-us = {
-      id = "{7a7a4a92-a2a0-41d1-9fd7-1e92480d612d}";
-      url = "https://addons.mozilla.org/firefox/downloads/latest/styl-us/latest.xpi";
-      description = "User styles manager for custom website themes";
-    };
-  };
-
   # Extension registry: Hydrix's entries plus the config's own
   # (hydrix.graphical.firefox.extensionRegistry), the config's entry winning per name.
   allExtensions =
-    lib.mapAttrs (_: e: {hash = null;} // e) (builtinExtensions // retiredExtensions)
+    lib.mapAttrs (_: e: {hash = null;} // e) builtinExtensions
     // ffCfg.extensionRegistry;
-  # A retired name the config has no entry of its own for.
-  usesRetired = name: retiredExtensions ? ${name} && !(ffCfg.extensionRegistry ? ${name});
-  amoSlug = url: builtins.elemAt (lib.splitString "/" url) 6;
 
   # Build ExtensionSettings from extension list. When an extension has a
   # pinned hash, fetch and verify it once at build time instead of letting
@@ -670,9 +632,7 @@ in {
     # Running Firefox windows, through the pywalfox extension.
     hydrix.graphical.colorHooks.pywalfox.command = "${pkgs.pywalfox-native}/bin/pywalfox update 2>/dev/null || true";
     warnings =
-      map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is leaving Hydrix's extension registry; to keep it, add its entry to hydrix.graphical.firefox.extensionRegistry in your config (firefox-extension-add ${amoSlug retiredExtensions.${n}.url}).")
-      (lib.unique (builtins.filter usesRetired currentExtensions))
-      ++ map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is not in hydrix.graphical.firefox.extensionRegistry, so it is not installed.")
+      map (n: "hydrix.graphical.firefox.extensions: \"${n}\" is not in hydrix.graphical.firefox.extensionRegistry, so it is not installed.")
       (lib.unique (builtins.filter (n: !(allExtensions ? ${n})) currentExtensions));
 
     # System-level Firefox with policies (works better than HM for policies)

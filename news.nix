@@ -807,6 +807,28 @@
     '';
   }
   {
+    id = "2026-12-26-old-names-removed";
+    date = "2026-12-26";
+    level = "action";
+    title = "Old command names and option shims are gone";
+    body = ''
+      The old command names no longer exist: walrgb, randomwalrgb, wallpaper,
+      apply-colorscheme, restore-colorscheme, save-colorscheme and
+      refresh-colors on the host (hydrix colors), focus, focus-menu,
+      monitor-layout, lock-timeout, hydrix-hypr-lock, exit-wayland,
+      hydrix-menu, hydrix-news, hydrix-info, new-profile, hydrix-sops-setup,
+      hostnet, router-status, pentest-lan, vault, vikeys, deploy-windows,
+      libvirt-tune, the hydrix-*-preview and hydrix-qs-*-preview names (hydrix
+      preview) and the helpers that left PATH (hypr-ws-app, waypipe-connect,
+      the color helpers). hydrix config adopt
+      is gone (hydrix fork <app> --live). vpn-assign takes the network first
+      (vpn-assign <network> on). Renamed and removed hydrix.* options no
+      longer have shims: a config still setting one fails to evaluate and
+      names the option. Inside VMs the color scripts keep their names, and
+      break-glass keeps wifi-sync and hydrix-breakglass.
+    '';
+  }
+  {
     id = "2026-12-26-hydrix-binds";
     date = "2026-12-26";
     level = "info";

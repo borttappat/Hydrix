@@ -69,14 +69,6 @@ in {
         '';
       };
 
-      # Removed 2026-12-20 (it was never read); kept one release so setting it only warns.
-      phone.height = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 240;
-        visible = false;
-        description = "Removed: has no effect.";
-      };
-
       blocks = lib.mkOption {
         type = lib.types.listOf (lib.types.submodule {
           options = {

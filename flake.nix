@@ -74,7 +74,6 @@
       graphical = ./theming;
 
       # Individual host modules
-      pentest-lan    = ./host/pentest-lan.nix;
       vm-theme-sync  = ./host/vm-theme-sync.nix;
 
       # Profiles (folder-based)

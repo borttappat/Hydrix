@@ -10,28 +10,6 @@
 }: let
   cfg = config.hydrix;
 in {
-  imports =
-    [
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "opacity" "alacritty"] "Use hydrix.graphical.ui.opacity.overlay (or overlayOverrides.alacritty).")
-      (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiWidth"] ["hydrix" "graphical" "ui" "launcher" "width"])
-      (lib.mkRenamedOptionModule ["hydrix" "graphical" "ui" "rofiHeight"] ["hydrix" "graphical" "ui" "launcher" "height"])
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" "computed"] "Read hydrix.graphical.ui.* directly; panelRadius and shadowFor moved there.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "font" "standaloneRelations"] "Unused option removed; use hydrix.graphical.font.relations or overrides.")
-      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "configFormat"] "Hyprland is Lua-only (0.57+).")
-      (lib.mkRemovedOptionModule ["hydrix" "hyprland" "extraBinds"] "Hyprland is Lua-only; use hydrix.hyprland.binds or hydrix.hyprland.config.raw.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "bluelight"] "X11 blugon is gone; configure services.wlsunset in modules/hyprland.nix instead.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "keyboard" "xmodmap"] "X11 xmodmap is gone; use hydrix.graphical.keyboard.xkbFile / layout / xkbOptions.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ui" "barPadding"] "Unused option removed; the QuickShell bar derives pill padding from hydrix.graphical.ui.gaps.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ranger" "extraMappings"] "Unused option removed; configure ranger directly in modules/ranger.nix.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "ranger" "extraRifle"] "Unused option removed; configure ranger directly in modules/ranger.nix.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "lockscreen" "fontSize"] "Unused option removed; use hydrix.graphical.lockscreen.clockSize or hydrix.glitch.lock.{clockHeight,dateHeight}.")
-      (lib.mkRemovedOptionModule ["hydrix" "graphical" "lockscreen" "verifyText"] "Unused option removed; not read by hyprlock or SDDM.")
-    ]
-    ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "scaling" o] "X11 DPI scaling is gone; Hyprland uses scaling.hyprInternalScale.")
-    ["auto" "applyOnLogin" "referenceDpi" "standaloneScaleFactor"]
-    ++ map (o: lib.mkRemovedOptionModule ["hydrix" "graphical" "font" o] "Font profiles are gone: hydrix.graphical.font.size sets every size, font.package installs the family, and fonts.packages (it merges) adds more fonts.")
-    ["profile" "profileMap" "packageMap" "packages" "vmPackages" "familySizes"];
-
   options.hydrix.graphical = {
     enable = lib.mkEnableOption "Hydrix graphical environment";
 
@@ -704,7 +682,7 @@ in {
           sb = "shard builder";
           sbu = "shard builder update";
           hi = "hydrix isolate";
-          hbg = "hydrix-breakglass";
+          hbg = "hydrix breakglass";
           hf = "hydrix focus";
         }
         // lib.optionalAttrs cfg.isHost {rb = "rebuild";};
@@ -1086,27 +1064,27 @@ in {
       launcher.width = lib.mkOption {
         type = lib.types.int;
         default = 600;
-        description = "Launcher (hydrix-menu) window width";
+        description = "Launcher (hydrix launcher) window width";
       };
 
       launcher.height = lib.mkOption {
         type = lib.types.int;
         default = 400;
-        description = "Launcher (hydrix-menu) window height";
+        description = "Launcher (hydrix launcher) window height";
       };
 
       launcher.menu = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
         description = ''
-          Executable behind `hydrix-menu`, the menu every Hydrix launcher and picker uses
-          (hydrix-apps, vm-launch, vm-select, hydrix focus menu, the encrypted VM unlock prompt).
+          Executable behind `hydrix launcher`, the menu every Hydrix launcher and picker uses
+          (the apps and VM menus, hydrix focus menu, the encrypted VM unlock prompt).
           Set by hydrix.quickshell.launcher; null is an
           assertion error. A program taking
             `dmenu [--prompt P] [--lines N] [--width W] [--password]`: lines on stdin, the
               choice (or the typed text when nothing matches) on stdout
             `drun` / `run`: an application / a PATH program; the command to start on stdout
-          exiting 0 with a choice and non-zero without one. hydrix-menu starts drun and run
+          exiting 0 with a choice and non-zero without one. hydrix launcher starts drun and run
           choices through `hyprctl dispatch exec`.
         '';
         example = lib.literalExpression ''"''${myLauncher}/bin/my-launcher"'';
@@ -1400,7 +1378,7 @@ in {
     '';
     description = ''
       ~/.config/zellij/config.kdl. The colors are not in it: `theme "hydrix"` is the theme
-      zellij-apply-colors writes from wal to ~/.config/zellij/themes/hydrix.kdl.
+      the zellij color hook writes from wal to ~/.config/zellij/themes/hydrix.kdl.
     '';
   };
 

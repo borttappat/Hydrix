@@ -410,18 +410,7 @@ main() {
         ""|status)    show_status ;;
         list-mullvad) list_mullvad ;;
         sync-dns)     sync_dns ;;
-        --persistent|-p)
-            echo -e "${RED}--persistent was removed: assignments are runtime state. To change a network's boot default, edit networks in vpn/mullvad.nix.${NC}"
-            exit 1
-            ;;
         help|--help|-h) usage ;;
-        on|off|connect|disconnect)
-            # Legacy verb-first order shim (kept for one release per Hydrix contract).
-            local action="$1" target="${2:-}"
-            [ -n "$target" ] || { echo -e "${RED}Usage: vpn-assign <network|tunnel> $action${NC}" >&2; exit 1; }
-            echo -e "${YELLOW}Deprecated: use 'vpn-assign $target $action' instead of 'vpn-assign $action $target'${NC}" >&2
-            dispatch_target_action "$target" "$action"
-            ;;
         *)
             local target="$1" action="${2:-}"
             [ -n "$action" ] || { echo -e "${RED}Action or target required (e.g. vpn-assign $target on|off|direct|blocked|wg-<name>|connect|disconnect)${NC}" >&2; exit 1; }

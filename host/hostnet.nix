@@ -137,24 +137,6 @@ in {
           ip route show default 2>/dev/null | grep -q .
         ''}
       '')
-
-      # Old name for one release: hostnet on/off is hydrix isolate off/on.
-      (writeShellScriptBin "hostnet" ''
-        case "''${1:-status}" in
-          on|up|start) new=off ;;
-          off|down|stop) new=on ;;
-          *) new="''${1:-status}" ;;
-        esac
-        echo "hostnet is now hydrix isolate (isolate on = no host network): hydrix isolate $new" >&2
-        shift || true
-        exec ${isolate} "$new" "$@"
-      '')
-
-      # Old name for one release.
-      (writeShellScriptBin "router-status" ''
-        echo "router-status is now shard router status" >&2
-        exec shard router status
-      '')
     ];
   };
 }

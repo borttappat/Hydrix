@@ -9,38 +9,7 @@
   ...
 }: let
   cfg = config.hydrix;
-
-  # A removed option that warns instead of failing: installer outputs set these, so
-  # every installed config would stop evaluating with mkRemovedOptionModule.
-  dropped = path: msg: {options, ...}: let
-    full = ["hydrix"] ++ path;
-  in {
-    options = lib.setAttrByPath full (lib.mkOption {
-      type = lib.types.anything;
-      visible = false;
-      description = "Removed, see the warning.";
-    });
-    config.warnings =
-      lib.optional (lib.getAttrFromPath full options).isDefined
-      "${lib.concatStringsSep "." full} no longer does anything and can be deleted. ${msg}";
-  };
-  hardwareGone = "Hydrix ships no CPU or vendor modules: nixos-generate-config sets microcode, and GPU drivers (hardware.graphics.extraPackages) or ASUS tools (services.asusd.enable, asusctl) go in your own config.";
-  powerGone = "Power profiles and battery charge thresholds were part of the ASUS module; set them in your own config (charge_control_end_threshold under /sys/class/power_supply/BAT*).";
 in {
-  imports =
-    map (o:
-      lib.mkRemovedOptionModule ["hydrix" "router" "wifi" o]
-      "WiFi credentials live in secrets/wifi.yaml (hydrix.secrets.wifiSecretsFile), not in the Nix store. Migrate an old modules/wifi.nix with hydrix secrets migrate wifi, then delete the file and its imports.") ["networks" "ssid" "password"]
-    ++ map (o:
-      lib.mkRemovedOptionModule ["hydrix" "router" "vpn" "mullvad" o]
-      "Mullvad WireGuard confs hold private keys and no longer go through the Nix store. Run hydrix secrets migrate mullvad (Hydrix scripts/setup-mullvad-secrets.sh, which also runs before the rebuild) to create secrets/mullvad.yaml, then list the network names in hydrix.router.vpn.mullvad.networks, use processScript (a shell filter) instead of processConfig, and add \"mullvad\" to the router's secrets.") ["bridges" "processConfig"]
-    ++ map (o: dropped ["hardware" o] hardwareGone) ["platform" "isAsus" "asus"]
-    ++ map (o: dropped ["power" o] powerGone) ["defaultProfile" "chargeLimit" "chargeStartLimit"]
-    ++ [
-      (lib.mkRemovedOptionModule ["hydrix" "libvirt" "console" "menuKey"]
-        "The chromeless virt-manager patch (host/libvirt/virt-manager-chromeless.patch) is self-contained and always toggles the menus with Left Alt. Change _HYDRIX_MENU_KEY in the patch to use another key.")
-    ];
-
   options.hydrix = {
     # =========================================================================
     # OPTIONAL INFRA VMS

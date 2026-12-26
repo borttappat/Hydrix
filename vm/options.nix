@@ -10,11 +10,6 @@
 }: let
   cfg = config.hydrix;
 in {
-  imports = [
-    (lib.mkRemovedOptionModule ["hydrix" "router" "polling" "interval"]
-      "The router no longer samples on a timer: WiFi state follows nl80211/NetworkManager events, throughput and WireGuard are read per request.")
-  ];
-
   options.hydrix = {
     # Streaming end-to-end encrypted transfer (age over zstd over tar), used by
     # the per-VM files agent and the files VM. Protocol: dev/xfer.py.

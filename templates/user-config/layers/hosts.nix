@@ -16,7 +16,7 @@
     # usb-sandbox.enable = lib.mkDefault true;  # USB storage goes here, never to the host
     # vault.enable = lib.mkDefault true;        # offline KeePassXC (hydrix.passwords.backend = "vm")
   };
-  # With the vault VM: frontends `vault` and `vault-pick` (Mod+P) open the database there.
+  # With the vault VM: frontends `hydrix vault` and `vault-pick` (Mod+P) open the database there.
   # hydrix.passwords.backend = lib.mkDefault "vm";
 
   # Per-VM settings by name (enable, autostart, secrets, encryption, repos, sudoPassword).

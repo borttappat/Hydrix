@@ -24,10 +24,6 @@
       inherit default description;
     };
 in {
-  imports = [
-    (lib.mkRemovedOptionModule ["hydrix" "glitch" "waybar"] "waybar is gone; the QuickShell bar's pill glitch is hydrix.quickshell.bar.glitch.")
-  ];
-
   options.hydrix.glitch = {
     enable = lib.mkOption {
       type = lib.types.bool;
