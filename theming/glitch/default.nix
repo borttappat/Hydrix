@@ -13,7 +13,7 @@
 #   through it (hydrix.microvmHost.statusCommand). A layer-shell surface over
 #   everything that never takes input. Glitch colors: the text in wal color1,
 #   ghosts and blocks in the window border gradient's two stops, the host's or the
-#   VM's (border-colors.nix, hydrix-focus included).
+#   VM's (border-colors.nix, hydrix borders included).
 # - notifications: the indicator is the notification daemon instead of swaync:
 #   host notifications bottom right, VM ones top right, all kept in
 #   $XDG_RUNTIME_DIR/hydrix-notify until reboot; category hydrix-log ones only

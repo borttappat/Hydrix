@@ -668,7 +668,7 @@
       'to_entries[] | select((.value | type == "string") and (.value as $v | $vms | index($v) != null)) | .value' \
       "$ACTIVE_VMS_FILE" 2>/dev/null | head -1 || true)
 
-    # ── Build display list (★ for active), using clean names + engagement labels ─
+    # ── Build display list (+ for active), using clean names + engagement labels ─
     DISPLAY_LIST=""
     VM_MAP=""
     while IFS= read -r vm; do
@@ -684,7 +684,7 @@
       fi
       VM_MAP+="''${dname}"$'\t'"''${vm}"$'\n'
       if [[ "$vm" == "$CURRENT" ]]; then
-        DISPLAY_LIST+="★ $dname"$'\n'
+        DISPLAY_LIST+="+ $dname"$'\n'
       else
         DISPLAY_LIST+="  $dname"$'\n'
       fi
@@ -698,7 +698,7 @@
     [[ -z "$PICKED" ]] && exit 0
 
     # Strip marker prefix and map display name back to real vmName
-    PICKED=$(echo "$PICKED" | ${pkgs.gnused}/bin/sed 's/^★ //; s/^  //')
+    PICKED=$(echo "$PICKED" | ${pkgs.gnused}/bin/sed 's/^+ //; s/^  //')
     SELECTED=$(printf '%s' "$VM_MAP" \
       | ${pkgs.gawk}/bin/awk -F'\t' -v n="$PICKED" '$1==n{print $2; exit}')
     [[ -n "$SELECTED" ]] || SELECTED="$PICKED"

@@ -52,10 +52,6 @@
 
 
 
-    hydrix-focus = ''
-      complete -c hydrix-focus -f
-      complete -c hydrix-focus -n '__hydrix_nth 0' -a 'on off toggle status' -d 'Per-VM override colors'
-    '';
 
   };
 

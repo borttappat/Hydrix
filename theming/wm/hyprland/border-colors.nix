@@ -6,7 +6,7 @@
 # focusDaemon.baseColor at focusDaemon.gradientAngle:
 #   host        -> hostColor
 #   VM          -> its registry focusBorder, or its dynamicColorMap key when
-#                  hydrix-focus is on (marker file present) or it has none
+#                  hydrix borders is on (marker file present) or it has none
 #   task slots  -> their base profile (pentest-task1 -> pentest)
 #   VM labels   -> their registry key (pentest-google -> pentest-task1, from the live label
 #                  map waypipe-connect keeps in $XDG_RUNTIME_DIR/hydrix-vm-labels)

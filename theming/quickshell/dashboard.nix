@@ -23,7 +23,6 @@
   popupsOn = config.hydrix.quickshell.popups.enable or false;
   installed = cfg.enable || cfg.preview;
   todoInstalled = installed || popupsOn;
-  overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
   # Unsaved router networks (hydrix wifi count); 0 on a system without it.
   wifiCmd = config.hydrix.cli.commands.wifi.run or "false";
@@ -796,24 +795,8 @@
     };
   });
 
-  qmlDir = pkgs.runCommand "hydrix-quickshell-dashboard" {} ''
-    mkdir -p "$out"
-    cp ${./qml}/shell.qml "$out/"
-    cp ${./qml}/Theme.qml "$out/"
-    cp ${./qml}/DataStore.qml "$out/"
-    cp ${./qml}/RowGlitch.qml "$out/"
-    cp ${./qml}/PanelGlitch.qml "$out/"
-    cp ${./qml}/DashBlock.qml "$out/"
-    cp ${./qml}/HistoryGraph.qml "$out/"
-    cp ${./qml}/DashboardView.qml "$out/"
-    cp ${./qml}/todo.qml "$out/"
-    ${lib.optionalString (overrideDir != null) ''
-      for f in shell.qml Theme.qml DataStore.qml RowGlitch.qml PanelGlitch.qml DashBlock.qml HistoryGraph.qml DashboardView.qml todo.qml; do
-        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
-      done
-    ''}
-    cp ${configJson} "$out/config.json"
-  '';
+  # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
+  qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "dashboard" configJson;
 
   # Writes ~/.config/hypr/eww-dashboard.lua (loaded by modules/hyprland.nix)
   # and applies the WS1 left gaps_out rule so tiled windows keep to the right half.

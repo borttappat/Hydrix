@@ -59,7 +59,7 @@
     # ── VM focus border colors ────────────────────────────────────────────
     # The active window border is a gradient: first stop -> baseColor.
     # First stop is the profile's focusBorder (meta.nix) for VM windows, or hostColor
-    # for host windows. `hydrix-focus on` swaps VM first stops to dynamicColorMap wal keys.
+    # for host windows. `hydrix borders on` swaps VM first stops to dynamicColorMap wal keys.
     # vmThemeSync.focusDaemon = {
     #   baseColor     = "color4";  # DEFAULT: "color4" - second stop of every gradient
     #   hostColor     = "color3";  # DEFAULT: "color3" - first stop for host windows

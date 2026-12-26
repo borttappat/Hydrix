@@ -8,6 +8,19 @@
   ...
 }: let
   gl = config.hydrix.glitch;
+
+  # hydrix.quickshell.<module>.overrideDir: that module's fork (./qml-dir.nix).
+  moduleOverrideDir = module:
+    lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        Directory of QML files for the ${module} only, laid over its files (./modules.nix) after
+        overrideDir: every file in it is used, its own new files included, and a file it lacks
+        stays Hydrix's. `hydrix fork quickshell-${module}` sets it to the config's
+        local/quickshell-${module}/.
+      '';
+    };
 in {
   options.hydrix.quickshell = {
     overrideDir = lib.mkOption {
@@ -15,12 +28,16 @@ in {
       default = null;
       description = ''
         Optional directory of QML files overlaid on top of Hydrix's built-in QuickShell
-        QML suite: any file present here replaces the corresponding default QML file.
-        `hydrix fork quickshell` sets it to the config's local/quickshell/.
+        QML suite: any file present here replaces the corresponding default QML file, in every
+        module that uses it. `hydrix fork quickshell` sets it to the config's local/quickshell/.
+        To change one module alone, use its overrideDir (hydrix.quickshell.bar.overrideDir,
+        `hydrix fork quickshell-bar`, and so on).
       '';
     };
 
     dashboard = {
+      overrideDir = moduleOverrideDir "dashboard";
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -206,6 +223,8 @@ in {
     };
 
     bar = {
+      overrideDir = moduleOverrideDir "bar";
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -267,6 +286,8 @@ in {
     };
 
     notifications = {
+      overrideDir = moduleOverrideDir "notifications";
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -328,6 +349,8 @@ in {
     };
 
     launcher = {
+      overrideDir = moduleOverrideDir "launcher";
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -394,6 +417,8 @@ in {
     };
 
     popups = {
+      overrideDir = moduleOverrideDir "popups";
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;

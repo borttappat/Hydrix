@@ -23,7 +23,6 @@
 }: let
   cfg = config.hydrix.quickshell.launcher;
   installed = cfg.enable || cfg.preview;
-  overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
   hyprlandPkg = pkgs.hyprland;
@@ -62,19 +61,8 @@
     };
   });
 
-  qmlDir = pkgs.runCommand "hydrix-quickshell-launcher" {} ''
-    mkdir -p "$out"
-    cp ${./qml}/Theme.qml "$out/"
-    cp ${./qml}/PanelGlitch.qml "$out/"
-    cp ${./qml}/PopupShell.qml "$out/"
-    cp ${./qml}/launcher.qml "$out/"
-    ${lib.optionalString (overrideDir != null) ''
-      for f in Theme.qml PanelGlitch.qml PopupShell.qml launcher.qml; do
-        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
-      done
-    ''}
-    cp ${configJson} "$out/config.json"
-  '';
+  # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
+  qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "launcher" configJson;
 
   # Core menu runner: hydrix-menu's CLI + stdout/exit-code contract.
   launcherBin = pkgs.writeShellApplication {

@@ -17,7 +17,6 @@
 }: let
   cfg = config.hydrix.quickshell.bar;
   installed = cfg.enable || cfg.preview;
-  overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
   isHost = config.hydrix.isHost;
   # Unsaved router networks (hydrix wifi count); 0 on a system without it.
@@ -513,21 +512,8 @@
     };
   });
 
-  qmlDir = pkgs.runCommand "hydrix-quickshell-bar" {} ''
-    mkdir -p "$out/bar"
-    cp ${./qml}/Theme.qml "$out/"
-    cp ${./qml}/RowGlitch.qml "$out/"
-    cp ${./qml}/bar.qml "$out/"
-    cp ${./qml/bar}/BarPill.qml "$out/bar/"
-    cp ${./qml/bar}/BarData.qml "$out/bar/"
-    cp ${./qml/bar}/BarView.qml "$out/bar/"
-    ${lib.optionalString (overrideDir != null) ''
-      for f in Theme.qml RowGlitch.qml bar.qml bar/BarPill.qml bar/BarData.qml bar/BarView.qml; do
-        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
-      done
-    ''}
-    cp ${configJson} "$out/config.json"
-  '';
+  # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
+  qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "bar" configJson;
 
   # VM metrics poller: writes /tmp/hydrix-metrics-current for VM bar pills.
   vmPollerScript = pkgs.writeShellApplication {

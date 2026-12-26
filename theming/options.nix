@@ -667,7 +667,7 @@ in {
           sbu = "shard builder update";
           hi = "hydrix isolate";
           hbg = "hydrix-breakglass";
-          hf = "focus";
+          hf = "hydrix focus";
         }
         // lib.optionalAttrs cfg.isHost {rb = "rebuild";};
       defaultText = lib.literalMD "abbreviations for Hydrix's commands (`s` for shard, `rb` for rebuild, ...)";
@@ -1062,7 +1062,7 @@ in {
         default = null;
         description = ''
           Executable behind `hydrix-menu`, the menu every Hydrix launcher and picker uses
-          (hydrix-apps, vm-launch, vm-select, focus-menu, the encrypted VM unlock prompt).
+          (hydrix-apps, vm-launch, vm-select, hydrix focus menu, the encrypted VM unlock prompt).
           Set by hydrix.quickshell.launcher; null is an
           assertion error. A program taking
             `dmenu [--prompt P] [--lines N] [--width W] [--password]`: lines on stdin, the

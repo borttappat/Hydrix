@@ -18,7 +18,6 @@
   ...
 }: let
   cfg = config.hydrix.quickshell.popups;
-  overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
   hyprlandPkg = pkgs.hyprland;
@@ -60,26 +59,8 @@
     };
   });
 
-  qmlDir = pkgs.runCommand "hydrix-quickshell-popups" {} ''
-    mkdir -p "$out"
-    cp ${./qml}/Theme.qml "$out/"
-    cp ${./qml}/PanelGlitch.qml "$out/"
-    cp ${./qml}/PopupShell.qml "$out/"
-    cp ${./qml}/help.qml "$out/"
-    cp ${./qml}/bluetooth.qml "$out/"
-    cp ${./qml}/audio.qml "$out/"
-    cp ${./qml}/wallpaper.qml "$out/"
-    cp ${./qml}/vault.qml "$out/"
-    cp ${./qml}/vms.qml "$out/"
-    cp ${./qml}/files.qml "$out/"
-    cp ${./qml}/power.qml "$out/"
-    ${lib.optionalString (overrideDir != null) ''
-      for f in Theme.qml PanelGlitch.qml PopupShell.qml help.qml bluetooth.qml audio.qml wallpaper.qml vault.qml vms.qml files.qml power.qml; do
-        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
-      done
-    ''}
-    cp ${configJson} "$out/config.json"
-  '';
+  # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
+  qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "popups" configJson;
 
   mkPopup = {
     name,

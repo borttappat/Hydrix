@@ -121,13 +121,20 @@
     then "hydrix-qs-${name}"
     else needsPopups what;
 
+  # A hydrix command by store path, so a bind needs neither PATH nor the old name.
+  cliCmds = config.hydrix.cli.commands;
+  hydrixCmd = name: args:
+    if cliCmds ? ${name}
+    then "${cliCmds.${name}.run}${lib.optionalString (args != "") " ${args}"}"
+    else "hydrix ${name}${lib.optionalString (args != "") " ${args}"}";
+
   defaultActions = {
     terminal = "hypr-ws-app ${term}";
     hostTerminal = term;
     floatTerminal = "hypr-float-terminal";
     apps = "hydrix-apps";
     hostApps = "hydrix-apps --host";
-    focusMenu = "focus-menu";
+    focusMenu = hydrixCmd "focus" "menu";
     help =
       if popups
       then "hydrix-qs-help"
@@ -171,17 +178,17 @@
     brightnessUp = "hydrix-brightness-hypr +";
     vibrancyDown = "hydrix-vibrancy-hypr -";
     vibrancyUp = "hydrix-vibrancy-hypr +";
-    monitorLayout = "monitor-layout gui";
-    toggleMouseFocus = "hydrix-toggle-mouse-focus";
-    gapsInnerUp = "hyprland-gaps-adjust inner plus 5";
-    gapsInnerDown = "hyprland-gaps-adjust inner minus 5";
-    gapsOuterUp = "hyprland-gaps-adjust outer plus 5";
-    gapsOuterDown = "hyprland-gaps-adjust outer minus 5";
-    lock = "hydrix-hypr-lock";
+    monitorLayout = hydrixCmd "display" "layout gui";
+    toggleMouseFocus = hydrixCmd "display" "mouse-focus";
+    gapsInnerUp = hydrixCmd "display" "gaps inner plus 5";
+    gapsInnerDown = hydrixCmd "display" "gaps inner minus 5";
+    gapsOuterUp = hydrixCmd "display" "gaps outer plus 5";
+    gapsOuterDown = hydrixCmd "display" "gaps outer minus 5";
+    lock = hydrixCmd "lock" "";
     powerMenu =
       if popups
       then "hydrix-qs-power"
-      else "hydrix-hypr-lock";
+      else hydrixCmd "lock" "";
     suspend = "systemctl suspend";
     exit = "hydrix session exit";
   };
@@ -457,23 +464,6 @@
   hyprlandGeneratedFile = pkgs.writeText "hypr-hydrix-generated.lua" generatedLuaText;
 
   # ── Scripts ──────────────────────────────────────────────────────────────────
-
-  hyprlandGapsAdjust = pkgs.writeShellScriptBin "hyprland-gaps-adjust" ''
-    TYPE="$1" DIR="$2" AMT="''${3:-5}"
-    case "$TYPE" in
-      inner) KEY="gaps_in"  ; STATE="$HOME/.config/hypr/gaps-inner" ;;
-      outer) KEY="gaps_out" ; STATE="$HOME/.config/hypr/gaps-outer" ;;
-      *) exit 1 ;;
-    esac
-    CURRENT=$(cat "$STATE" 2>/dev/null || echo "0")
-    case "$DIR" in
-      plus)  NEW=$((CURRENT + AMT)) ;;
-      minus) NEW=$(( CURRENT - AMT < 0 ? 0 : CURRENT - AMT )) ;;
-      *) exit 1 ;;
-    esac
-    echo "$NEW" > "$STATE"
-    ${pkgs.hyprland}/bin/hyprctl eval "hl.config({ general = { $KEY = $NEW } })"
-  '';
 
   hyprApplyColors = pkgs.writeShellScriptBin "hypr-apply-colors" ''
     WAL="$HOME/.cache/wal/colors.sh"
@@ -979,7 +969,6 @@ in
     ];
 
     environment.systemPackages = [
-      hyprlandGapsAdjust
       hyprApplyColors
       hydrixBrightnessHypr
       hydrixVibrancyHypr

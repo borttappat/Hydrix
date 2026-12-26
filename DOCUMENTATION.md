@@ -2725,7 +2725,7 @@ default `color4`) at `focusDaemon.gradientAngle` (default 45). The first stop:
 ```
 host window          -> wal hostColor (default color3)
 VM window            -> its focusBorder, or its dynamicColorMap wal key when
-                        hydrix-focus is on or it has no focusBorder
+                        hydrix borders is on or it has no focusBorder
 task slot            -> its base profile (pentest-task1 -> pentest)
 engagement label     -> its slot's registry key (pentest-google -> pentest-task1)
 ```
@@ -2771,10 +2771,10 @@ hydrix.vmThemeSync.focusDaemon = {
 
 | Command | Effect |
 |---------|--------|
-| `hydrix-focus on` | Every VM uses its `dynamicColorMap` colour, `focusBorder` ignored |
-| `hydrix-focus off` | Back to `focusBorder` where set |
-| `hydrix-focus toggle` | Toggle (default action) |
-| `hydrix-focus status` | Show current state |
+| `hydrix borders on` | Every VM uses its `dynamicColorMap` colour, `focusBorder` ignored |
+| `hydrix borders off` | Back to `focusBorder` where set |
+| `hydrix borders toggle` | Toggle |
+| `hydrix borders status` | Show current state (default action) |
 
 The state is a marker file (`~/.cache/hydrix/focus-override-active`); toggling re-applies
 the focused window's border and the notification borders at once.
@@ -2912,7 +2912,7 @@ its panel: history, clear, do not disturb.
   GTK3 surfaces around it.
 - **Borders follow the sender**, with the same gradients as windows: the host gradient
   (`focusDaemon.hostColor` to `baseColor`) by default, and a VM's own gradient (its
-  `focusBorder`, or its `dynamicColorMap` color with `hydrix-focus` on) for notifications the
+  `focusBorder`, or its `dynamicColorMap` color with `hydrix borders` on) for notifications the
   relay tags `hydrix-vm-<vm>`. Both use `theming/wm/hyprland/border-colors.nix`, the shell
   library `hypr-focus-daemon` also sources. swaync is patched
   (`swaync-category-class.patch`) to add a `category-<category>` CSS class to each card,
@@ -2943,7 +2943,7 @@ its panel: history, clear, do not disturb.
 
 Files in `~/.config/swaync`: `config.json` and `style.css` are written on every rebuild and
 can be hand-edited in between (`swaync-client -R` / `-rs`); `colors.css` is written by
-`swaync-apply-colors` on rebuild, colorscheme changes (`refresh-colors`) and `hydrix-focus`
+`swaync-apply-colors` on rebuild, colorscheme changes (`refresh-colors`) and `hydrix borders`
 toggles, so it must never carry hand edits.
 
 ---
@@ -3003,7 +3003,7 @@ between a title's repeating bursts. Placement and size follow the splash
 (`hydrix.plymouth.fontSize`, `titleScale`, `messageMargin`), so a desktop burst lands where the
 splash title was. Colors: text in wal `color1`; ghosts and blocks in the window border
 gradient's two stops, the host's or, for a VM's workspace or notification, that VM's
-(`theming/wm/hyprland/border-colors.nix`, hydrix-focus included).
+(`theming/wm/hyprland/border-colors.nix`, hydrix borders included).
 
 Everything draws with `hydrix-ui` (`theming/glitch/hydrix-ui/`, a Cargo workspace: the `ui`
 library with the glitch, text, panels and wal colors, and `hydrix-glitch`). `hydrix-glitch` is the user service (`hydrix-glitch daemon`: indicator,
@@ -5247,7 +5247,7 @@ the config, `git status`) and, on the host, `rb` for `rebuild`. Hydrix's fish se
 | `sbu` | `shard builder update` | Update flake inputs through the builder |
 | `hi` | `hydrix isolate` | Toggle the host network gate |
 | `hbg` | `hydrix breakglass` | Break-glass recovery entry |
-| `hf` | `focus` | Focus mode |
+| `hf` | `hydrix focus` | Focus mode |
 
 **Multi-VM commands** - every word and flag form of `shard` already accepts
 multiple VM names directly, so no separate multi-VM subcommand is needed:
@@ -5792,7 +5792,7 @@ rule), and a manual `hyprctl eval` monitor reposition is pure runtime state - it
 the next `hyprctl reload` (colour changes, VM-registry regen, etc. all trigger one), so it
 silently resets.
 
-`monitor-layout` remembers a position per physical monitor, matched by its EDID
+`hydrix display layout` remembers a position per physical monitor, matched by its EDID
 `description` rather than its port name (`DP-1`/`HDMI-A-1`), so the same monitor keeps its
 saved position regardless of which port or dock it's plugged into. Saved positions are
 written as explicit `desc:`-matched `hl.monitor(...)` rules into `~/.config/hypr/monitor-layout.lua`,
@@ -5801,11 +5801,11 @@ actual config Hyprland re-reads, not a one-off runtime change that the next relo
 
 | Command | Purpose |
 |---------|---------|
-| `monitor-layout set <pos> [name]` | Position a monitor: `left`/`right`/`top`/`bottom`/`above`/`below`/`auto`/`WxH`. Defaults to the focused monitor if `name` is omitted. |
-| `monitor-layout gui` | Launch `nwg-displays` for drag-and-drop arrangement; layout is captured and saved on exit. Bound to `Mod+F9`. |
-| `monitor-layout apply` | Re-write the config snippet from saved state and force a reload. |
-| `monitor-layout list` | Show saved positions. |
-| `monitor-layout forget <match>` | Drop a saved entry (substring match on description). |
+| `hydrix display layout set <pos> [name]` | Position a monitor: `left`/`right`/`top`/`bottom`/`above`/`below`/`auto`/`WxH`. Defaults to the focused monitor if `name` is omitted. |
+| `hydrix display layout gui` | Launch `nwg-displays` for drag-and-drop arrangement; layout is captured and saved on exit. Bound to `Mod+F9`. |
+| `hydrix display layout apply` | Re-write the config snippet from saved state and force a reload. |
+| `hydrix display layout list` | Show saved positions. |
+| `hydrix display layout forget <match>` | Drop a saved entry (substring match on description). |
 
 Hyprland re-applies the saved `desc:` rule to a reconnecting monitor on its own, since it is
 already part of the loaded config; the QuickShell bar follows monitor changes by itself.

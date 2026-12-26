@@ -28,7 +28,6 @@
 }: let
   cfg = config.hydrix.quickshell.notifications;
   installed = cfg.enable || cfg.preview;
-  overrideDir = config.hydrix.quickshell.overrideDir;
   username = config.hydrix.username;
 
   gfx = config.hydrix.graphical;
@@ -83,20 +82,8 @@
     };
   });
 
-  qmlDir = pkgs.runCommand "hydrix-quickshell-notifications" {} ''
-    mkdir -p "$out/notifications"
-    cp ${./qml}/Theme.qml "$out/"
-    cp ${./qml}/PanelGlitch.qml "$out/"
-    cp ${./qml}/notifications.qml "$out/"
-    cp ${./qml/notifications}/NotifyCard.qml "$out/notifications/"
-    cp ${./qml/notifications}/NotifyPanel.qml "$out/notifications/"
-    ${lib.optionalString (overrideDir != null) ''
-      for f in Theme.qml PanelGlitch.qml notifications.qml notifications/NotifyCard.qml notifications/NotifyPanel.qml; do
-        [ -f "${overrideDir}/$f" ] && cp -f "${overrideDir}/$f" "$out/$f"
-      done
-    ''}
-    cp ${configJson} "$out/config.json"
-  '';
+  # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
+  qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "notifications" configJson;
 
   runDaemon = pkgs.writeShellApplication {
     name = "quickshell-notifications";

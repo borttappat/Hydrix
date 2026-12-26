@@ -355,10 +355,10 @@ QtObject {
         }
     }
 
-    // Resolves a VM (or "host") color mirroring border-colors.nix & hydrix-focus:
+    // Resolves a VM (or "host") color mirroring border-colors.nix & hydrix borders:
     //   - "host" -> focusHostColor wal key
-    //   - hydrix-focus OFF -> registry focusBorder (named/hex), else dynamic wal
-    //   - hydrix-focus ON  -> focusDynamicMap wal key, else deterministic wal accent
+    //   - hydrix borders OFF -> registry focusBorder (named/hex), else dynamic wal
+    //   - hydrix borders ON  -> focusDynamicMap wal key, else deterministic wal accent
     function vmColor(vmKey) {
         const _rev = walRevision;
         const override = focusOverride;

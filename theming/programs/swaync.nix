@@ -6,7 +6,7 @@
 #   rebuild and hand-editable in between (swaync-client -R / -rs to reload).
 #   style.css @imports colors.css.
 # - colors.css: wal colors and borders, written by swaync-apply-colors on
-#   rebuild, colorscheme changes (refresh-colors) and hydrix-focus toggles, so
+#   rebuild, colorscheme changes (refresh-colors) and hydrix borders toggles, so
 #   it must never carry hand edits.
 #
 # Borders follow the sender, with the same gradients as windows

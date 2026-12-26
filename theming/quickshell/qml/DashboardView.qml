@@ -20,7 +20,7 @@ Item {
         return set;
     }
 
-    // Resolves per-series colors reactively on walrgb, hydrix-focus, and VM state updates,
+    // Resolves per-series colors reactively on walrgb, hydrix borders, and VM state updates,
     // hiding any VM that has been shut down immediately.
     function coloredSeries(rawList, _walRev, _focusOv) {
         const list = rawList || [];

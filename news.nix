@@ -807,6 +807,39 @@
     '';
   }
   {
+    id = "2026-12-26-focus-menu-mouse-focus";
+    date = "2026-12-26";
+    level = "info";
+    title = "Focus menu lists display VMs only; mouse-focus off also keeps monitor focus";
+    body = ''
+      The focus menu (Mod+F4) and hydrix focus take only VMs with a display,
+      no infra VMs. The current choice in it and in the VM picker is marked
+      with + instead of a star. hydrix display mouse-focus off now also stops
+      the pointer from focusing another monitor
+      (misc.mouse_move_focuses_monitor), so only a click or a bind moves
+      focus; on restores both. To start with it off, set
+      hydrix.hyprland.config.settings.input.follow_mouse = 0 and
+      misc.mouse_move_focuses_monitor = false.
+    '';
+  }
+  {
+    id = "2026-12-26-hydrix-lock-display-focus-borders";
+    date = "2026-12-26";
+    level = "action";
+    title = "lock, display, focus and borders move under hydrix";
+    body = ''
+      hydrix-hypr-lock is hydrix lock, and lock-timeout is hydrix lock
+      timeout. monitor-layout, hyprland-gaps-adjust and
+      hydrix-toggle-mouse-focus are hydrix display layout, gaps and
+      mouse-focus. focus and focus-menu are hydrix focus and hydrix focus
+      menu. hydrix-focus is hydrix borders, which with no argument now shows
+      the state instead of toggling it. The named actions (lock, gaps*,
+      monitorLayout, toggleMouseFocus, focusMenu) call these by store path,
+      so binds to them need no change. The old names print the new command
+      and run it, for one release: update aliases and scripts that call them.
+    '';
+  }
+  {
     id = "2026-12-26-hydrix-breakglass-libvirt-preview-glitch";
     date = "2026-12-26";
     level = "action";
