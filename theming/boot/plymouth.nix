@@ -1302,8 +1302,8 @@ in {
       default = true;
       description = ''
         Recolor the splash from the runtime wal colors while a wal scheme is
-        active (walrgb, apply-colorscheme), back to the declared colors on
-        restore-colorscheme. Applied without a rebuild through an extra initrd
+        active (hydrix colors set, apply), back to the declared colors on
+        hydrix colors restore. Applied without a rebuild through an extra initrd
         on the ESP (theming/boot/runtime-colors.nix). Colors pinned explicitly
         in hydrix.plymouth.colors stay pinned; error is never wal-derived.
       '';

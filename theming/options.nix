@@ -39,9 +39,9 @@ in {
       type = lib.types.lines;
       default = "";
       description = ''
-        Extra shell commands appended to walrgb and randomwalrgb after the core theming
-        steps. Runs as bash in a subshell after wal has populated ~/.cache/wal/; a failure
-        is reported and walrgb carries on.
+        Extra shell commands appended to hydrix colors set and hydrix colors random (walrgb
+        and randomwalrgb in VMs) after the core theming steps. Runs as bash in a subshell
+        after wal has populated ~/.cache/wal/; a failure is reported and the rest carries on.
 
         Available variables:
           HEX_CODE   — accent color (color2 from wal palette), no leading #
@@ -87,7 +87,7 @@ in {
       description = ''
         Pre-generate pywal's scheme cache for every wallpaper in
         `pywal.precache.directories` in the background (at login and when a
-        directory changes), so walrgb/randomwalrgb only apply colors.
+        directory changes), so hydrix colors set/random only apply colors.
         Requires `pywal.pin.enable`.
       '';
     };
@@ -96,7 +96,7 @@ in {
       type = lib.types.listOf lib.types.str;
       default = ["/home/${cfg.username}/wallpapers" "${cfg.paths.configDir}/wallpapers"];
       defaultText = lib.literalExpression ''["/home/''${username}/wallpapers" "''${config.hydrix.paths.configDir}/wallpapers"]'';
-      description = "Wallpaper directories to pre-cache; missing ones are skipped. Defaults match randomwalrgb's.";
+      description = "Wallpaper directories to pre-cache; missing ones are skipped. Defaults match hydrix colors random's.";
     };
 
     starship.enable =

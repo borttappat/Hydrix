@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Save current pywal colors as a named scheme for use across VMs
 #
-# Usage: save-colorscheme <name>
-# Example: save-colorscheme tokyo-night
+# Usage: hydrix colors save <name>
+# Example: hydrix colors save tokyo-night
 #
 # Saves ~/.cache/wal/colors.json to hydrix-config/colorschemes/<name>.json.
 # User colorschemes take priority over framework built-ins — use any name
@@ -24,10 +24,10 @@ SCHEMES_DIR="$PROJECT_DIR/colorschemes"
 NAME="${1:-}"
 
 if [ -z "$NAME" ]; then
-    echo "Usage: save-colorscheme <scheme-name>"
+    echo "Usage: hydrix colors save <scheme-name>"
     echo ""
     echo "Saves current pywal colors as a named scheme in hydrix-config/colorschemes/."
-    echo "Apply a wallpaper with pywal first: wal -i /path/to/image.jpg"
+    echo "Set colors from an image first: hydrix colors set /path/to/image.jpg"
     echo ""
     echo "Existing user schemes:"
     ls -1 "$SCHEMES_DIR"/*.json 2>/dev/null | xargs -I{} basename {} .json || echo "  (none)"
@@ -37,7 +37,7 @@ fi
 # Check pywal cache exists
 if [ ! -f ~/.cache/wal/colors.json ]; then
     echo "Error: No pywal colors found at ~/.cache/wal/colors.json"
-    echo "Run 'wal -i /path/to/wallpaper.jpg' first"
+    echo "Run 'hydrix colors set /path/to/wallpaper.jpg' first"
     exit 1
 fi
 
@@ -65,4 +65,4 @@ echo ""
 echo "To use in a VM profile:"
 echo "  hydrix.colorscheme = \"$NAME\";"
 echo ""
-echo "Rebuild the VM to apply: shard switch microvm-<profile>"
+echo "Build and switch the VM to apply: shard -r <profile>"

@@ -549,7 +549,7 @@ in {
           (pkgs.writeShellScriptBin "wal-sync" ''
             WAL_DIR="$HOME/.cache/wal"
             if ! ${pkgs.util-linux}/bin/mountpoint -q /mnt/wal-cache 2>/dev/null; then
-              echo "Host wal cache not mounted at /mnt/wal-cache — run walrgb on the host first"
+              echo "Host wal cache not mounted at /mnt/wal-cache — run hydrix colors set on the host first"
               exit 1
             fi
             mkdir -p "$WAL_DIR"

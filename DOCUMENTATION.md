@@ -255,7 +255,7 @@ replace Hydrix's on every machine and VM. The same commands as for components ap
 in place of `local/<name>/`; `local/.base/files/<app>/` keeps Hydrix's copy as the base. What
 an owned file reads from Hydrix stays Hydrix's: hyprlock.conf sources `colors-lock.conf` and
 `hyprlock-widgets.conf` (clock, date, field, blocks; sizes from `font.size`), so a forked
-hyprlock still follows `walrgb` and the font settings.
+hyprlock still follows `hydrix colors set` and the font settings.
 
 ```
 $ hydrix config list                 # every file: declared or edited, .bak, forked
@@ -2622,7 +2622,7 @@ Host                                      VM
                                             colors-runtime.toml (generated at boot)
                                             alacritty imports colors-runtime.toml
 
-walrgb / randomwalrgb / restore-colorscheme (on host)
+hydrix colors set / random / restore (on host)
   -> pywal updates ~/.cache/wal/colors.json
   -> systemd path unit detects change
   -> sends REFRESH to VMs via vsock:14503
@@ -2657,7 +2657,7 @@ Inside VMs (on REFRESH from host or after `walrgb`/`wal-sync` inside VM):
 - **Zathura**  already-open windows updated live via D-Bus; new windows always open with current colors regardless
 - **Firefox**  via pywalfox
 
-On the host (after `walrgb` / `randomwalrgb` / `restore-colorscheme`):
+On the host (after `hydrix colors set` / `random` / `restore`):
 - **compositor**  window borders
 - **status bar**  all bar colors
 - **Alacritty**  all ANSI colors + cursor color (via `colors-runtime.toml`)
@@ -2701,17 +2701,23 @@ On first boot the host has no wal cache yet. The `wal-cache-init` service solves
 2. If `graphical.wallpaper` is set, runs `wal -q -i <wallpaper>` to generate it
 3. Otherwise falls back to the configured `colorscheme` JSON file
 
-Without this, the virtiofs mount would be empty on first boot and VMs would have no colors to copy until the user runs `walrgb`.
+Without this, the virtiofs mount would be empty on first boot and VMs would have no colors to copy until the user runs `hydrix colors set`.
 
 #### Host Commands
 
 | Command | Description |
 |---------|-------------|
-| `walrgb <image>` | Generate and apply colors from image |
-| `randomwal` | Random wallpaper from ~/Pictures/wallpapers |
-| `restore-colorscheme` | Revert to configured colorscheme |
-| `refresh-colors` | Reload all apps with current colors |
-| `save-colorscheme <name>` | Save current colors as new scheme |
+| `hydrix colors set <image>` | Generate and apply colors from image |
+| `hydrix colors random [dir]` | Random wallpaper from ~/wallpapers (else ~/hydrix-config/wallpapers) |
+| `hydrix colors wallpaper <image>` | The wallpaper only, colors unchanged |
+| `hydrix colors apply <scheme.json>` | A colorscheme until restore |
+| `hydrix colors restore` | Revert to configured colorscheme |
+| `hydrix colors refresh` | Reload all apps with current colors |
+| `hydrix colors save <name>` | Save current colors as new scheme |
+
+On the host these replace `walrgb`, `randomwalrgb`, `wallpaper`, `apply-colorscheme`,
+`restore-colorscheme`, `refresh-colors` and `save-colorscheme` (still there for one release,
+printing the new name). VMs keep the script names.
 
 ---
 
@@ -2880,7 +2886,7 @@ Whichever tier you pick, **Stylix only themes at rebuild time.** It bakes in wha
 (`theming/lib.nix`: base16 YAML lookup, pywal JSON conversion, vmType fallback) that
 everything else uses, so it's not a second/disconnected palette. But Stylix never
 plugs into the live `walrgb`/`refresh-colors` runtime path. A new app it covers won't
-recolor live when you run `walrgb <wallpaper>`; it needs a rebuild. The wal-owned apps
+recolor live when you run `hydrix colors set <wallpaper>`; it needs a rebuild. The wal-owned apps
 (GTK, zathura, alacritty, firefox, swaync, the bar, console) always update live
 regardless of any of this.
 
@@ -5750,11 +5756,11 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 
 | Command | Purpose |
 |---------|---------|
-| `walrgb <image>` | Apply colorscheme from image |
-| `randomwal` | Random wallpaper colorscheme |
-| `restore-colorscheme` | Revert to configured scheme |
-| `refresh-colors` | Reload all apps |
-| `save-colorscheme <name>` | Save current as scheme |
+| `hydrix colors set <image>` | Apply colorscheme from image |
+| `hydrix colors random` | Random wallpaper colorscheme |
+| `hydrix colors restore` | Revert to configured scheme |
+| `hydrix colors refresh` | Reload all apps |
+| `hydrix colors save <name>` | Save current as scheme |
 
 ### VPN
 

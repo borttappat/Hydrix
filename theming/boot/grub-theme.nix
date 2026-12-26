@@ -295,8 +295,8 @@ in {
       default = true;
       description = ''
         Recolor GRUB from the runtime wal colors while a wal scheme is active
-        (walrgb, apply-colorscheme), back to the declared colors on
-        restore-colorscheme. Applied without a rebuild through an override
+        (hydrix colors set, apply), back to the declared colors on
+        hydrix colors restore. Applied without a rebuild through an override
         theme on the ESP (theming/boot/runtime-colors.nix). Colors pinned
         explicitly in hydrix.grub.theme.colors stay pinned.
       '';

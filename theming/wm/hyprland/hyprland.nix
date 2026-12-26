@@ -162,7 +162,7 @@
     wallpaper =
       if popups
       then "hydrix-qs-wallpaper"
-      else "randomwalrgb";
+      else hydrixCmd "colors" "random";
     wallpaperBlack = "wallpaper-black";
     bluetooth = popup "bluetooth" "The Bluetooth panel";
     audioPanel = popup "audio" "The audio panel";

@@ -3,11 +3,11 @@
 # This module provides colorscheme management scripts built directly in Nix.
 # These are separate from the shell scripts in hydrix-scripts.nix.
 #
-# COLORSCHEME COMMANDS (available system-wide)
-# --------------------------------------------
-#   apply-colorscheme <file.json>   Apply a pywal JSON scheme (temporary)
-#   restore-colorscheme             Revert to the nix-configured colorscheme
-#   refresh-colors                  Reload all color-aware apps from wal cache
+# COLORSCHEME COMMANDS
+# --------------------
+#   hydrix colors set|random|wallpaper|apply|restore|save|refresh (host); VMs keep the script
+#   names (walrgb, randomwalrgb, wallpaper, apply-colorscheme, restore-colorscheme,
+#   refresh-colors)
 #   init-wal-cache                  Initialize pywal cache from colorscheme
 #
 # LOCKSCREEN COMMANDS
@@ -53,6 +53,19 @@
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
   isHost = config.hydrix.isHost;
+  # The host runs these as hydrix colors <word>; VMs keep the script names.
+  restoreName =
+    if isHost
+    then "hydrix colors restore"
+    else "restore-colorscheme";
+  setName =
+    if isHost
+    then "hydrix colors set"
+    else "walrgb";
+  wallpaperName =
+    if isHost
+    then "hydrix colors wallpaper"
+    else "wallpaper";
   # Shell test for "running on the host", fixed at build time (VMs have no host config share).
   onHost =
     if !isHost
@@ -435,7 +448,7 @@
     # Refresh all color-aware apps
     ${refreshColorsScript}/bin/refresh-colors
 
-    echo "Colorscheme active (use restore-colorscheme to revert)"
+    echo "Colorscheme active (use ${restoreName} to revert)"
   '';
 
   # Script to restore the default nix-configured scheme
@@ -507,7 +520,7 @@
   walRgbScript = pkgs.writeShellScriptBin "walrgb" ''
     #!/usr/bin/env bash
     if [ -z "$1" ]; then
-      echo "Usage: walrgb /path/to/image.jpg"
+      echo "Usage: ${setName} /path/to/image.jpg"
       exit 1
     fi
 
@@ -548,7 +561,7 @@
       generate-lockscreen "$FILE_PATH" &
     fi
 
-    echo "Done! (use restore-colorscheme to revert)"
+    echo "Done! (use ${restoreName} to revert)"
   '';
 
   # Random wallpaper theme applicator
@@ -598,14 +611,14 @@
       fi
     fi
 
-    echo "Done! (use restore-colorscheme to revert)"
+    echo "Done! (use ${restoreName} to revert)"
   '';
 
   # Wallpaper-only scripts (no colorscheme regeneration)
   wallpaperScript = pkgs.writeShellScriptBin "wallpaper" ''
     #!/usr/bin/env bash
     if [ -z "''${1:-}" ]; then
-      echo "Usage: wallpaper /path/to/image.jpg | --default"
+      echo "Usage: ${wallpaperName} /path/to/image.jpg | --default"
       exit 1
     fi
 
@@ -694,10 +707,8 @@
         ${lib.optionalString isHost ''
       # Refresh all color-aware apps with the new wal cache
       # (wallpaper itself is managed by hydrix-wallpaper.service)
-      if command -v refresh-colors >/dev/null 2>&1; then
-          echo "Refreshing app colors..."
-          refresh-colors 2>/dev/null || true
-      fi
+      echo "Refreshing app colors..."
+      ${refreshColorsScript}/bin/refresh-colors 2>/dev/null || true
     ''}
 
         # Sync to ~/.config/hydrix for libvirt VMs to read (host only)
@@ -785,8 +796,65 @@
       fi
     done < <(${jq} -r 'to_entries[] | [.value.vmName, (.value.cid | tostring)] | @tsv' "$VM_REGISTRY" 2>/dev/null)
   '';
+
+  # hydrix colors: the host's one command for colorschemes and the wallpaper. save keeps
+  # mkHydrixScript's override: ~/hydrix-config/scripts/save-colorscheme.sh wins.
+  colorsCmd = pkgs.writeShellScript "hydrix-colors" ''
+    case "''${1:-}" in
+      set) shift; exec ${walRgbScript}/bin/walrgb "$@" ;;
+      random) shift; exec ${randomWalRgbScript}/bin/randomwalrgb "$@" ;;
+      wallpaper) shift; exec ${wallpaperScript}/bin/wallpaper "$@" ;;
+      apply) shift; exec ${applySchemeScript}/bin/apply-colorscheme "$@" ;;
+      restore) shift; exec ${restoreSchemeScript}/bin/restore-colorscheme "$@" ;;
+      refresh) shift; exec ${refreshColorsScript}/bin/refresh-colors "$@" ;;
+      save)
+        shift
+        export HYDRIX_FLAKE_DIR="$HOME/hydrix-config"
+        if [ -x "$HYDRIX_FLAKE_DIR/scripts/save-colorscheme.sh" ]; then
+          exec "$HYDRIX_FLAKE_DIR/scripts/save-colorscheme.sh" "$@"
+        fi
+        exec ${pkgs.bash}/bin/bash ${../../scripts/save-colorscheme.sh} "$@"
+        ;;
+      *) echo "usage: hydrix colors set|random|wallpaper|apply|restore|save|refresh ... (hydrix help)" >&2; exit 2 ;;
+    esac
+  '';
 in {
   config = lib.mkIf cfg.enable {
+    hydrix.cli.commands = lib.mkIf isHost {
+      colors = {
+        run = "${colorsCmd}";
+        description = "colorschemes and the wallpaper";
+        usage = ''
+          colors set <image>        colors from an image (pywal), as the wallpaper too; runs
+                                    hydrix.graphical.walrgbExtraCommands
+          colors random [dir]       the same from a random image in dir (default ~/wallpapers,
+                                    else ~/hydrix-config/wallpapers)
+          colors wallpaper <image>|--default
+                                    the wallpaper only, colors unchanged
+          colors apply <scheme.json|image>
+                                    a colorscheme until restore
+          colors restore            back to the declared colorscheme and its wallpaper
+          colors save <name>        the current colors as colorschemes/<name>.json in
+                                    hydrix-config
+          colors refresh            reload every color-aware app from the wal cache
+        '';
+        completion = ''
+          complete -c hydrix -n '__hydrix_at 1 colors' -a set -d 'Colors from an image'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a random -d 'Colors from a random image'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a wallpaper -d 'The wallpaper only'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a apply -d 'A colorscheme until restore'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a restore -d 'The declared colorscheme'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a save -d 'Save the current colors'
+          complete -c hydrix -n '__hydrix_at 1 colors' -a refresh -d 'Reload color-aware apps'
+          complete -c hydrix -n '__hydrix_at 2 colors set' -r -F
+          complete -c hydrix -n '__hydrix_at 2 colors random' -x -a '(__fish_complete_directories)'
+          complete -c hydrix -n '__hydrix_at 2 colors wallpaper' -r -F -a --default
+          complete -c hydrix -n '__hydrix_at 2 colors apply' -r -F
+          complete -c hydrix -n '__hydrix_at 2 colors save' -x -a '(path basename -E ~/hydrix-config/colorschemes/*.json 2>/dev/null)'
+        '';
+      };
+    };
+
     # Save the current colorscheme name for the restore script
     environment.etc."hydrix-colorscheme".text = "${colorscheme}";
 
@@ -796,17 +864,20 @@ in {
     };
 
     # Add scripts to system packages
+    # The host has these as hydrix colors (the old names are stubs, host/base/hydrix-scripts.nix).
     environment.systemPackages =
       [
+        wallpaperBlackScript
+        initWalCacheScript
+        writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
+      ]
+      ++ lib.optionals (!isHost) [
         applySchemeScript
         restoreSchemeScript
         walRgbScript
         randomWalRgbScript
         wallpaperScript
-        wallpaperBlackScript
         refreshColorsScript
-        initWalCacheScript
-        writeAlacrittyColorsScript # Generate alacritty colors TOML from wal cache
       ]
       ++ lib.optionals isHost [
         pushColorsToVmsScript # Push colors to VMs via vsock (instant sync)

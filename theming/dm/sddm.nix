@@ -198,8 +198,8 @@ in {
       default = true;
       description = ''
         Recolor the greeter from the runtime wal colors while a wal scheme is
-        active (walrgb, apply-colorscheme), back to the declared colors on
-        restore-colorscheme, without a rebuild (theming/boot/runtime-colors.nix).
+        active (hydrix colors set, apply), back to the declared colors on
+        hydrix colors restore, without a rebuild (theming/boot/runtime-colors.nix).
         Colors pinned explicitly in hydrix.sddm.colors stay pinned.
       '';
     };

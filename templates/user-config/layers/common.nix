@@ -35,8 +35,8 @@
   #   gs = "git status";
   # };
 
-  # Shell commands after every walrgb (HEX_CODE and WALLPAPER are set, all 16 colors are in
-  # ~/.cache/wal/colors.json):
+  # Shell commands after every hydrix colors set/random (HEX_CODE and file_path are set,
+  # all 16 colors are in ~/.cache/wal/colors.json):
   # hydrix.graphical.walrgbExtraCommands = ''
   #   openrgb --device 0 --mode static --color "$HEX_CODE" || true
   # '';

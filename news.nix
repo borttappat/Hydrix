@@ -807,6 +807,21 @@
     '';
   }
   {
+    id = "2026-12-26-hydrix-colors";
+    date = "2026-12-26";
+    level = "action";
+    title = "walrgb and the colorscheme scripts are hydrix colors";
+    body = ''
+      On the host, walrgb is hydrix colors set, randomwalrgb is hydrix colors
+      random, wallpaper is hydrix colors wallpaper, and apply-colorscheme,
+      restore-colorscheme, save-colorscheme and refresh-colors are hydrix
+      colors apply, restore, save and refresh. wallpaper-black and
+      hydrix.graphical.walrgbExtraCommands keep their names, and VMs keep the
+      script names. The old names print the new command and run it, for one
+      release: update aliases and scripts that call them.
+    '';
+  }
+  {
     id = "2026-12-26-focus-menu-mouse-focus";
     date = "2026-12-26";
     level = "info";

@@ -466,7 +466,7 @@ Layer 1 - VM internal colorscheme
 
 Layer 2 - Host wal cache via virtiofs
   Host ~/.cache/wal shared read-only into VMs at boot.
-  Running walrgb/randomwalrgb on the host sends a REFRESH
+  Running hydrix colors set/random on the host sends a REFRESH
   signal to all running VMs, updating their terminals and
   pywalfox in real time.
 
@@ -479,14 +479,14 @@ Layer 3 - Focus border (host-side)
 ```
 
 ```bash
-walrgb /path/to/image.jpg    # generate + apply colors, syncs to all running VMs
-randomwalrgb                 # random wallpaper from configured directory
+hydrix colors set /path/to/image.jpg  # generate + apply colors, syncs to all running VMs
+hydrix colors random                  # random wallpaper from configured directory
 ```
 
 Declarative colorschemes in `profiles/<name>/default.nix`:
 
 ```nix
-hydrix.colorscheme = "hydrix";   # add more with `save-colorscheme xyz`
+hydrix.colorscheme = "hydrix";   # add more with `hydrix colors save xyz`
 ```
 
 User-defined colorschemes in `hydrix-config/colorschemes/` (pywal JSON format) take priority over framework ones with the same name.

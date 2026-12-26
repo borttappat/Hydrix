@@ -1,5 +1,5 @@
-# The host's scripts from scripts/: rebuild and save-colorscheme, each run from
-# ~/hydrix-config (a file of the same name in its scripts/ wins), plus hydrix wifi, secrets,
+# The host's scripts from scripts/: rebuild, run from ~/hydrix-config (a file of the same
+# name in its scripts/ wins), plus hydrix wifi, secrets,
 # breakglass, profile and info, and the old names of renamed commands.
 # Imported by the host and break-glass.
 # The command reference is DOCUMENTATION.md ("Scripts Reference"); `hydrix help` and
@@ -48,8 +48,6 @@
   hydrixScripts = {
     # ===== BUILD & SYSTEM =====
     rebuild = "rebuild";
-
-    save-colorscheme = "save-colorscheme.sh";
   };
 
   scriptPackages = lib.mapAttrsToList mkHydrixScript hydrixScripts;
@@ -214,6 +212,13 @@ in {
           ++ renamedCmd "focus" "focus" ""
           ++ renamedCmd "focus-menu" "focus" "menu"
           ++ renamedCmd "hydrix-focus" "borders" ""
+          ++ renamedCmd "walrgb" "colors" "set"
+          ++ renamedCmd "randomwalrgb" "colors" "random"
+          ++ renamedCmd "wallpaper" "colors" "wallpaper"
+          ++ renamedCmd "apply-colorscheme" "colors" "apply"
+          ++ renamedCmd "restore-colorscheme" "colors" "restore"
+          ++ renamedCmd "save-colorscheme" "colors" "save"
+          ++ renamedCmd "refresh-colors" "colors" "refresh"
           ++ renamedCmd "hydrix-news" "news" ""
           ++ renamedCmd "hydrix-info" "info" ""
           ++ renamedCmd "new-profile" "profile" "new"
