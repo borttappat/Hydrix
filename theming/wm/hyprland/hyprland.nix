@@ -233,6 +233,99 @@
     byCombo = lib.groupBy (n: bindCombo enabled.${n}) (builtins.attrNames enabled);
   in
     lib.filterAttrs (_: names: builtins.length names > 1) byCombo;
+  # Every active bind, for `hydrix binds` and the help popup (hydrix.hyprland.bindList).
+  keyName = k:
+    {
+      "mouse:272" = "LMB";
+      "mouse:273" = "RMB";
+      "mouse:274" = "MMB";
+      mouse_down = "Wheel down";
+      mouse_up = "Wheel up";
+      SPACE = "Space";
+      space = "Space";
+      escape = "Esc";
+      minus = "-";
+      left = "Left";
+      right = "Right";
+      up = "Up";
+      down = "Down";
+    }
+    .${
+      k
+    }
+    or (
+      if builtins.stringLength k == 1
+      then lib.toUpper k
+      else k
+    );
+  modName = m:
+    {
+      SUPER = "Mod";
+      SHIFT = "Shift";
+      CTRL = "Ctrl";
+      CONTROL = "Ctrl";
+      ALT = "Alt";
+    }
+    .${
+      lib.toUpper m
+    }
+    or m;
+  # Named binds pick dispatch, else exec, else action; a list bind has only dispatch.
+  bindInfo = submap: name: b: let
+    d = b.dispatch or null;
+    exec =
+      if d != null
+      then d.exec or null
+      else b.exec or null;
+    action =
+      if d != null
+      then d.action or null
+      else if exec == null
+      then b.action or null
+      else null;
+    dName = builtins.head (builtins.attrNames d ++ ["?"]);
+    dArg = d.${dName} or {};
+  in {
+    inherit name submap;
+    keys = lib.concatStringsSep "+" (map modName (b.mods or []) ++ [(keyName b.key)]);
+    description = b.description or null;
+    cmd =
+      if action != null
+      then actions.${action} or null
+      else exec;
+    does =
+      if action != null
+      then "action ${action}"
+      else if exec != null
+      then exec
+      else if dArg == {} || dArg == ""
+      then dName
+      else "${dName} ${builtins.toJSON dArg}";
+  };
+  bindList =
+    (
+      if listBinds != []
+      then lib.imap1 (i: bindInfo null "bind${toString i}") listBinds
+      else let
+        on = lib.filterAttrs (_: b: b.enable) config.hydrix.hyprland.binds;
+      in
+        map (n: bindInfo null n on.${n}) (lib.naturalSort (builtins.attrNames on))
+    )
+    ++ lib.concatLists (lib.mapAttrsToList (sm: l: lib.imap1 (i: bindInfo sm "${sm}${toString i}") l)
+      config.hydrix.hyprland.config.submaps);
+  bindsJson = pkgs.writeText "hydrix-binds.json" (builtins.toJSON bindList);
+  bindsCmd = pkgs.writeShellScript "hydrix-binds" ''
+    if [ "''${1:-}" = "--json" ]; then
+      exec ${pkgs.jq}/bin/jq . ${bindsJson}
+    fi
+    ${pkgs.jq}/bin/jq -r --arg q "''${1:-}" '
+      .[]
+      | select($q == "" or ([.name, .keys, .does, (.description // "")]
+          | map(ascii_downcase) | any(contains($q | ascii_downcase))))
+      | [(if .submap then .submap + ": " else "" end) + .keys, .name, (.description // .does)]
+      | @tsv' ${bindsJson} | ${pkgs.util-linux}/bin/column -t -s "$(printf '\t')"
+  '';
+
   userModel = let
     m = config.hydrix.hyprland.config;
   in
@@ -1002,6 +1095,17 @@ in
       ++ lib.optional (listBinds == [] && sharedCombos != {}) "hydrix.hyprland.binds: binds on the same keys, all of which fire: ${lib.concatStringsSep "; " (lib.mapAttrsToList (c: ns: "${c} (${lib.concatStringsSep ", " ns})") sharedCombos)}. Set enable = false on the ones you don't want.";
 
     hydrix.hyprland.actions = lib.mapAttrs (_: lib.mkDefault) defaultActions;
+
+    hydrix.hyprland.bindList = bindList;
+    hydrix.cli.commands.binds = {
+      run = "${bindsCmd}";
+      description = "List the Hyprland binds: keys, name, what each does";
+      usage = ''
+        binds [<text>]            every active bind, or those whose keys, name or
+                                  command contain <text>
+        binds --json              the same list as JSON
+      '';
+    };
 
     # hydrix borders: the override colors and the static per-VM rules
     hydrix.cli.commands.borders = {

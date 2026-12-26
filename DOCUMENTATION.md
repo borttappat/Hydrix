@@ -5664,9 +5664,15 @@ hydrix.hyprland.binds = {
 A bind runs `dispatch` (a Hyprland dispatcher by its Lua name, see `render.nix`), else `exec`
 (a command), else `action` (a [named action](#named-actions)). Setting `exec` on a default
 action bind replaces the action; to give a default `exec` bind an action, also set
-`exec = null;`. Other fields: `mods`, `key`, `locked`, `repeating`, `mouse`, `release`. Binds
-on the same keys all fire, and a build warning names them: turn the one you don't want off.
-Submaps (the resize mode) stay in `hydrix.hyprland.config.submaps`.
+`exec = null;`. Other fields: `mods`, `key`, `description`, `locked`, `repeating`, `mouse`,
+`release`. Binds on the same keys all fire, and a build warning names them: turn the one you
+don't want off. Submaps (the resize mode) stay in `hydrix.hyprland.config.submaps`.
+
+`hydrix binds` lists every active bind (keys, name, and its `description` or what it runs);
+`hydrix binds <text>` filters on keys, name or command, `hydrix binds --json` prints the list
+as JSON. The help popup (`Mod+I`) reads the same list, so it shows your keys: Hydrix's
+functions under their categories, every other bind under Other, by its `description` when
+set.
 
 Binds for a Hydrix function are named after the action (table below). The others:
 

@@ -49,6 +49,7 @@
       colors = config.hydrix.cli.commands.colors.run or "hydrix colors";
     };
     actions = config.hydrix.hyprland.actions or {};
+    binds = config.hydrix.hyprland.bindList or [];
     launcher = {
       terminal = config.hydrix.terminal;
       openFrames = gl.launcher.openFrames or gl.frames or 6;

@@ -1651,6 +1651,12 @@ in {
             example = lib.literalExpression ''{ "window.move".workspace = 3; }'';
             description = "One dispatcher by its Lua name (theming/wm/hyprland/render.nix lists them); overrides exec and action.";
           };
+          description = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "NixOS option search";
+            description = "What the bind does, for `hydrix binds` and the help popup (Mod+I).";
+          };
           locked = flag "Also active while the screen is locked.";
           repeating = flag "Repeats while held.";
           mouse = flag "A mouse bind (drag or resize).";
@@ -1688,6 +1694,16 @@ in {
         is an evaluation error.
       '';
       example = lib.literalExpression ''{ browser = "shard run qutebrowser"; }'';
+    };
+
+    bindList = lib.mkOption {
+      type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
+      default = [];
+      internal = true;
+      description = ''
+        Every active bind as `{ name, keys, does, cmd, description, submap }`, for
+        `hydrix binds` and the help popup.
+      '';
     };
 
     rendered = lib.mkOption {

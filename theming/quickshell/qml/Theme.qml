@@ -82,6 +82,8 @@ QtObject {
     // Commands by store path ({ wsApp, colors }) and hydrix.hyprland.actions (popups)
     property var cmds: ({})
     property var actions: ({})
+    // Every active Hyprland bind (hydrix.hyprland.bindList): name, keys, does, cmd, ...
+    property var binds: []
     property int launcherOpenFramesDeclared: 6
     property int launcherCloseFramesDeclared: 5
     property real launcherStrengthDeclared: 0.5
@@ -153,6 +155,7 @@ QtObject {
             if (c.fileManager !== undefined) fileManager = c.fileManager;
             if (c.cmds !== undefined) cmds = c.cmds;
             if (c.actions !== undefined) actions = c.actions;
+            if (c.binds !== undefined) binds = c.binds;
             if (c.vmBorders !== undefined) vmBorders = c.vmBorders;
             if (c.focusColors) {
                 if (c.focusColors.dynamicMap !== undefined) focusDynamicMap = c.focusColors.dynamicMap;

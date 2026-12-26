@@ -807,6 +807,20 @@
     '';
   }
   {
+    id = "2026-12-26-hydrix-binds";
+    date = "2026-12-26";
+    level = "info";
+    title = "hydrix binds lists your binds; the help popup shows your keys";
+    body = ''
+      hydrix binds prints every active Hyprland bind with its keys, name and
+      what it runs (hydrix binds <text> filters, --json for JSON). The help
+      popup (Mod+I) now reads the same list: the keys it shows are the ones
+      you bound, entries whose bind you turned off are gone, and binds of
+      your own appear under Other. A bind can carry a description
+      (hydrix.hyprland.binds.<name>.description) for both.
+    '';
+  }
+  {
     id = "2026-12-26-color-hooks";
     date = "2026-12-26";
     level = "info";
