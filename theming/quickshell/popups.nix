@@ -43,6 +43,12 @@
     borderWidth = ui.border;
     shadowEnabled = shadowOn;
     fileManager = config.hydrix.fileManager;
+    # Commands by store path, and the named actions (the help popup runs them).
+    cmds = {
+      wsApp = config.hydrix.hyprland.scripts.wsApp or "shard run";
+      colors = config.hydrix.cli.commands.colors.run or "hydrix colors";
+    };
+    actions = config.hydrix.hyprland.actions or {};
     launcher = {
       terminal = config.hydrix.terminal;
       openFrames = gl.launcher.openFrames or gl.frames or 6;

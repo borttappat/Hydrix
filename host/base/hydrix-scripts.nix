@@ -93,6 +93,13 @@
   cmds = config.hydrix.cli.commands;
   renamedCmd = name: sub: args:
     lib.optional (cmds ? ${sub}) (renamed name "hydrix ${sub}${lib.optionalString (args != "") " ${args}"}" "${cmds.${sub}.run} ${args}");
+  # Helpers that left PATH (binds run them through named actions).
+  hyprScripts = config.hydrix.hyprland.scripts or {};
+  internal = name: action:
+    lib.optional (hyprScripts ? ${action}) (pkgs.writeShellScriptBin name ''
+      echo "${name} leaves PATH next release: bind the ${action} action" >&2
+      exec ${hyprScripts.${action}} "$@"
+    '');
 
   # Extracted once at build time from DOCUMENTATION.md's own section order
   # (Keybindings -> Scripts Reference -> Quality of Life are contiguous in
@@ -227,6 +234,11 @@ in {
           ++ renamedCmd "todo" "todo" ""
           ++ renamedCmd "audio" "audio" ""
           ++ renamedCmd "usb" "usb" ""
+          ++ lib.optional (hyprScripts ? wsApp) (renamed "hypr-ws-app" "shard run" "shard run")
+          ++ internal "hydrix-apps" "apps"
+          ++ internal "vm-select" "vmSelect"
+          ++ internal "hypr-float-terminal" "floatTerminal"
+          ++ internal "vm-clip-bridge" "clipBridge"
       )
       ++ [
         (pkgs.writeShellScriptBin "hydrix-tui" ''

@@ -3295,6 +3295,7 @@ shard -W <name>            | shard switch-status <name> # Show live vs built con
 
 # Applications (just press Super+Return on the VM workspace)
 shard -a <name> <cmd>      | shard app <name> <cmd>    # Launch app in VM via waypipe
+                             shard run <cmd>           # Launch app in the focused workspace's VM
 shard -c <name>            | shard console <name>      # Serial console (headless VMs)
 
 # Status
@@ -5329,7 +5330,7 @@ Zoxide for frecency-based `cd` (`z <partial-path>`). Initialized in fish config.
 
 ## Workspace Integration
 
-Workspaces are mapped to VMs via the `hypr-ws-app` script. Pressing `Super+Return` launches a terminal in the correct context, host or VM, based on the focused workspace.
+Workspaces are mapped to VMs via the `hypr-ws-app` script (`shard run <cmd>`, the `terminal` and `browser` actions). Pressing `Super+Return` launches a terminal in the correct context, host or VM, based on the focused workspace.
 
 ### Workspace Mapping
 
@@ -5382,7 +5383,7 @@ For workspace types that support multiple VMs (pentest, browsing, dev), `hypr-ws
    - Multiple -> show launcher selection menu, update active
    - None → fall back to host, clear active
 
-**Manual VM selection**: Use `vm-select` (or `Mod+Shift+p` on a VM workspace) to choose which VM is "active" for that type.
+**Manual VM selection**: Use the `vmSelect` action (`Mod+Shift+M` in the default binds) to choose which VM is "active" for that type.
 
 ### Launch Flow
 
@@ -5518,7 +5519,7 @@ off: [VM Terminal Speed](#vm-terminal-speed).
 5. Restart loop: if waypipe exits, restarts it automatically - requires `waypipe client || true` so the `set -euo pipefail` wrapper does not exit on non-zero waypipe exit
 6. A watcher ends the script, and with it the listener, as soon as `microvm@<vm>` stops, however it stopped (`shard -S`, a shutdown inside the VM, a crash). Changes to these flags apply when the listener restarts: `shard -R <vm>`
 
-**`hypr-ws-app <command>`** - workspace-aware app launcher:
+**`shard run <command>`** (`hypr-ws-app`, off PATH) - workspace-aware app launcher:
 1. Detects focused workspace via `hyprctl activeworkspace -j`
 2. Looks up which VM owns that workspace in `vm-registry.json`
 3. If `waypipe-connect` is not running for that VM, starts it and waits for the tunnel
@@ -5641,7 +5642,7 @@ hydrix.hyprland.binds = {
   nixSearch = {                       # add your own
     mods = ["SUPER"];
     key = "N";
-    exec = "hypr-ws-app firefox https://search.nixos.org";
+    exec = "shard run firefox https://search.nixos.org";
   };
 };
 ```
@@ -5688,7 +5689,7 @@ choice is made by Hydrix. A bind naming an unknown action fails evaluation. Poin
 your own command, or add your own name:
 
 ```nix
-hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
+hydrix.hyprland.actions.browser = "shard run qutebrowser";
 ```
 
 | Action (and bind name) | Key | Does |
@@ -5773,6 +5774,7 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `shard build <name>` | Build/rebuild VM |
 | `shard start <name>` | Start VM (polls PING->OK, starts display tunnel) |
 | `shard app <name> <cmd>` | Launch app in VM |
+| `shard run <cmd>` | Run a command in the focused workspace's VM (the host on a host workspace) |
 | `shard stop <name>` | Stop VM |
 
 ### Package Sync (hydrix package)

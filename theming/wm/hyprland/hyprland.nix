@@ -114,7 +114,10 @@
     if config.hydrix ? audio && config.hydrix.audio ? cli
     then "${config.hydrix.audio.cli}/bin/audio"
     else "audio";
-  vmFileManager = "hypr-ws-app ${term} -e ${config.hydrix.fileManager}";
+  # Helpers off PATH, by store path (hydrix.hyprland.scripts).
+  scripts = config.hydrix.hyprland.scripts;
+  wsApp = scripts.wsApp or "shard run";
+  vmFileManager = "${wsApp} ${term} -e ${config.hydrix.fileManager}";
   needsPopups = what: ''${pkgs.libnotify}/bin/notify-send "Hydrix" "${what} needs hydrix.quickshell.popups.enable"'';
   popup = name: what:
     if popups
@@ -129,11 +132,11 @@
     else "hydrix ${name}${lib.optionalString (args != "") " ${args}"}";
 
   defaultActions = {
-    terminal = "hypr-ws-app ${term}";
+    terminal = "${wsApp} ${term}";
     hostTerminal = term;
-    floatTerminal = "hypr-float-terminal";
-    apps = "hydrix-apps";
-    hostApps = "hydrix-apps --host";
+    floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
+    apps = scripts.apps or "hydrix-apps";
+    hostApps = "${scripts.apps or "hydrix-apps"} --host";
     focusMenu = hydrixCmd "focus" "menu";
     help =
       if popups
@@ -143,17 +146,17 @@
       if qs.notifications.enable or false
       then "hydrix-qs-notify-panel"
       else "hydrix-notify-panel";
-    browser = "hypr-ws-app firefox";
+    browser = "${wsApp} firefox";
     vmMenu =
       if popups
       then "hydrix-qs-vms"
-      else "vm-select";
-    vmSelect = "vm-select";
+      else scripts.vmSelect or "vm-select";
+    vmSelect = scripts.vmSelect or "vm-select";
     vault =
       if popups
       then "hydrix-qs-vault"
       else "vault-pick";
-    clipBridge = "vm-clip-bridge";
+    clipBridge = "${vmClipBridge}/bin/vm-clip-bridge";
     files =
       if popups
       then "hydrix-qs-files"
@@ -1037,6 +1040,11 @@ in
       '';
     };
 
+    hydrix.hyprland.scripts = {
+      floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
+      clipBridge = "${vmClipBridge}/bin/vm-clip-bridge";
+    };
+
     hydrix.hyprland.rendered = {
       "hydrix-generated.lua" = generatedLuaText;
       "hyprland.lua" = render.renderLua userModel;
@@ -1052,9 +1060,7 @@ in
 
     environment.systemPackages = [
       hyprApplyColors
-      hyprFloatTerminal
       clipLog
-      vmClipBridge
       pkgs.hypridle
       pkgs.swaybg
       pkgs.wl-clipboard

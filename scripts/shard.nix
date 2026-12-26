@@ -5288,6 +5288,8 @@
 
       Apps and status:
         -a, app <name> <cmd>     launch an app in a microVM (alone, not combined)
+        run <cmd> [args]         run a command in the current workspace's VM (on the host
+                                 on a host workspace); binds use it too
         -c, console <name>       attach to the serial console (headless VMs)
         -i, status [name]        status of microVMs
         -l, logs <name>          the microVM's logs (follow)
@@ -5572,6 +5574,14 @@
                   set -- "$(resolve_vm_name "$1")" "''${@:2}"
                   cmd_app "$@"
                   ;;
+              run)
+                  [[ $# -lt 1 ]] && { log_error "Usage: shard run <command> [args...]"; exit 1; }
+                  if [[ ! -x /etc/hydrix/ws-app ]]; then
+                      log_error "shard run needs Hyprland (hydrix.hyprland.enable)"
+                      exit 1
+                  fi
+                  /etc/hydrix/ws-app "$@"
+                  ;;
               status)
                   cmd_status "$([[ -n "''${1:-}" ]] && resolve_vm_name "$1")"
                   ;;
@@ -5748,6 +5758,7 @@
     complete -c shard -n __shard_use_subcommand -a switch -d 'Live switch to built config'
     complete -c shard -n __shard_use_subcommand -a switch-status -d 'Show live vs built config'
     complete -c shard -n __shard_use_subcommand -a app -d 'Launch app in microVM'
+    complete -c shard -n __shard_use_subcommand -a run -d "Run a command in the workspace's VM"
     complete -c shard -n __shard_use_subcommand -a console -d 'Attach serial console'
     complete -c shard -n __shard_use_subcommand -a status -d 'Show VM status'
     complete -c shard -n __shard_use_subcommand -a list -d 'List all declared microVMs'

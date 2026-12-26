@@ -2,13 +2,13 @@
 #
 # Provides:
 #   waypipe-connect   - host listener for a VM's waypipe server (run once per VM)
-#   hypr-ws-app       - workspace-aware app launcher
+#   hypr-ws-app       - workspace-aware app launcher (shard run)
 #   vm-push-display-mode - push waypipe mode to VMs
 #
 # Usage:
 #   waypipe-connect microvm-browsing     # start forwarding (keep running)
-#   hypr-ws-app alacritty               # launch in VM assigned to current workspace
-#   hypr-ws-app firefox https://foo.com # same with args
+#   shard run alacritty                 # launch in VM assigned to current workspace
+#   shard run firefox https://foo.com   # same with args
 #
 # Architecture:
 #   Per-VM port: 14600 + CID - 100 (CID 106 -> 14606).
@@ -429,7 +429,7 @@
     notify() { ${pkgs.libnotify}/bin/notify-send -a hypr-ws-app -u normal "$1" "''${2:-}"; }
     err()    { ${pkgs.libnotify}/bin/notify-send -a hypr-ws-app -u critical "$1" "''${2:-}"; exit 1; }
 
-    [[ $# -lt 1 ]] && err "hypr-ws-app: no command" "Usage: hypr-ws-app <command> [args...]"
+    [[ $# -lt 1 ]] && err "shard run: no command" "Usage: shard run <command> [args...]"
 
     # Current Hyprland workspace number
     WS=$(${pkgs.hyprland}/bin/hyprctl activeworkspace -j \
@@ -609,8 +609,7 @@
   # Updates ~/.cache/hydrix/active-vms.json so hypr-ws-app routes to the
   # chosen VM. Also ensures waypipe-connect is running for the selected VM.
   #
-  # Usage: vm-select
-  #   Bind to e.g. $mod+shift+p in hyprland.nix
+  # Run by the vmSelect action (and vmMenu without the QuickShell popups).
   #
   vmSelect = pkgs.writeShellScriptBin "vm-select" ''
     set -euo pipefail
@@ -939,12 +938,18 @@ in
       '';
     };
 
+    # Off PATH: actions, the launcher and QuickShell call these by store path, shard run
+    # through /etc/hydrix/ws-app.
+    hydrix.hyprland.scripts = {
+      wsApp = "${hyprWsApp}/bin/hypr-ws-app";
+      vmSelect = "${vmSelect}/bin/vm-select";
+    };
+    environment.etc."hydrix/ws-app".source = "${hyprWsApp}/bin/hypr-ws-app";
+
     environment.systemPackages = [
       waypipeConnect
       vmLabelRules
       waypipeConnectAll
-      hyprWsApp
-      vmSelect
       vmPushDisplayMode
       waypipeHost
       pkgs.socat

@@ -1631,7 +1631,7 @@ in {
       '';
       example = lib.literalExpression ''
         {
-          nixSearch = { mods = [ "SUPER" ]; key = "N"; exec = "hypr-ws-app firefox https://search.nixos.org"; };
+          nixSearch = { mods = [ "SUPER" ]; key = "N"; exec = "shard run firefox https://search.nixos.org"; };
           browser.key = "W";
           todo.enable = false;
         }
@@ -1649,7 +1649,7 @@ in {
         your own command, or add one to name your own. A bind naming an unknown action
         is an evaluation error.
       '';
-      example = lib.literalExpression ''{ browser = "hypr-ws-app qutebrowser"; }'';
+      example = lib.literalExpression ''{ browser = "shard run qutebrowser"; }'';
     };
 
     rendered = lib.mkOption {
@@ -1659,6 +1659,18 @@ in {
       description = ''
         The text of each config file Hydrix writes for Hyprland, by file name, so `nix eval`
         can compare renders without building them.
+      '';
+    };
+
+    scripts = lib.mkOption {
+      type = lib.types.lazyAttrsOf lib.types.str;
+      default = {};
+      internal = true;
+      description = ''
+        Hydrix's own Hyprland helpers by store path (`wsApp`, `vmSelect`, `apps`, `floatTerminal`,
+        `clipBridge`), set by
+        the modules that build them, so actions, other scripts and QuickShell call them
+        without PATH.
       '';
     };
   };

@@ -23,38 +23,46 @@ ShellRoot {
     property int selectedIndex: 0
     property var pendingLaunch: null
 
+    // A named action's command (hydrix.hyprland.actions, from config.json), "" when unknown.
+    function act(name) {
+        return (themeObj.actions && themeObj.actions[name]) || "";
+    }
+    function wsApp() {
+        return (themeObj.cmds && themeObj.cmds.wsApp) || "shard run";
+    }
+
     function defaultItems() {
         return [
             { cat: "Popups", key: "Mod+I", name: "Tools & Bindings Helper", desc: "Search all popups, tools, and Hyprland bindings", cmd: "" },
-            { cat: "Popups", key: "Mod+Shift+T", name: "Todo List", desc: "Floating todo manager synced with dashboard and todo.txt", cmd: "hydrix-qs-todo" },
-            { cat: "Popups", key: "Mod+Shift+N", name: "Notification Center", desc: "Floating hydrix-glitch notification history and DND", cmd: "hydrix-qs-notify-panel" },
-            { cat: "Popups", key: "Mod+P", name: "Vault Credentials", desc: "Floating KeePassXC vault picker (VM-isolated copy)", cmd: "hydrix-qs-vault" },
-            { cat: "Popups", key: "Mod+Shift+B", name: "Bluetooth Manager", desc: "Floating BlueZ adapter, scan, pair, connect, battery", cmd: "hydrix-qs-bluetooth" },
-            { cat: "Popups", key: "Mod+Shift+A", name: "Audio Mixer", desc: "Floating PipeWire outputs, inputs, app streams, quick switch", cmd: "hydrix-qs-audio" },
-            { cat: "Popups", key: "Mod+W", name: "Wallpaper & Theme Picker", desc: "Image previews, wallpaper-only toggle, try/revert, random & black", cmd: "hydrix-qs-wallpaper" },
-            { cat: "Popups", key: "Mod+M", name: "VM Control Deck", desc: "VM start/stop/restart/rebuild/logs/status/VPN/backup with notification output", cmd: "hydrix-qs-vms" },
-            { cat: "Popups", key: "Mod+O", name: "File & PDF Browser", desc: "Instant VM & Host file/PDF search inside QuickShell (opens PDFs in zathura)", cmd: "hydrix-qs-files" },
-            { cat: "Popups", key: "Mod+Shift+Q", name: "Power & Session Menu", desc: "Lock, suspend, logout, reboot, shutdown", cmd: "hydrix-qs-power" },
-            { cat: "Launcher", key: "Mod+D", name: "App Launcher", desc: "Context-aware VM/host launcher (hydrix-qs-launcher)", cmd: "hydrix-apps" },
-            { cat: "Launcher", key: "Mod+Shift+D", name: "Host App Launcher", desc: "Launch graphical apps directly on host", cmd: "hydrix-apps --host" },
-            { cat: "Launcher", key: "Mod+F4", name: "Focus Mode", desc: "Switch focus profile (restrict distractions & border theme)", cmd: "hydrix focus menu" },
-            { cat: "Launcher", key: "Mod+Shift+M", name: "VM Selector", desc: "Switch active VM bound to the current workspace", cmd: "vm-select" },
-            { cat: "VMs", key: "Mod+Return", name: "VM Terminal", desc: "Open Alacritty in current workspace VM (Shift: host)", cmd: "hypr-ws-app alacritty" },
-            { cat: "VMs", key: "Mod+B", name: "VM Browser", desc: "Open Firefox in current workspace VM", cmd: "hypr-ws-app firefox" },
-            { cat: "VMs", key: "Mod+Shift+R", name: "Router Console", desc: "Attach to router VM console in floating terminal", cmd: "alacritty --class hypr-float -e shard -c router" },
-            { cat: "VMs", key: "Mod+Shift+P", name: "Cross-VM Clipboard Bridge", desc: "One-shot clipboard handoff across VM boundaries", cmd: "vm-clip-bridge" },
-            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open " + themeObj.fileManager + " in current workspace VM", cmd: "hypr-ws-app " + themeObj.launcherTerminal + " -e " + themeObj.fileManager },
-            { cat: "Media", key: "Mod+F1 / F2 / F3", name: "Volume Mute / - / +", desc: "Audio CLI mute toggle and 5% volume steps", cmd: "hydrix-qs-audio" },
+            { cat: "Popups", key: "Mod+Shift+T", name: "Todo List", desc: "Floating todo manager synced with dashboard and todo.txt", cmd: act("todo") },
+            { cat: "Popups", key: "Mod+Shift+N", name: "Notification Center", desc: "Floating hydrix-glitch notification history and DND", cmd: act("notifyPanel") },
+            { cat: "Popups", key: "Mod+P", name: "Vault Credentials", desc: "Floating KeePassXC vault picker (VM-isolated copy)", cmd: act("vault") },
+            { cat: "Popups", key: "Mod+Shift+B", name: "Bluetooth Manager", desc: "Floating BlueZ adapter, scan, pair, connect, battery", cmd: act("bluetooth") },
+            { cat: "Popups", key: "Mod+Shift+A", name: "Audio Mixer", desc: "Floating PipeWire outputs, inputs, app streams, quick switch", cmd: act("audioPanel") },
+            { cat: "Popups", key: "Mod+W", name: "Wallpaper & Theme Picker", desc: "Image previews, wallpaper-only toggle, try/revert, random & black", cmd: act("wallpaper") },
+            { cat: "Popups", key: "Mod+M", name: "VM Control Deck", desc: "VM start/stop/restart/rebuild/logs/status/VPN/backup with notification output", cmd: act("vmMenu") },
+            { cat: "Popups", key: "Mod+O", name: "File & PDF Browser", desc: "Instant VM & Host file/PDF search inside QuickShell (opens PDFs in zathura)", cmd: act("files") },
+            { cat: "Popups", key: "Mod+Shift+Q", name: "Power & Session Menu", desc: "Lock, suspend, logout, reboot, shutdown", cmd: act("powerMenu") },
+            { cat: "Launcher", key: "Mod+D", name: "App Launcher", desc: "Context-aware VM/host launcher (hydrix-qs-launcher)", cmd: act("apps") },
+            { cat: "Launcher", key: "Mod+Shift+D", name: "Host App Launcher", desc: "Launch graphical apps directly on host", cmd: act("hostApps") },
+            { cat: "Launcher", key: "Mod+F4", name: "Focus Mode", desc: "Switch focus profile (restrict distractions & border theme)", cmd: act("focusMenu") },
+            { cat: "Launcher", key: "Mod+Shift+M", name: "VM Selector", desc: "Switch active VM bound to the current workspace", cmd: act("vmSelect") },
+            { cat: "VMs", key: "Mod+Return", name: "VM Terminal", desc: "Open Alacritty in current workspace VM (Shift: host)", cmd: act("terminal") },
+            { cat: "VMs", key: "Mod+B", name: "VM Browser", desc: "Open Firefox in current workspace VM", cmd: act("browser") },
+            { cat: "VMs", key: "Mod+Shift+R", name: "Router Console", desc: "Attach to router VM console in floating terminal", cmd: act("routerConsole") },
+            { cat: "VMs", key: "Mod+Shift+P", name: "Cross-VM Clipboard Bridge", desc: "One-shot clipboard handoff across VM boundaries", cmd: act("clipBridge") },
+            { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open " + themeObj.fileManager + " in current workspace VM", cmd: act("fileManager") },
+            { cat: "Media", key: "Mod+F1 / F2 / F3", name: "Volume Mute / - / +", desc: "Audio CLI mute toggle and 5% volume steps", cmd: act("audioPanel") },
             { cat: "Media", key: "Mod+F7 / F8", name: "Brightness - / +", desc: "Screen brightness (Shift: color vibrancy)", cmd: "" },
             { cat: "Media", key: "Mod+F12", name: "Region Screenshot", desc: "grim + slurp saved into ~/screenshots", cmd: "" },
-            { cat: "Media", key: "Mod+Shift+W", name: "Solid Black Wallpaper", desc: "Set solid black wallpaper without changing colors", cmd: "wallpaper-black" },
+            { cat: "Media", key: "Mod+Shift+W", name: "Solid Black Wallpaper", desc: "Set solid black wallpaper without changing colors", cmd: act("wallpaperBlack") },
             { cat: "Window", key: "Mod+Q", name: "Close Window", desc: "Close active window", cmd: "" },
             { cat: "Window", key: "Mod+H/J/K/L", name: "Focus / Move Window", desc: "Focus direction (Shift: move window, Mod+R: resize mode)", cmd: "" },
             { cat: "Window", key: "Mod+F / V / C", name: "Fullscreen / Split", desc: "Toggle fullscreen, split right (V), or split down (C)", cmd: "" },
             { cat: "Window", key: "Mod+Space", name: "Cycle / Dock Window", desc: "Cycle next window (Shift: dock right)", cmd: "" },
-            { cat: "Window", key: "Mod+S", name: "Floating Terminal", desc: "Open quick floating host terminal", cmd: "hypr-float-terminal" },
-            { cat: "System", key: "Mod+F9", name: "Monitor Layout", desc: "Drag-and-drop monitor arrangement GUI", cmd: "hydrix display layout gui" },
-            { cat: "System", key: "Mod+Shift+U", name: "System Monitor", desc: "Open htop in current workspace", cmd: "hypr-ws-app alacritty -e htop" },
+            { cat: "Window", key: "Mod+S", name: "Floating Terminal", desc: "Open quick floating host terminal", cmd: act("floatTerminal") },
+            { cat: "System", key: "Mod+F9", name: "Monitor Layout", desc: "Drag-and-drop monitor arrangement GUI", cmd: act("monitorLayout") },
+            { cat: "System", key: "Mod+Shift+U", name: "System Monitor", desc: "Open htop in current workspace", cmd: wsApp() + " " + themeObj.launcherTerminal + " -e htop" },
             { cat: "System", key: "Mod+Shift+G", name: "Config Git Status", desc: "Open fish shell in ~/hydrix-config with git status", cmd: "" },
             { cat: "System", key: "Mod+Shift+E", name: "Lock Screen", desc: "Lock session with hyprlock", cmd: "" },
             { cat: "System", key: "Mod+Shift+S", name: "Suspend", desc: "Suspend machine immediately", cmd: "" },

@@ -79,6 +79,9 @@ QtObject {
     property real launcherOpacity: 0.9
     property string launcherTerminal: "alacritty"
     property string fileManager: "ranger"
+    // Commands by store path ({ wsApp, colors }) and hydrix.hyprland.actions (popups)
+    property var cmds: ({})
+    property var actions: ({})
     property int launcherOpenFramesDeclared: 6
     property int launcherCloseFramesDeclared: 5
     property real launcherStrengthDeclared: 0.5
@@ -148,6 +151,8 @@ QtObject {
             if (c.borderWidth !== undefined) borderWidth = c.borderWidth;
             if (c.fontSizePx !== undefined) fontSizePx = c.fontSizePx;
             if (c.fileManager !== undefined) fileManager = c.fileManager;
+            if (c.cmds !== undefined) cmds = c.cmds;
+            if (c.actions !== undefined) actions = c.actions;
             if (c.vmBorders !== undefined) vmBorders = c.vmBorders;
             if (c.focusColors) {
                 if (c.focusColors.dynamicMap !== undefined) focusDynamicMap = c.focusColors.dynamicMap;

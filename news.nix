@@ -807,6 +807,24 @@
     '';
   }
   {
+    id = "2026-12-26-shard-run";
+    date = "2026-12-26";
+    level = "action";
+    title = "hypr-ws-app is shard run; hydrix-apps, vm-select, vm-clip-bridge and hypr-float-terminal leave PATH";
+    body = ''
+      hypr-ws-app <cmd> (run a command in the focused workspace's VM, or on the
+      host on a host workspace) is shard run <cmd>: change exec binds such as
+      exec = "hypr-ws-app firefox <url>" to "shard run firefox <url>". The old
+      name prints the new one and runs it, for one release. hydrix-apps,
+      vm-select, vm-clip-bridge and hypr-float-terminal are no longer meant to be
+      typed: the named actions (apps, hostApps, vmSelect, clipBridge,
+      floatTerminal) call them by store path, so binds using actions need no
+      change; a bind that runs one by name should use its action. Their names
+      stay for one release. The QuickShell help, files and wallpaper popups call
+      them, and hydrix colors, by store path too.
+    '';
+  }
+  {
     id = "2026-12-26-hydrix-keys-borders-static";
     date = "2026-12-26";
     level = "action";

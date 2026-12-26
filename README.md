@@ -405,8 +405,8 @@ Hyprland window via waypipe.
 
 ```bash
 hyprland-launch              # start Hyprland session from TTY (SDDM runs it too)
-hypr-ws-app alacritty        # launch app in VM on current workspace
-hypr-ws-app firefox
+shard run alacritty          # launch app in VM on current workspace
+shard run firefox
 xrun <x11-app>               # run an X11 app on a temporary xwayland-satellite display
 hydrix session exit          # end the session cleanly from any terminal
 ```
@@ -435,7 +435,7 @@ VM: app -> waypipe server --vsock-->  host: waypipe client -> hydrix-secctx -> H
   then starts `waypipe-connect <vm>`, which opens the host listener and tells the VM to
   connect. Both ends restart on their own if the tunnel drops. VMs already running when
   Hyprland starts are connected by `waypipe-connect-all`.
-- **Launching**: `Super+Return` (or `hypr-ws-app <cmd>`) on a VM's workspace sends the
+- **Launching**: `Super+Return` (or `shard run <cmd>`) on a VM's workspace sends the
   command to the VM over vsock 14508; `shard -a <vm> <cmd>` does the same from a terminal.
 - **The host decides identity and rights, never the VM**: the host client sets the window
   title prefix (`[browsing] ...`, which routes the window to its workspace and picks its

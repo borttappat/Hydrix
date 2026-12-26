@@ -19,6 +19,8 @@ ShellRoot {
     property bool searching: false
     property int selectedIndex: 0
     property bool wallpaperOnly: Quickshell.env("HYDRIX_QS_WP_ONLY") === "1"
+    // hydrix colors by store path (config.json cmds.colors)
+    readonly property string colors: (themeObj.cmds && themeObj.cmds.colors) || "hydrix colors"
     property string savedWalPath: ""
     property bool savedWalActive: false
     property string savedWallpaper: ""
@@ -139,7 +141,7 @@ ShellRoot {
                 triedWallpaper = false;
                 statusMsg = statusOverride || ("wallpaper only: " + f.name);
             }
-            applyProc.command = ["sh", "-c", 'setsid -w wallpaper "$1" >/dev/null 2>&1', "--", f.path];
+            applyProc.command = ["sh", "-c", 'setsid -w ' + colors + ' wallpaper "$1" >/dev/null 2>&1', "--", f.path];
         } else {
             if (isTry) {
                 triedTheme = true;
@@ -154,7 +156,7 @@ ShellRoot {
                 triedWallpaper = false;
                 statusMsg = statusOverride || ("applied " + f.name);
             }
-            applyProc.command = ["sh", "-c", 'setsid -w walrgb "$1" >/dev/null 2>&1', "--", f.path];
+            applyProc.command = ["sh", "-c", 'setsid -w ' + colors + ' set "$1" >/dev/null 2>&1', "--", f.path];
         }
         applyProc.running = true;
     }
@@ -172,7 +174,7 @@ ShellRoot {
                 triedTheme = false;
                 triedWallpaper = false;
                 statusMsg = "random wallpaper...";
-                applyProc.command = ["sh", "-c", "setsid -w randomwalrgb >/dev/null 2>&1"];
+                applyProc.command = ["sh", "-c", 'setsid -w ' + colors + ' random >/dev/null 2>&1'];
                 applyProc.running = true;
             }
             return;
@@ -211,15 +213,15 @@ ShellRoot {
         if (!triedTheme && !triedWallpaper) return;
         if (triedTheme) {
             const restoreCmd = (savedWalActive && savedWalPath !== "")
-                ? 'walrgb "$1"'
-                : 'restore-colorscheme';
+                ? colors + ' set "$1"'
+                : colors + ' restore';
             let postCmd = '';
             if (savedWallpaper === "__BLACK__") {
                 postCmd = ' && wallpaper-black';
             } else if (savedWallpaper === "__DEFAULT__") {
-                if (savedWalActive) postCmd = ' && wallpaper --default';
+                if (savedWalActive) postCmd = ' && ' + colors + ' wallpaper --default';
             } else if (savedWallpaper !== "" && (!savedWalActive || savedWallpaper !== savedWalPath)) {
-                postCmd = ' && wallpaper "$2"';
+                postCmd = ' && ' + colors + ' wallpaper "$2"';
             }
             Quickshell.execDetached([
                 "sh", "-c",
@@ -230,9 +232,9 @@ ShellRoot {
             if (savedWallpaper === "__BLACK__") {
                 Quickshell.execDetached(["sh", "-c", "setsid -f wallpaper-black >/dev/null 2>&1"]);
             } else if (savedWallpaper === "__DEFAULT__") {
-                Quickshell.execDetached(["sh", "-c", "setsid -f wallpaper --default >/dev/null 2>&1"]);
+                Quickshell.execDetached(["sh", "-c", 'setsid -f ' + colors + ' wallpaper --default >/dev/null 2>&1']);
             } else if (savedWallpaper !== "") {
-                Quickshell.execDetached(["sh", "-c", 'setsid -f wallpaper "$1" >/dev/null 2>&1', "--", savedWallpaper]);
+                Quickshell.execDetached(["sh", "-c", 'setsid -f ' + colors + ' wallpaper "$1" >/dev/null 2>&1', "--", savedWallpaper]);
             }
         }
     }

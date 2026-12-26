@@ -6,7 +6,7 @@
 #
 # VM apps are listed from the VM's nix store profile, which is accessible from
 # the host without SSH. The selected app is launched inside the VM via
-# hypr-ws-app.
+# hypr-ws-app (shard run).
 #
 # Every menu goes through hydrix-menu (menu.nix), the program in
 # hydrix.graphical.ui.launcher.menu.
@@ -21,6 +21,7 @@
   username = config.hydrix.username;
   menuPkg = import ./menu.nix {inherit config lib pkgs;};
   menu = "${menuPkg}/bin/hydrix-menu";
+  wsApp = config.hydrix.hyprland.scripts.wsApp or "shard run";
 
   appsLauncher = pkgs.writeShellScriptBin "hydrix-apps" ''
     set -euo pipefail
@@ -337,7 +338,7 @@
 
             if [[ -n "$selected_app" ]]; then
                 if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-                    hypr-ws-app "$selected_app" &
+                    ${wsApp} "$selected_app" &
                 else
                     shard app "''${selected}" "$selected_app" &
                 fi
@@ -571,7 +572,7 @@
             [[ -z "$selected_app" ]] && exit 0
 
             if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-                hypr-ws-app "$selected_app" &
+                ${wsApp} "$selected_app" &
             fi
             disown 2>/dev/null || true
         else
@@ -590,6 +591,8 @@ in {
         message = "hydrix.graphical.ui.launcher.menu is null: enable hydrix.quickshell.launcher, or set the option to your own menu.";
       }
     ];
-    environment.systemPackages = [menuPkg appsLauncher vmLaunch];
+    # hydrix-apps is off PATH: the apps and hostApps actions run it by store path.
+    hydrix.hyprland.scripts.apps = "${appsLauncher}/bin/hydrix-apps";
+    environment.systemPackages = [menuPkg vmLaunch];
   };
 }

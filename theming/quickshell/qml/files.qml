@@ -7,7 +7,7 @@ import Quickshell.Io
 // Instant live search directly inside QuickShell (full pywal theme, no TUI):
 //   - VM tab: lists relative paths under the active workspace VM's $HOME via
 //     vm-files-agent (vsock:14506 LIST, filenames only) and opens selections
-//     directly inside the VM via `hypr-ws-app hydrix-file-open` (PDFs/docs in
+//     directly inside the VM via `shard run hydrix-file-open` (PDFs/docs in
 //     zathura, text in floating $EDITOR, images/media in imv/mpv).
 //   - Host tab: live search across host $HOME with identical opening & shortcuts.
 ShellRoot {
@@ -34,6 +34,8 @@ ShellRoot {
     property bool vmScanNeedsUpdate: false
     property int selectedIndex: 0
     property var pendingLaunch: null
+    // hypr-ws-app by store path (config.json cmds.wsApp)
+    readonly property string wsApp: (themeObj.cmds && themeObj.cmds.wsApp) || "shard run"
 
     readonly property var activeFiles: tabIndex === 0 ? vmFiles : hostFiles
     readonly property bool isScanning: tabIndex === 0 ? scanningVm : scanningHost
@@ -201,7 +203,7 @@ ShellRoot {
             if (!activeVmRunning) return;
             // Single space-free tokens so waypipe-launch (`read -r -a ARGS`)
             // delivers the path intact into the VM without splitting on spaces.
-            pendingLaunch = "hypr-ws-app hydrix-file-open" + edFlag + " --path-b64 " + b64;
+            pendingLaunch = wsApp + " hydrix-file-open" + edFlag + " --path-b64 " + b64;
         } else {
             pendingLaunch = "hydrix-file-open" + edFlag + " --path-b64 " + b64;
         }
@@ -211,7 +213,7 @@ ShellRoot {
     function launchFileManager() {
         const fm = themeObj.fileManager || "ranger";
         if (tabIndex === 0 && activeVmRunning) {
-            pendingLaunch = "hypr-ws-app " + themeObj.launcherTerminal + " -e " + fm;
+            pendingLaunch = wsApp + " " + themeObj.launcherTerminal + " -e " + fm;
         } else {
             pendingLaunch = themeObj.launcherTerminal + " -e " + fm;
         }
