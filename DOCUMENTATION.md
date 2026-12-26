@@ -677,7 +677,7 @@ hydrix-net-online       # Silent check (exit 0 when online, 1 when isolated)
 - **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-hostroute.service"]`, so `hydrix isolate on` tears down Tailscale automatically.
 - **VMs are completely unaffected** when `hydrix isolate` toggles: profile and infra VMs route directly through the router VM on their own bridges.
 
-### Standalone Break-Glass Recovery (`hydrix-breakglass`)
+### Standalone Break-Glass Recovery (`hydrix breakglass`)
 
 Emergency recovery is a **standalone, minimal TTY-only NixOS system** (`breakglass-<machine>`) completely decoupled from the main host build. It is built once and never evaluated or rebuilt during normal `rebuild` runs — cutting host rebuild eval time roughly in half.
 
@@ -2971,8 +2971,8 @@ its panel: history, clear, do not disturb.
 
 Files in `~/.config/swaync`: `config.json` and `style.css` are written on every rebuild and
 can be hand-edited in between (`swaync-client -R` / `-rs`); `colors.css` is written by
-`swaync-apply-colors` on rebuild, colorscheme changes (`refresh-colors`) and `hydrix borders`
-toggles, so it must never carry hand edits.
+its color hook (`hydrix.graphical.colorHooks.swaync`) on rebuild, colorscheme changes
+(`hydrix colors`) and `hydrix borders` toggles, so it must never carry hand edits.
 
 ---
 
@@ -2987,7 +2987,7 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 | Component | Option (default) | What it provides |
 |---|---|---|
 | Status bar | `bar.enable` (`true`) | Island-pill status bar (`bar.barType = "monobar" \| "dualbar"`) with workspaces, VM metrics, WiFi/VPN status, audio, battery, and pill glitches. Disabling leaves the system without a bar. |
-| Launcher / dmenu | `launcher.enable` (`true`) | Drop-in `hydrix-menu` backend (`hydrix-qs-launcher dmenu\|drun\|run`) with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling leaves `hydrix.graphical.ui.launcher.menu` to your config. |
+| Launcher / dmenu | `launcher.enable` (`true`) | `hydrix launcher [drun\|run\|dmenu]` with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling leaves `hydrix.graphical.ui.launcher.menu` to your config. |
 | Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
 | Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, WEATHER, plus config blocks from `dashboard.blocks`: a title and a command printing `{ aside, empty, items: [{ label, when, title, text }] }` as JSON, polled every 10 s) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
@@ -3311,6 +3311,8 @@ shard -W <name>            | shard switch-status <name> # Show live vs built con
 shard -a <name> <cmd>      | shard app <name> <cmd>    # Launch app in VM via waypipe
                              shard run <cmd>           # Launch app in the focused workspace's VM
 shard -c <name>            | shard console <name>      # Serial console (headless VMs)
+                             shard display [<vm>...]   # Connect VM display tunnels (reconnect the named ones)
+                             shard display stop        # Stop the display services in every VM
 
 # Status
 shard -i [name]            | shard status [name]       # Show status
@@ -5366,7 +5368,7 @@ Workspaces are mapped to VMs via the `hypr-ws-app` script (`shard run <cmd>`, th
 All workspace→VM routing reads from `/etc/hydrix/vm-registry.json` at runtime:
 
 ```
-hypr-ws-app (Super+Return)
+shard run (Super+Return)
   -> get focused workspace number
   -> query vm-registry for profile at that workspace
   -> return "profile:select" or "host" or "router"
@@ -5759,10 +5761,13 @@ All scripts are wrapped via Nix and available in PATH after installation.
 | `hydrix audio <command>` | Output (speakers, headphones, bluetooth, toggle), volume, mute, status |
 | `hydrix todo [ls\|add\|toggle\|...]` | The dashboard's todo list; an editor without arguments |
 | `hydrix session exit` | End the Hyprland session from any terminal |
+| `hydrix lock [timeout [SECONDS]]` | Lock the screen now; show or set the idle time before it locks |
+| `hydrix binds [<text>\|--json]` | Every active Hyprland bind: keys, name, what it does ([§ Keybindings](#keybindings)) |
+| `hydrix keys` | Alacritty's keyboard keys (vi mode, hints, font size) |
+| `hydrix launcher [drun\|run\|dmenu]` | Pick an application, a program on PATH, or a line from stdin (for scripts) |
 | `hydrix diff [target] [-r] [-f <path>] [--json]` | Settings your config sets against the value without them; `=` marks redundant ones ([§ Comparing with upstream](#comparing-with-upstream)) |
 | `hydrix update [target] [-i <input>\|-a] [--apply]` | Preview a flake update: news, changed defaults, warnings, package versions; `--apply` writes the lock ([§ Previewing an update](#previewing-an-update)) |
 | `hydrix fork [name]`, `unfork`, `merge`, `restore`, `diff <name> [--upstream]` | Take a component local, go back, merge Hydrix's changes into it, start over from Hydrix's copy, compare ([§ Components](#components)) |
-| `rebuild-libvirt-router` | Rebuild libvirt router (if enabled) |
 
 ### Host Network Gate & Status
 
@@ -5838,9 +5843,6 @@ See [Mullvad VPN](#mullvad-vpn) for full setup instructions.
 
 | Command | Purpose |
 |---------|---------|
-| `hydrix-lock` | Activate lockscreen |
-| `vm-status` | Show system status (bridges, VMs, etc.) |
-| `display-setup` | Reconfigure displays/status bar |
 | `xrun <cmd...>` | Run an X11 app on a dedicated, ephemeral `xwayland-satellite` display (torn down on exit) |
 ---
 
@@ -6020,17 +6022,10 @@ ls ~/.cache/wal/.active
 
 ### Display Scaling Issues
 
-```bash
-# Recalculate and apply
-display-setup
-
-# Adjust resolution step
-display-setup --step -1   # Higher resolution
-display-setup --step +1   # Lower resolution
-
-# Check current values
-cat ~/.config/hydrix/scaling.json
-```
+Scaling is set in Nix, not at runtime: `hydrix.graphical.scaling.hyprInternalScale` (and
+`hyprInternalOutput`) in `machines/<serial>.nix`, then `rebuild`. `hyprctl monitors` shows the
+output names and the scale in effect. See
+[Internal Display Scaling](#internal-display-scaling-wayland).
 
 ---
 
@@ -6057,7 +6052,7 @@ hydrix.hyprland.enable = true;  # Wayland, VM apps forwarded via waypipe
 | Lockscreen | `hyprlock` | Paired with `hypridle`; optional glitch title & VMS/NETWORK blocks |
 | Status bar | QuickShell bar (`hydrix.quickshell.bar`) | `monobar` / `dualbar`; no bar when disabled |
 | Desktop dashboard | QuickShell dashboard (`hydrix.quickshell.dashboard`) | Opt-in left-half dashboard |
-| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix-menu` |
+| Launcher / dmenu | QuickShell launcher (`hydrix.quickshell.launcher`) | Behind `hydrix launcher` |
 | Popups | QuickShell popups (`hydrix.quickshell.popups`) | Help, bluetooth, audio, wallpaper, vault, VMs, files, power |
 | Notifications | `hydrix-glitch` daemon + QuickShell center | Optional QuickShell D-Bus daemon (`notifications.daemon = true`) or `swaync` fallback |
 | VM forwarding | waypipe | Per-VM `hydrix-secctx` + `hypr-clip-guard` |
@@ -6242,17 +6237,16 @@ Binds by name in `hydrix.hyprland.binds`, over Hydrix's defaults: see [Keybindin
 
 ### Internal Display Scaling (Wayland)
 
-Hyprland uses per-output scale. External monitors are unaffected. (The option names below
-predate the migration off Sway and haven't been renamed, but they apply to Hyprland.)
+Hyprland uses per-output scale. External monitors are unaffected (scale 1 through the
+catch-all monitor rule).
 
 ```nix
 # machines/<serial>.nix
-hydrix.graphical.scaling.swayInternalScale  = 1.25;   # 25% larger UI (crisp, native res kept)
-hydrix.graphical.scaling.swayInternalMode   = "1280x800"; # OR: change actual hw resolution
-hydrix.graphical.scaling.swayInternalOutput = "eDP-1";    # default; run: hyprctl monitors
+hydrix.graphical.scaling.hyprInternalScale  = 1.25;    # 1920x1200 -> 1536x960 logical
+hydrix.graphical.scaling.hyprInternalOutput = "eDP-1"; # default; run: hyprctl monitors
 ```
 
-`swayInternalScale` and `swayInternalMode` are mutually exclusive - scale takes priority when both are set.
+GRUB and Plymouth size their text by `hyprInternalScale` too, since they run before Hyprland.
 
 ### Audio Forwarding (waypipe mode)
 
