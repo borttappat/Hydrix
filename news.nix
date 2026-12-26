@@ -1234,9 +1234,11 @@
     level = "info";
     title = "Break-glass logins no longer try to start Hyprland";
     body = ''
-      The tty1 login shell starts hyprland-launch only where it is
-      installed. Break-glass shares the host's home, so its fish used to
-      run the host's exec hyprland-launch and fail.
+      fish no longer starts Hyprland from a tty1 login when hydrix.sddm is
+      on, since SDDM starts the session. Without SDDM it still does, but
+      only where hyprland-launch is installed. Break-glass shares the
+      host's home, so its fish used to run the host's exec hyprland-launch
+      and fail.
     '';
   }
   {

@@ -6,8 +6,8 @@
 #
 # Defaults a config replaces or adds to: abbreviations (hydrix.graphical.fish.abbreviations),
 # colors and cursor (hydrix.graphical.fish.theme), a few functions (mkcd, extract,
-# toggle_vim_mode), Ctrl+Z (fg), double Escape (sudo the last command), and on the host the
-# Hyprland session from a tty1 login.
+# toggle_vim_mode), Ctrl+Z (fg), double Escape (sudo the last command), and on a host without
+# SDDM the Hyprland session from a tty1 login.
 {
   config,
   lib,
@@ -18,7 +18,8 @@
   vmType = config.hydrix.vmType;
   isHost = config.hydrix.isHost;
   fishCfg = config.hydrix.graphical.fish;
-  hyprlandSession = isHost && config.hydrix.hyprland.enable;
+  # SDDM starts the session itself (its Hydrix entry runs hyprland-launch).
+  hyprlandSession = isHost && config.hydrix.hyprland.enable && !config.hydrix.sddm.enable;
 in {
   config = lib.mkIf config.hydrix.graphical.enable {
     # No completions generated from man pages at build time: one derivation per system package,
@@ -53,8 +54,10 @@ in {
 
         shellAbbrs = lib.mapAttrs (_: lib.mkDefault) fishCfg.abbreviations;
 
+        # The generated config.fish lives in $HOME, which break-glass shares with the
+        # host but has no Hyprland: start it only where hyprland-launch exists.
         loginShellInit = lib.mkIf hyprlandSession ''
-          if test "$XDG_VTNR" = "1"
+          if test "$XDG_VTNR" = "1"; and command -q hyprland-launch
             exec hyprland-launch
           end
         '';
