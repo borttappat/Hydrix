@@ -21,6 +21,9 @@
   isHost = config.hydrix.isHost;
   # Unsaved router networks (hydrix wifi count); 0 on a system without it.
   wifiCmd = config.hydrix.cli.commands.wifi.run or "false";
+  # Click actions: hydrix focus and hydrix isolate, where those commands exist.
+  focusRun = config.hydrix.cli.commands.focus.run or null;
+  isolateRun = config.hydrix.cli.commands.isolate.run or null;
   hostPollInterval = toString (config.hydrix.vmMetrics.hostPollInterval or 5);
 
   hyprlandPkg = pkgs.hyprland;
@@ -78,6 +81,30 @@
     text = ''
       VM_REGISTRY="/etc/hydrix/vm-registry.json"
       NAMES=/tmp/ws-names
+      # hydrix-bar-ws-desc focus (a click on the label): focus mode on the active workspace's
+      # VM, or off when it is on that VM already. Nothing on a workspace without one.
+      if [ "''${1:-}" = focus ]; then
+        ${
+        if focusRun == null
+        then "exit 0"
+        else ''
+          ws=$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.id // empty')
+          [ -n "$ws" ] || exit 0
+          vm=$(jq -r --argjson w "$ws" \
+            'first(to_entries[] | select(.value.workspace == $w and .value.hasDisplay) | .key) // empty' \
+            "$VM_REGISTRY" 2>/dev/null || true)
+          [ -n "$vm" ] || exit 0
+          current=""
+          if [ -f "$HOME/.cache/hydrix/focus-mode" ]; then
+            read -r current < "$HOME/.cache/hydrix/focus-mode" || true
+          fi
+          if [ "$current" = "$vm" ]; then
+            exec ${focusRun} off
+          fi
+          exec ${focusRun} "$vm"
+        ''
+      }
+      fi
       mkdir -p "$NAMES"
       emit() {
         local ws desc=""
@@ -197,6 +224,51 @@
         done
       sleep 60
     '';
+  };
+
+  # Host network gate: online or offline on each change, nothing while the pill is off.
+  hostNetScript = pkgs.writeShellApplication {
+    name = "hydrix-bar-hostnet";
+    runtimeInputs = [pkgs.systemd pkgs.coreutils pkgs.util-linux pkgs.gnused pkgs.libnotify];
+    text =
+      if cfg.hostNetwork.enable
+      then ''
+        # hydrix-bar-hostnet toggle (a click on the pill): hydrix isolate toggle, no question.
+        # A click while one runs is ignored; a failure shows as a notification.
+        if [ "''${1:-}" = toggle ]; then
+          ${
+          if isolateRun == null
+          then "exit 0"
+          else ''
+            rc=0
+            out=$(flock -n -E 200 "''${XDG_RUNTIME_DIR:-/tmp}/hydrix-bar-hostnet.lock" \
+              ${isolateRun} toggle -y 2>&1) || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 200 ]; then
+              notify-send -a hydrix "Host network" \
+                "$(printf '%s\n' "$out" | sed 's/\x1b\[[0-9;]*m//g' | tail -n 3)" || true
+            fi
+            exit 0
+          ''
+        }
+        fi
+        last=""
+        while :; do
+          if systemctl is-active --quiet microvm@microvm-hostroute.service; then
+            state=online
+          else
+            state=offline
+          fi
+          if [ "$state" != "$last" ]; then
+            echo "$state"
+            last="$state"
+          fi
+          sleep 2
+        done
+      ''
+      else ''
+        echo
+        exec sleep infinity
+      '';
   };
 
   audioScript = pkgs.writeShellApplication {
@@ -622,6 +694,7 @@
     pomoScript
     shardsScript
     vmsScript
+    hostNetScript
     audioScript
     vmMetricsScript
     sysScript

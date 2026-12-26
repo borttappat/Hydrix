@@ -157,11 +157,23 @@ Item {
                 }
             }
 
+            // Host network gate (hydrix isolate), when hostNetwork.enable.
+            BarPill {
+                readonly property bool online: barView.barData.hostNet === "online"
+                theme: barView.theme
+                text: barView.barData.hostNet === "" ? "" : (online ? "HOST ONLINE" : "HOST OFFLINE")
+                textColor: online ? theme.color4 : theme.foreground
+                stateClass: online ? "active" : ""
+                demoStamp: barView.barData.demoStamp
+                onClicked: barView.barData.runCmd(["hydrix-bar-hostnet", "toggle"])
+            }
+
             BarPill {
                 theme: barView.theme
                 text: barView.barData.wsDesc
                 textColor: theme.color4
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.barData.runCmd(["hydrix-bar-ws-desc", "focus"])
             }
 
             Item {

@@ -1128,7 +1128,7 @@
     date = "2026-12-26";
     level = "info";
     title = "Hydrix provides default nixpkgs, nixpkgs-unstable and home-manager pins";
-body = ''
+    body = ''
       hydrix.lib.mkFlake no longer requires nixpkgs in your flake.nix:
       nixpkgs and nixpkgs-unstable (pkgs.unstable) default to Hydrix's own
       pins, and Hydrix's home-manager follows nixpkgs automatically.
@@ -1139,6 +1139,23 @@ body = ''
       flake.nix and point disko, sops-nix and nix-index-database at
       follows = "hydrix/nixpkgs". hydrix update -i and shard builder update
       now also accept nested input paths such as hydrix/nixpkgs.
+    '';
+  }
+  {
+    id = "2026-12-26-bar-host-network-pill";
+    date = "2026-12-26";
+    level = "info";
+    title = "The bar shows and toggles the host network; its workspace label sets focus mode";
+    body = ''
+      A HOST ONLINE / HOST OFFLINE pill right of the workspaces shows the
+      host network gate: online while microvm-hostroute runs (hydrix isolate
+      off), offline when the host is isolated. A click toggles it (hydrix
+      isolate toggle -y, so no question). It is on by default on hosts with
+      hostroute and a router; hydrix.quickshell.bar.hostNetwork.enable =
+      false hides it. A click on the workspace label (BROWSING, DEV, ...)
+      runs hydrix focus for that workspace's VM, or turns focus mode off
+      when it is on that VM already. A forked bar (local/quickshell-bar) gets
+      both with hydrix merge quickshell-bar.
     '';
   }
 ]

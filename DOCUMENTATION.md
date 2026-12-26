@@ -2285,10 +2285,15 @@ layout switch; `hydrix fork quickshell-bar` takes the bar's QML over ([§ Custom
 The PWR pill shows `powerprofilesctl`'s profile, or the ACPI platform profile; set
 `hydrix.quickshell.bar.powerProfileCommand` to a command that prints the profile name when your
 machine switches profiles some other way (a vendor tool, your own script).
+Right of the workspaces, HOST ONLINE or HOST OFFLINE shows the host network gate
+([§ Host Network Gate](#host-network-gate-microvm-hostroute--hydrix-isolate)): online while `microvm-hostroute` runs (`hydrix
+isolate off`), offline once it stops. A click toggles it (`hydrix isolate toggle -y`, no
+question; a failure shows as a notification). It is on for hosts with hostroute and a router;
+turn it off with `hydrix.quickshell.bar.hostNetwork.enable = false`.
 
 ### Status Bar VM Integration
 
-**workspace-desc** - Shows current workspace label (e.g., "BROWSING", "PENTEST") read from `/etc/hydrix/vm-registry.json` at runtime. Works automatically for any VM added to your config.
+**workspace-desc** - Shows current workspace label (e.g., "BROWSING", "PENTEST") read from `/etc/hydrix/vm-registry.json` at runtime. Works automatically for any VM added to your config. A click turns focus mode on for that workspace's VM (`hydrix focus <vm>`), or off when it is on that VM already.
 
 Labels can be overridden temporarily at runtime with `ws-name`:
 

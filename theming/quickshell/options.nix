@@ -225,6 +225,21 @@ in {
     bar = {
       overrideDir = moduleOverrideDir "bar";
 
+      hostNetwork.enable = lib.mkOption {
+        type = lib.types.bool;
+        default =
+          (config.hydrix.isHost or false)
+          && (config.hydrix.hostroute.enable or false)
+          && (config.hydrix.router.type or "none") != "none";
+        defaultText = lib.literalExpression ''
+          config.hydrix.isHost && config.hydrix.hostroute.enable
+            && config.hydrix.router.type != "none"'';
+        description = ''
+          The HOST ONLINE / HOST OFFLINE pill right of the workspaces: whether the host
+          network gate is open (microvm-hostroute running, `hydrix isolate off`) or closed.
+        '';
+      };
+
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;

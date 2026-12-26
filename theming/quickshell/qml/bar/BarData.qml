@@ -16,6 +16,8 @@ QtObject {
     property string pomoText: ""
     property string shardsText: ""
     property string vmsText: ""
+    // Host network gate: "online", "offline", or "" (pill off).
+    property string hostNet: ""
     property string volumeText: ""
     property string audioText: ""
 
@@ -109,6 +111,12 @@ QtObject {
         command: ["hydrix-bar-vms"]
         running: true
         stdout: SplitParser { onRead: line => data.vmsText = line.trim() }
+    }
+
+    property Process _hostNetProc: Process {
+        command: ["hydrix-bar-hostnet"]
+        running: true
+        stdout: SplitParser { onRead: line => data.hostNet = line.trim() }
     }
 
     property Process _volProc: Process {
