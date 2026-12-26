@@ -807,6 +807,24 @@
     '';
   }
   {
+    id = "2026-12-26-clip-bridge-removed";
+    date = "2026-12-26";
+    level = "action";
+    title = "The clipboard bridge (Mod+Shift+P) is gone; hydrix-menu is hydrix launcher";
+    body = ''
+      A copy made in one VM pastes into another with a paste key (Ctrl+V,
+      Ctrl+Shift+V, Shift+Insert, middle click), for that paste only, so the
+      one-shot bridge is removed: hypr-clip-guard no longer arms it, the
+      default bind is gone and vm-clip-bridge says so. The clipBridge action
+      stays for one release as a notice; drop a clipBridge bind from a forked
+      bind set (hydrix diff hyprland-binds shows it). Restart Hyprland after the
+      rebuild to load the new plugin.
+      hydrix-menu is hydrix launcher [drun|run|dmenu]: the pickers already call
+      it by store path; the old name prints the new one and runs it, for one
+      release.
+    '';
+  }
+  {
     id = "2026-12-26-shard-run";
     date = "2026-12-26";
     level = "action";

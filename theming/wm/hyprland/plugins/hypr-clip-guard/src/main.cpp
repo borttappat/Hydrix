@@ -63,17 +63,6 @@ static std::string                                  s_priTargetGroup  = "host";
 static bool                                         s_selTargetLocked = false;
 static bool                                         s_priTargetLocked = false;
 
-// One-shot cross-VM transfer: armed by `hyprctl clipguard bridge` while the
-// source VM is focused, consumed by the first delivery to a different
-// non-host group, or lazily expired after BRIDGE_TIMEOUT_MS.
-static constexpr uint64_t BRIDGE_TIMEOUT_MS = 20000;
-static bool                                         s_selBridgeArmed = false;
-static std::string                                  s_selBridgeSourceGroup;
-static uint64_t                                     s_selBridgeArmedAtMs = 0;
-static bool                                         s_priBridgeArmed = false;
-static std::string                                  s_priBridgeSourceGroup;
-static uint64_t                                     s_priBridgeArmedAtMs = 0;
-
 struct HookStats {
     std::atomic<uint64_t> allowed{0};
     std::atomic<uint64_t> blocked{0};
@@ -99,12 +88,6 @@ static std::string nowTimestamp() {
     snprintf(buf, sizeof(buf), "%02d:%02d:%02d.%03ld",
              tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_usec / 1000);
     return buf;
-}
-
-static uint64_t nowMonoMs() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
 // Group names, mime types and process names can come from a VM, so anything landing in
@@ -783,19 +766,7 @@ static std::string reasonFor(const std::string& srcGroup, const std::string& dst
             return locked ? "host copy made for this group" : "host copy, follows focus";
         return locked ? "host copy made for " + targetGroup : "host copy, recipient is not focused (focus: " + targetGroup + ")";
     }
-    return "copied in " + srcGroup + "; crosses to another VM only on a paste key or the bridge";
-}
-
-// Bridge only ever needs to be checked in shouldAllow()'s final (VM-A -> VM-B)
-// branch: srcGroup can never be "host" there, so there's no overlap with the
-// host-sourced target-lock logic above and no need to touch it.
-static bool bridgeApplies(const std::string& srcGroup, const std::string& dstGroup,
-                           bool armed, bool expired, const std::string& bridgeGroup) {
-    if (!armed || expired) return false;
-    if (srcGroup != bridgeGroup) return false; // clipboard moved on since arming
-    if (dstGroup == "host") return false;      // already unconditionally allowed
-    if (dstGroup == bridgeGroup) return false; // same-group already allowed
-    return true;
+    return "copied in " + srcGroup + "; crosses to another VM only on a paste key";
 }
 
 static bool consumePasteGrant(wl_client*& grantCl, WP<IDataSource>& grantSrc, wl_client* cl, SP<IDataSource> sel) {
@@ -804,77 +775,6 @@ static bool consumePasteGrant(wl_client*& grantCl, WP<IDataSource>& grantSrc, wl
     grantCl  = nullptr;
     grantSrc = WP<IDataSource>{};
     return true;
-}
-
-// Deliberately restricted to the two focus-gated hooks (interactive
-// wl_data_device / primary-selection): CDataDeviceWLRProtocol and
-// CExtDataDeviceProtocol broadcast to every bound client with no focus
-// gating, so wiring the bridge into those would let a background
-// data-control client in an unrelated VM consume the grant unattended.
-static bool consumeBridgeIfApplicable(bool& armed, std::string& bridgeGroup, uint64_t armedAtMs,
-                                       const std::string& srcGroup, const std::string& dstGroup) {
-    if (!armed) return false;
-    bool expired = (nowMonoMs() - armedAtMs) > BRIDGE_TIMEOUT_MS;
-    if (expired) {
-        armed = false;
-        return false;
-    }
-    if (!bridgeApplies(srcGroup, dstGroup, armed, expired, bridgeGroup)) return false;
-    armed = false; // consume-once
-    return true;
-}
-
-static void expireBridgesIfNeeded() {
-    uint64_t now = nowMonoMs();
-    if (s_selBridgeArmed && now - s_selBridgeArmedAtMs > BRIDGE_TIMEOUT_MS) {
-        s_selBridgeArmed = false;
-        infoEvent("bridge-expire", s_selBridgeSourceGroup, "-", 0, "clipboard bridge unused for 20s");
-    }
-    if (s_priBridgeArmed && now - s_priBridgeArmedAtMs > BRIDGE_TIMEOUT_MS) {
-        s_priBridgeArmed = false;
-        infoEvent("bridge-expire", s_priBridgeSourceGroup, "-", 0, "primary bridge unused for 20s");
-    }
-}
-
-// Arms only if the focused client's group matches the clipboard's live
-// source group right now, so firing the keybind without having actually
-// copied something from the focused VM fails cleanly instead of arming
-// stale/garbage state.
-static bool armBridgeTrack(bool& armed, std::string& bridgeGroup, uint64_t& armedAtMs,
-                            const std::string& liveSourceGroup) {
-    std::string focusGroup = groupFromKeyboardFocus();
-    if (focusGroup == "host") return false;
-    if (liveSourceGroup != focusGroup) return false;
-    armed      = true;
-    bridgeGroup = focusGroup;
-    armedAtMs   = nowMonoMs();
-    return true;
-}
-
-static std::string handleBridgeArm(CgFormat fmt) {
-    bool selWasArmed = s_selBridgeArmed, priWasArmed = s_priBridgeArmed;
-
-    bool selArmed = armBridgeTrack(s_selBridgeArmed, s_selBridgeSourceGroup, s_selBridgeArmedAtMs, s_selSourceGroup);
-    bool priArmed = armBridgeTrack(s_priBridgeArmed, s_priBridgeSourceGroup, s_priBridgeArmedAtMs, s_priSourceGroup);
-
-    bool armed        = selArmed || priArmed;
-    bool alreadyArmed = (selArmed && selWasArmed) || (priArmed && priWasArmed);
-    std::string group = selArmed ? s_selBridgeSourceGroup : (priArmed ? s_priBridgeSourceGroup : "");
-
-    infoEvent("bridge-arm", group.empty() ? "-" : group, "-", 0,
-              armed ? "next paste in another VM within 20s is allowed" : "refused: the focused window did not make the current copy");
-
-    if (fmt == CG_FORMAT_NORMAL) {
-        if (!armed)
-            return "clip-guard bridge: nothing to bridge (focused window isn't the source of the current clipboard)\n";
-        return "clip-guard bridge: armed from '" + group + "'"
-             + (alreadyArmed ? " (was already armed, timer refreshed)" : "")
-             + ", expires in " + std::to_string(BRIDGE_TIMEOUT_MS / 1000) + "s\n";
-    }
-    return std::string("{\"armed\":") + (armed ? "true" : "false")
-         + ",\"group\":\"" + jsonEscape(group) + "\""
-         + ",\"alreadyArmed\":" + (alreadyArmed ? "true" : "false")
-         + ",\"timeoutMs\":" + std::to_string(BRIDGE_TIMEOUT_MS) + "}";
 }
 
 // Hook: CWLDataDeviceProtocol::sendSelectionToDevice(SP<IDataDevice>, SP<IDataSource>)
@@ -892,9 +792,7 @@ static void hkSendSelectionToDevice(void* thisptr, SP<IDataDevice> dev, SP<IData
         bool        allowed = shouldAllow(srcGroup, dstGroup, target);
         std::string why     = reasonFor(srcGroup, dstGroup, target, s_selTargetLocked);
         bool pasted  = !allowed && consumePasteGrant(s_selPasteClient, s_selPasteSource, cl, sel);
-        bool bridged = !allowed && !pasted && consumeBridgeIfApplicable(s_selBridgeArmed, s_selBridgeSourceGroup,
-                                                                          s_selBridgeArmedAtMs, srcGroup, dstGroup);
-        if (!allowed && !bridged && !pasted) {
+        if (!allowed && !pasted) {
             s_statsData.blocked++;
             logEvent("data", srcGroup, dstGroup, getPid(cl), false, why);
             // An empty selection, not silence: a reader waiting on this device
@@ -904,8 +802,6 @@ static void hkSendSelectionToDevice(void* thisptr, SP<IDataDevice> dev, SP<IData
         }
         if (pasted)
             why = "paste key in " + dstGroup;
-        else if (bridged)
-            why = "bridge armed in " + srcGroup;
         s_statsData.allowed++;
         logEvent("data", srcGroup, dstGroup, getPid(cl), true, why);
     }
@@ -928,9 +824,7 @@ static void hkSendPrimarySelectionToDevice(void* thisptr, SP<CPrimarySelectionDe
         bool        allowed = shouldAllow(srcGroup, dstGroup, target);
         std::string why     = reasonFor(srcGroup, dstGroup, target, s_priTargetLocked);
         bool pasted  = !allowed && consumePasteGrant(s_priPasteClient, s_priPasteSource, cl, sel);
-        bool bridged = !allowed && !pasted && consumeBridgeIfApplicable(s_priBridgeArmed, s_priBridgeSourceGroup,
-                                                                          s_priBridgeArmedAtMs, srcGroup, dstGroup);
-        if (!allowed && !bridged && !pasted) {
+        if (!allowed && !pasted) {
             s_statsPri.blocked++;
             logEvent("pri", srcGroup, dstGroup, getPid(cl), false, why);
             ((tSendPriSel)s_hookPriSend->m_original)(thisptr, dev, nullptr);
@@ -938,8 +832,6 @@ static void hkSendPrimarySelectionToDevice(void* thisptr, SP<CPrimarySelectionDe
         }
         if (pasted)
             why = "middle click in " + dstGroup;
-        else if (bridged)
-            why = "bridge armed in " + srcGroup;
         s_statsPri.allowed++;
         logEvent("pri", srcGroup, dstGroup, getPid(cl), true, why);
     }
@@ -1115,12 +1007,6 @@ static void onButton(IPointer::SButtonEvent e, Event::SCallbackInfo&) {
 }
 #endif
 
-static std::string bridgeLine(bool armed, const std::string& grp, uint64_t armedAtMs) {
-    if (!armed) return "disarmed";
-    uint64_t left = BRIDGE_TIMEOUT_MS - (nowMonoMs() - armedAtMs);
-    return "armed from " + grp + ", " + std::to_string(left) + "ms left";
-}
-
 // Full ring-buffer contents as a JSON array, newest first, each entry
 // carrying the monotonic `seq` so a polling client (clip-monitor-host) can
 // print only what's new since its last poll instead of the whole backlog.
@@ -1148,8 +1034,6 @@ static std::string eventsToJson() {
 static std::string handleStatusDump(CgFormat fmt) {
     std::string out;
 
-    expireBridgesIfNeeded();
-
     uint64_t totalBlocked = s_statsData.blocked + s_statsPri.blocked + s_statsWlr.blocked + s_statsExt.blocked;
     uint64_t totalAllowed = s_statsData.allowed + s_statsPri.allowed + s_statsWlr.allowed + s_statsExt.allowed;
 
@@ -1159,8 +1043,6 @@ static std::string handleStatusDump(CgFormat fmt) {
              + (s_selTargetLocked ? s_selTargetGroup + ", locked" : "live focus, chasing") + ")\n";
         out += "  primary source:   " + s_priSourceGroup + " (target: "
              + (s_priTargetLocked ? s_priTargetGroup + ", locked" : "live focus, chasing") + ")\n";
-        out += "  bridge (sel):     " + bridgeLine(s_selBridgeArmed, s_selBridgeSourceGroup, s_selBridgeArmedAtMs) + "\n";
-        out += "  bridge (primary): " + bridgeLine(s_priBridgeArmed, s_priBridgeSourceGroup, s_priBridgeArmedAtMs) + "\n";
         out += "  event log: " + (s_logPath.empty() ? std::string("off (no usable XDG_RUNTIME_DIR)") : s_logPath)
              + " (" + std::to_string(s_logLost) + " lines lost)\n";
         out += "  totals: " + std::to_string(totalBlocked) + " blocked, " + std::to_string(totalAllowed) + " allowed\n";
@@ -1192,10 +1074,6 @@ static std::string handleStatusDump(CgFormat fmt) {
     } else {
         out = "{\"selectionSource\":\"" + jsonEscape(s_selSourceGroup) + "\","
               "\"primarySource\":\"" + jsonEscape(s_priSourceGroup) + "\","
-              "\"selBridgeArmed\":" + (s_selBridgeArmed ? "true" : "false") + ","
-              "\"selBridgeGroup\":\"" + jsonEscape(s_selBridgeSourceGroup) + "\","
-              "\"priBridgeArmed\":" + (s_priBridgeArmed ? "true" : "false") + ","
-              "\"priBridgeGroup\":\"" + jsonEscape(s_priBridgeSourceGroup) + "\","
               "\"logPath\":\"" + jsonEscape(s_logPath) + "\","
               "\"logLost\":" + std::to_string(s_logLost) + ","
               "\"blocked\":" + std::to_string(totalBlocked) + ","
@@ -1209,7 +1087,8 @@ static std::string handleStatusDump(CgFormat fmt) {
 static std::string handleHyprctl(CgFormat fmt, std::string req) {
     CVarList vars(req, 0, ' ');
     if (vars.size() >= 2 && vars[1] == "bridge")
-        return handleBridgeArm(fmt);
+        return fmt == CG_FORMAT_NORMAL ? "clip-guard bridge: removed; a paste key in the other VM pastes across\n"
+                                       : "{\"armed\":false,\"removed\":true}";
     return handleStatusDump(fmt);
 }
 
@@ -1224,7 +1103,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addNotification(handle, "[clip-guard] loaded for Hyprland " + ver.tag, CHyprColor{0.2, 0.8, 0.4, 1.0}, 3000);
 
     initLogFile();
-    infoEvent("start", "-", "-", getpid(), "hypr-clip-guard 0.7.0 loaded in Hyprland " + ver.tag);
+    infoEvent("start", "-", "-", getpid(), "hypr-clip-guard 0.8.0 loaded in Hyprland " + ver.tag);
 
     s_windowOpenListener  = Event::bus()->m_events.window.open.listen(onWindowOpen);
     s_windowOpenEarlyListener = Event::bus()->m_events.window.openEarly.listen(onWindowOpenEarly);

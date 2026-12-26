@@ -1667,8 +1667,8 @@ in {
       default = {};
       internal = true;
       description = ''
-        Hydrix's own Hyprland helpers by store path (`wsApp`, `vmSelect`, `apps`, `floatTerminal`,
-        `clipBridge`), set by
+        Hydrix's own Hyprland helpers by store path (`wsApp`, `vmSelect`, `apps`, `floatTerminal`), set
+        by
         the modules that build them, so actions, other scripts and QuickShell call them
         without PATH.
       '';

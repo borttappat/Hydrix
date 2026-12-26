@@ -50,7 +50,6 @@ ShellRoot {
             { cat: "VMs", key: "Mod+Return", name: "VM Terminal", desc: "Open Alacritty in current workspace VM (Shift: host)", cmd: act("terminal") },
             { cat: "VMs", key: "Mod+B", name: "VM Browser", desc: "Open Firefox in current workspace VM", cmd: act("browser") },
             { cat: "VMs", key: "Mod+Shift+R", name: "Router Console", desc: "Attach to router VM console in floating terminal", cmd: act("routerConsole") },
-            { cat: "VMs", key: "Mod+Shift+P", name: "Cross-VM Clipboard Bridge", desc: "One-shot clipboard handoff across VM boundaries", cmd: act("clipBridge") },
             { cat: "VMs", key: "Mod+Shift+F", name: "File Manager", desc: "Open " + themeObj.fileManager + " in current workspace VM", cmd: act("fileManager") },
             { cat: "Media", key: "Mod+F1 / F2 / F3", name: "Volume Mute / - / +", desc: "Audio CLI mute toggle and 5% volume steps", cmd: act("audioPanel") },
             { cat: "Media", key: "Mod+F7 / F8", name: "Brightness - / +", desc: "Screen brightness (Shift: color vibrancy)", cmd: "" },

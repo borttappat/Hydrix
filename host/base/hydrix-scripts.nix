@@ -234,13 +234,17 @@ in {
           ++ renamedCmd "todo" "todo" ""
           ++ renamedCmd "audio" "audio" ""
           ++ renamedCmd "usb" "usb" ""
+          ++ renamedCmd "hydrix-menu" "launcher" ""
           ++ lib.optional (hyprScripts ? wsApp) (renamed "hypr-ws-app" "shard run" "shard run")
           ++ internal "hydrix-apps" "apps"
           ++ internal "vm-select" "vmSelect"
           ++ internal "hypr-float-terminal" "floatTerminal"
-          ++ internal "vm-clip-bridge" "clipBridge"
       )
       ++ [
+        (pkgs.writeShellScriptBin "vm-clip-bridge" ''
+          echo "vm-clip-bridge was removed: a paste key (Ctrl+V, middle click) in the other VM pastes across" >&2
+          exit 1
+        '')
         (pkgs.writeShellScriptBin "hydrix-tui" ''
           echo "hydrix-tui was removed: shard (VMs), hydrix package, rebuild, the VM panel (Mod+M)" >&2
           exit 1

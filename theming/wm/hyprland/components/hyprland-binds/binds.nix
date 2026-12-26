@@ -56,7 +56,6 @@
       notifyPanel = "N";
       fileManager = "F";
       vmSelect = "M";
-      clipBridge = "P"; # cross-VM clipboard bridge (one-shot)
       routerConsole = "R";
       # Panels
       bluetooth = "B";

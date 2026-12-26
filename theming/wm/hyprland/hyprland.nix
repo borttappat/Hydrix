@@ -156,7 +156,8 @@
       if popups
       then "hydrix-qs-vault"
       else "vault-pick";
-    clipBridge = "${vmClipBridge}/bin/vm-clip-bridge";
+    # The bridge is gone (a paste key pastes across VMs); kept a release so binds evaluate.
+    clipBridge = ''${pkgs.libnotify}/bin/notify-send -a clipboard "The clipboard bridge is gone" "Paste in the other VM with Ctrl+V or a middle click"'';
     files =
       if popups
       then "hydrix-qs-files"
@@ -863,24 +864,6 @@
     '';
   };
 
-  vmClipBridge = pkgs.writeShellScriptBin "vm-clip-bridge" ''
-    RESP=$(${pkgs.hyprland}/bin/hyprctl -j clipguard bridge)
-    ARMED=$(printf '%s' "$RESP" | ${pkgs.jq}/bin/jq -r '.armed // false')
-    GROUP=$(printf '%s' "$RESP" | ${pkgs.jq}/bin/jq -r '.group // empty')
-    ALREADY=$(printf '%s' "$RESP" | ${pkgs.jq}/bin/jq -r '.alreadyArmed // false')
-
-    if [ "$ARMED" != "true" ]; then
-      ${pkgs.libnotify}/bin/notify-send -a clipboard "Nothing to bridge" \
-        "Copy something in a VM window first" --urgency=low --expire-time=4000
-    elif [ "$ALREADY" = "true" ]; then
-      ${pkgs.libnotify}/bin/notify-send -a clipboard "Bridge refreshed: $GROUP" \
-        "Already armed from '$GROUP', timer restarted" --urgency=normal --expire-time=4000
-    else
-      ${pkgs.libnotify}/bin/notify-send -a clipboard "Bridge armed: $GROUP" \
-        "Paste once in another VM within 20s" --urgency=normal --expire-time=4000
-    fi
-  '';
-
   hyprFocusDaemon = pkgs.writeShellScriptBin "hypr-focus-daemon" ''
     source ${borderColors}
     HC=${pkgs.hyprland}/bin/hyprctl
@@ -1040,10 +1023,7 @@ in
       '';
     };
 
-    hydrix.hyprland.scripts = {
-      floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
-      clipBridge = "${vmClipBridge}/bin/vm-clip-bridge";
-    };
+    hydrix.hyprland.scripts.floatTerminal = "${hyprFloatTerminal}/bin/hypr-float-terminal";
 
     hydrix.hyprland.rendered = {
       "hydrix-generated.lua" = generatedLuaText;

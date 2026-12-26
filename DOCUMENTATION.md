@@ -5706,7 +5706,7 @@ hydrix.hyprland.actions.browser = "shard run qutebrowser";
 | `files` | `Mod+O` | File and PDF browser (VM and host tabs) |
 | `vmMenu` / `vmSelect` | `Mod+M` / `Mod+Shift+M` | VM control panel / VM app launcher |
 | `hydrix vault` | `Mod+P` | Password picker |
-| `clipBridge` | `Mod+Shift+P` | One-shot cross-VM clipboard bridge |
+| `clipBridge` | none | Removed (a paste key pastes across VMs); kept one release as a notice |
 | `routerConsole` | `Mod+Shift+R` | Router serial console |
 | `bluetooth` / `audioPanel` | `Mod+Shift+B` / `Mod+Shift+A` | Panels |
 | `todo` | `Mod+Shift+T` | Todo list |
@@ -6124,7 +6124,7 @@ The `hypr-clip-guard` Hyprland C++ plugin hooks all clipboard delivery methods i
 | VM → host | **Allowed** (paste on host terminal) |
 | Host → focused VM | **Allowed** (paste into active VM) |
 | VM-A → VM-B | **Blocked** (cross-VM isolation) |
-| VM-A → VM-B, bridge armed | **Allowed once** (`Mod+Shift+P`, see One-Shot Cross-VM Bridge below) |
+| VM-A → VM-B, on a paste key | **Allowed for that paste** (Ctrl+V, Ctrl+Shift+V, Shift+Insert, middle click; see Pasting Between VMs below) |
 | microVM ↔ libvirt VM | **Blocked** (libvirt VMs are their own group, see below) |
 
 A VM's group is its label (`browsing`, `pentest-task1`, or `pentest-google` for a slot bound to an engagement), read from the client's process: every VM application reaches Hyprland through that VM's host waypipe client, whose command line (`--title-prefix "[<label>] "`, set by `waypipe-connect`) names the group. Nothing the VM sends decides it, and it holds for windowless clients too (e.g. `wl-paste` through waypipe). Each task slot is its own group, isolated from pentest and the other slots. "Host" means any other client; for those the plugin still uses the window title (a host window has no `[vm-name]` prefix), falling back to PID/PPID lineage.
@@ -6133,13 +6133,9 @@ A VM's group is its label (`browsing`, `pentest-task1`, or `pentest-google` for 
 
 **Known limitation:** class-based tagging can't distinguish *which* libvirt VM a window belongs to, so all libvirt VM instances currently share the same `"libvirt"` group and can freely clipboard-share with each other. Isolation from microVMs (and from other libvirt guests, via the host as an explicit intermediary) holds regardless, but per-instance libvirt isolation is unimplemented.
 
-#### One-Shot Cross-VM Bridge
+#### Pasting Between VMs
 
-Direct VM-A to VM-B transfer is blocked by default (see Policy above), which otherwise forces a host-hop workaround: copy in VM-A, paste on host, copy on host, paste in VM-B. `Mod+Shift+P` (`vm-clip-bridge`, wrapping `hyprctl clipguard bridge`) arms a narrow, auto-expiring exception instead: copy in VM-A, press the keybind while VM-A is still focused, then focus VM-B and paste normally. That one delivery is allowed, then the bridge disarms itself and full isolation reverts.
-
-Arming only succeeds if the currently focused client's group matches the clipboard's live source group right now, so firing the keybind without having actually copied something from the focused VM fails cleanly ("nothing to bridge") instead of arming stale state. The bridge expires after 20 seconds if never used (checked lazily, no timer/event-loop hook). Consumption is restricted to the two focus-gated hooks (`CWLDataDeviceProtocol`, `CPrimarySelectionProtocol`) only, deliberately excluding the broadcast data-control hooks (`CDataDeviceWLRProtocol`, `CExtDataDeviceProtocol`), since those aren't focus-gated and a background data-control client in an unrelated VM could otherwise consume the grant unattended.
-
-Two accepted, bounded properties worth knowing: consumption fires on offer-delivery (triggered by focus landing on the recipient), not on an actual paste keystroke, since there's no lower-level hook to gate on the real paste gesture; this is no looser than the pre-existing host-mediated path, which has the same offer-on-focus granularity with an unbounded window. And arming doesn't pin a destination at arm time, whichever VM group next asks for the offer within the window receives it, since the destination isn't chosen until after arming by design.
+A copy made in VM-A reaches VM-B only when you paste in VM-B: a paste chord (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in a VM-B window, or a middle click for the primary selection. hypr-clip-guard sees the key or button in the compositor, grants that one client the selection, resends the offer just before the client handles the event, and drops the grant at once. Focusing VM-B without pasting still gives it nothing, and the grant only applies to the focus-gated hooks (`wl_data_device`, primary selection), never to data-control clients (`wlr`/`ext`), so a background clipboard manager in another VM cannot take it. VMs cannot send keys or clicks to the compositor (their clients get only the unprivileged protocols of their security context), so only a real keystroke or click grants a paste. Vault copies (`wl-copy --sensitive`) stay where they were copied to. The one-shot bridge (`Mod+Shift+P`, `vm-clip-bridge`) was removed: it handed the clipboard over on focus, without a paste.
 
 #### Architecture
 
@@ -6191,8 +6187,7 @@ Windowless clients (waypipe's per-app forks, headless tools like `clip-test`'s `
 
 ```bash
 hyprctl clipguard           # per-hook stats, client-group map, PID/PPID, event log
-hyprctl clipguard bridge    # arm the one-shot cross-VM bridge from the focused VM
-hyprctl -j clipguard        # JSON, either subcommand, includes a seq-numbered events array
+hyprctl -j clipguard        # JSON, includes a seq-numbered events array
 clip-log                    # host: the event log hypr-clip-guard writes, then follows it
 ```
 

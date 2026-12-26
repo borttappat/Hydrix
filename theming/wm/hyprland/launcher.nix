@@ -21,6 +21,10 @@
   username = config.hydrix.username;
   menuPkg = import ./menu.nix {inherit config lib pkgs;};
   menu = "${menuPkg}/bin/hydrix-menu";
+  launcherCmd = pkgs.writeShellScript "hydrix-launcher" ''
+    [ $# -eq 0 ] && set -- drun
+    exec ${menu} "$@"
+  '';
   wsApp = config.hydrix.hyprland.scripts.wsApp or "shard run";
 
   appsLauncher = pkgs.writeShellScriptBin "hydrix-apps" ''
@@ -593,6 +597,21 @@ in {
     ];
     # hydrix-apps is off PATH: the apps and hostApps actions run it by store path.
     hydrix.hyprland.scripts.apps = "${appsLauncher}/bin/hydrix-apps";
-    environment.systemPackages = [menuPkg vmLaunch];
+    environment.systemPackages = [vmLaunch];
+
+    # hydrix-menu is off PATH too: the pickers call it by store path, a person runs this.
+    hydrix.cli.commands.launcher = {
+      run = "${launcherCmd}";
+      description = "the launcher or a menu (hydrix.graphical.ui.launcher.menu)";
+      usage = ''
+        launcher [drun]           pick an application and start it
+        launcher run              pick a program on PATH and start it
+        launcher dmenu [--prompt P] [--lines N] [--width W] [--password]
+                                  lines on stdin, prints the choice (for scripts)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 launcher' -a 'drun run dmenu'
+      '';
+    };
   };
 }
