@@ -275,6 +275,10 @@
       # All VMs declared in hydrix-config appear here, no hardcoded CID tables needed.
       VM_REGISTRY="/etc/hydrix/vm-registry.json"
 
+      # Host helpers that are not on PATH (waypipe-connect, vm-push-display-mode, ...): the
+      # host's modules link them here, so shard needs no config of its own.
+      LIBEXEC=/etc/hydrix/libexec
+
       # Resolve a registry key (e.g. "browsing", "pentest-task1") to its real
       # per-machine vmName from vm-registry.json. Falls back to "microvm-<key>"
       # for pre-activation/fresh-install cases where the registry doesn't exist yet.
@@ -1929,7 +1933,7 @@
           # ends, so waypipe-connect keeps its own "connected" notification in the history only.
           local watch_s=90 quiet_until=0
           if status_active; then quiet_until=$(( $(date +%s) + watch_s + 5 )); fi
-          HYDRIX_NOTIFY_QUIET_UNTIL=$quiet_until console_exec_detached setsid waypipe-connect "$vm_name" </dev/null >"$logf" 2>&1 &
+          HYDRIX_NOTIFY_QUIET_UNTIL=$quiet_until console_exec_detached setsid "$LIBEXEC/waypipe-connect" "$vm_name" </dev/null >"$logf" 2>&1 &
           disown
           console_follow_log "$logf" "WAYPIPE:"
           local _i _retrying=0
@@ -1952,6 +1956,48 @@
           console_note "WAYPIPE: NOT LIVE AFTER ''${watch_s}S, A NOTIFICATION FOLLOWS WHEN IT CONNECTS"
           vm_status "''${label} WAYPIPE NOT CONFIRMED" "$vm_name"
           log_warn "waypipe tunnel not live after ''${watch_s}s (waypipe-connect keeps retrying), see ''${logf}"
+      }
+
+      # shard display: the host end of each VM's display (waypipe tunnel).
+      cmd_display() {
+          case "''${1:-}" in
+              help|-h|--help)
+                  cat <<EOF | ${help}
+      Usage: shard display [<vm>...]
+             shard display stop
+
+      The waypipe tunnels that bring VM windows to the desktop (Hyprland only).
+
+        display                  connect every running VM that has no tunnel (Hyprland
+                                 does this when it starts)
+        display <vm>...          reconnect these VMs' tunnels, watching until each is live
+        display stop             stop the display services in every VM
+      EOF
+                  return 0
+                  ;;
+          esac
+          if [[ ! -x "$LIBEXEC/waypipe-connect" ]]; then
+              log_error "shard display needs Hyprland (hydrix.hyprland.enable)"
+              return 1
+          fi
+          case "''${1:-}" in
+              "") "$LIBEXEC/waypipe-connect-all"; return ;;
+              stop) "$LIBEXEC/vm-push-display-mode" stop; return ;;
+          esac
+          local vm cid
+          for vm in "$@"; do
+              vm=$(resolve_vm_name "$vm")
+              if ! is_running "$vm"; then
+                  log_warn "$(vm_short_name "$vm") is not running"
+                  continue
+              fi
+              if [[ "$(jq -r --arg v "$vm" 'first(to_entries[] | select(.value.vmName == $v) | .value.hasDisplay) // false' "$VM_REGISTRY" 2>/dev/null)" != true ]]; then
+                  log_warn "$(vm_short_name "$vm") has no display"
+                  continue
+              fi
+              cid=$(get_cid "$vm")
+              connect_waypipe_tunnel "$vm" "$cid"
+          done
       }
 
       cmd_start() {
@@ -2071,7 +2117,7 @@
           # In waypipe mode (Wayland): push waypipe mode to VM, wait 10s for it to
           # fully settle, then connect the host-side tunnel.
           local _waypipe_started=0
-          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && command -v waypipe-connect >/dev/null 2>&1; then
+          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && [[ -x "$LIBEXEC/waypipe-connect" ]]; then
               local vm_ws
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
@@ -2086,14 +2132,14 @@
           if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED" "$vm_name"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
-          if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then
-              vm-push-display-mode "$profile" >/dev/null 2>&1 &
+          if [[ "$_waypipe_started" -eq 0 ]] && [[ -x "$LIBEXEC/vm-push-display-mode" ]]; then
+              "$LIBEXEC/vm-push-display-mode" "$profile" >/dev/null 2>&1 &
               disown
           fi
 
           # Push current host colors to the new VM via vsock
-          if command -v push-colors-to-vms >/dev/null 2>&1; then
-              push-colors-to-vms >/dev/null 2>&1 &
+          if [[ -x "$LIBEXEC/push-colors-to-vms" ]]; then
+              "$LIBEXEC/push-colors-to-vms" >/dev/null 2>&1 &
               disown
           fi
 
@@ -2351,7 +2397,7 @@
           # In waypipe mode (Wayland): push waypipe mode to VM, wait for it to settle,
           # then connect the host-side tunnel.
           local _waypipe_started=0
-          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && command -v waypipe-connect >/dev/null 2>&1; then
+          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && [[ -x "$LIBEXEC/waypipe-connect" ]]; then
               local vm_ws
               vm_ws=$(jq -r --arg p "$profile" '.[$p].workspace // empty' \
                   /etc/hydrix/vm-registry.json 2>/dev/null)
@@ -2366,8 +2412,8 @@
           if [[ "$_waypipe_started" -eq 0 ]]; then vm_status "''${label} VM BOOTED" "$vm_name"; fi
 
           # Fallback display-mode push (waypipe path above already handles the common case)
-          if [[ "$_waypipe_started" -eq 0 ]] && command -v vm-push-display-mode >/dev/null 2>&1; then
-              vm-push-display-mode "$profile" >/dev/null 2>&1 &
+          if [[ "$_waypipe_started" -eq 0 ]] && [[ -x "$LIBEXEC/vm-push-display-mode" ]]; then
+              "$LIBEXEC/vm-push-display-mode" "$profile" >/dev/null 2>&1 &
               disown
           fi
 
@@ -2397,7 +2443,7 @@
 
           local VM_REGISTRY="/etc/hydrix/vm-registry.json"
 
-          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && command -v waypipe-connect >/dev/null 2>&1; then
+          if [[ -n "''${WAYLAND_DISPLAY:-}" ]] && [[ -x "$LIBEXEC/waypipe-connect" ]]; then
               # Wayland: route via waypipe
               local cid
               cid=$(jq -r --arg v "$vm_name" \
@@ -4715,7 +4761,7 @@
 
           for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-[a-z0-9-]+(?=[@:])' | sort -u); do
               local bridge
-              bridge=$(microvm-tap-lookup "$tap" 2>/dev/null || true)
+              bridge=$("$LIBEXEC/microvm-tap-lookup" "$tap" 2>/dev/null || true)
               if [[ -n "''${bridge:-}" ]] && ip link show "$bridge" &>/dev/null; then
                   sudo ip link set "$tap" master "$bridge" 2>/dev/null || true
                   sudo ip link set "$tap" up 2>/dev/null || true
@@ -5290,6 +5336,8 @@
         -a, app <name> <cmd>     launch an app in a microVM (alone, not combined)
         run <cmd> [args]         run a command in the current workspace's VM (on the host
                                  on a host workspace); binds use it too
+        display [<vm>...|stop]   connect, reconnect or stop VM display tunnels (shard
+                                 display help)
         -c, console <name>       attach to the serial console (headless VMs)
         -i, status [name]        status of microVMs
         -l, logs <name>          the microVM's logs (follow)
@@ -5574,13 +5622,16 @@
                   set -- "$(resolve_vm_name "$1")" "''${@:2}"
                   cmd_app "$@"
                   ;;
+              display)
+                  cmd_display "$@"
+                  ;;
               run)
                   [[ $# -lt 1 ]] && { log_error "Usage: shard run <command> [args...]"; exit 1; }
-                  if [[ ! -x /etc/hydrix/ws-app ]]; then
+                  if [[ ! -x "$LIBEXEC/hypr-ws-app" ]]; then
                       log_error "shard run needs Hyprland (hydrix.hyprland.enable)"
                       exit 1
                   fi
-                  /etc/hydrix/ws-app "$@"
+                  "$LIBEXEC/hypr-ws-app" "$@"
                   ;;
               status)
                   cmd_status "$([[ -n "''${1:-}" ]] && resolve_vm_name "$1")"
@@ -5759,6 +5810,8 @@
     complete -c shard -n __shard_use_subcommand -a switch-status -d 'Show live vs built config'
     complete -c shard -n __shard_use_subcommand -a app -d 'Launch app in microVM'
     complete -c shard -n __shard_use_subcommand -a run -d "Run a command in the workspace's VM"
+    complete -c shard -n __shard_use_subcommand -a display -d 'Connect, reconnect or stop VM display tunnels'
+    complete -c shard -n "__shard_word_at 2 display" -f -a "stop help (__shard_vm_names)"
     complete -c shard -n __shard_use_subcommand -a console -d 'Attach serial console'
     complete -c shard -n __shard_use_subcommand -a status -d 'Show VM status'
     complete -c shard -n __shard_use_subcommand -a list -d 'List all declared microVMs'

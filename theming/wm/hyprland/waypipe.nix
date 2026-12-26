@@ -1,12 +1,13 @@
 # waypipe host-side module
 #
 # Provides:
-#   waypipe-connect   - host listener for a VM's waypipe server (run once per VM)
+#   waypipe-connect   - host listener for a VM's waypipe server (shard display <vm>)
 #   hypr-ws-app       - workspace-aware app launcher (shard run)
-#   vm-push-display-mode - push waypipe mode to VMs
+#   vm-push-display-mode - push waypipe mode to VMs (shard display stop)
+# None is on PATH: shard reaches them through /etc/hydrix/libexec.
 #
 # Usage:
-#   waypipe-connect microvm-browsing     # start forwarding (keep running)
+#   shard display browsing               # (re)connect a VM's tunnel
 #   shard run alacritty                 # launch in VM assigned to current workspace
 #   shard run firefox https://foo.com   # same with args
 #
@@ -842,7 +843,7 @@
 
     # Signal VMs to stop their display services in the background - waypipe is
     # already dead so VMs notice the disconnect regardless. No need to block exit.
-    vm-push-display-mode stop >/dev/null 2>&1 &
+    ${vmPushDisplayMode}/bin/vm-push-display-mode stop >/dev/null 2>&1 &
 
     systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null || true
 
@@ -938,19 +939,24 @@ in
       '';
     };
 
-    # Off PATH: actions, the launcher and QuickShell call these by store path, shard run
-    # through /etc/hydrix/ws-app.
+    # Off PATH: actions, the launcher and QuickShell call these by store path, shard
+    # (shard run, shard display, VM start) through /etc/hydrix/libexec.
     hydrix.hyprland.scripts = {
       wsApp = "${hyprWsApp}/bin/hypr-ws-app";
       vmSelect = "${vmSelect}/bin/vm-select";
+      pushDisplayMode = "${vmPushDisplayMode}/bin/vm-push-display-mode";
+      connectAll = "${waypipeConnectAll}/bin/waypipe-connect-all";
+      connect = "${waypipeConnect}/bin/waypipe-connect";
     };
-    environment.etc."hydrix/ws-app".source = "${hyprWsApp}/bin/hypr-ws-app";
+    environment.etc = {
+      "hydrix/libexec/hypr-ws-app".source = "${hyprWsApp}/bin/hypr-ws-app";
+      "hydrix/libexec/waypipe-connect".source = "${waypipeConnect}/bin/waypipe-connect";
+      "hydrix/libexec/waypipe-connect-all".source = "${waypipeConnectAll}/bin/waypipe-connect-all";
+      "hydrix/libexec/vm-push-display-mode".source = "${vmPushDisplayMode}/bin/vm-push-display-mode";
+    };
 
     environment.systemPackages = [
-      waypipeConnect
       vmLabelRules
-      waypipeConnectAll
-      vmPushDisplayMode
       waypipeHost
       pkgs.socat
       pkgs.cliphist

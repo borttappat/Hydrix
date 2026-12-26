@@ -880,9 +880,13 @@ in {
         refreshColorsScript
       ]
       ++ lib.optionals isHost [
-        pushColorsToVmsScript # Push colors to VMs via vsock (instant sync)
         pkgs.socat # For vsock communication with VMs
       ];
+
+    # Off PATH: shard runs it when a VM starts.
+    environment.etc."hydrix/libexec/push-colors-to-vms" = lib.mkIf isHost {
+      source = "${pushColorsToVmsScript}/bin/push-colors-to-vms";
+    };
 
     # Systemd user service to initialize wal cache on login
     # This ensures pywalfox has colors to read before Firefox is launched

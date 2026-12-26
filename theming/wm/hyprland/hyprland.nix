@@ -370,8 +370,8 @@
     # WantedBy services can call hyprctl without needing exec-once.
     execOnce = [
       "systemctl --user set-environment HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"
-      "vm-push-display-mode"
-      "waypipe-connect-all"
+      (scripts.pushDisplayMode or "vm-push-display-mode")
+      (scripts.connectAll or "waypipe-connect-all")
     ];
 
     # Per-VM active border colours are set on focus by hypr-focus-daemon, not by

@@ -472,6 +472,10 @@ in {
           mode = "0644";
         };
 
+      # TAP to bridge lookup (router, infra, profile and extra-network TAPs), for shard's
+      # TAP reattachment after activation; off PATH.
+      environment.etc."hydrix/libexec/microvm-tap-lookup".source = tapLookupScript;
+
       # vsock port assignments - scripts read from here instead of hardcoding
       environment.etc."hydrix/ports.json" = {
         text = builtins.toJSON config.hydrix.networking.vsockPorts;
@@ -484,10 +488,6 @@ in {
         pkgs.virtiofsd
         pkgs.socat # For microvm-router console access
         pkgs.openssl # For shard files passphrase generation
-        # TAP→bridge lookup - wraps the build-time generated tapLookupScript so it
-        # is on PATH. Dynamic: covers router, infra, profile, and extra-network TAPs.
-        # Used by rebuild/shard for post-activation TAP reattachment.
-        (pkgs.writeShellScriptBin "microvm-tap-lookup" "exec ${tapLookupScript} \"$@\"")
         # vsock-cmd: reliable AF_VSOCK client with proper SHUT_WR half-close.
         # socat closes the whole connection on stdin EOF, racing slow handlers.
         # Usage: echo "CMD args" | vsock-cmd <cid> <port> [timeout_secs]

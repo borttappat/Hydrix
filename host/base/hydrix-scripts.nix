@@ -100,6 +100,13 @@
       echo "${name} leaves PATH next release: bind the ${action} action" >&2
       exec ${hyprScripts.${action}} "$@"
     '');
+  # Helpers that moved to /etc/hydrix/libexec (shard and rebuild run them from there).
+  libexec = config.environment.etc;
+  leaving = name: new:
+    lib.optional (libexec ? "hydrix/libexec/${name}") (pkgs.writeShellScriptBin name ''
+      echo "${name} leaves PATH next release${lib.optionalString (new != "") ": ${new}"}" >&2
+      exec /etc/hydrix/libexec/${name} "$@"
+    '');
 
   # Extracted once at build time from DOCUMENTATION.md's own section order
   # (Keybindings -> Scripts Reference -> Quality of Life are contiguous in
@@ -239,6 +246,11 @@ in {
           ++ internal "hydrix-apps" "apps"
           ++ internal "vm-select" "vmSelect"
           ++ internal "hypr-float-terminal" "floatTerminal"
+          ++ leaving "waypipe-connect" "shard display <vm>"
+          ++ leaving "waypipe-connect-all" "shard display"
+          ++ leaving "vm-push-display-mode" "shard display stop"
+          ++ leaving "push-colors-to-vms" ""
+          ++ leaving "microvm-tap-lookup" ""
       )
       ++ [
         (pkgs.writeShellScriptBin "vm-clip-bridge" ''

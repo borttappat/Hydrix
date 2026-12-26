@@ -186,7 +186,7 @@ restore_network() {
 
     for tap in $(ip -o link show 2>/dev/null | grep -oP 'mv-[a-z0-9-]+(?=[@:])' | sort -u); do
         local bridge
-        bridge=$(microvm-tap-lookup "$tap" 2>/dev/null || true)
+        bridge=$(/etc/hydrix/libexec/microvm-tap-lookup "$tap" 2>/dev/null || true)
         if [[ -n "${bridge:-}" ]] && ip link show "$bridge" &>/dev/null; then
             sudo ip link set "$tap" master "$bridge" 2>/dev/null || true
             sudo ip link set "$tap" up 2>/dev/null || true

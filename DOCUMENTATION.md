@@ -5511,7 +5511,7 @@ off: [VM Terminal Speed](#vm-terminal-speed).
 
 ### waypipe - Host-Side Scripts
 
-**`waypipe-connect <vm-name>`** - establishes and maintains the host-side tunnel:
+**`waypipe-connect <vm-name>`** (`shard display <vm>`, off PATH) - establishes and maintains the host-side tunnel:
 1. Looks up the VM's CID and registry key from `/etc/hydrix/vm-registry.json`
 2. Kills any stale waypipe process on the per-VM port
 3. Starts `hydrix-secctx` (security context for `hydrix-<key>`), then the patched `waypipe --vsock --socket CID:PORT --title-prefix "[<label>] " client` in the sandboxed unit (label: the key, or `<profile>-<engagement>` for a bound task slot), with only the security-context socket (listening for that VM's outbound connection only)
@@ -5775,6 +5775,7 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `shard start <name>` | Start VM (polls PING->OK, starts display tunnel) |
 | `shard app <name> <cmd>` | Launch app in VM |
 | `shard run <cmd>` | Run a command in the focused workspace's VM (the host on a host workspace) |
+| `shard display [<vm>...\|stop]` | Connect, reconnect or stop VM display tunnels |
 | `shard stop <name>` | Stop VM |
 
 ### Package Sync (hydrix package)
@@ -5917,8 +5918,9 @@ cat /tmp/waypipe-connect-<vm-name>.log
 # 4. Check waypipe-vsock journal inside the VM
 printf 'JOURNAL_WAYPIPE\n' | socat -T3 - VSOCK-CONNECT:<CID>:14509
 
-# 5. Manual reconnect (kills stale tunnel, starts fresh)
-waypipe-connect <vm-name>   # foreground - Ctrl+C when done
+# 5. Manual reconnect (kills stale tunnel, starts fresh, watches until live)
+shard display <vm>
+# foreground, to watch it: /etc/hydrix/libexec/waypipe-connect <vm-name>   (Ctrl+C when done)
 ```
 
 **Root causes:**
@@ -5939,8 +5941,8 @@ printf 'PING\n' | socat -T3 - VSOCK-CONNECT:<CID>:14509
 # Check waypipe-connect log
 cat /tmp/waypipe-connect-<vm-name>.log
 
-# Manually push waypipe mode to the VM
-vm-push-display-mode waypipe <profile-name>
+# Manually push waypipe mode and reconnect the VM
+shard display <vm>
 
 # Check if host vsock port is being listened on
 ss -lnx | grep vsock   # or: socat /dev/null VSOCK-LISTEN:<PORT>,reuseaddr & sleep 1; kill %1
@@ -6104,11 +6106,12 @@ shard start <vm>
 
 Manual overrides:
 ```bash
-vm-push-display-mode            # pushes waypipe mode
-vm-push-display-mode stop       # stop all display services in all VMs
-waypipe-connect <vm>            # manually start/restart waypipe for one VM
-waypipe-connect-all             # connect waypipe for all running profile VMs
+shard display                   # connect every running VM that has no tunnel
+shard display <vm>...           # push waypipe mode and restart these VMs' tunnels
+shard display stop              # stop all display services in all VMs
 ```
+
+The helpers behind these (`waypipe-connect`, `waypipe-connect-all`, `vm-push-display-mode`) are not on PATH; shard and Hyprland run them from `/etc/hydrix/libexec/`.
 
 ### Clipboard Isolation (hypr-clip-guard)
 

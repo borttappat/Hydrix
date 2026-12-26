@@ -807,6 +807,21 @@
     '';
   }
   {
+    id = "2026-12-26-shard-display";
+    date = "2026-12-26";
+    level = "action";
+    title = "shard display replaces waypipe-connect, waypipe-connect-all and vm-push-display-mode";
+    body = ''
+      shard display connects every running VM that has no display tunnel,
+      shard display <vm> reconnects one and watches until it is live, and
+      shard display stop stops the display services in every VM. The scripts
+      behind them, push-colors-to-vms and microvm-tap-lookup are no longer on
+      PATH: shard, rebuild and Hyprland run them from /etc/hydrix/libexec.
+      Until the next release the old names stay, print the new command and
+      run it.
+    '';
+  }
+  {
     id = "2026-12-26-clip-bridge-removed";
     date = "2026-12-26";
     level = "action";
@@ -1192,6 +1207,29 @@
       runs hydrix focus for that workspace's VM, or turns focus mode off
       when it is on that VM already. A forked bar (local/quickshell-bar) gets
       both with hydrix merge quickshell-bar.
+    '';
+  }
+  {
+    id = "2026-12-26-breakglass-fish-hyprland";
+    date = "2026-12-26";
+    level = "info";
+    title = "Break-glass logins no longer try to start Hyprland";
+    body = ''
+      The tty1 login shell starts hyprland-launch only where it is
+      installed. Break-glass shares the host's home, so its fish used to
+      run the host's exec hyprland-launch and fail.
+    '';
+  }
+  {
+    id = "2026-12-26-hyprland-plugin-settings";
+    date = "2026-12-26";
+    level = "info";
+    title = "No config error flash when Hyprland starts";
+    body = ''
+      Hyprland reads its config once before it loads plugins, so the
+      plugin.<name> settings flashed the red config error bar at login.
+      hyprland.lua now applies each plugin's settings only once that
+      plugin is loaded. Nothing to change in your config.
     '';
   }
 ]
