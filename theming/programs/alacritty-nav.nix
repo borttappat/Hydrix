@@ -1,5 +1,6 @@
 # Keyboard-only navigation in Alacritty (hydrix.graphical.alacritty.keyboardNav): vi mode,
-# jump and copy hints, Ctrl+Shift font size keys, and the key list (`:` in vi mode, `vikeys`).
+# jump and copy hints, Ctrl+Shift font size keys, and the key list (`:` in vi mode,
+# `hydrix keys`).
 {
   config,
   lib,
@@ -76,8 +77,19 @@
       mods = "Control|Shift";
     };
   };
+  keysCmd = {
+    run = "${pkgs.coreutils}/bin/cat ${keysFile}";
+    description = "Alacritty's keyboard navigation keys";
+    usage = ''
+      keys                      Alacritty's keyboard keys: vi mode, hints, font size (also `:`
+                                in vi mode)
+    '';
+  };
 in {
   config = lib.mkIf (config.hydrix.graphical.enable && cfg.enable) {
+    hydrix.cli.commands.keys = lib.mkIf config.hydrix.isHost keysCmd;
+    hydrix.vmCli.commands.keys = lib.mkIf (!config.hydrix.isHost) keysCmd;
+
     hydrix.hyprland.config.windowRules = [
       {
         match.class = "^(hydrix-keys)$";
@@ -87,8 +99,14 @@ in {
     ];
 
     home-manager.users.${config.hydrix.username} = {
-      # Low priority: a config from an older template installs its own vikeys.
-      home.packages = [(lib.lowPrio (pkgs.writeShellScriptBin "vikeys" "cat ${keysFile}"))];
+      # The old name, for one release. Low priority: a config from an older template installs
+      # its own vikeys.
+      home.packages = [
+        (lib.lowPrio (pkgs.writeShellScriptBin "vikeys" ''
+          echo "vikeys is now hydrix keys" >&2
+          exec ${pkgs.coreutils}/bin/cat ${keysFile}
+        ''))
+      ];
 
       programs.alacritty.settings = {
         keyboard.bindings = [

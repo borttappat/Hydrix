@@ -174,10 +174,10 @@
     mute = "${audio} mute";
     volumeDown = "${audio} volume -";
     volumeUp = "${audio} volume +";
-    brightnessDown = "hydrix-brightness-hypr -";
-    brightnessUp = "hydrix-brightness-hypr +";
-    vibrancyDown = "hydrix-vibrancy-hypr -";
-    vibrancyUp = "hydrix-vibrancy-hypr +";
+    brightnessDown = "${hydrixBrightnessHypr}/bin/hydrix-brightness-hypr -";
+    brightnessUp = "${hydrixBrightnessHypr}/bin/hydrix-brightness-hypr +";
+    vibrancyDown = "${hydrixVibrancyHypr}/bin/hydrix-vibrancy-hypr -";
+    vibrancyUp = "${hydrixVibrancyHypr}/bin/hydrix-vibrancy-hypr +";
     monitorLayout = hydrixCmd "display" "layout gui";
     toggleMouseFocus = hydrixCmd "display" "mouse-focus";
     gapsInnerUp = hydrixCmd "display" "gaps inner plus 5";
@@ -633,6 +633,70 @@
     esac
   '';
 
+  # hydrix borders: the focus-override marker hypr-focus-daemon, swaync and glitch read (old
+  # name hydrix-focus), and the static per-VM rules of hypr-vm-borders (static ...).
+  glitchCli = config.hydrix.glitch.tools.cli or null;
+  bordersCmd = pkgs.writeShellScript "hydrix-borders" ''
+    MARKER="$HOME/.cache/hydrix/focus-override-active"
+    mkdir -p "$(dirname "$MARKER")"
+
+    status() {
+      if [ -f "$MARKER" ]; then
+        echo "Border override: ON"
+      else
+        echo "Border override: OFF"
+      fi
+    }
+
+    # Hyprland: immediately re-apply border color for the focused window
+    # using the new override state. The daemon checks the marker on every
+    # subsequent focus event, so only the current window needs a nudge.
+    # Notification borders follow the same state.
+    signal_hyprland() {
+      if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        ${hyprFocusDaemon}/bin/hypr-focus-daemon reapply 2>/dev/null || true
+      fi
+      if command -v swaync-apply-colors >/dev/null 2>&1; then
+        swaync-apply-colors 2>/dev/null || true
+      fi
+      ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
+    }
+
+    case "''${1:-status}" in
+      static)
+        shift
+        exec ${hyprVmBorders}/bin/hypr-vm-borders "''${1:-status}"
+        ;;
+      on)
+        touch "$MARKER"
+        echo "Border override: ON"
+        signal_hyprland
+        ;;
+      off)
+        rm -f "$MARKER"
+        echo "Border override: OFF"
+        signal_hyprland
+        ;;
+      toggle)
+        if [ -f "$MARKER" ]; then
+          rm -f "$MARKER"
+          echo "Border override: OFF"
+        else
+          touch "$MARKER"
+          echo "Border override: ON"
+        fi
+        signal_hyprland
+        ;;
+      status)
+        status
+        ;;
+      *)
+        echo "Usage: hydrix borders [status|on|off|toggle] | static [status|on|off|toggle]"
+        exit 1
+        ;;
+    esac
+  '';
+
   hyprFloatTerminal = pkgs.writeShellScriptBin "hypr-float-terminal" ''
     STATE_FILE="/tmp/hypr_float_state"
     X_OFFSET=50; Y_OFFSET=50; MAX_WINDOWS=5; WIN_W=800; WIN_H=550
@@ -955,6 +1019,24 @@ in
 
     hydrix.hyprland.actions = lib.mapAttrs (_: lib.mkDefault) defaultActions;
 
+    # hydrix borders: the override colors and the static per-VM rules
+    hydrix.cli.commands.borders = {
+      run = "${bordersCmd}";
+      description = "VM borders from wal colors or each VM's focusBorder";
+      usage = ''
+        borders [status|on|off|toggle]
+                                  on: every VM takes its dynamicColorMap wal color; off: its
+                                  focusBorder, where set
+        borders static [status|on|off|toggle]
+                                  window rules that keep each VM window's focusBorder when
+                                  unfocused too
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 borders' -a 'status on off toggle static'
+        complete -c hydrix -n '__hydrix_at 2 borders static' -a 'status on off toggle'
+      '';
+    };
+
     hydrix.hyprland.rendered = {
       "hydrix-generated.lua" = generatedLuaText;
       "hyprland.lua" = render.renderLua userModel;
@@ -970,11 +1052,7 @@ in
 
     environment.systemPackages = [
       hyprApplyColors
-      hydrixBrightnessHypr
-      hydrixVibrancyHypr
-      hyprVmBorders
       hyprFloatTerminal
-      hyprFocusDaemon
       clipLog
       vmClipBridge
       pkgs.hypridle

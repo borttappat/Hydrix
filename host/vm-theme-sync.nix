@@ -120,66 +120,6 @@
   options,
   ...
 }: let
-  # hydrix glitch, by store path (set while hydrix.glitch is on).
-  glitchCli = config.hydrix.glitch.tools.cli or null;
-
-  # hydrix borders (old name hydrix-focus): the marker hypr-focus-daemon, swaync and glitch read.
-  bordersCmd = pkgs.writeShellScript "hydrix-borders" ''
-    MARKER="$HOME/.cache/hydrix/focus-override-active"
-    mkdir -p "$(dirname "$MARKER")"
-
-    status() {
-      if [ -f "$MARKER" ]; then
-        echo "Border override: ON"
-      else
-        echo "Border override: OFF"
-      fi
-    }
-
-    # Hyprland: immediately re-apply border color for the focused window
-    # using the new override state. The daemon checks the marker on every
-    # subsequent focus event, so only the current window needs a nudge.
-    # Notification borders follow the same state.
-    signal_hyprland() {
-      if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-        hypr-focus-daemon reapply 2>/dev/null || true
-      fi
-      if command -v swaync-apply-colors >/dev/null 2>&1; then
-        swaync-apply-colors 2>/dev/null || true
-      fi
-      ${lib.optionalString (glitchCli != null) "${glitchCli} reload-colors 2>/dev/null || true"}
-    }
-
-    case "''${1:-status}" in
-      on)
-        touch "$MARKER"
-        echo "Border override: ON"
-        signal_hyprland
-        ;;
-      off)
-        rm -f "$MARKER"
-        echo "Border override: OFF"
-        signal_hyprland
-        ;;
-      toggle)
-        if [ -f "$MARKER" ]; then
-          rm -f "$MARKER"
-          echo "Border override: OFF"
-        else
-          touch "$MARKER"
-          echo "Border override: ON"
-        fi
-        signal_hyprland
-        ;;
-      status)
-        status
-        ;;
-      *)
-        echo "Usage: hydrix borders [status|on|off|toggle]"
-        exit 1
-        ;;
-    esac
-  '';
   cfg = config.hydrix.vmThemeSync;
   username = config.hydrix.username;
   vmType = config.hydrix.vmType;
@@ -367,20 +307,6 @@ in {
           in
             notifyScript;
         };
-      };
-
-      # 4. hydrix borders: per-VM override colors on or off
-      hydrix.cli.commands.borders = {
-        run = "${bordersCmd}";
-        description = "VM borders from wal colors or each VM's focusBorder";
-        usage = ''
-          borders [status|on|off|toggle]
-                                    on: every VM takes its dynamicColorMap wal color; off: its
-                                    focusBorder, where set
-        '';
-        completion = ''
-          complete -c hydrix -n '__hydrix_at 1 borders' -a 'status on off toggle'
-        '';
       };
     })
 

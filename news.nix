@@ -807,6 +807,20 @@
     '';
   }
   {
+    id = "2026-12-26-hydrix-keys-borders-static";
+    date = "2026-12-26";
+    level = "action";
+    title = "vikeys is hydrix keys, hypr-vm-borders is hydrix borders static, hydrix-dock-right is gone";
+    body = ''
+      vikeys is hydrix keys (host and VMs), and hypr-vm-borders on|off|toggle is
+      hydrix borders static on|off|toggle; the old names print the new command
+      and run it, for one release. hydrix-dock-right is removed: nothing called
+      it. hypr-focus-daemon, hydrix-vm-label, hydrix-brightness-hypr and
+      hydrix-vibrancy-hypr are no longer on PATH; the services and named
+      actions that use them call them by store path, so binds need no change.
+    '';
+  }
+  {
     id = "2026-12-26-hydrix-colors";
     date = "2026-12-26";
     level = "action";

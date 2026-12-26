@@ -3,7 +3,7 @@
 # Provides all Hyprland runtime infrastructure so user modules/hyprland.nix only
 # declares appearance, keybindings, window/layer rules, cursor, and wlsunset:
 #   - hydrix display (layout: saved desc: rules and nwg-displays; gaps; mouse-focus)
-#   - hydrix lock (now, or the idle timeout), hydrix-dock-right
+#   - hydrix lock (now, or the idle timeout)
 #   - hypridle + lockscreen idle-dimming + hyprlock.conf + PAM + InhibitDelayMaxSec
 #   - QT_QPA_PLATFORM, wheel suspend polkit rule, hyprland-session.target
 #   - Writable hyprland.lua / keymap.xkb / hyprlock.conf activations & hypridle restart
@@ -131,28 +131,6 @@
     esac
     echo "$NEW" > "$STATE"
     ${hyprlandPkg}/bin/hyprctl eval "hl.config({ general = { $KEY = $NEW } })"
-  '';
-
-  dockRight = pkgs.writeShellScriptBin "hydrix-dock-right" ''
-    ${hyprlandPkg}/bin/hyprctl dispatch 'hl.dsp.window.float()'
-    floating=$(${hyprlandPkg}/bin/hyprctl activewindow -j | ${pkgs.jq}/bin/jq '.floating')
-    if [ "$floating" = "true" ]; then
-      read -r mx my w h rl rt rr rb <<< "$(${hyprlandPkg}/bin/hyprctl monitors -j | ${pkgs.jq}/bin/jq -r \
-        '[.[] | select(.focused)][0] | "\(.x) \(.y) \((.width/.scale)|floor) \((.height/.scale)|floor) \(.reserved[0]) \(.reserved[1]) \(.reserved[2]) \(.reserved[3])"')"
-      read -r gt gr gb gl <<< "$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_out -j | ${pkgs.jq}/bin/jq -r '.css // .custom')"
-      gin=$(${hyprlandPkg}/bin/hyprctl getoption general:gaps_in -j | ${pkgs.jq}/bin/jq -r '.css // .custom' | ${pkgs.gawk}/bin/awk '{print $1}')
-      border=$(${hyprlandPkg}/bin/hyprctl getoption general:border_size -j | ${pkgs.jq}/bin/jq -r '.int')
-      left=$((rl + gl + border))
-      top=$((rt + border))
-      right=$((rr + gr + border))
-      bottom=$((rb + gb + border))
-      usable_w=$((w - left - right))
-      usable_h=$((h - top - bottom))
-      mid=$(( gin * 2 + border * 2 ))
-      half=$(( (usable_w - mid) / 2 ))
-      ${hyprlandPkg}/bin/hyprctl dispatch "hl.dsp.window.resize({ x = $half, y = $usable_h })"
-      ${hyprlandPkg}/bin/hyprctl dispatch "hl.dsp.window.move({ x = $((mx + w - right - half)), y = $((my + top)) })"
-    fi
   '';
 
   toggleMouseFocus = pkgs.writeShellScriptBin "hydrix-toggle-mouse-focus" ''
@@ -351,10 +329,7 @@ in {
       '';
     };
 
-    environment.systemPackages = [
-      dockRight
-      pkgs.nwg-displays
-    ];
+    environment.systemPackages = [pkgs.nwg-displays];
 
     # Prefer native Wayland for Qt apps, falling back to xcb only when unavailable.
     environment.variables.QT_QPA_PLATFORM = lib.mkDefault "wayland;xcb";

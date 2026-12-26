@@ -941,7 +941,6 @@ in
 
     environment.systemPackages = [
       waypipeConnect
-      vmLabel
       vmLabelRules
       waypipeConnectAll
       hyprWsApp

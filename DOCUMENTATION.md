@@ -2803,7 +2803,7 @@ daemon, `hypr-vm-borders` and swaync's notification borders. Change border logic
 **Window detection:** a VM window is recognised by its title prefix `[<label>]` (the registry
 key, or `<profile>-<engagement>` for a bound task slot), which the host's waypipe client sets.
 
-**Static per-VM borders** (`hypr-vm-borders on|off|toggle`): Lua window rules
+**Static per-VM borders** (`hydrix borders static on|off|toggle`): Lua window rules
 (`hl.window_rule({ match = { tag = "vm-<key>" }, border_color = ... })` in
 `~/.config/hypr/vm-borders.lua`) that keep each VM window's `focusBorder` even when unfocused.
 

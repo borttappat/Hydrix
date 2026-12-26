@@ -212,6 +212,7 @@ in {
           ++ renamedCmd "focus" "focus" ""
           ++ renamedCmd "focus-menu" "focus" "menu"
           ++ renamedCmd "hydrix-focus" "borders" ""
+          ++ renamedCmd "hypr-vm-borders" "borders" "static"
           ++ renamedCmd "walrgb" "colors" "set"
           ++ renamedCmd "randomwalrgb" "colors" "random"
           ++ renamedCmd "wallpaper" "colors" "wallpaper"

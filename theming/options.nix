@@ -609,7 +609,7 @@ in {
           Keyboard-only navigation in Alacritty: vi mode (Q leaves it), jump hints (S, Shift+S
           in vi mode), copy hints (Ctrl+Shift+L/P/H/I/U, Ctrl+Shift+O opens a URL), Ctrl+Shift
           font size keys for every window (alacritty-font-size), and the key list on `:` in vi
-          mode or `vikeys` in a shell.
+          mode or `hydrix keys` in a shell.
         '';
       };
       viModeKeys = lib.mkOption {
