@@ -173,8 +173,36 @@
   in
     lib.filter (b: (b.replace or false) || !(builtins.elem (combo b) replaced)) binds;
 
+  # Hyprland reads the config once before it loads the plugins, so plugin.<name>.*
+  # keys are unknown on that pass and flash the config error bar. Each plugin's
+  # block is applied only once one of its own options exists; the pass after the
+  # plugins load applies it.
+  leafPath = v:
+    if builtins.isAttrs v && !isRaw v && v != {}
+    then let
+      k = builtins.head (builtins.attrNames v);
+    in
+      [k] ++ leafPath v.${k}
+    else [];
+  luaPluginSettings = plugins:
+    concatStrings (mapAttrsToList (n: v:
+      concatStrings [
+        "if hl.get_config(${luaStr (concatStringsSep "." (["plugin" n] ++ leafPath v))}) ~= nil then\n"
+        "  hl.config({\n"
+        "    plugin = {\n"
+        "      ${luaKey n} = {\n"
+        (luaSettings "        " v)
+        "      },\n"
+        "    },\n"
+        "  })\n"
+        "end\n"
+      ])
+    plugins);
+
   renderLua = m: let
-    s = undot (field m "settings" {});
+    all = undot (field m "settings" {});
+    s = removeAttrs all ["plugin"];
+    plugins = all.plugin or {};
   in
     concatStrings [
       (field m "preamble" "")
@@ -187,6 +215,7 @@
         scale = toString (mon.scale or "1");
       }})\n") (field m "monitors" []))
       (optionalString (s != {}) "hl.config({\n${luaSettings "  " s}})\n")
+      (luaPluginSettings plugins)
       (concatStrings (mapAttrsToList (n: p: let
         x = builtins.elemAt p;
       in "hl.curve(${luaStr n}, { type = \"bezier\", points = { { ${toString (x 0)}, ${toString (x 1)} }, { ${toString (x 2)}, ${toString (x 3)} } } })\n")

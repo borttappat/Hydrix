@@ -134,7 +134,9 @@
         '{strength: $strength, spread: $spread, unit: $unit, density: $density, color_a: $color_a, color_b: $color_b, border_px: $border_px, sample_border: false, tick_hz: $tick_hz}')
 
       lua=$(cat <<EOF
-      hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $eff_open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $eff_close_ms, effect_parameters = [==[$params]==] } } } } })
+      if hl.get_config("plugin.hyprimate.window.open.enabled") ~= nil then
+        hl.config({ plugin = { hyprimate = { window = { open = { enabled = $enabled, effect_duration = $eff_open_ms, effect_parameters = [==[$params]==] }, close = { enabled = $enabled, effect_duration = $eff_close_ms, effect_parameters = [==[$params]==] } } } } })
+      end
       hl.animation({ leaf = "windowsIn", enabled = true, speed = $open_speed, bezier = "default", style = "popin 99%" })
       hl.animation({ leaf = "windowsOut", enabled = true, speed = $close_speed, bezier = "default", style = "popin 99%" })
       EOF
