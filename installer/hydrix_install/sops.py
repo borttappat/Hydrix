@@ -216,7 +216,7 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
                         unlocked_key = sops_key_staging_dir / "master-age-key.txt"
                         log.ok("Master key unlocked and staged for first boot")
                     else:
-                        log.warn("Master key decryption failed after 3 attempts; run `hydrix-sops-setup --unlock` after boot.")
+                        log.warn("Master key decryption failed after 3 attempts; run `hydrix secrets unlock` after boot.")
                 finally:
                     shred_file(tmp_unlock)
         else:
@@ -237,12 +237,12 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
 
             print("")
             print("  Set a passphrase to protect secrets/master-age-key.age.")
-            print("  You will use this passphrase on new machines, reinstalls, or --unlock.")
+            print("  You will use this passphrase on new machines, reinstalls, or hydrix secrets unlock.")
             print("")
             enc = subprocess.run(["age", "--passphrase", "-o", str(master_enc), master_tmp], check=False)
             if enc.returncode != 0:
                 master_enc.unlink(missing_ok=True)
-                log.warn("Master key encryption cancelled; run `hydrix-sops-setup` after first boot.")
+                log.warn("Master key encryption cancelled; run `hydrix secrets` after first boot.")
                 return None
 
             sops_key_staging_dir.mkdir(parents=True, exist_ok=True)

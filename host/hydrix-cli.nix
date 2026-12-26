@@ -3,7 +3,7 @@
 # `hydrix update` locks inputs anew into a temporary lock and compares the config evaluated
 # with each lock (../lib/update-probe.nix); `hydrix fork|unfork|merge|restore` manage forked
 # components (../lib/components.nix, local/<name>) and apps' config files
-# (../theming/programs/config-files.nix, local/files/<app>); `hydrix news` is hydrix-news;
+# (../theming/programs/config-files.nix, local/files/<app>); `hydrix news` is ./news.nix;
 # `hydrix config` lists and diffs the config files Hydrix writes; `hydrix font` is ../theming/fonts/font-try.nix (the
 # VMs' hydrix runs it too); `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
 # the VM side is ../vm/dev/hydrix-package.nix).
@@ -31,7 +31,10 @@
   # `hydrix font` (theming/fonts/font-try.nix), shared with the VMs' hydrix.
   fontTry = config.hydrix.graphical.font.tryCommand or null;
 
+  help = import ../scripts/lib/help.nix {inherit pkgs;};
+
   packageHost = pkgs.writeShellScript "hydrix-package-host" ''
+    export HYDRIX_HELP=${help}
     export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
     exec ${pkgs.bash}/bin/bash ${../scripts/hydrix-package.sh} "$@"
   '';
@@ -41,9 +44,12 @@
     runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils pkgs.git pkgs.findutils];
     text = ''
       usage() {
-        cat <<'EOF'
-      usage: hydrix <command>
+        cat <<'EOF' | ${help}
+      Usage: hydrix <command> [args]
 
+      Commands about the host and the config. VMs: shard. Builds: rebuild.
+
+      Config:
         diff [target] [options]   hydrix.* options your config sets, against the value
                                   each would have without that file
             target                host (default), a VM (browsing, router, ...) or a
@@ -51,27 +57,31 @@
             -r, --redundant       only settings equal to that value (safe to delete)
             -f, --file <path>     only settings from files under <path> (modules/fish.nix)
             --json                raw JSON
-        update [target] [options] preview a flake update: the inputs that move, Hydrix
+        update [target] [options]
+                                  preview a flake update: the inputs that move, Hydrix
                                   news, changed defaults, new warnings, package versions
             -i, --input <name>    the input to update (default hydrix; repeatable)
             -a, --all             every input
             --apply               after the preview, write the new lock to flake.lock
-        diff <name> [--upstream]  a fork: your edits since you forked it, or (--upstream)
-                                  what Hydrix changed since then
+        config list [app|path]    the config files Hydrix writes: declared, edited (by
+                                  you since the last rebuild), .bak, forked
+        config diff [app|path]    your edits, and the .bak copies, against the declared file
+
+      Forks:
         fork [name] [--live|--bak]
                                   own a part: a component (local/<name>/) or an app's
                                   config files (local/files/<app>/), which then replace
                                   Hydrix's; --live/--bak (apps) start from your file in
                                   $HOME or its .bak; without a name, list what can be forked
+        diff <name> [--upstream]  a fork: your edits since you forked it, or (--upstream)
+                                  what Hydrix changed since then
         unfork <name>             go back to Hydrix's copy (the fork moves to .bak)
         merge <name>              three-way merge of Hydrix's changes into your fork
                                   (conflict markers where both changed; old fork in .bak)
         restore <name>            replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
-        config list [app|path]    the config files Hydrix writes: declared, edited (by
-                                  you since the last rebuild), .bak, forked
-        config diff [app|path]    your edits, and the .bak copies, against the declared file
-        news [--all|--list]       Hydrix news (hydrix-news; --since DATE|Nd filters)
+
+      Packages and fonts:
         package <command>         packages built in VMs: list, review, pull, status,
                                   remove (hydrix package help)
         font try <package> [family] [--size N]
@@ -79,6 +89,8 @@
                                   families, open a terminal in it (private fontconfig) and
                                   print the settings for your config
         font list                 font packages in your nixpkgs (what try completes)
+
+      Host:
       ${extraUsage}
       EOF
       }
@@ -739,7 +751,6 @@
         restore) shift; cmd_restore "$@" ;;
         update) shift; cmd_update "$@" ;;
         config) shift; cmd_config "$@" ;;
-        news) shift; exec hydrix-news "$@" ;;
         font)
           shift
           ${
@@ -803,7 +814,6 @@
     complete -c hydrix -n '__hydrix_at 0' -a merge -d "Merge Hydrix's changes into a fork"
     complete -c hydrix -n '__hydrix_at 0' -a restore -d "Replace a fork with Hydrix's copy"
     complete -c hydrix -n '__hydrix_at 0' -a config -d 'Config files Hydrix writes'
-    complete -c hydrix -n '__hydrix_at 0' -a news -d 'Hydrix news'
     complete -c hydrix -n '__hydrix_at 0' -a package -d 'Packages built in VMs'
     complete -c hydrix -n '__hydrix_at 0' -a font -d 'Try a font'
     complete -c hydrix -n '__hydrix_at 0' -a help -d 'Usage'
@@ -831,10 +841,6 @@
 
     complete -c hydrix -n '__hydrix_at 1 config' -a list -d 'Declared, edited, .bak, forked'
     complete -c hydrix -n '__hydrix_at 1 config' -a diff -d 'Your edits against the declared file'
-
-    complete -c hydrix -n '__fish_seen_subcommand_from news' -l all -d 'Every entry'
-    complete -c hydrix -n '__fish_seen_subcommand_from news' -l list -d 'One line each'
-    complete -c hydrix -n '__fish_seen_subcommand_from news' -l since -x -d 'DATE or Nd'
 
     complete -c hydrix -n '__hydrix_at 1 package' -a 'list review pull status remove help'
     complete -c hydrix -n '__fish_seen_subcommand_from package' -l from -x -a '(__hydrix_targets)' -d 'Source VM'

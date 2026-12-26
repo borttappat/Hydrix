@@ -575,7 +575,7 @@ in {
         description = ''
           Path to the sops-encrypted vault key file in your hydrix-config repo, stored as a
           binary sops file named *.key (secrets/vault.key) so it decrypts to the exact bytes;
-          .sops.yaml's creation rule and hydrix-sops-setup --rekey cover *.key. Delivered to the vault VM only; enable it there with
+          .sops.yaml's creation rule and hydrix secrets rekey cover *.key. Delivered to the vault VM only; enable it there with
           hydrix.vault.agent.keyFile = "/mnt/vm-secrets/vault/vault.key".
         '';
       };
@@ -640,7 +640,7 @@ in {
         description = ''
           Path to the encrypted wifi.yaml file in your hydrix-config repo.
           Set this in your machine config: hydrix.secrets.wifiSecretsFile = ../secrets/wifi.yaml;
-          hydrix wifi creates it on its first save; setup-wifi-secrets migrates an old
+          hydrix wifi creates it on its first save; hydrix secrets migrate wifi migrates an old
           modules/wifi.nix network list into it.
         '';
       };
@@ -652,7 +652,7 @@ in {
           Path to the encrypted mullvad.yaml file in your hydrix-config repo: one key per
           network in hydrix.router.vpn.mullvad.networks, the WireGuard conf text as its value.
           Set this in your machine config: hydrix.secrets.mullvadSecretsFile = ../secrets/mullvad.yaml;
-          and add "mullvad" to the router's secrets. setup-mullvad-secrets creates it from
+          and add "mullvad" to the router's secrets. hydrix secrets migrate mullvad creates it from
           conf files.
         '';
       };
@@ -665,7 +665,7 @@ in {
           per-machine (<serial>) and default host user password hashes (never in plaintext in git
           or the Nix store). Used by hydrix-install on reinstalls to restore /etc/shadow
           automatically once the master key is unlocked. Update anytime with:
-          hydrix-sops-setup --sync-password.
+          hydrix secrets sync-password.
         '';
       };
     };

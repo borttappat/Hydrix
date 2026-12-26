@@ -19,6 +19,7 @@
   pkgs,
   ...
 }: let
+  help = import ../scripts/lib/help.nix {inherit pkgs;};
   cfg = config.hydrix;
   netCfg = cfg.networking;
 
@@ -39,11 +40,15 @@
     HOST_BRIDGE="${netCfg.hostBridge}"
     GATEWAY_IP="${netCfg.hostGatewayIp}"
     usage() {
-      echo "usage: hydrix isolate [on | off [-y] | toggle | status]"
-      echo "  on      stop microvm-hostroute: the host has no network (VMs unaffected)"
-      echo "  off     start it: host internet through the router (asks; -y does not)"
-      echo "  toggle  the other one (the default)"
-      echo "  status  the host network and Tailscale state"
+      ${help} <<'EOF'
+    Usage: hydrix isolate [on | off [-y] | toggle | status]
+
+    Commands:
+      on        stop microvm-hostroute: the host has no network (VMs unaffected)
+      off [-y]  start it: host internet through the router (asks; -y does not)
+      toggle    the other one (the default)
+      status    the host network and Tailscale state
+    EOF
     }
     online() { systemctl is-active --quiet "$UNIT" 2>/dev/null; }
     cmd="''${1:-toggle}"

@@ -36,6 +36,7 @@
   pkgs,
   ...
 }: let
+  help = import ../../scripts/lib/help.nix {inherit pkgs;};
   vmType = config.hydrix.vmType;
   username = config.hydrix.username;
 
@@ -1146,41 +1147,30 @@
     PACKAGES_DIR="$HOME/dev/packages"
 
     usage() {
-      echo "hydrix package new - Create a per-package flake from a GitHub URL"
-      echo ""
-      echo "Usage: hydrix package new <github-url> [name]"
-      echo ""
-      echo "Examples:"
-      echo "  hydrix package new https://github.com/buildoak/tortuise"
-      echo "  hydrix package new https://github.com/zellij-org/zellij myzel"
-      echo ""
-      echo "Supported project types:"
-      echo "  - Rust (Cargo.toml)"
-      echo "  - Go (go.mod)"
-      echo "  - Python (setup.py, pyproject.toml, requirements.txt, bare .py)"
-      echo "  - Node.js/npm (package.json + package-lock.json)"
-      echo "  - Node.js/Yarn (package.json + yarn.lock)"
-      echo "  - C/C++ CMake (CMakeLists.txt)"
-      echo "  - C/C++ Meson (meson.build)"
-      echo "  - C/C++ Autotools (configure.ac, Makefile.in)"
-      echo "  - Haskell (*.cabal)"
-      echo "  - Elixir (mix.exs)"
-      echo "  - Ruby (Gemfile)"
-      echo "  - Java/Maven (pom.xml)"
-      echo "  - Java/Gradle (build.gradle)"
-      echo "  - .NET (*.csproj)"
-      echo "  - Nim (*.nimble)"
-      echo "  - Zig (build.zig)"
-      echo "  - OCaml/Dune (dune-project, *.opam)"
-      echo "  - Perl (Makefile.PL, Build.PL)"
-      echo "  - PHP/Composer (composer.json)"
-      echo "  - Crystal (shard.yml)"
-      echo ""
-      echo "Creates: ~/dev/packages/<name>/flake.nix"
-      echo ""
-      echo "After building:"
-      echo "  hydrix package run <name>    # Test the package"
-      echo "  hydrix package stage <name>  # Stage for host"
+      ${help} <<'EOF'
+    Usage: hydrix package new <github-url> [name]
+
+    Creates a per-package flake, ~/dev/packages/<name>/flake.nix, from a GitHub URL.
+
+    Examples:
+      hydrix package new https://github.com/buildoak/tortuise
+      hydrix package new https://github.com/zellij-org/zellij myzel
+
+    Project types:
+      - Rust (Cargo.toml), Go (go.mod), Python (setup.py, pyproject.toml, requirements.txt,
+        bare .py)
+      - Node.js with npm (package.json + package-lock.json) or Yarn (yarn.lock)
+      - C/C++ with CMake (CMakeLists.txt), Meson (meson.build) or Autotools (configure.ac,
+        Makefile.in)
+      - Haskell (*.cabal), Elixir (mix.exs), Ruby (Gemfile), Java with Maven (pom.xml) or
+        Gradle (build.gradle), .NET (*.csproj), Nim (*.nimble), Zig (build.zig), OCaml with
+        Dune (dune-project, *.opam), Perl (Makefile.PL, Build.PL), PHP with Composer
+        (composer.json), Crystal (shard.yml)
+
+    After building:
+      hydrix package run <name>    test the package
+      hydrix package stage <name>  stage it for the host
+    EOF
     }
 
     if [ -z "$1" ] || [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
@@ -1637,9 +1627,10 @@
   # `hydrix package ...` in the VM: the arguments after `package`.
   packageCli = pkgs.writeShellScript "hydrix-package-vm" ''
     usage() {
-      cat <<'EOF'
-    usage: hydrix package <command>   (in a VM; the host has its own hydrix package)
+      ${help} <<'EOF'
+    Usage: hydrix package <command>   (in a VM; the host has its own hydrix package)
 
+    Commands:
       new <github-url> [name]    create ~/dev/packages/<name> and fix it until it builds
       build <name>               build it again
       run <name> [args]          run it (fixes the build first if needed)
@@ -1647,7 +1638,7 @@
                                  (-n: diagnose only, --max N: build rounds)
       update [name]              re-pin nixpkgs to this VM's system nixpkgs (all without
                                  a name)
-      stage <name> | --all       stage for the host as ~/staging/<name>/package.nix
+      stage <name>|--all         stage for the host as ~/staging/<name>/package.nix
       list                       packages here, and which are staged
       edit <name>                edit its flake.nix
       install <name|url>         install into your user profile (persistent)

@@ -13,11 +13,16 @@
   cmds = config.hydrix.vmCli.commands;
   names = builtins.attrNames cmds;
 
+  help = import ../../scripts/lib/help.nix {inherit pkgs;};
+
   hydrix = pkgs.writeShellScriptBin "hydrix" ''
     usage() {
-      cat <<'EOF'
-    usage: hydrix <command>   (in a VM; the host's hydrix has more)
+      cat <<'EOF' | ${help}
+    Usage: hydrix <command> [args]
 
+    In a VM; the host's hydrix has more.
+
+    Commands:
     ${lib.concatMapStrings (n: lib.concatMapStrings (l: "  " + l + "\n") (lib.filter (l: l != "") (lib.splitString "\n" cmds.${n}.usage))) names}
     EOF
     }

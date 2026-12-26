@@ -1,7 +1,8 @@
 # Host side of hydrix.repos (options: shared/repos-options.nix).
 #
 # The host holds every clone and makes every commit, but no GitHub credential: the git VM
-# (gitsync) is the only machine that talks to GitHub, in every boot mode. ensure-repos asks
+# (gitsync) is the only machine that talks to GitHub, in every boot mode. `shard git ensure`
+# (/etc/hydrix/ensure-repos) asks
 # it to clone (`shard git clone <name>`, the agent's CLONE) each entry with clone = true
 # whose path is empty; existing clones are never pulled or overwritten, only given the
 # declared origin when they have none. Every entry's
@@ -21,7 +22,7 @@
   vms = config.hydrix.microvmHost.vms;
   gitVm = config.hydrix.microvmHost.vmNames.gitsync;
   cloned = lib.filterAttrs (_: e: e.clone && e.push) cfg.entries;
-  # The remote ensure-repos sets on a clone without one (sshUrl: the git VM pushes over SSH).
+  # The remote `shard git ensure` sets on a clone without one (sshUrl: the git VM pushes over SSH).
   remotes = lib.filterAttrs (_: u: u != null) (lib.mapAttrs (_: e:
     if e.sshUrl != null
     then e.sshUrl
@@ -35,13 +36,13 @@
     runtimeInputs = with pkgs; [coreutils git systemd];
     text = ''
       if [[ $# -gt 0 ]]; then
-        echo "Usage: ensure-repos"
+        echo "Usage: shard git ensure"
         echo "Clones every declared repo (hydrix.repos.entries, clone = true) whose path is empty,"
         echo "through the git VM. Existing clones are never pulled."
         [[ $1 == -h || $1 == --help || $1 == help ]] && exit 0
         exit 1
       fi
-      log() { echo "[ensure-repos] $*"; }
+      log() { echo "[shard git ensure] $*"; }
 
       missing=()
       ${lib.concatStrings (lib.mapAttrsToList (name: e: ''
@@ -129,7 +130,8 @@ in {
     }
 
     (lib.mkIf cfg.enable {
-      environment.systemPackages = [ensureRepos];
+      # Off PATH: `shard git ensure` runs it (scripts/shard.nix).
+      environment.etc."hydrix/ensure-repos".source = "${ensureRepos}/bin/ensure-repos";
     })
   ];
 }

@@ -6,15 +6,16 @@
 # sends a notification. The `usb` command hands the whole USB device to a VM
 # after a y/N confirmation on the host:
 #
-#   usb list                       storage devices and where they are attached
-#   usb attach <busid> <vm> [-y]   to a running microVM whose meta.nix sets
+#   hydrix usb list                storage devices and where they are attached
+#   hydrix usb attach <busid> <vm> [-y]
+#                                  to a running microVM whose meta.nix sets
 #                                  usbPassthrough = true, or a libvirt domain
-#   usb detach <busid>             take it back (unmount inside the VM first)
-#   usb host on|off|status         let the host kernel read USB storage, on demand
+#   hydrix usb detach <busid>      take it back (unmount inside the VM first)
+#   hydrix usb host on|off|status  let the host kernel read USB storage, on demand
 #
-# `usb host on` loads usb_storage/uas explicitly (modprobe --ignore-install skips the
+# `hydrix usb host on` loads usb_storage/uas explicitly (modprobe --ignore-install skips the
 # block for the module it names), after a y/N: sticks then appear as /dev/sdX on the host,
-# for mounting there or virt-manager's own USB dialog. `usb host off` unloads them again
+# for mounting there or virt-manager's own USB dialog. `hydrix usb host off` unloads them again
 # (refused while a USB disk is mounted). Nothing persists: every boot starts blocked.
 #
 # Inside a Hydrix microVM the device arrives read-only; `usb-rw <dev>` there
@@ -43,11 +44,11 @@
     dev=$(readlink -f "/sys/bus/usb/devices/$busid" || true)
     product=$(cat "/sys/bus/usb/devices/$busid/product" 2>/dev/null || echo "USB storage")
     if [ -d /sys/module/usb_storage ]; then
-      body="$product ($busid). Host USB storage is ON (usb host on): the host kernel reads it.
-    Block it again: usb host off"
+      body="$product ($busid). Host USB storage is ON (hydrix usb host on): the host kernel reads it.
+    Block it again: hydrix usb host off"
     else
       body="$product ($busid), not mounted on the host.
-    To pass it to a VM: usb attach $busid <vm>"
+    To pass it to a VM: hydrix usb attach $busid <vm>"
     fi
     # Critical: swaync keeps it until clicked (timeout-critical 0; it ignores -t 0), so a
     # stick plugged in while away is not missed. Unplugging closes it: wait for the device's
@@ -70,7 +71,7 @@
     LIBVIRT=qemu:///system
     mkdir -p "$STATE"
 
-    die() { echo "usb: $*" >&2; exit 1; }
+    die() { echo "hydrix usb: $*" >&2; exit 1; }
     attr() { cat "/sys/bus/usb/devices/$1/$2" 2>/dev/null || echo "?"; }
     devnode() { printf '/dev/bus/usb/%03d/%03d' "$((10#$(attr "$1" busnum)))" "$((10#$(attr "$1" devnum)))"; }
     describe() { echo "$(attr "$1" idVendor):$(attr "$1" idProduct) $(attr "$1" manufacturer) $(attr "$1" product), serial $(attr "$1" serial)"; }
@@ -102,7 +103,7 @@
     host_on() { [ -d /sys/module/usb_storage ]; }
     host_mode() {
       if [ "$BLOCKED" != true ]; then echo "allowed (hydrix.usb.blockHostStorage = false)"
-      elif host_on; then echo "ON until 'usb host off' or reboot"
+      elif host_on; then echo "ON until 'hydrix usb host off' or reboot"
       else echo "blocked"; fi
     }
     # Host block devices (/dev/sdX) of a USB device, empty while the host does not read it.
@@ -181,14 +182,14 @@
         echo
         echo "Host USB storage: $(host_mode)"
         echo "microVMs accepting USB devices: $(jq -r '[to_entries[] | select(.value.usbPassthrough == true) | .key] | join(" ")' "$REGISTRY" 2>/dev/null)"
-        echo "libvirt domains also work: usb attach <busid> <domain>"
+        echo "libvirt domains also work: hydrix usb attach <busid> <domain>"
         ;;
 
       attach)
         busid=''${1:-}
         target=''${2:-}
-        [ -n "$busid" ] && [ -n "$target" ] || die "usage: usb attach <busid> <vm> [-y]"
-        [ -d "/sys/bus/usb/devices/$busid" ] || die "no USB device $busid (see: usb list)"
+        [ -n "$busid" ] && [ -n "$target" ] || die "usage: hydrix usb attach <busid> <vm> [-y]"
+        [ -d "/sys/bus/usb/devices/$busid" ] || die "no USB device $busid (see: hydrix usb list)"
         is_storage "$busid" || die "$busid is not a USB storage device"
         prune_stale "$busid"
         [ -f "$STATE/$busid" ] && die "$busid is already attached to $(cut -d' ' -f2 "$STATE/$busid")"
@@ -238,8 +239,8 @@
 
       detach)
         busid=''${1:-}
-        [ -n "$busid" ] || die "usage: usb detach <busid>"
-        [ -f "$STATE/$busid" ] || die "$busid is not attached (see: usb list)"
+        [ -n "$busid" ] || die "usage: hydrix usb detach <busid>"
+        [ -f "$STATE/$busid" ] || die "$busid is not attached (see: hydrix usb list)"
         vm=$(cut -d' ' -f2 "$STATE/$busid")
         if release "$busid"; then
           echo "Detached $busid from $vm."
@@ -258,7 +259,7 @@
             host_on && { echo "Host USB storage is already on."; exit 0; }
             echo "The host kernel will read every USB stick plugged in from now on: partition"
             echo "tables and filesystems are parsed here, not in a VM. Use it for a stick you trust,"
-            echo "or one going to a libvirt VM through virt-manager. Until 'usb host off' or reboot."
+            echo "or one going to a libvirt VM through virt-manager. Until 'hydrix usb host off' or reboot."
             if [ "''${2:-}" != -y ]; then
               read -rp "Let the host read USB storage? [y/N] " answer
               case "$answer" in y | Y | yes) ;; *) echo "Cancelled."; exit 1 ;; esac
@@ -266,7 +267,7 @@
             # usb_storage first: --ignore-install only applies to the module named.
             sudo "$MODPROBE" --ignore-install usb_storage
             sudo "$MODPROBE" --ignore-install uas
-            notify-send -a usb "Host USB storage ON" "Sticks appear as /dev/sdX on the host until 'usb host off' or reboot." || true
+            notify-send -a usb "Host USB storage ON" "Sticks appear as /dev/sdX on the host until 'hydrix usb host off' or reboot." || true
             echo "Host USB storage is on. Plugged-in sticks appear as /dev/sdX (lsblk)."
             ;;
           off)
@@ -280,7 +281,7 @@
             notify-send -a usb "Host USB storage OFF" "USB sticks are no longer read by the host." || true
             echo "Host USB storage is blocked again."
             ;;
-          *) die "usage: usb host on [-y] | off | status" ;;
+          *) die "usage: hydrix usb host on [-y] | off | status" ;;
         esac
         ;;
 
@@ -312,7 +313,27 @@ in {
   };
 
   config = lib.mkIf (config.hydrix.isHost) (lib.mkMerge [
-    {environment.systemPackages = [usbCli];}
+    {
+      hydrix.cli.commands.usb = {
+        run = "${usbCli}/bin/usb";
+        description = "USB storage for VMs";
+        usage = ''
+          usb list                  USB storage devices and where they are attached
+          usb attach <busid> <vm> [-y]
+                                    hand a device to a running VM (or a libvirt domain)
+          usb detach <busid>        take it back (unmount inside the VM first)
+          usb host on|off|status    let the host kernel read USB storage, until off or reboot
+        '';
+        completion = ''
+          complete -c hydrix -n '__hydrix_at 1 usb' -a list -d 'Storage devices and where they are attached'
+          complete -c hydrix -n '__hydrix_at 1 usb' -a attach -d 'Attach a device to a VM'
+          complete -c hydrix -n '__hydrix_at 1 usb' -a detach -d 'Detach a device'
+          complete -c hydrix -n '__hydrix_at 1 usb' -a host -d 'Host reads USB storage: on, off, status'
+          complete -c hydrix -n '__hydrix_at 3 usb attach' -a '(jq -r "keys[]" /etc/hydrix/vm-registry.json 2>/dev/null)' -d VM
+          complete -c hydrix -n '__hydrix_at 2 usb host' -a 'on off status'
+        '';
+      };
+    }
 
     (lib.mkIf (staticDevices != []) {
       services.udev.extraRules = lib.concatMapStringsSep "\n" deviceRule staticDevices;
@@ -326,7 +347,7 @@ in {
         install uas ${falseBin}
       '';
 
-      # Plugging in a stick only notifies; nothing is attached until `usb attach`.
+      # Plugging in a stick only notifies; nothing is attached until `hydrix usb attach`.
       services.udev.extraRules = ''
         ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="08", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="hydrix-usb-notify@%k.service"
       '';

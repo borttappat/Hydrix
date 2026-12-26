@@ -38,7 +38,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through `hydrix-menu` (masked), unlocking before the VM starts. No terminal needed.
 - [x] **Builder build progress**: builds in the builder and the tier builders stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` while isolated, `shard builder build X`); errors show without attaching to the builder, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
 - [x] **Legacy bash installers retired**: `install-hydrix.sh` and `setup-hydrix.sh` are replaced by the Nix-packaged `hydrix-install` CLI (`nix run github:borttappat/Hydrix#install`), supporting both remote `nixos-anywhere` deployments and local live-ISO installs on declarative BTRFS + disko.
-- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `ensure-repos` is not tested end to end. Git identity is declarative: Hydrix (`hydrix.gitIdentity`) sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
+- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `shard git ensure` is not tested end to end. Git identity is declarative: Hydrix (`hydrix.gitIdentity`) sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
 - [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
 - [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation, grouping VM clients by their host-side waypipe process. VM windows also cannot fullscreen, maximize, focus themselves or grab host keybinds.
 
@@ -76,7 +76,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Repo views for VMs** - `hydrix.microvmHost.byName.<vm>.repos = { <repo> = "rw" | "ro"; }` shares a host working tree into a VM, with `.git` and `secrets` (or the whole repo) read-only, enforced on the host side so nothing in the VM can commit, plant hooks or touch keys. This is how a dedicated VM can edit the config repos while the host reviews, builds and commits
 - **Hostsync VM** - secure file inbox from VMs to host
 - **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), QuickShell vault popup (`hydrix-qs-vault`) or floating fzf TUI (`vault-pick`) on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
-- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones: `usb` there opens every partition, BitLocker and LUKS included (password or recovery key), with no route to root beyond a checked mount helper. `usb host on` allows a trusted stick on the host until reboot
+- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `hydrix usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones: `usb` there opens every partition, BitLocker and LUKS included (password or recovery key), with no route to root beyond a checked mount helper. `hydrix usb host on` allows a trusted stick on the host until reboot
 - **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
 - **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
 
@@ -177,7 +177,7 @@ Clone your declared repos through the git VM (needs `secrets/github.yaml`
 and `shard -b gitsync`; works while the host is isolated):
 
 ```bash
-ensure-repos
+shard git ensure
 ```
 
 ### Router-only (no desktop, hand-written flake)
@@ -238,14 +238,14 @@ WiFi credentials and SSH keys are encrypted with [sops](https://github.com/getso
 
 ```bash
 # machines/<serial>.nix: hydrix.secrets.enable = true;
-hydrix-sops-setup                  # generates the master key + secrets/.sops.yaml
+hydrix secrets                  # generates the master key + secrets/.sops.yaml
 sops secrets/wifi.yaml             # create/edit an encrypted secret
-hydrix-sops-setup --unlock         # on any other machine or reinstall
+hydrix secrets unlock         # on any other machine or reinstall
 ```
 
-`hydrix-install` drives this automatically: a fresh install generates and activates the master key (plus encrypted `secrets/passwords.yaml` for zero-prompt future reinstalls), and an add-mode install or reinstall offers to unlock it. Run `hydrix-sops-setup --sync-password` on an existing machine to save its current `/etc/shadow` hash into `secrets/passwords.yaml` before reinstalling.
+`hydrix-install` drives this automatically: a fresh install generates and activates the master key (plus encrypted `secrets/passwords.yaml` for zero-prompt future reinstalls), and an add-mode install or reinstall offers to unlock it. Run `hydrix secrets sync-password` on an existing machine to save its current `/etc/shadow` hash into `secrets/passwords.yaml` before reinstalling.
 
-See [DOCUMENTATION.md § Secrets Management](DOCUMENTATION.md#secrets-management) for declaring secret files, per-VM delivery, and the full `hydrix-sops-setup` reference.
+See [DOCUMENTATION.md § Secrets Management](DOCUMENTATION.md#secrets-management) for declaring secret files, per-VM delivery, and the full `hydrix secrets` reference.
 
 ---
 
@@ -292,8 +292,8 @@ See [DOCUMENTATION.md § VM Naming and Machine Identity](DOCUMENTATION.md#vm-nam
 Custom profiles start at CID 107+. Scaffold one with:
 
 ```bash
-new-profile myvm   # auto-assigns next free CID and workspace
-rebuild            # creates bridge, updates tap wiring and vm-registry.json
+hydrix profile new myvm  # auto-assigns next free CID and workspace
+rebuild                  # creates bridge, updates tap wiring and vm-registry.json
 shard -bR router files   # pick up the new bridge (router + files VM)
 shard -bs myvm
 ```
@@ -408,7 +408,7 @@ hyprland-launch              # start Hyprland session from TTY (SDDM runs it too
 hypr-ws-app alacritty        # launch app in VM on current workspace
 hypr-ws-app firefox
 xrun <x11-app>               # run an X11 app on a temporary xwayland-satellite display
-exit-wayland                 # end the session cleanly from any terminal
+hydrix session exit          # end the session cleanly from any terminal
 ```
 
 `hyprland-launch` logs to the journal (`journalctl --user -t hyprland`), restarts Hyprland after

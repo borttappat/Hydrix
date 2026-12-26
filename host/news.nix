@@ -1,4 +1,4 @@
-# Hydrix news (../news.nix) on the host: /etc/hydrix/news.json and `hydrix-news`. Read ids are
+# Hydrix news (../news.nix) on the host: /etc/hydrix/news.json and `hydrix news`. Read ids are
 # kept per user in ~/.local/state/hydrix/news-read; `rebuild` prints the unread titles.
 {
   config,
@@ -32,12 +32,12 @@
       while [ $# -gt 0 ]; do
         case "$1" in
           --since)
-            [ $# -ge 2 ] || { echo "hydrix-news: --since needs a date (YYYY-MM-DD) or Nd" >&2; exit 2; }
+            [ $# -ge 2 ] || { echo "hydrix news: --since needs a date (YYYY-MM-DD) or Nd" >&2; exit 2; }
             case "$2" in
               *d) since=$(date -d "''${2%d} days ago" +%F 2>/dev/null || true) ;;
               *) since=$(date -d "$2" +%F 2>/dev/null || true) ;;
             esac
-            [ -n "$since" ] || { echo "hydrix-news: bad date: $2" >&2; exit 2; }
+            [ -n "$since" ] || { echo "hydrix news: bad date: $2" >&2; exit 2; }
             shift 2
             ;;
           *) args+=("$1"); shift ;;
@@ -57,7 +57,7 @@
       case "''${1:-}" in
         "")
           if [ -z "$(unread)" ]; then
-            echo "No unread Hydrix news (hydrix-news --all shows every entry)."
+            echo "No unread Hydrix news (hydrix news --all shows every entry)."
             exit 0
           fi
           unread | show
@@ -70,15 +70,15 @@
           [ "$n" -eq 0 ] && exit 0
           # A stage header like rebuild's own (> after a blank line), green when colored
           if { [ -t 1 ] || [ "''${CLICOLOR_FORCE:-0}" != 0 ]; } && [ -z "''${NO_COLOR:-}" ]; then
-            printf '\n\033[32;1m>\033[0m \033[1mHydrix news: %s unread\033[0m (hydrix-news to read)\n' "$n"
+            printf '\n\033[32;1m>\033[0m \033[1mHydrix news: %s unread\033[0m (hydrix news to read)\n' "$n"
           else
-            printf '\n> Hydrix news: %s unread (hydrix-news to read)\n' "$n"
+            printf '\n> Hydrix news: %s unread (hydrix news to read)\n' "$n"
           fi
           unread | jq -r '"  \(.date)  [\(.level)] \(.title)"'
           ;;
         --mark-read) unread | jq -r .id >> "$state" ;;
         *)
-          echo "usage: hydrix-news [--all | --list | --summary | --mark-read] [--since YYYY-MM-DD|Nd]" >&2
+          echo "usage: hydrix news [--all | --list | --summary | --mark-read] [--since YYYY-MM-DD|Nd]" >&2
           exit 2
           ;;
       esac
@@ -101,6 +101,20 @@ in {
       }
     ];
     environment.etc."hydrix/news.json".text = builtins.toJSON entries;
-    environment.systemPackages = [news];
+    hydrix.cli.commands.news = {
+      run = "${news}/bin/hydrix-news";
+      description = "Hydrix news";
+      usage = ''
+        news [--all|--list]       Hydrix news: unread entries, every entry or one line each
+                                  (--since DATE|Nd filters, --mark-read marks all read)
+      '';
+      completion = ''
+        complete -c hydrix -n '__fish_seen_subcommand_from news' -l all -d 'Every entry'
+        complete -c hydrix -n '__fish_seen_subcommand_from news' -l list -d 'One line each'
+        complete -c hydrix -n '__fish_seen_subcommand_from news' -l since -x -d 'DATE or Nd'
+        complete -c hydrix -n '__fish_seen_subcommand_from news' -l summary -d 'Unread count'
+        complete -c hydrix -n '__fish_seen_subcommand_from news' -l mark-read -d 'Mark every entry read'
+      '';
+    };
   };
 }

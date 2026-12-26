@@ -53,40 +53,10 @@
       complete -c hydrix-breakglass -n '__hydrix_nth 0' -l check-drift -d 'Compare with flake.lock nixpkgs'
     '';
 
-    usb = ''
-      complete -c usb -f
-      complete -c usb -n '__hydrix_nth 0' -a list -d 'Storage devices and where they are attached'
-      complete -c usb -n '__hydrix_nth 0' -a attach -d 'Attach a device to a VM'
-      complete -c usb -n '__hydrix_nth 0' -a detach -d 'Detach a device'
-      complete -c usb -n '__hydrix_nth 0' -a host -d 'Host reads USB storage: on, off, status'
-      complete -c usb -n '__hydrix_nth 2 attach' -a '(__hydrix_vms)' -d VM
-      complete -c usb -n '__fish_seen_subcommand_from attach' -s y -d 'Do not ask'
-      complete -c usb -n '__hydrix_nth 1 host' -a 'on off status'
-    '';
-
-    audio = ''
-      complete -c audio -f
-      complete -c audio -n '__hydrix_nth 0' -a speakers -d 'Switch to the speakers'
-      complete -c audio -n '__hydrix_nth 0' -a headphones -d 'Switch to headphones'
-      complete -c audio -n '__hydrix_nth 0' -a bluetooth -d 'Switch to Bluetooth'
-      complete -c audio -n '__hydrix_nth 0' -a toggle -d 'Next available output'
-      complete -c audio -n '__hydrix_nth 0' -a volume -d 'Step 5%, set N%, or print'
-      complete -c audio -n '__hydrix_nth 0' -a mute -d 'Toggle mute'
-      complete -c audio -n '__hydrix_nth 0' -a unmute -d Unmute
-      complete -c audio -n '__hydrix_nth 0' -a status -d 'Output and level'
-      complete -c audio -n '__hydrix_nth 1 volume' -a '+ -'
-    '';
 
 
 
-    hydrix-news = ''
-      complete -c hydrix-news -f
-      complete -c hydrix-news -l all -d 'Every entry'
-      complete -c hydrix-news -l list -d 'One line each'
-      complete -c hydrix-news -l since -x -d 'DATE or Nd'
-      complete -c hydrix-news -l summary -d 'Unread count'
-      complete -c hydrix-news -l mark-read -d 'Mark every entry read'
-    '';
+
 
 
     hydrix-glitch = ''
@@ -115,16 +85,6 @@
       complete -c hydrix-focus -n '__hydrix_nth 0' -a 'on off toggle status' -d 'Per-VM override colors'
     '';
 
-    hydrix-sops-setup = ''
-      complete -c hydrix-sops-setup -f
-      complete -c hydrix-sops-setup -l unlock -d 'Unlock the master key'
-      complete -c hydrix-sops-setup -l print-key -d "The master key's public key"
-      complete -c hydrix-sops-setup -l gen-master-key -d 'Create the master key'
-      complete -c hydrix-sops-setup -l rekey -d 'Re-encrypt secrets for .sops.yaml'
-      complete -c hydrix-sops-setup -l enroll-fido2 -d 'Unlock the master key with a FIDO2 key'
-      complete -c hydrix-sops-setup -l vault-key -d "The vault database's key file"
-      complete -c hydrix-sops-setup -l sync-password -d 'Sync a password into the vault'
-    '';
   };
 
   package = pkgs.symlinkJoin {

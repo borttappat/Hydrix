@@ -17,7 +17,7 @@
 #            # Server: se-got-wg-001
 #            [Interface]
 #            PrivateKey = ...
-#      (setup-mullvad-secrets does this from conf files and a bridges map, then
+#      (hydrix secrets migrate mullvad does this from conf files and a bridges map, then
 #      delete the plaintext confs)
 #   4. List the networks below and set enable = true
 #   5. In machines/<serial>.nix:

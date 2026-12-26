@@ -259,7 +259,7 @@ in {
         echo "observable by a bystander process like this one. Regular Ctrl+C/"
         echo "Ctrl+V (wl_data_device) is only ever pushed to whichever client"
         echo "currently has keyboard focus -- a Wayland protocol limitation, not"
-        echo "something a watcher can see around. Use clip-monitor-host on the"
+        echo "something a watcher can see around. Use clip-log on the"
         echo "HOST for full visibility into every clipboard interaction,"
         echo "including the interactive protocol and every allow/block decision."
         echo ""

@@ -361,7 +361,7 @@ cmd_gc() {
 }
 
 usage() {
-    cat <<EOF
+    cat <<EOF | "${HYDRIX_HELP:-cat}"
 Usage: hydrix-breakglass <command>
 
 Commands:

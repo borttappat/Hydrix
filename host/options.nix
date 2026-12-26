@@ -30,10 +30,10 @@ in {
   imports =
     map (o:
       lib.mkRemovedOptionModule ["hydrix" "router" "wifi" o]
-      "WiFi credentials live in secrets/wifi.yaml (hydrix.secrets.wifiSecretsFile), not in the Nix store. Migrate an old modules/wifi.nix with setup-wifi-secrets, then delete the file and its imports.") ["networks" "ssid" "password"]
+      "WiFi credentials live in secrets/wifi.yaml (hydrix.secrets.wifiSecretsFile), not in the Nix store. Migrate an old modules/wifi.nix with hydrix secrets migrate wifi, then delete the file and its imports.") ["networks" "ssid" "password"]
     ++ map (o:
       lib.mkRemovedOptionModule ["hydrix" "router" "vpn" "mullvad" o]
-      "Mullvad WireGuard confs hold private keys and no longer go through the Nix store. Run setup-mullvad-secrets (Hydrix scripts/setup-mullvad-secrets.sh, which also runs before the rebuild) to create secrets/mullvad.yaml, then list the network names in hydrix.router.vpn.mullvad.networks, use processScript (a shell filter) instead of processConfig, and add \"mullvad\" to the router's secrets.") ["bridges" "processConfig"]
+      "Mullvad WireGuard confs hold private keys and no longer go through the Nix store. Run hydrix secrets migrate mullvad (Hydrix scripts/setup-mullvad-secrets.sh, which also runs before the rebuild) to create secrets/mullvad.yaml, then list the network names in hydrix.router.vpn.mullvad.networks, use processScript (a shell filter) instead of processConfig, and add \"mullvad\" to the router's secrets.") ["bridges" "processConfig"]
     ++ map (o: dropped ["hardware" o] hardwareGone) ["platform" "isAsus" "asus"]
     ++ map (o: dropped ["power" o] powerGone) ["defaultProfile" "chargeLimit" "chargeStartLimit"]
     ++ [
@@ -302,7 +302,7 @@ in {
               as its value), decrypted on the host and delivered to the router at
               boot as /mnt/vm-secrets/mullvad/wg-<network>.conf. Add "mullvad" to the
               router's secrets (hydrix.microvmHost.byName.router.secrets). A network
-              whose conf is missing stays blocked, never direct. setup-mullvad-secrets
+              whose conf is missing stays blocked, never direct. hydrix secrets migrate mullvad
               creates the file from old store-path confs.
             '';
           };

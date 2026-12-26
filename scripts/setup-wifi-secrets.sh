@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# setup-wifi-secrets - Migrate WiFi credentials from an old modules/wifi.nix into sops
+# hydrix secrets migrate wifi - Migrate WiFi credentials from an old modules/wifi.nix into sops
 #
 # Hydrix no longer reads hydrix.router.wifi.networks (credentials in the Nix
 # store). This one-time migration creates secrets/wifi.yaml (sops-encrypted)
@@ -9,7 +9,7 @@
 # Prereqs: hydrix.secrets.enable = true, rebuild done (age key exists),
 #          sops CLI available, .sops.yaml configured with your age key as recipient.
 #
-# Usage: setup-wifi-secrets
+# Usage: hydrix secrets migrate wifi
 set -euo pipefail
 case "${1:-}" in -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 

@@ -13,7 +13,7 @@ ShellRoot {
     readonly property var actions: [
         { key: "l", label: "Lock Screen", desc: "Lock session with hyprlock", cmd: "hyprlock", danger: false },
         { key: "s", label: "Suspend", desc: "Suspend machine to RAM", cmd: "systemctl suspend", danger: false },
-        { key: "e", label: "Logout", desc: "Stop waypipe sessions and exit Hyprland", cmd: "exit-wayland", danger: true },
+        { key: "e", label: "Logout", desc: "Stop waypipe sessions and exit Hyprland", cmd: "hydrix session exit", danger: true },
         { key: "r", label: "Reboot", desc: "Restart the machine", cmd: "systemctl reboot", danger: true },
         { key: "p", label: "Shutdown", desc: "Power off the machine", cmd: "systemctl poweroff", danger: true }
     ]

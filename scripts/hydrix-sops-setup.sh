@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hydrix-sops-setup: manage the repo's single sops key (the master key).
+# hydrix secrets: manage the repo's single sops key (the master key).
 #
 # Every secret in secrets/ is encrypted to exactly one recipient: the master
 # age key. Its private half is committed as secrets/master-age-key.age,
@@ -7,27 +7,10 @@
 # /var/lib/sops-nix/master-age-key.txt. It never leaves the host: VMs only
 # receive decrypted files through /run/hydrix-secrets.
 #
-# Usage:
-#   hydrix-sops-setup                  # fresh repo: create master key + .sops.yaml
-#                                      # existing repo: check key and recipients
-#   hydrix-sops-setup --print-key      # print the master public key
-#   hydrix-sops-setup --unlock         # decrypt the master key and activate it here
-#   hydrix-sops-setup --gen-master-key # generate the master key (fresh repo only)
-#   hydrix-sops-setup --rekey          # make the master key the only recipient
-#                                      # in .sops.yaml and every secret
-#   hydrix-sops-setup --enroll-fido2   # enroll a FIDO2 key for a future
-#                                      # replacement of the master key
-#   hydrix-sops-setup --vault-key [--from FILE] [--add-to DB]
-#                                      # store a vault key file as secrets/vault.key
-#                                      # (new random key, or FILE read as-is); --add-to
-#                                      # also adds it to an existing database (absolute
-#                                      # paths; your files are shredded only on 'y')
-#   hydrix-sops-setup --sync-password  # save current host user's /etc/shadow hash into
-#                                      # secrets/passwords.yaml (sops-encrypted) for
-#                                      # zero-prompt reinstalls with hydrix-install
+# Run as `hydrix secrets <command>` (hydrix secrets help). The old --flags still work.
 #
 # Encrypting elsewhere (e.g. on a machine that must never hold the private
-# key) only needs the public key from --print-key:
+# key) only needs the public key from `hydrix secrets key`:
 #   sops -e --age <pubkey> <plaintext-file> > secrets/<name>.<yaml|json>
 set -euo pipefail
 
@@ -140,7 +123,7 @@ unlock() {
 }
 
 rekey() {
-  is_unlocked || die "master key not unlocked. Run 'hydrix-sops-setup --unlock' first."
+  is_unlocked || die "master key not unlocked. Run 'hydrix secrets unlock' first."
   local pub f failed=0
   pub=$(master_pubkey)
 
@@ -172,7 +155,7 @@ rekey() {
 check() {
   if ! is_unlocked; then
     echo -e "${YELLOW}Master key not unlocked on this machine.${NC}"
-    echo -e "Run: ${BOLD}hydrix-sops-setup --unlock${NC}"
+    echo -e "Run: ${BOLD}hydrix secrets unlock${NC}"
     exit 1
   fi
 
@@ -193,7 +176,7 @@ check() {
   done < <(secret_files)
 
   if [[ $extra -eq 1 ]]; then
-    echo -e "Fix with: ${BOLD}hydrix-sops-setup --rekey${NC}"
+    echo -e "Fix with: ${BOLD}hydrix secrets rekey${NC}"
     exit 1
   fi
   echo -e "${GREEN}Master key is the only recipient everywhere.${NC}"
@@ -280,8 +263,8 @@ vault_key() {
     esac
   done
 
-  is_unlocked || die "master key not unlocked. Run 'hydrix-sops-setup --unlock' first."
-  [[ -f "$SOPS_YAML" ]] || die "$SOPS_YAML missing. Run 'hydrix-sops-setup' first."
+  is_unlocked || die "master key not unlocked. Run 'hydrix secrets unlock' first."
+  [[ -f "$SOPS_YAML" ]] || die "$SOPS_YAML missing. Run 'hydrix secrets' first."
   if [[ -e "$SECRETS_DIR/vault.key" ]]; then
     die "secrets/vault.key already exists, and a database may need it. Not replacing it.
        To start over on purpose, move it away first: git -C $CONFIG_DIR mv secrets/vault.key secrets/vault.key.old"
@@ -381,8 +364,8 @@ sync_password() {
     esac
   done
 
-  is_unlocked || die "master key not unlocked. Run 'hydrix-sops-setup --unlock' first."
-  [[ -f "$SOPS_YAML" ]] || die "$SOPS_YAML missing. Run 'hydrix-sops-setup' first."
+  is_unlocked || die "master key not unlocked. Run 'hydrix secrets unlock' first."
+  [[ -f "$SOPS_YAML" ]] || die "$SOPS_YAML missing. Run 'hydrix secrets' first."
 
   if [[ -z "$serial" ]]; then
     local board=""
@@ -457,6 +440,39 @@ PY
   echo -e "  ${BOLD}git -C $CONFIG_DIR commit -m 'feat(secrets): sync host password hash for ${serial}'${NC}"
 }
 
+usage() {
+  "${HYDRIX_HELP:-cat}" <<'EOF'
+Usage: hydrix secrets [command]
+
+Every secret in secrets/ is encrypted to one recipient, the master age key. Its private half
+is committed as secrets/master-age-key.age behind a passphrase and unlocked onto the host;
+VMs only receive decrypted files.
+
+Commands:
+  (none)                   fresh repo: create the master key and secrets/.sops.yaml;
+                           existing repo: check the key and the recipients
+  key                      print the master public key
+  unlock                   decrypt the master key with its passphrase and activate it here
+  new-key                  generate the master key (fresh repo only)
+  rekey                    make the master key the only recipient in .sops.yaml and every
+                           secret
+  fido2                    enroll a FIDO2 key for a future replacement of the master key
+  vault-key [--from FILE] [--add-to DB]
+                           store a vault key file as secrets/vault.key: a new random key,
+                           or FILE read as is; --add-to also adds it to an existing
+                           database (absolute paths; your files are shredded only on y)
+  sync-password            save this user's /etc/shadow hash, encrypted, to
+                           secrets/passwords.yaml (zero-prompt reinstalls)
+  migrate wifi             one-time: an old modules/wifi.nix network list into
+                           secrets/wifi.yaml
+  migrate mullvad [file]   one-time: Mullvad WireGuard confs (vpn/mullvad.nix) into
+                           secrets/mullvad.yaml
+
+Encrypting on a machine that must never hold the private key needs only the public key:
+sops -e --age <pubkey> <file> > secrets/<name>.yaml
+EOF
+}
+
 case "${1:-}" in
   "")
     if [[ -f "$SOPS_YAML" ]]; then
@@ -469,16 +485,16 @@ case "${1:-}" in
       gen_master_key
     fi
     ;;
-  --print-key)
-    is_unlocked || die "master key not unlocked. Run 'hydrix-sops-setup --unlock'."
+  key | --print-key)
+    is_unlocked || die "master key not unlocked. Run 'hydrix secrets unlock'."
     master_pubkey
     ;;
-  --unlock) unlock ;;
-  --gen-master-key) gen_master_key ;;
-  --rekey) rekey ;;
-  --enroll-fido2) enroll_fido2 ;;
-  --vault-key) shift; vault_key "$@" ;;
-  --sync-password) shift; sync_password "$@" ;;
-  -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0" ;;
-  *) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 1 ;;
+  unlock | --unlock) unlock ;;
+  new-key | --gen-master-key) gen_master_key ;;
+  rekey | --rekey) rekey ;;
+  fido2 | --enroll-fido2) enroll_fido2 ;;
+  vault-key | --vault-key) shift; vault_key "$@" ;;
+  sync-password | --sync-password) shift; sync_password "$@" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 1 ;;
 esac

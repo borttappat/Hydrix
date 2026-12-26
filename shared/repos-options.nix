@@ -2,7 +2,7 @@
 #
 # The host holds every clone and makes every commit, with no GitHub credential. The git VM
 # (gitsync) holds the key and clones, pushes and pulls the entries with push = true
-# (vm/microvm/infra/gitsync-agent.nix; ensure-repos in host/repos.nix asks it to clone).
+# (vm/microvm/infra/gitsync-agent.nix; shard git ensure in host/repos.nix asks it to clone).
 # Other VMs see a repo only through microvmHost.byName.<vm>.repos (or vms.<vm>.repos): a
 # host-side view of the working tree, "rw" (readOnlyPaths read-only, so they can edit files
 # but never commit) or "ro" (read-only as a whole).
@@ -18,7 +18,7 @@
   homeDir = "/home/${config.hydrix.username}";
 in {
   options.hydrix.repos = {
-    enable = lib.mkEnableOption "the ensure-repos command (clone hydrix.repos.entries through the git VM)" // {default = true;};
+    enable = lib.mkEnableOption "the shard git ensure command (clone hydrix.repos.entries through the git VM)" // {default = true;};
 
     owner = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -85,7 +85,7 @@ in {
             type = lib.types.bool;
             default = true;
             description = ''
-              ensure-repos has the git VM clone this repo when its host path is empty (needs
+              shard git ensure has the git VM clone this repo when its host path is empty (needs
               push = true, which shares it with the git VM). Set false for a repo without a
               remote yet (it is still shared and pushable).
             '';
@@ -113,14 +113,14 @@ in {
         }
       '';
       description = ''
-        Repos the host keeps cloned. `ensure-repos` has the git VM clone empty paths;
+        Repos the host keeps cloned. `shard git ensure` has the git VM clone empty paths;
         existing clones are never pulled or overwritten. Entries with push = true are
         shared with the git VM.
       '';
     };
   };
 
-  # The config repo itself, always declared: cloned by ensure-repos and pushed through the
+  # The config repo itself, always declared: cloned by shard git ensure and pushed through the
   # git VM like any other entry.
   config.hydrix.repos.entries.hydrix-config.path = lib.mkDefault config.hydrix.paths.configDir;
 }

@@ -1,6 +1,7 @@
-# The host's scripts from scripts/: rebuild, new-profile, hydrix-breakglass, the colorscheme
-# and secrets setup scripts, each run from ~/hydrix-config (a file of the same name in its
-# scripts/ wins), plus hydrix wifi and hydrix-info. Imported by the host and break-glass.
+# The host's scripts from scripts/: rebuild, hydrix-breakglass and save-colorscheme, each run
+# from ~/hydrix-config (a file of the same name in its scripts/ wins), plus hydrix wifi,
+# hydrix secrets, hydrix profile and hydrix info, and the old names of renamed commands.
+# Imported by the host and break-glass.
 # The command reference is DOCUMENTATION.md ("Scripts Reference"); `hydrix help` and
 # `shard help` list the rest.
 {
@@ -10,6 +11,7 @@
   ...
 }: let
   username = config.hydrix.username;
+  help = import ../../scripts/lib/help.nix {inherit pkgs;};
 
   # Package all Hydrix scripts into a derivation
   # This ensures scripts are available even when Hydrix is imported from GitHub
@@ -31,6 +33,7 @@
       HYDRIX_FLAKE_DIR="$HOME/hydrix-config"
       export HYDRIX_FLAKE_DIR
       export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
+      export HYDRIX_HELP=${help}
       cd "$HYDRIX_FLAKE_DIR"
 
       # User override: scripts placed in ~/hydrix-config/scripts/ take priority
@@ -45,22 +48,9 @@
   hydrixScripts = {
     # ===== BUILD & SYSTEM =====
     rebuild = "rebuild";
-    new-profile = "new-profile";
     hydrix-breakglass = "hydrix-breakglass";
 
-    # ===== MICROVM MANAGEMENT =====
-    # Note: 'shard' command is added in microvm-host.nix with path substitution
-    # For interactive microVM management, use 'shard' CLI directly:
-    #   shard list/status/build/start/stop/app
-    # ===== COLORSCHEME & THEMING =====
     save-colorscheme = "save-colorscheme.sh";
-
-    # ===== WIFI =====
-    setup-wifi-secrets = "setup-wifi-secrets.sh";
-    setup-mullvad-secrets = "setup-mullvad-secrets.sh";
-
-    # ===== SECRETS =====
-    hydrix-sops-setup = "hydrix-sops-setup.sh";
   };
 
   scriptPackages = lib.mapAttrsToList mkHydrixScript hydrixScripts;
@@ -70,12 +60,39 @@
   wifi = mkHydrixScript "wifi-sync" "wifi-sync.sh";
   breakglass = lib.hasInfix "MODE=breakglass" (config.environment.etc."HYDRIX_MODE".text or "");
 
+  # hydrix secrets: the master key and the one-time migrations into secrets/.
+  sopsSetup = mkHydrixScript "hydrix-sops-setup" "hydrix-sops-setup.sh";
+  wifiMigrate = mkHydrixScript "setup-wifi-secrets" "setup-wifi-secrets.sh";
+  mullvadMigrate = mkHydrixScript "setup-mullvad-secrets" "setup-mullvad-secrets.sh";
+  secrets = pkgs.writeShellScript "hydrix-secrets" ''
+    if [ "''${1:-}" = migrate ]; then
+      case "''${2:-}" in
+        wifi) shift 2; exec ${wifiMigrate}/bin/setup-wifi-secrets "$@" ;;
+        mullvad) shift 2; exec ${mullvadMigrate}/bin/setup-mullvad-secrets "$@" ;;
+        *) echo "usage: hydrix secrets migrate wifi | mullvad [file]" >&2; exit 2 ;;
+      esac
+    fi
+    exec ${sopsSetup}/bin/hydrix-sops-setup "$@"
+  '';
+
+  # hydrix profile new: scaffold a profile from templates/profiles/_template.
+  newProfile = mkHydrixScript "new-profile" "new-profile";
+  profile = pkgs.writeShellScript "hydrix-profile" ''
+    case "''${1:-}" in
+      new) shift; exec ${newProfile}/bin/new-profile "$@" ;;
+      *) echo "usage: hydrix profile new [<name>]" >&2; exit 2 ;;
+    esac
+  '';
+
   # Old names for one release: each says the new command and runs it.
   renamed = name: new: run:
     pkgs.writeShellScriptBin name ''
       echo "${name} is now ${new}" >&2
       exec ${run} "$@"
     '';
+  cmds = config.hydrix.cli.commands;
+  renamedCmd = name: sub: args:
+    lib.optional (cmds ? ${sub}) (renamed name "hydrix ${sub}${lib.optionalString (args != "") " ${args}"}" "${cmds.${sub}.run} ${args}");
 
   # Extracted once at build time from DOCUMENTATION.md's own section order
   # (Keybindings -> Scripts Reference -> Quality of Life are contiguous in
@@ -110,23 +127,73 @@ in {
       '';
     };
 
+    hydrix.cli.commands.profile = {
+      run = "${profile}";
+      description = "Profile VMs";
+      usage = ''
+        profile new [<name>]      scaffold a profile VM from templates/profiles/_template
+                                  (next free CID; offers the rebuild and the first build)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 profile' -a new -d 'Scaffold a profile VM'
+      '';
+    };
+
+    hydrix.cli.commands.secrets = {
+      run = "${secrets}";
+      description = "The sops master key and secrets/";
+      usage = ''
+        secrets [command]         the sops master key: check or set up, key, unlock, rekey,
+                                  vault-key, sync-password, migrate (hydrix secrets help)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a key -d "The master key's public key"
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a unlock -d 'Unlock the master key'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a new-key -d 'Create the master key'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a rekey -d 'Re-encrypt secrets for .sops.yaml'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a fido2 -d 'Enroll a FIDO2 key'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a vault-key -d "The vault database's key file"
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a sync-password -d 'Save your password hash'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a migrate -d 'One-time moves into secrets/'
+        complete -c hydrix -n '__hydrix_at 1 secrets' -a help -d Usage
+        complete -c hydrix -n '__hydrix_at 2 secrets migrate' -a 'wifi mullvad'
+        complete -c hydrix -n '__hydrix_at 2 secrets vault-key' -l from -r -F -d 'Key file to store'
+        complete -c hydrix -n '__hydrix_at 2 secrets vault-key' -l add-to -r -F -d 'Database to add it to'
+      '';
+    };
+
+    hydrix.cli.commands.info = {
+      run = "${hydrixInfo}/bin/hydrix-info";
+      description = "Keybindings and commands";
+      usage = ''
+        info                      keybindings, commands and tips (DOCUMENTATION.md)
+      '';
+    };
+
     environment.systemPackages =
       scriptPackages
       ++ (
         if breakglass
-        then [wifi]
-        else [
-          (renamed "wifi-sync" "hydrix wifi" "${wifi}/bin/wifi-sync")
-          (renamed "vpn-status" "shard router vpn" "shard router vpn")
-          (renamed "vpn-assign" "shard router vpn <network> on|off (on the host)" "shard router vpn")
-        ]
+        then [wifi newProfile hydrixInfo sopsSetup wifiMigrate mullvadMigrate]
+        else
+          [
+            (renamed "wifi-sync" "hydrix wifi" "${wifi}/bin/wifi-sync")
+            (renamed "vpn-status" "shard router vpn" "shard router vpn")
+            (renamed "vpn-assign" "shard router vpn <network> on|off (on the host)" "shard router vpn")
+          ]
+          ++ lib.optional config.hydrix.repos.enable (renamed "ensure-repos" "shard git ensure" "shard git ensure")
+          ++ renamedCmd "hydrix-sops-setup" "secrets" ""
+          ++ renamedCmd "setup-wifi-secrets" "secrets" "migrate wifi"
+          ++ renamedCmd "setup-mullvad-secrets" "secrets" "migrate mullvad"
+          ++ renamedCmd "hydrix-news" "news" ""
+          ++ renamedCmd "hydrix-info" "info" ""
+          ++ renamedCmd "new-profile" "profile" "new"
+          ++ renamedCmd "exit-wayland" "session" "exit"
+          ++ renamedCmd "todo" "todo" ""
+          ++ renamedCmd "audio" "audio" ""
+          ++ renamedCmd "usb" "usb" ""
       )
       ++ [
-        hydrixInfo
-        (pkgs.writeShellScriptBin "vm-sync-tui" ''
-          echo "vm-sync-tui was removed: use hydrix package" >&2
-          exit 1
-        '')
         (pkgs.writeShellScriptBin "hydrix-tui" ''
           echo "hydrix-tui was removed: shard (VMs), hydrix package, rebuild, the VM panel (Mod+M)" >&2
           exit 1

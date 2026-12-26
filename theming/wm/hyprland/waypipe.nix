@@ -831,7 +831,7 @@
       "${VM_REGISTRY}" 2>/dev/null)
   '';
 
-  # ── exit-wayland ──────────────────────────────────────────────────────────
+  # ── hydrix session exit ───────────────────────────────────────────────────
   # Gracefully exit Hyprland from any terminal.
   # Kills all host-side waypipe-connect sessions, unsets WAYLAND_DISPLAY from
   # the systemd user environment, then exits the compositor.
@@ -852,6 +852,13 @@
     else
       echo "No Wayland session running" >&2
     fi
+  '';
+
+  session = pkgs.writeShellScript "hydrix-session" ''
+    case "''${1:-}" in
+      exit) exec ${exitWayland}/bin/exit-wayland ;;
+      *) echo "usage: hydrix session exit" >&2; exit 2 ;;
+    esac
   '';
 
   # Everything a VM sends is untrusted. The VM name is resolved from the vsock
@@ -920,6 +927,18 @@
   '';
 in
   lib.mkIf config.hydrix.hyprland.enable {
+    hydrix.cli.commands.session = {
+      run = "${session}";
+      description = "End the Hyprland session";
+      usage = ''
+        session exit              end the Hyprland session from any terminal (stops the
+                                  waypipe sessions and the VMs' display services first)
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 session' -a exit -d 'End the Hyprland session'
+      '';
+    };
+
     environment.systemPackages = [
       waypipeConnect
       vmLabel
@@ -928,7 +947,6 @@ in
       hyprWsApp
       vmSelect
       vmPushDisplayMode
-      exitWayland
       waypipeHost
       pkgs.socat
       pkgs.cliphist

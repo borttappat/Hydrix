@@ -110,6 +110,10 @@
   qs = config.hydrix.quickshell;
   popups = qs.popups.enable or false;
   term = config.hydrix.terminal;
+  audio =
+    if config.hydrix ? audio && config.hydrix.audio ? cli
+    then "${config.hydrix.audio.cli}/bin/audio"
+    else "audio";
   vmFileManager = "hypr-ws-app ${term} -e ${config.hydrix.fileManager}";
   needsPopups = what: ''${pkgs.libnotify}/bin/notify-send "Hydrix" "${what} needs hydrix.quickshell.popups.enable"'';
   popup = name: what:
@@ -158,11 +162,11 @@
     todo =
       if qs.dashboard.enable or false
       then "hydrix-qs-todo"
-      else "${term} --class hypr-float --title todo -e todo";
+      else "${term} --class hypr-float --title todo -e hydrix todo";
     routerConsole = "${term} --class hypr-float -e shard -c router";
-    mute = "audio mute";
-    volumeDown = "audio volume -";
-    volumeUp = "audio volume +";
+    mute = "${audio} mute";
+    volumeDown = "${audio} volume -";
+    volumeUp = "${audio} volume +";
     brightnessDown = "hydrix-brightness-hypr -";
     brightnessUp = "hydrix-brightness-hypr +";
     vibrancyDown = "hydrix-vibrancy-hypr -";
@@ -179,7 +183,7 @@
       then "hydrix-qs-power"
       else "hydrix-hypr-lock";
     suspend = "systemctl suspend";
-    exit = "exit-wayland";
+    exit = "hydrix session exit";
   };
 
   # A bind's `{ action = "<name>"; }` becomes `{ exec = "<command>"; }` before rendering.
@@ -683,20 +687,6 @@
     [ -n "$ADDR" ] && ${pkgs.hyprland}/bin/hyprctl dispatch "hl.dsp.window.move({ x = $CUR_X, y = $CUR_Y, window = 'address:$ADDR' })" >/dev/null 2>&1 || true
   '';
 
-  clipTestHost = pkgs.writeShellScriptBin "clip-test-host" ''
-    echo "=== Host Clipboard Test Runner ==="
-    echo "Watching host compositor clipboard..."
-    echo ""
-    ${pkgs.wl-clipboard}/bin/wl-paste --watch ${pkgs.bash}/bin/bash -c '
-      TS=$(date +%H:%M:%S.%3N)
-      TITLE=$(${pkgs.hyprland}/bin/hyprctl activewindow -j 2>/dev/null \
-        | ${pkgs.jq}/bin/jq -r ".title // \"?\"" | head -c 60)
-      CONTENT=$(${pkgs.wl-clipboard}/bin/wl-paste --no-newline 2>/dev/null | head -c 200)
-      LEN=''${#CONTENT}
-      echo "[$TS] focused=\"$TITLE\" ''${LEN}B content=\"''${CONTENT:0:80}\"..."
-    '
-  '';
-
   # Reads the event log hypr-clip-guard writes itself, one JSON line per decision, as it makes
   # it ($XDG_RUNTIME_DIR/hydrix-clipguard/events.jsonl). Nothing has to run in the background:
   # the plugin records every copy, delivery (allowed or blocked, with the rule) and paste-key
@@ -752,7 +742,7 @@
       if [ ! -e "$log" ]; then
         echo "clip-log: no log at $log" >&2
         echo "hypr-clip-guard writes it from its first event; a Hyprland session started" >&2
-        echo "before the plugin had logging needs a restart (exit-wayland, log in again)." >&2
+        echo "before the plugin had logging needs a restart (hydrix session exit, log in again)." >&2
         [ "$follow" = 1 ] || exit 1
         echo "Waiting for it..." >&2
       fi
@@ -815,11 +805,6 @@
         )'
     '';
   };
-
-  # Kept for muscle memory and older notes: the same log as clip-log.
-  clipMonitorHost = pkgs.writeShellScriptBin "clip-monitor-host" ''
-    exec ${clipLog}/bin/clip-log "$@"
-  '';
 
   vmClipBridge = pkgs.writeShellScriptBin "vm-clip-bridge" ''
     RESP=$(${pkgs.hyprland}/bin/hyprctl -j clipguard bridge)
@@ -1001,8 +986,6 @@ in
       hyprVmBorders
       hyprFloatTerminal
       hyprFocusDaemon
-      clipTestHost
-      clipMonitorHost
       clipLog
       vmClipBridge
       pkgs.hypridle

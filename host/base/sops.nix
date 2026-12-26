@@ -3,7 +3,7 @@
 # This module configures sops-nix for secure secrets management.
 #
 # One key: the repo's master key. secrets/master-age-key.age holds it,
-# passphrase-encrypted, and 'hydrix-sops-setup --unlock' (or the installer)
+# passphrase-encrypted, and 'hydrix secrets unlock' (or the installer)
 # decrypts it to /var/lib/sops-nix/master-age-key.txt on the host. It is the
 # only recipient in secrets/.sops.yaml and the only key sops services use, on
 # every machine. It never leaves the host: VMs only receive decrypted files
@@ -15,11 +15,11 @@
 #
 # Quick start (fresh repo):
 #   1. Enable: hydrix.secrets.enable = true;
-#   2. Run: hydrix-sops-setup               (generates master key, .sops.yaml)
+#   2. Run: hydrix secrets         (generates master key, .sops.yaml)
 #   3. Create secrets: sops secrets/github.yaml
 #   4. Set githubSecretsFile and rebuild
 #
-# New machine or reinstall: hydrix-sops-setup --unlock
+# New machine or reinstall: hydrix secrets unlock
 #
 {
   config,
@@ -33,7 +33,7 @@
   # Path where age key will be stored (active key used by sops services)
   ageKeyPath = "/var/lib/sops-nix/age-key.txt";
 
-  # Path where the password-unlocked master key lives (written by hydrix-sops-setup --unlock)
+  # Path where the password-unlocked master key lives (written by hydrix secrets unlock)
   # This file is never in the Nix store and survives rebuilds.
   masterKeyPath = "/var/lib/sops-nix/master-age-key.txt";
 in {
@@ -147,7 +147,7 @@ in {
             chmod 700 "$OUT"
 
             if [ ! -f "$AGE_KEY" ]; then
-              echo "Master key not unlocked, ${name} secrets unavailable (run hydrix-sops-setup --unlock)"
+              echo "Master key not unlocked, ${name} secrets unavailable (run hydrix secrets unlock)"
               exit 0
             fi
 
@@ -193,7 +193,7 @@ in {
         fi
 
         if [ ! -f "${masterKeyPath}" ]; then
-          echo "Error: master key not unlocked. Run 'hydrix-sops-setup --unlock'." >&2
+          echo "Error: master key not unlocked. Run 'hydrix secrets unlock'." >&2
           exit 1
         fi
         ${pkgs.age}/bin/age-keygen -y "${masterKeyPath}"

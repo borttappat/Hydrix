@@ -22,7 +22,7 @@
   ply = config.hydrix.plymouth;
 
   pkg = pkgs.callPackage ./hydrix-ui/package.nix {};
-  fontBold = "${ply.fontPackage}/share/fonts/truetype/${ply.fontFileNames.bold}";
+  fontBold = ply.resolvedFont.bold;
   titleSize = builtins.floor (ply.fontSize * 1.6 * ply.titleScale);
   kerningEm = toString (6.0 / titleSize);
 

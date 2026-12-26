@@ -9,7 +9,7 @@
 # vsock 14512 (one command per connection, from `shard git`):
 #   CLONE|PUSH|PULL|FETCH|STATUS <repo>, REPOS, PING
 # CLONE fills the host's empty directory for a declared repo: the host holds no GitHub
-# credential, so this is how ensure-repos clones. The VM never commits: commits are made on
+# credential, so this is how shard git ensure clones. The VM never commits: commits are made on
 # the host, this VM only moves them.
 # vsock 14513: BUSY/IDLE, answers only once the network is up (the host's readiness gate).
 {

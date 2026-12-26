@@ -1,6 +1,7 @@
 # Audio Configuration - PipeWire + unified `audio` CLI
 #
-# Provides `audio` on hosts (used by the QuickShell bar/popups and volume keybinds):
+# Provides `hydrix audio` on hosts; the QuickShell bar/popups and volume keybinds run the same
+# `audio` executable by store path:
 #   audio speakers|headphones|bluetooth   switch output
 #   audio toggle                          next available output
 #   audio volume [+|-|N]                  step 5%, set N%, or print
@@ -116,7 +117,7 @@
       output) output ;;
       level) level ;;
       *)
-        echo "usage: audio speakers|headphones|bluetooth|toggle|volume [+|-|N]|mute|unmute|status" >&2
+        echo "usage: hydrix audio speakers|headphones|bluetooth|toggle|volume [+|-|N]|mute|unmute|status" >&2
         exit 1
         ;;
     esac
@@ -126,9 +127,9 @@ in {
     type = lib.types.package;
     default = genericAudio;
     description = ''
-      Package providing the `audio` command. Override on machines whose audio
-      hardware needs custom handling; the bar, popups, and volume keybinds only
-      ever call `audio`.
+      Package providing bin/audio, run as `hydrix audio` and by the bar, popups and
+      volume keybinds. Override on machines whose audio hardware needs custom
+      handling.
     '';
   };
 
@@ -143,9 +144,29 @@ in {
       wireplumber.enable = lib.mkDefault true;
     };
 
-    environment.systemPackages =
-      [pkgs.alsa-utils]
-      ++ lib.optional config.hydrix.isHost config.hydrix.audio.cli;
+    environment.systemPackages = [pkgs.alsa-utils];
+
+    hydrix.cli.commands = lib.optionalAttrs config.hydrix.isHost {
+      audio = {
+        run = "${config.hydrix.audio.cli}/bin/audio";
+        description = "Audio output and volume";
+        usage = ''
+          audio <command>           speakers, headphones, bluetooth, toggle (next output),
+                                    volume [+|-|N], mute, unmute, status
+        '';
+        completion = ''
+          complete -c hydrix -n '__hydrix_at 1 audio' -a speakers -d 'Switch to the speakers'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a headphones -d 'Switch to headphones'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a bluetooth -d 'Switch to Bluetooth'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a toggle -d 'Next available output'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a volume -d 'Step 5%, set N%, or print'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a mute -d 'Toggle mute'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a unmute -d Unmute
+          complete -c hydrix -n '__hydrix_at 1 audio' -a status -d 'Output and level'
+          complete -c hydrix -n '__hydrix_at 2 audio volume' -a '+ -'
+        '';
+      };
+    };
 
     services.pulseaudio.enable = lib.mkDefault false;
   };

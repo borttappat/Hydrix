@@ -2,6 +2,7 @@
   pkgs,
   lib,
 }: let
+  help = import ./lib/help.nix {inherit pkgs;};
   shardApp = pkgs.writeShellApplication {
     name = "shard";
     runtimeInputs = with pkgs; [
@@ -1867,30 +1868,38 @@
                   log_success "Generation ''${un} of ''${uvm} is no longer protected (its next good boot protects one again)"
                   ;;
               *)
-                  echo -e "''${BOLD}shard -g''${NC} | ''${BOLD}shard generations''${NC} - A VM's builds"
-                  echo ""
-                  echo "  list [vm]                       Generations of one VM, or of every VM"
-                  echo "  switch <vm> <N|prev|latest>     Run generation N now: live when kernel and initrd"
-                  echo "                                  match the running VM, else booted once. The next"
-                  echo "                                  boot starts the default (newest) again; without N:"
-                  echo "                                  the list and examples"
-                  echo "  purge <vm> <N...|old> [-f]      Delete generations (never the current one), then"
-                  echo "        [--keep K] [--no-gc]      collect garbage in the host store and the VM's"
-                  echo "                                  tier store. old: every generation but current;"
-                  echo "                                  --keep K: also keep the K newest others"
-                  echo "  gc [vm ...] [-f]                Drop every generation but the current one (named"
-                  echo "                                  VMs, or all), leftover roots in both stores, stale"
-                  echo "                                  views; then collect the host and tier stores"
-                  echo "  unprotect <vm>                  Release an infra VM's protected generation"
-                  echo ""
-                  echo "default: what every start boots (the newest build). running: what runs now."
-                  echo "Every shard -b that moves current records a generation in"
-                  echo "/var/lib/microvms/<vm>/generations/. Each is a GC root until purged, in the host"
-                  echo "store and, for a tier VM, in its tier store, so a switch back needs no rebuild."
-                  echo "Each VM keeps the newest ''${KEEP_GENERATIONS} (hydrix.microvmHost.keepGenerations,"
-                  echo "0: all); a build drops older ones, and their space frees at the next gc."
-                  echo "protected: an infra VM's newest generation that booted and answered, immutable"
-                  echo "(chattr +i, its roots too); every command above keeps it, and rm -rf fails on it."
+                  cat <<EOF | ${help}
+      Usage: shard -g <command>
+             shard generations <command>
+
+      A VM's builds. Every shard -b that moves current records a generation in
+      /var/lib/microvms/<vm>/generations/. Each is a GC root until purged, in the host store and,
+      for a tier VM, in its tier store, so a switch back needs no rebuild. Each VM keeps the newest
+      ''${KEEP_GENERATIONS} (hydrix.microvmHost.keepGenerations, 0: all); a build drops older ones,
+      and their space frees at the next gc.
+
+      Commands:
+        list [vm]                    generations of one VM, or of every VM
+        switch <vm> <N|prev|latest>  run generation N now: live when kernel and initrd match the
+                                     running VM, else booted once. The next boot starts the
+                                     default (newest) again; without N: the list and examples
+        purge <vm> <N...|old> [-f] [--keep K] [--no-gc]
+                                     delete generations (never the current one), then collect
+                                     garbage in the host store and the VM's tier store. old:
+                                     every generation but current; --keep K: also keep the K
+                                     newest others
+        gc [vm ...] [-f]             drop every generation but the current one (named VMs, or
+                                     all), leftover roots in both stores, stale views; then
+                                     collect the host and tier stores
+        unprotect <vm>               release an infra VM's protected generation
+
+      Terms:
+        default      what every start boots (the newest build)
+        running      what runs now
+        protected    an infra VM's newest generation that booted and answered, immutable
+                     (chattr +i, its roots too); every command above keeps it, and rm -rf fails
+                     on it
+      EOF
                   ;;
           esac
       }
@@ -4027,62 +4036,42 @@
 
       # Builder: help
       cmd_builder_help() {
-          cat <<EOF
-      ''${BOLD}shard builder''${NC} - Streamlined isolated-host builds
+          cat <<EOF | ${help}
+      Usage: shard builder <command> [target]
 
-      ''${BOLD}USAGE''${NC}
-          shard builder <command> [target]
+      Streamlined builds for an isolated host: the builder VM fetches and builds, the host store
+      gets the results.
 
-      ''${BOLD}COMMANDS''${NC}
-          build <target>     Full workflow: start → build in VM → stop → build on host
-          switch [spec]      Build + apply host config (optional custom specialisation)
-          fetch <target>     Prefetch deps in builder (don't stop, don't build on host);
-                             a /nix/store/...drv: its substitutes and sources only
-          update [input...]  Update flake inputs through the builder (isolated host: no
-                             host network); writes flake.lock after checking it
-                             (--output-lock-file <file>: writes <file> instead)
-          start              Start builder VM (stops host nix-daemon)
-          stop               Stop builder VM (restarts host nix-daemon)
-          status             Show builder and nix-daemon status
-          shell              Attach to builder console
+      Commands:
+        build <target>...    full workflow: start, build in the VM, stop, build on the host
+        switch [spec]        build and apply the host config (optional specialisation)
+        fetch <target>       prefetch deps in the builder (no stop, no host build); a
+                             /nix/store/...drv: its substitutes and sources only
+        update [input...]    update flake inputs through the builder (no host network
+                             needed); writes flake.lock after checking it
+            --output-lock-file <file>  write <file> instead
+        start                start the builder VM (stops the host nix-daemon)
+        stop                 stop the builder VM (restarts the host nix-daemon)
+        status               builder and nix-daemon status
+        shell                attach to the builder console
 
-      ''${BOLD}NAMED TARGETS''${NC}
-          browsing           → microvm-browsing
-          pentest            → microvm-pentest
-          dev                → microvm-dev
-          comms              → microvm-comms
-          lurking            → microvm-lurking
-          router             → microvm-router
-          hostroute          → microvm-hostroute
-          builder            → microvm-builder
-          host               → Host system (nixos-rebuild)
-          micro*             → Direct microVM name
-          .#path             → Raw flake path (passed through)
+      Targets:
+        browsing, pentest, dev, comms, lurking, router, hostroute, builder
+                             microvm-<name>
+        host                 the host system (nixos-rebuild)
+        micro*               a microVM name as is
+        .#path               a raw flake path, passed through
 
-      ''${BOLD}EXAMPLES''${NC}
-          # Build one or more microVMs (full workflow, eval cache warm after first)
-          shard builder build browsing
-          shard builder build browsing pentest dev
-
-          # Build host config
-          shard builder build host
-
-          # Build AND apply host config (skips builder VM when all inputs are cached)
-          shard builder switch
-
-          # Prefetch multiple targets, then stop
-          shard builder fetch browsing
-          shard builder fetch pentest
-          shard builder fetch host
-          shard builder stop
-
-          # Manual control
-          shard builder start
-          shard builder shell          # Interactive console
-          shard builder stop
-
-          # Check status
-          shard builder status
+      Examples:
+        shard builder build browsing pentest dev
+                             several VMs in one session (eval cache warm after the first)
+        shard builder build host
+                             the host config
+        shard builder switch
+                             build and apply the host config (skips the builder VM when
+                             everything is cached)
+        shard builder fetch pentest
+                             prefetch only; then shard builder stop
       EOF
       }
 
@@ -4486,42 +4475,43 @@
       }
 
       cmd_pentest_help() {
-          cat <<EOF
-      ''${BOLD}shard pentest''${NC} - Bind engagements to task slots
+          cat <<EOF | ${help}
+      Usage: shard pentest <command>
 
-      ''${BOLD}USAGE''${NC}
-          shard pentest task<N> <name>      Bind <name> to slot N
-          shard pentest <name>              Bind <name> to the first free slot
-          shard pentest start <name> [--slot N]   Same, long form
-          shard pentest end <name>          Free the slot, archive the engagement's volume
-          shard pentest purge <name> [-f]   Delete an engagement's data (active or archived)
-          shard pentest list                Slots, bindings, archived engagements
-          shard pentest lan [status]        A VM network's access to the router uplink's LAN:
-          shard pentest lan enable|disable <vm>
-          shard pentest lan forward add|remove <port> <vm>   uplink TCP port to a VM
+      Binds engagements to task slots. Once bound, the engagement name works everywhere a VM
+      name does: shard -b google, shard -s google, shard -a google firefox.
 
-      Once bound, the engagement name works everywhere a VM name does:
-          shard -b google, shard -s google, shard -S google, shard -a google firefox
+      Commands:
+        task<N> <name>          bind <name> to slot N
+        <name>                  bind <name> to the first free slot
+        start <name> [--slot N]
+                                the same, long form
+            --adopt             bind a slot's existing unbound volume to the new engagement
+                                instead of refusing (volumes from before bindings existed)
+        end <name>              free the slot, archive the engagement's volume
+        purge <name> [-f]       delete an engagement's data (active or archived)
+        list                    slots, bindings, archived engagements
+        lan [status]            each VM network's access to the router uplink's LAN
+        lan enable|disable <vm>
+                                give or take that access
+        lan forward add|remove <port> <vm>
+                                forward an uplink TCP port to a VM
 
-      ''${BOLD}WORKFLOW''${NC}
-          shard pentest task1 google        # bind
-          shard -b google                   # build (sets up the encrypted volume first time)
-          shard -s google                   # start
-          shard pentest end google          # stop, archive data, free task1
-          shard pentest task2 google        # resume archived data in any free slot
-          shard pentest purge google        # delete it for good
+      Workflow:
+        shard pentest task1 google  bind
+        shard -b google             build (sets up the encrypted volume the first time)
+        shard -s google             start
+        shard pentest end google    stop, archive the data, free task1
+        shard pentest task2 google  resume the archived data in any free slot
+        shard pentest purge google  delete it for good
 
-      ''${BOLD}OPTIONS''${NC}
-          --adopt     Bind a slot's existing unbound volume to the new engagement
-                      instead of refusing (volumes left from before bindings existed)
-
-      ''${BOLD}NOTES''${NC}
-          - Slots come from tasks/default.nix in hydrix-config; each has its own
-            bridge and subnet, isolated from every other VM network by the router
-          - Binding and ending never rebuild; bindings are stored in
-            $ENGAGEMENTS_FILE, archived volumes in $ENGAGEMENT_ARCHIVE
-          - Backups: shard backup create/restore <engagement> <name>, restorable only
-            while the same engagement is bound to the slot
+      Notes:
+        - Slots come from tasks/default.nix in hydrix-config; each has its own bridge and
+          subnet, isolated from every other VM network by the router
+        - Binding and ending never rebuild; bindings are stored in $ENGAGEMENTS_FILE,
+          archived volumes in $ENGAGEMENT_ARCHIVE
+        - Backups: shard backup create/restore <engagement> <name>, restorable only while
+          the same engagement is bound to the slot
       EOF
       }
 
@@ -4649,17 +4639,17 @@
       }
 
       cmd_router_help() {
-          cat <<EOF
-      ''${BOLD}shard router''${NC} - The router VM
+          cat <<EOF | ${help}
+      Usage: shard router <command>
 
-      ''${BOLD}USAGE''${NC}
-          shard router status                 Router, hostroute and bridges
-          shard router vpn [status]           Each network's route: its VPN tunnel, direct, blocked
-          shard router vpn <network> on|off   Route a network through its VPN tunnel, or direct
-          shard router wifi [status]          The network the router is on, and the ones it knows
-          shard router wifi connect <ssid>    Connect (asks for the password), until it restarts
-          shard router wifi forget <ssid>     Drop a network from the router
-          shard router lan ...                The same as shard pentest lan (uplink LAN access)
+      Commands:
+        status                   router, hostroute and bridges
+        vpn [status]             each network's route: its VPN tunnel, direct, blocked
+        vpn <network> on|off     route a network through its VPN tunnel, or direct
+        wifi [status]            the network the router is on, and the ones it knows
+        wifi connect <ssid>      connect (asks for the password), until it restarts
+        wifi forget <ssid>       drop a network from the router
+        lan ...                  the same as shard pentest lan (uplink LAN access)
 
       Saving networks into hydrix-config (secrets/wifi.yaml) is hydrix wifi.
       EOF
@@ -4868,42 +4858,33 @@
       }
 
       cmd_git_help() {
-          cat <<EOF
-      ''${BOLD}shard git''${NC} - Git operations via git-sync VM (works on an isolated host)
+          cat <<EOF | ${help}
+      Usage: shard git <command> [repo]
 
-      ''${BOLD}USAGE''${NC}
-          shard git <command> [repo]
+      Git through the git-sync VM, which works on an isolated host. The host makes every commit;
+      the git VM pushes with the SSH key from secrets/github.yaml (hydrix.secrets.githubSecretsFile).
 
-      ''${BOLD}COMMANDS''${NC}
-          clone <repo>       Clone a declared repo into its empty host directory
-          push <repo> [branch]
-                             Push the checked-out branch, or the named local branch
-                             to the same name on the remote (never forced)
-          pull <repo>        Pull changes from remote
-          fetch <repo>       Fetch from all remotes
-          status <repo>      Show git status and recent commits
-          repos              List available repos
-          auth               Console for gh auth login (only with hydrix.gitsync.gh.enable)
+      Commands:
+        clone <repo>          clone a declared repo into its empty host directory
+        push <repo> [branch]  push the checked-out branch, or the named local branch to the
+                              same name on the remote (never forced)
+        pull <repo>           pull changes from the remote
+        fetch <repo>          fetch from all remotes
+        status <repo>         git status and recent commits
+        repos                 the available repos
+        ensure                clone every declared repo whose host directory is empty
+        auth                  console for gh auth login (only with hydrix.gitsync.gh.enable)
 
-      ''${BOLD}EXAMPLES''${NC}
-          # List available repos
-          shard git repos
-
-          # Check status of a repo
-          shard git status hydrix-config
-
-          # Push commits (commit on host first, then push via git-sync)
-          shard git push hydrix-config
-
-          # Move a release branch to master and push it, without a checkout
-          git -C ~/Hydrix branch -f stable master
-          shard git push Hydrix stable
-
-          # Pull latest changes
-          shard git pull Hydrix
-
-      The git VM pushes with the SSH key from secrets/github.yaml (hydrix.secrets.githubSecretsFile);
-      'shard git auth' is only for the optional gh CLI login.
+      Examples:
+        shard git status hydrix-config
+                              status of a repo
+        shard git push hydrix-config
+                              push commits (commit on the host first)
+        shard git push Hydrix stable
+                              push a release branch moved without a checkout
+                              (git -C ~/Hydrix branch -f stable master)
+        shard git pull Hydrix
+                              pull the latest changes
       EOF
       }
 
@@ -4919,6 +4900,13 @@
               fetch)   cmd_git_fetch "$@" ;;
               status)  cmd_git_status "$@" ;;
               repos)   cmd_git_repos ;;
+              ensure)
+                  if [[ ! -x /etc/hydrix/ensure-repos ]]; then
+                      log_error "No declared repos to clone (hydrix.repos is off)"
+                      return 1
+                  fi
+                  /etc/hydrix/ensure-repos "$@"
+                  ;;
               auth)    cmd_git_auth ;;
               help|-h|--help)  cmd_git_help ;;
               *)
@@ -5228,36 +5216,33 @@
 
       # Files: help
       cmd_files_help() {
-          cat <<EOF
-      ''${BOLD}shard files''${NC} - Encrypted inter-VM file transfer
+          cat <<EOF | ${help}
+      Usage: shard files <command> [args]
 
-      ''${BOLD}USAGE''${NC}
-          shard files <command> [args]
+      Encrypted file transfer between VMs.
 
-      ''${BOLD}COMMANDS''${NC}
-          transfer <src-vm>/<path> <dest-vm>/<dest-dir>
-              Copy a file or directory into <dest-dir> (relative to the
-              destination's home; empty = home). Source stays untouched,
-              an existing <dest-dir>/<name> is never overwritten.
-              The files VM runs only for the transfer and is stopped (and
-              so wiped) when it ends, even if it was already running.
+      Commands:
+        transfer <src-vm>/<path> <dest-vm>/<dest-dir>
+                      copy a file or directory into <dest-dir> (relative to the destination's
+                      home; empty = home). The source stays untouched, and an existing
+                      <dest-dir>/<name> is never overwritten. The files VM runs only for the
+                      transfer and is stopped (and so wiped) when it ends, even if it was
+                      already running.
 
-      ''${BOLD}SECURITY''${NC}
-          - Streamed as age(zstd(tar)): X25519 + ChaCha20-Poly1305, every
-            64 KiB chunk and the end of the stream authenticated
-          - Fresh age identity per operation, made on the host: the source
-            gets only the public recipient, the receiver gets the identity
-            over vsock, the files VM never holds a key
-          - Ciphertext only on bridge networks; nothing stored in transit,
-            the files VM keeps no data and has no disk
-          - The receiver extracts into staging (regular files and dirs only)
-            and moves it into place only after the source, files VM and
-            receiver report the same ciphertext SHA-256
-          - Any failure or Ctrl-C aborts every side and drops staged data
+      Security:
+        - Streamed as age(zstd(tar)): X25519 + ChaCha20-Poly1305, every 64 KiB chunk and the
+          end of the stream authenticated
+        - Fresh age identity per operation, made on the host: the source gets only the public
+          recipient, the receiver gets the identity over vsock, the files VM never holds a key
+        - Ciphertext only on bridge networks; nothing stored in transit, the files VM keeps no
+          data and has no disk
+        - The receiver extracts into staging (regular files and dirs only) and moves it into
+          place only after the source, files VM and receiver report the same ciphertext SHA-256
+        - Any failure or Ctrl-C aborts every side and drops staged data
 
-      ''${BOLD}EXAMPLES''${NC}
-          shard files transfer pentest/projects/google/artifacts comms/pentest/google
-          shard files transfer browsing/Downloads/report.pdf hostsync/
+      Examples:
+        shard files transfer pentest/projects/google/artifacts comms/pentest/google
+        shard files transfer browsing/Downloads/report.pdf hostsync/
       EOF
       }
 
@@ -5280,143 +5265,84 @@
 
       # Usage
       usage() {
-          cat <<EOF
-      ''${BOLD}shard''${NC} - Simple microVM management with timing
+          cat <<EOF | ${help}
+      Usage: shard <command> [args...]
+             shard -<flags> <name>...
 
-      ''${BOLD}USAGE''${NC}
-          shard <command> [args...]      Word form
-          shard -<flags> <name> [...]    Flag form: combinable, run in the order given
-          -v | --verbose               Show every step of builds and switches
-                                         (also SHARD_VERBOSE=1, for the word form)
+      Everything that talks to a VM. Every command works as a word or a same-letter flag; flags
+      combine and run in the order given, flag-major across all named VMs.
 
-      ''${BOLD}COMMANDS''${NC} (flag | word, both always work)
-        ''${BOLD}Lifecycle:''${NC}
-          -b | build <name>            Build microVM image
-          -s | start <name>            Start microVM (waits until ready)
-          -S | stop <name>             Stop microVM
-          -R | restart <name>          Restart microVM
-          -r | rebuild <name>          Build + live switch (no restart)
-          -w | switch <name> [path]    Live switch to (already-)built config
-          -W | switch-status <name>    Show live vs built configuration paths
+      Options:
+        -v, --verbose            show every step of builds and switches (also SHARD_VERBOSE=1)
 
-        ''${BOLD}Apps & Sessions:''${NC}
-          -a | app <name> <cmd>        Launch app in microVM (must be used alone)
-          -c | console <name>          Attach to serial console (headless VMs)
+      Lifecycle:
+        -b, build <name>         build a microVM image
+        -s, start <name>         start a microVM (waits until ready)
+        -S, stop <name>          stop a microVM
+        -R, restart <name>       restart a microVM (boots what is built: build first, -bR)
+        -r, rebuild <name>       build and live switch (no restart)
+        -w, switch <name> [path]
+                                 live switch to the built (or given) config
+        -W, switch-status <name>
+                                 live against built configuration paths
 
-        ''${BOLD}Status:''${NC}
-          -i | status [name]           Show status of microVM(s)
-          -l | logs <name>             View microVM logs (follow)
-          list                         List all declared microVMs
+      Apps and status:
+        -a, app <name> <cmd>     launch an app in a microVM (alone, not combined)
+        -c, console <name>       attach to the serial console (headless VMs)
+        -i, status [name]        status of microVMs
+        -l, logs <name>          the microVM's logs (follow)
+        list                     every declared microVM
 
-        ''${BOLD}Builder (isolated host):''${NC}
-          builder <cmd>           Streamlined build workflow (see: shard builder help)
+      Subsystems:
+        builder <cmd>            builds for an isolated host (shard builder help)
+        git <cmd>                git through the git-sync VM (shard git help)
+        files <cmd>              encrypted file transfer between VMs (shard files help)
+        pentest <cmd>            engagements in task slots, and LAN access (shard pentest help)
+        router <cmd>             VPN routing per network, WiFi connections, status
+                                 (shard router help)
+        cache <cmd>              host cache for tier builders: export, clear, status
 
-        ''${BOLD}Git-Sync (isolated host):''${NC}
-          git <cmd>               Git operations via git-sync VM (see: shard git help)
+      Storage:
+        encrypt-setup <name>     set up a LUKS-encrypted home volume (once, VM stopped); shard
+                                 build does this itself when hydrix.microvm.encryption.enable
+                                 is set
+        -p, purge <name> [-f]    delete all persistent data (fresh start)
+        gc [-f]                  list (and, confirmed, delete) /var/lib/microvms/ directories
+                                 with no matching VM in the current flake
+        backup <action>          back up or restore a stopped VM's volumes: create, list,
+                                 restore, delete
+        -g, generations <act>    a VM's builds: list [vm], switch <vm> <N>, purge <vm> <N...|old>
+                                 (shard -g help)
+        -t, test <name>          full workflow test with timing
 
-        ''${BOLD}File transfer:''${NC}
-          files <cmd>             Encrypted inter-VM file ops (see: shard files help)
+      VMs:
+        browsing, pentest, dev, comms, lurking, ...
+                                 profile VMs, by their short name (resolves to
+                                 microvm-<name>-<machine>; never use the full name)
+        task1 .. taskN           task slots, or the engagement bound to one (shard pentest)
+        router, router-stable, hostroute, builder, gitsync, files, ...
+                                 infra VMs (hostroute: hydrix isolate on stops it)
 
-        ''${BOLD}Task pentest VMs:''${NC}
-          pentest task<N> <name>  Bind an engagement to a task slot (see: shard pentest help)
-          pentest lan <cmd>       A VM network's access to the router uplink's LAN
+      Examples:
+        shard -bs browsing       build, then start
+        shard -bs browsing lurking
+                                 build both, then start both (flag-major)
+        shard -sb browsing lurking
+                                 start both, then build both
+        shard app browsing firefox
+                                 an app from a running VM
+        shard -r browsing        build and live switch, no restart
+        shard -bR browsing       build and restart (kernel or initrd changes)
+        shard switch-status browsing
+                                 what is running against what is built
+        shard backup create browsing before-update
+                                 a backup of a stopped VM (restore: shard backup restore)
+        shard -p dev             purge, then shard -b dev starts fresh
+        shard start pentest      an encrypted VM: asks for the passphrase (stop locks it)
 
-        ''${BOLD}Router:''${NC}
-          router <cmd>            VPN routing per network, WiFi connections, status
-                                  (see: shard router help)
-
-        ''${BOLD}Store tiers:''${NC}
-          cache <cmd>             Host cache for tier builders: export, clear, status
-
-        ''${BOLD}Encryption:''${NC}
-          encrypt-setup <name>    Set up LUKS-encrypted home volume (run once, VM must be stopped)
-                                  Only needed to pre-provision before a build; 'shard build' auto-sets
-                                  this up already if hydrix.microvm.encryption.enable is set.
-
-        ''${BOLD}Utilities:''${NC}
-          -t | test <name>        Full workflow test with timing
-          -p | purge <name> [-f]  Delete all persistent data (fresh start)
-          gc [-f]                 List (and, with confirmation, delete) /var/lib/microvms/
-                                  directories with no matching VM in the current flake
-          backup <action>         Back up/restore a stopped VM's volumes (create/list/restore/delete)
-          -g | generations <act>  A VM's builds: list [vm], switch <vm> <N>, purge <vm> <N...|old>
-                                  (see: shard -g help)
-
-      ''${BOLD}FLAGS COMBINE, IN ORDER''${NC}
-          shard -bs browsing              build then start, one VM
-          shard -bs browsing lurking      build(browsing), build(lurking),
-                                           start(browsing), start(lurking) - flag-major
-          shard -sb browsing lurking      reversed: start both, then build both
-          -a and -w take an extra argument (app command / explicit path) and can't
-          be combined with other flags or multiple VM names. -g takes an action
-          (shard -g list|switch|purge ...) and stands alone too.
-
-      ''${BOLD}MICROVM TYPES''${NC}
-          browsing                 Web browsing, persistent (10GB home)
-          pentest                  Pentesting, persistent (100GB home, optionally LUKS-encrypted)
-          dev                      Development, persistent (50GB home + 20GB docker)
-          comms                    Communications, persistent
-          lurking                  Darknet/Tor, ephemeral (maximum privacy)
-          router                   WiFi passthrough router
-          hostroute                Rootless host network gate (hydrix isolate on stops it, off starts it)
-          builder                  Builder for isolated host (populates host store)
-          gitsync                  Git-sync for isolated host (push/pull repos)
-          files                    Encrypted file transfer hub (see: shard files)
-          task1 .. taskN           Task slots from tasks/default.nix, or use the bound
-                                   engagement name (see: shard pentest)
-
-          Each profile/task VM above is its own per-machine VM (e.g. "browsing" resolves to
-          microvm-browsing-<serial> for whichever machine you're on) - always use the short
-          name shown here, never the full nixosConfiguration name directly.
-
-      ''${BOLD}EXAMPLES''${NC}
-          # Build and start a microVM
-          shard -bs browsing
-          shard app browsing firefox
-
-          # Live switch to whatever's already built (no restart)
-          shard switch browsing
-
-          # Or build and switch separately
-          shard -b browsing
-          shard -w browsing
-
-          # Check what's running vs what's built
-          shard switch-status browsing
-
-          # Restart (for kernel/initrd changes)
-          shard -bR browsing
-
-          # Backups (VM must be stopped)
-          shard backup create browsing before-update
-          shard backup restore browsing before-update
-
-          # Purge and start fresh (deletes all persistent data)
-          shard -p dev
-          shard -b dev
-
-          # Clean up orphaned VM directories (renamed/removed profiles, old test VMs)
-          shard gc
-
-          # Encrypted home volume (pentest VM, auto-provisioned on build if enabled)
-          shard build pentest             # Rebuild to point VM at encrypted volume
-          shard start pentest             # Prompts for passphrase, then starts normally
-          shard stop pentest              # Stops VM and locks volume automatically
-
-          # Builder workflow (streamlined)
-          shard builder build browsing pentest dev  # All in one session: eval cache warm after first
-          shard builder switch             # Build AND apply host config (skips builder if cached)
-          shard builder fetch pentest      # Just prefetch deps
-          shard builder stop               # Stop when done
-
-          # Builder workflow (manual)
-          shard builder start
-          shard builder shell              # Interactive console
-          shard builder stop
-
-      ''${BOLD}NOTE''${NC}
-          For task-specific pentest VMs (per-engagement): shard pentest help
-          For lab environments (Windows, AD, multi-machine): libvirt (hydrix.libvirt.enable, deploy-windows)
+      -a and -w take an extra argument and can't be combined with other flags or several VMs; -g
+      takes an action and stands alone too. Lab environments (Windows, AD): libvirt
+      (hydrix.libvirt.enable, deploy-windows).
       EOF
       }
 
@@ -5848,7 +5774,7 @@
         complete -c shard -n "__shard_word_at 2 $p" -f -a "(jq -r 'keys[] | capture(\"(?<t>task[0-9]+)\$\").t' /etc/hydrix/vm-registry.json 2>/dev/null | sort -u)" -d 'Task slot'
     end
     complete -c shard -n "__shard_word_at 2 builder" -f -a "build switch fetch update start stop status shell help"
-    complete -c shard -n "__shard_word_at 2 git" -f -a "clone push pull fetch status repos auth help"
+    complete -c shard -n "__shard_word_at 2 git" -f -a "clone push pull fetch status repos ensure auth help"
     complete -c shard -n "__shard_word_at 2 files" -f -a "transfer help"
     complete -c shard -n __shard_use_subcommand -a test -d 'Full workflow smoke test'
     complete -c shard -n __shard_use_subcommand -a purge -d 'Delete all persistent data'

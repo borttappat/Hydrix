@@ -27,7 +27,7 @@
     # comms.encryption = lib.mkDefault true;
   };
 
-  # More repos for ensure-repos and the git VM (this config is declared already):
+  # More repos for shard git ensure and the git VM (this config is declared already):
   # hydrix.repos.owner = "your-github-user";
   # hydrix.repos.entries.notes = {};
 

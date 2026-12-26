@@ -18,6 +18,7 @@
   options,
   ...
 }: let
+  help = import ../../scripts/lib/help.nix {inherit pkgs;};
   cfg = config.hydrix.quickshell.dashboard;
   popupsOn = config.hydrix.quickshell.popups.enable or false;
   installed = cfg.enable || cfg.preview;
@@ -590,7 +591,7 @@
 
       valid() {
         [[ "''${1:-}" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le "$(count)" ] \
-          || { echo "todo: no item: ''${1:-}" >&2; exit 1; }
+          || { echo "hydrix todo: no item: ''${1:-}" >&2; exit 1; }
       }
 
       apply() {
@@ -599,17 +600,20 @@
       }
 
       usage() {
-        cat <<USAGE
-      usage: todo                 interactive editor
-             todo ls              list items
-             todo show N          item N with its notes
-             todo add TEXT...     append an item
-             todo toggle N        tick/untick item N
-             todo edit N TEXT...  replace the text of item N (notes stay)
-             todo rm N            delete item N and its notes
-             todo mv N M          move item N to position M
-             todo clear           delete all ticked items
-             todo json            items as JSON (dashboard widget)
+        ${help} <<USAGE
+      Usage: hydrix todo [command]
+
+      Commands:
+        (none)          interactive editor
+        ls              list items
+        show N          item N with its notes
+        add TEXT...     append an item
+        toggle N        tick/untick item N
+        edit N TEXT...  replace the text of item N (notes stay)
+        rm N            delete item N and its notes
+        mv N M          move item N to position M
+        clear           delete all ticked items
+        json            items as JSON (dashboard widget)
       USAGE
       }
 
@@ -985,13 +989,27 @@ in {
         pcall(require, "eww-dashboard")
       '';
 
+      hydrix.cli.commands = lib.optionalAttrs (!hasEwwModule) {
+        todo = {
+          run = "${todo}/bin/todo";
+          description = "The todo list";
+          usage = ''
+            todo [ls|show|add|toggle|edit|rm|mv|clear|json]
+                                      the dashboard's todo list (~/hydrix-config/todo.txt);
+                                      an editor without arguments (hydrix todo help)
+          '';
+          completion = ''
+            complete -c hydrix -n '__hydrix_at 1 todo' -a 'ls show add toggle edit rm mv clear json'
+          '';
+        };
+      };
+
       home-manager.users.${username} = {
         home.packages =
           [
             pkgs.quickshell
             todoPopupCmd
           ]
-          ++ lib.optional (!hasEwwModule) todo
           ++ lib.optionals installed [
             dashRouterStats
             dashWgStatus

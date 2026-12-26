@@ -93,7 +93,7 @@ write_nix() {
   json_str=$(python3 -c "import sys, json; print(json.dumps(sys.argv[1]))" "$json")
   err=$(mktemp)
   if [[ ! -f "$WIFI_YAML" ]]; then
-    [[ -f "$SOPS_CONFIG" ]] || error "No $SOPS_CONFIG. Set up sops first (hydrix-sops-setup)."
+    [[ -f "$SOPS_CONFIG" ]] || error "No $SOPS_CONFIG. Set up sops first (hydrix secrets)."
     if ! printf 'networks: %s\n' "$json_str" \
       | sops --config "$SOPS_CONFIG" --encrypt --filename-override "$WIFI_YAML" \
           --input-type yaml --output-type yaml /dev/stdin > "$WIFI_YAML.tmp" 2>"$err"; then
@@ -291,10 +291,11 @@ case "$CMD" in
     ;;
 
   *)
-    cat <<USAGE
+    cat <<USAGE | "${HYDRIX_HELP:-cat}"
 Usage: $ME [command] [args]
 
-  (none)            Normal: show status.  Break-glass: capture current connection.
+Commands:
+  (none)            Normal: show status. Break-glass: capture current connection.
   add SSID PASS     Push to router NM + save credentials (requires router VM)
   pull              Merge all router NM connections into credential store (requires router VM)
   list              Show known networks in secrets/wifi.yaml
@@ -303,7 +304,7 @@ Usage: $ME [command] [args]
                     JSON: router POLL/ALL output the caller already has
 
 Credentials live in secrets/wifi.yaml (sops). The first save creates it.
-An old modules/wifi.nix network list migrates with: setup-wifi-secrets
+An old modules/wifi.nix network list migrates with: hydrix secrets migrate wifi
 USAGE
     ;;
 esac

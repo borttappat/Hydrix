@@ -24,7 +24,7 @@ DEV_OVERRIDE=""
 BUILD_TAG=""
 
 usage() {
-    cat <<EOF
+    cat <<EOF | "${HYDRIX_HELP:-cat}"
 Usage: $(basename "$0") [OPTIONS]
 
 Options:
@@ -510,8 +510,8 @@ post_build() {
     report_config_backups
 
     # Unread Hydrix news (news.nix), after the switch so a new entry shows at once
-    if command -v hydrix-news >/dev/null 2>&1; then
-        CLICOLOR_FORCE=$COLOR hydrix-news --summary || true
+    if command -v hydrix >/dev/null 2>&1 && [[ -f /etc/hydrix/news.json ]]; then
+        CLICOLOR_FORCE=$COLOR hydrix news --summary || true
     fi
 }
 

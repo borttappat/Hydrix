@@ -1,6 +1,6 @@
 # Custom Hydrix Plymouth boot animation.
 #
-# Mirrors the GRUB theme: same "HYDRIX" title (Iosevka Bold at titleSize),
+# Mirrors the GRUB theme: same "HYDRIX" title (the boot font's Bold at titleSize),
 # same color scheme, same visual structure.
 #
 # Layout:
@@ -21,13 +21,10 @@
 let
   cfg = config.hydrix.plymouth;
 
-  # Boot-time identity font — see theming/boot/grub-theme.nix's fontPackage
-  # for why this is deliberately independent of hydrix.graphical.font.family.
-  # fontName must match the family name embedded in the font itself (check with
-  # `fc-scan --format '%{family}\n' <ttf>`), since Plymouth's script engine
-  # resolves fonts by family name via fontconfig, not by the source filename.
-  fontBold = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.bold}";
-  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.regular}";
+  # The boot font (boot-font.nix), the same as GRUB's unless set here. Plymouth's
+  # script engine finds it by family through fontconfig; the copies carry fontName.
+  fontBold = cfg.resolvedFont.bold;
+  fontRegular = cfg.resolvedFont.regular;
 
   # Resolve the active colorscheme at build time (theming/lib.nix), so colors
   # below follow hydrix.colorscheme instead of a fixed hex default.
@@ -843,7 +840,7 @@ Plymouth.SetDisplayNormalFunction(display_normal_cb);
         'BEGIN { printf "%.6g, %.6g, %.6g", r / 255, g / 255, b / 255 }'
     }
 
-    # ── Title image (Iosevka Bold at titleSize — matches GRUB exactly) ─
+    # ── Title image (the boot font's Bold at titleSize, matching GRUB) ─
     magick -background transparent \
       -fill "$ACCENT" \
       -font ${fontBold} \
@@ -930,6 +927,8 @@ EOF
     set -eu
     PATH=${lib.makeBinPath [ pkgs.util-linux pkgs.coreutils ]}
     ply=${config.boot.plymouth.package}/bin/plymouth
+    # Only the boot font, as in the initrd, so the preview shows what boots.
+    export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ cfg.resolvedFont.package ]; }}
     mount --bind "$1" ${themeDir}
     run=$(mktemp -d)
     trap 'rm -rf "$run"' EXIT
@@ -985,6 +984,7 @@ EOF
     mode=boot
     if [ "''${1:-}" = --shutdown ]; then mode=shutdown; shift; fi
     dir=$(${pkgs.coreutils}/bin/realpath "''${1:-${themeDir}}")
+    ${pkgs.gnused}/bin/sed '/^$/q' ${cfg.resolvedFont.report} >&2
     exec ${pkgs.util-linux}/bin/unshare -rm ${previewInner} "$dir" "''${HOLD:-15}" "$mode"
   '';
 
@@ -1254,38 +1254,47 @@ in {
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.iosevka-normal;
-      defaultText = lib.literalExpression "pkgs.iosevka-normal";
-      description = ''
-        Package providing the boot font, under share/fonts/truetype as named by
-        fontFileNames. The boot font is a deliberate identity choice independent
-        of hydrix.graphical.font.family, not auto-derived from it. Matches
-        hydrix.grub.theme.fontPackage.
-      '';
+      default = config.hydrix.grub.theme.fontPackage;
+      defaultText = lib.literalExpression "config.hydrix.grub.theme.fontPackage";
+      description = "Package the splash font comes from; see hydrix.grub.theme.fontPackage.";
     };
 
     fontName = lib.mkOption {
       type = lib.types.str;
-      default = "Iosevka";
+      default = config.hydrix.grub.theme.fontName;
+      defaultText = lib.literalExpression "config.hydrix.grub.theme.fontName";
       description = ''
-        Font family name as embedded in fontPackage's own font files (check with
-        `fc-scan --format '%{family}\n' <ttf>`), not the source filename.
-        Plymouth's script engine resolves fonts by this name via fontconfig.
+        Family of the splash font, as embedded in fontPackage's files; see
+        hydrix.grub.theme.fontName. Plymouth looks the font up by this name.
       '';
     };
 
     fontFileNames = lib.mkOption {
-      type = lib.types.submodule {
+      type = lib.types.nullOr (lib.types.submodule {
         options = {
           regular = lib.mkOption { type = lib.types.str; default = "Iosevka-Regular.ttf"; };
           bold    = lib.mkOption { type = lib.types.str; default = "Iosevka-Bold.ttf"; };
         };
-      };
-      default = {};
+      });
+      default = config.hydrix.grub.theme.fontFileNames;
+      defaultText = lib.literalExpression "config.hydrix.grub.theme.fontFileNames";
       description = ''
-        Filenames of the regular and bold weights under
-        fontPackage/share/fonts/truetype.
+        null: fc-scan finds the files, as for hydrix.grub.theme.fontFileNames;
+        or both files by hand, relative to fontPackage/share/fonts/truetype.
+        /etc/hydrix/boot-font/plymouth.txt shows what was used.
       '';
+    };
+
+    resolvedFont = lib.mkOption {
+      type = lib.types.attrs;
+      internal = true;
+      readOnly = true;
+      default = import ./boot-font.nix { inherit lib pkgs; } {
+        package = cfg.fontPackage;
+        family = cfg.fontName;
+        fileNames = cfg.fontFileNames;
+      };
+      description = "The splash font files (regular, bold, report), from boot-font.nix.";
     };
 
     followWal = lib.mkOption {
@@ -1458,6 +1467,7 @@ in {
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = lib.optional cfg.preview previewScript;
+    environment.etc."hydrix/boot-font/plymouth.txt".source = cfg.resolvedFont.report;
 
     boot.plymouth = {
       enable = true;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# setup-mullvad-secrets - Move Mullvad WireGuard confs from the Nix store into sops
+# hydrix secrets migrate mullvad - Move Mullvad WireGuard confs from the Nix store into sops
 #
 # hydrix.router.vpn.mullvad.bridges used to map each network to a conf file,
 # which put every WireGuard PrivateKey into /nix/store, readable by every VM
@@ -9,9 +9,9 @@
 # added to each conf that lacks one, as the old processConfig did, so the
 # exit-nodes widget keeps its labels.
 #
-# Prereqs: master key unlocked (hydrix-sops-setup --unlock), secrets/.sops.yaml.
+# Prereqs: master key unlocked (hydrix secrets unlock), secrets/.sops.yaml.
 #
-# Usage: setup-mullvad-secrets [path/to/mullvad.nix]
+# Usage: hydrix secrets migrate mullvad [path/to/mullvad.nix]
 set -euo pipefail
 case "${1:-}" in -h | --help | help) sed -n '/^set -e/q; /^#!/d; s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 
@@ -37,7 +37,7 @@ if [[ ! -f "$MULLVAD_NIX" ]]; then
   exit 1
 fi
 if [[ ! -f "$SECRETS_DIR/.sops.yaml" ]]; then
-  echo "Error: $SECRETS_DIR/.sops.yaml not found (run hydrix-sops-setup first)." >&2
+  echo "Error: $SECRETS_DIR/.sops.yaml not found (run hydrix secrets first)." >&2
   exit 1
 fi
 

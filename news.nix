@@ -807,6 +807,52 @@
     '';
   }
   {
+    id = "2026-12-26-hydrix-secrets";
+    date = "2026-12-26";
+    level = "action";
+    title = "hydrix-sops-setup and the secrets migrations are hydrix secrets";
+    body = ''
+      hydrix-sops-setup is hydrix secrets, with words for its flags: key,
+      unlock, new-key, rekey, fido2, vault-key and sync-password (hydrix
+      secrets help). setup-wifi-secrets and setup-mullvad-secrets are hydrix
+      secrets migrate wifi and migrate mullvad. The old names, and the old
+      --flags, still work for one release. Break-glass keeps the old names.
+      scripts/setup-secrets.sh is gone: the installer writes
+      secrets/github.yaml, and sops secrets/github.yaml edits it.
+    '';
+  }
+  {
+    id = "2026-12-25-help-format";
+    date = "2026-12-25";
+    level = "info";
+    title = "Help output has headings and a description under each command";
+    body = ''
+      hydrix, shard (and its builder, git, files, pentest, router and -g
+      help), rebuild, hydrix-breakglass and their subcommands print help in
+      one layout: bold underlined headings, each command or option in bold on
+      its own line, its description below it, wrapped to the terminal. Plain
+      text when piped or with NO_COLOR. A script of your own can use the same
+      layout: in scripts run from hydrix-config, pipe its help to
+      "$HYDRIX_HELP".
+    '';
+  }
+  {
+    id = "2026-12-25-hydrix-subcommands";
+    date = "2026-12-25";
+    level = "action";
+    title = "news, info, usb, audio, todo, new-profile and exit-wayland move under hydrix";
+    body = ''
+      hydrix-news is hydrix news, hydrix-info is hydrix info, new-profile is
+      hydrix profile new, exit-wayland is hydrix session exit, and usb, audio
+      and todo are hydrix usb, hydrix audio and hydrix todo. ensure-repos is
+      shard git ensure. The old names still work for one release: each prints
+      the new command and runs it. Update aliases and scripts that call them.
+      Binds, the bar and the power menu already use the new commands.
+      clip-test-host and clip-monitor-host are gone (clip-log reads the same
+      log), and so is the vm-sync-tui stub.
+    '';
+  }
+  {
     id = "2026-12-25-host-store-views";
     date = "2026-12-25";
     level = "info";
@@ -955,6 +1001,30 @@
       restores the network once. Inside a builder workflow the nix-daemon and
       store remount steps, the builder's OK/DONE lines and its usage hints are
       left out (shard -v shows the steps).
+    '';
+  }
+  {
+    id = "2026-12-25-boot-font-scan";
+    date = "2026-12-25";
+    level = "info";
+    title = "GRUB and Plymouth use the system font, found with fc-scan";
+    body = ''
+      hydrix.grub.theme.fontPackage and fontName now default to
+      hydrix.graphical.font.package and family (Iosevka when font.package is
+      null), and fontFileNames defaults to null: fc-scan finds the family's
+      Regular and Bold faces anywhere under share/fonts in the package, a bold
+      shipped as its own family (CozetteVectorBold) included, and falls back
+      to Iosevka when the package has no scalable face of it (bitmap fonts).
+      The copies are renamed to fontName, so GRUB's bold slots always match.
+      hydrix.plymouth's font options follow GRUB's unless set. Visible when
+      you set font.family: the boot screens switch to it. Set fontFileNames
+      to pick the files by hand, as before. /etc/hydrix/boot-font/grub.txt and
+      plymouth.txt show what was used and how to override it. New:
+      hydrix.grub.theme.preview adds hydrix-grub-preview: it boots a copy of
+      the installed /boot (grub.cfg, theme, wal colors, fonts; /boot is only
+      read) in QEMU and shows a screenshot of the menu fullscreen until any
+      key, so a rebuilt menu can be checked before a reboot. The Plymouth
+      preview now uses only the boot font, as the initrd does.
     '';
   }
 ]

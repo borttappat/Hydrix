@@ -1,6 +1,6 @@
 # Custom Hydrix GRUB bootloader theme.
 #
-# Dark background with green accent menu, Iosevka font (converted to PF2),
+# Dark background with green accent menu, the boot font (converted to PF2),
 # and "HYDRIX" branding label.
 #
 # Enable with: hydrix.grub.theme.enable = true
@@ -10,15 +10,11 @@
 let
   cfg = config.hydrix.grub.theme;
 
-  # Boot-time identity font — deliberately independent of hydrix.graphical.font.family
-  # (that's the desktop UI font; font packages don't share a uniform Regular/Bold TTF
-  # naming convention, so auto-deriving a boot font from it is unreliable). Still
-  # overridable via cfg.fontPackage/fontFileNames/fontName if you want a different
-  # boot-screen font. fontName must match the family name embedded in the font itself
-  # (check with `fc-scan --format '%{family}\n' <ttf>`), since GRUB resolves a pf2 by
-  # that name, not by the source filename.
-  fontRegular = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.regular}";
-  fontBold    = "${cfg.fontPackage}/share/fonts/truetype/${cfg.fontFileNames.bold}";
+  # The boot font (boot-font.nix): Regular and Bold copies named fontName, so the
+  # pf2 files grub-mkfont makes are "<fontName> Regular|Bold <size>", the names
+  # theme.txt asks for.
+  fontRegular = cfg.resolvedFont.regular;
+  fontBold    = cfg.resolvedFont.bold;
 
   # Resolve the active colorscheme at build time (theming/lib.nix), so colors
   # below follow hydrix.colorscheme instead of a fixed hex default.
@@ -153,13 +149,41 @@ THEME
 
     # ── Fonts (TTF → PF2) ─────────────────────────────────────────────
     # Loaded once from /theme by grub.cfg, so the runtime override reuses them.
-    grub-mkfont --output=$dir/iosevka_regular_${toString menuSize}.pf2  --size=${toString menuSize}  ${fontRegular}
-    grub-mkfont --output=$dir/iosevka_bold_${toString menuSize}.pf2    --size=${toString menuSize}  ${fontBold}
-    grub-mkfont --output=$dir/iosevka_bold_${toString titleSize}.pf2   --size=${toString titleSize} ${fontBold}
-    grub-mkfont --output=$dir/iosevka_regular_${toString hintSize}.pf2 --size=${toString hintSize}  ${fontRegular}
+    grub-mkfont --output=$dir/boot_regular_${toString menuSize}.pf2  --size=${toString menuSize}  ${fontRegular}
+    grub-mkfont --output=$dir/boot_bold_${toString menuSize}.pf2     --size=${toString menuSize}  ${fontBold}
+    grub-mkfont --output=$dir/boot_bold_${toString titleSize}.pf2    --size=${toString titleSize} ${fontBold}
+    grub-mkfont --output=$dir/boot_regular_${toString hintSize}.pf2  --size=${toString hintSize}  ${fontRegular}
 
     ${renderGrub} $dir
   '';
+
+  # Fullscreen GTK window for the screenshot; any key or click closes it.
+  previewView = pkgs.stdenvNoCC.mkDerivation {
+    name = "hydrix-grub-preview-view";
+    dontUnpack = true;
+    nativeBuildInputs = [ pkgs.wrapGAppsHook4 pkgs.gobject-introspection ];
+    buildInputs = [ pkgs.gtk4 ];
+    installPhase = let
+      python = pkgs.python3.withPackages (p: [ p.pygobject3 ]);
+    in ''
+      mkdir -p $out/bin
+      { echo "#!${python}/bin/python3"; cat ${./grub-preview-view.py}; } > $out/bin/hydrix-grub-preview-view
+      chmod +x $out/bin/hydrix-grub-preview-view
+    '';
+  };
+
+  # Boots a copy of the installed /boot (grub.cfg, theme, wal override) in a throwaway
+  # QEMU with UEFI firmware and saves a screenshot of the menu (grub-preview.sh).
+  previewScript = pkgs.writeShellApplication {
+    name = "hydrix-grub-preview";
+    runtimeInputs = with pkgs; [qemu_kvm grub2_efi dosfstools mtools util-linux socat imagemagick gnutar gnused gnugrep coreutils previewView];
+    text = ''
+      OVMF=${pkgs.OVMF.fd}/FV/OVMF.fd
+      GRUB_EFI=${pkgs.grub2_efi}
+      MODE=${lib.escapeShellArg config.boot.loader.grub.gfxmodeEfi}
+      ${builtins.readFile ./grub-preview.sh}
+    '';
+  };
 
 in {
   options.hydrix.grub.theme = {
@@ -207,38 +231,64 @@ in {
 
     fontPackage = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.iosevka-normal;
-      defaultText = lib.literalExpression "pkgs.iosevka-normal";
+      default = let pkg = config.hydrix.graphical.font.package or null; in
+        if pkg != null then pkg else pkgs.iosevka-normal;
+      defaultText = lib.literalExpression "hydrix.graphical.font.package, or pkgs.iosevka-normal when that is null";
       description = ''
-        Package providing the boot font, under share/fonts/truetype as named by
-        fontFileNames. The boot font is a deliberate identity choice independent
-        of hydrix.graphical.font.family, not auto-derived from it.
+        Package the boot font comes from. With fontFileNames null, fc-scan finds
+        fontName's Regular and Bold faces anywhere under share/fonts in it.
       '';
     };
 
     fontName = lib.mkOption {
       type = lib.types.str;
-      default = "Iosevka";
+      default =
+        if (config.hydrix.graphical.font.package or null) != null
+        then config.hydrix.graphical.font.family
+        else "Iosevka";
+      defaultText = lib.literalExpression "hydrix.graphical.font.family, or \"Iosevka\" when font.package is null";
       description = ''
-        Font family name as embedded in fontPackage's own font files (check with
-        `fc-scan --format '%{family}\n' <ttf>`), not the source filename. GRUB
-        resolves a converted pf2 by this name in theme.txt.
+        Family of the boot font, as embedded in fontPackage's files (fc-scan
+        --format '%{family}\n' <file>). The boot copies are renamed to it, which
+        is the name theme.txt and Plymouth use.
       '';
     };
 
     fontFileNames = lib.mkOption {
-      type = lib.types.submodule {
+      type = lib.types.nullOr (lib.types.submodule {
         options = {
           regular = lib.mkOption { type = lib.types.str; default = "Iosevka-Regular.ttf"; };
           bold    = lib.mkOption { type = lib.types.str; default = "Iosevka-Bold.ttf"; };
         };
-      };
-      default = {};
+      });
+      default = null;
+      example = { regular = "CozetteVector.ttf"; bold = "CozetteVectorBold.ttf"; };
       description = ''
-        Filenames of the regular and bold weights under
-        fontPackage/share/fonts/truetype.
+        null: fc-scan picks fontName's Regular and Bold faces in fontPackage (a
+        bold face of the family, else a family "<fontName> Bold" or
+        "<fontName>Bold", else Regular again), and Iosevka when the package has
+        no scalable face of fontName. Set both to choose the files by hand:
+        paths relative to fontPackage/share/fonts/truetype ("../opentype/X.otf"
+        for other folders). /etc/hydrix/boot-font/grub.txt shows what was used.
       '';
     };
+
+    resolvedFont = lib.mkOption {
+      type = lib.types.attrs;
+      internal = true;
+      readOnly = true;
+      default = import ./boot-font.nix { inherit lib pkgs; } {
+        package = cfg.fontPackage;
+        family = cfg.fontName;
+        fileNames = cfg.fontFileNames;
+      };
+      description = "The boot font files (regular, bold, report), from boot-font.nix.";
+    };
+
+    preview = lib.mkEnableOption ''
+      the hydrix-grub-preview command, which boots a copy of the installed /boot
+      (grub.cfg, theme, wal colors, fonts) in QEMU and saves a screenshot of the menu
+      at gfxmodeEfi'';
 
     followWal = lib.mkOption {
       type = lib.types.bool;
@@ -291,6 +341,9 @@ in {
     hydrix.grub.theme.colors.bg = lib.mkOverride 1200 "#000000";
 
     boot.loader.grub.theme = "${hydrixGrubTheme}/grub/themes/hydrix";
+
+    environment.etc."hydrix/boot-font/grub.txt".source = cfg.resolvedFont.report;
+    environment.systemPackages = lib.optional cfg.preview previewScript;
 
     # Style the GRUB terminal/console text (submenus, countdown, editor).
     # terminal-box handles the background; these control text color.

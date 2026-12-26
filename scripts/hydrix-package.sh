@@ -494,14 +494,16 @@ cmd_show() {
 }
 
 print_usage() {
-    cat << 'EOF'
-usage: hydrix package <command>   (on the host)
+    cat << 'EOF' | "${HYDRIX_HELP:-cat}"
+Usage: hydrix package <command>   (on the host)
 
+Commands:
   list [--dev]                  packages staged in running VMs (--dev: not yet staged)
   review <pkg> [--from <vm>]    show a staged package.nix
-  pull <pkg> [--from <vm>]      review (y/N, a diff when the profile has it), then copy
-      [--target <profiles>]     to profiles/<profile>/packages/<pkg>.nix and git add it
-      [--force]                 replace a file edited since the last pull
+  pull <pkg> [--from <vm>] [--target <profiles>] [--force]
+                                review (y/N, a diff when the profile has it), then copy
+                                to profiles/<profile>/packages/<pkg>.nix and git add it;
+                                --force replaces a file edited since the last pull
   remove <pkg> --target <profiles>
                                 delete it from profile(s)
   status                        packages per profile

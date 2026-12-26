@@ -274,7 +274,7 @@ in {
           local disk part name fs label state hint_open="" hint_rw="" hint_close=""
           mapfile -t disks < <(lsblk -dnpo NAME,TYPE -I 8 2>/dev/null | awk '$2 == "disk" { print $1 }')
           if [ ''${#disks[@]} -eq 0 ]; then
-            echo "No USB drive attached. On the host: usb list, then usb attach <busid> usb-sandbox"
+            echo "No USB drive attached. On the host: hydrix usb list, then hydrix usb attach <busid> usb-sandbox"
             return
           fi
           echo "Attached now:"

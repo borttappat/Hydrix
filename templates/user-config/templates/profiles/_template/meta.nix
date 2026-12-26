@@ -2,7 +2,7 @@
 # All values here flow into vmRegistry → /etc/hydrix/vm-registry.json
 #
 # Convention: vsockCid = subnet last octet = workspace number.
-# new-profile skips CIDs and subnets already in /etc/hydrix/vm-registry.json.
+# hydrix profile new skips CIDs and subnets already in /etc/hydrix/vm-registry.json.
 {
   vsockCid  = __CID__;
   bridge    = "__BRIDGE__";
@@ -18,7 +18,7 @@
   storeTier = "profile";   # runs from the profile store tier, built by builder-profile (remove: host store)
   # filesAccess = false;  # keep the files VM off this bridge (no transfers in/out);
   #                        # the router then is the only way in (see allowedAccessTo)
-  # usbPassthrough = true;           # accept USB devices (usb attach <busid> __NAME__)
+  # usbPassthrough = true;           # accept USB devices (hydrix usb attach <busid> __NAME__)
   # usbDevices = [ "vvvv:pppp" ];    # attached at start and on replug (implies usbPassthrough)
 
   mem  = __MEM__;                       # ceiling, MB - balloon reclaims idle memory

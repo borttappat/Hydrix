@@ -122,17 +122,17 @@ Changes you should know about come as entries in Hydrix's `news.nix`, each `info
 (you have to do something). After every switch, `rebuild` lists the unread ones:
 
 ```
-Hydrix news: 2 unread (hydrix-news to read)
+Hydrix news: 2 unread (hydrix news to read)
   2026-12-19  [action] Hydrix ships the infra VMs
   2026-12-20  [info] mkFlake takes hosts; every directory is optional
 ```
 
 | Command | Does |
 |---|---|
-| `hydrix-news` | shows the unread entries in full and marks them read |
-| `hydrix-news --all` | every entry |
-| `hydrix-news --list` | one line per entry (date, level, title), newest first |
-| `hydrix-news --mark-read` | marks everything read without showing it |
+| `hydrix news` | shows the unread entries in full and marks them read |
+| `hydrix news --all` | every entry |
+| `hydrix news --list` | one line per entry (date, level, title), newest first |
+| `hydrix news --mark-read` | marks everything read without showing it |
 | `... --since 2026-12-01` or `--since 14d` | any of the above, only entries from that day on |
 
 Each entry's `date` (`YYYY-MM-DD`) starts its id, which the build checks.
@@ -168,7 +168,7 @@ modules/graphical.nix
 List options show what a file adds (`+`) and removes (`-`). Options your own modules declare
 have no Hydrix default and are left out; a value without a default shows `(no default)`.
 Values whose name contains password, hash or token print as `<redacted>`. `hydrix news` is
-`hydrix-news`.
+`hydrix news`.
 
 ### Previewing an update
 
@@ -294,7 +294,7 @@ channel with `hydrix.url` in your `flake.nix`:
 | `github:borttappat/Hydrix` | `main`: every change as it lands |
 
 Your config gets exactly the commit its `flake.lock` pins, until the next
-`nix flake update hydrix` (or `rebuild -u`); `hydrix-news` lists what changed.
+`nix flake update hydrix` (or `rebuild -u`); `hydrix news` lists what changed.
 
 ---
 
@@ -440,7 +440,7 @@ ACTION=="add", SUBSYSTEM=="net", KERNEL=="mv-*", RUN+="tap-assign %k"
 - `infraTapBridges` from each infra VM's `meta.nix` (e.g. the files VM's per-bridge TAPs)
 - `extraNetworks` from auto-discovered profile `meta.nix` files
 
-This means a new profile added via `new-profile` is automatically included after a host rebuild, no manual rule editing required.
+This means a new profile added via `hydrix profile new` is automatically included after a host rebuild, no manual rule editing required.
 
 **2. `microvm-tap-bridges` repair service (safety net)**
 
@@ -542,7 +542,7 @@ Each entry drives: compositor border rules, workspace-desc label, `hypr-ws-app`/
 
 Profile entries also carry `memCeilingMb`/`vcpuCeiling`/`memLowFloorMb`/`memFloorMb`/
 `cpuLowFloorPct`/`cpuFloorPct` (null for VMs without these fields in their `meta.nix`) -
-see [§ Elastic CPU/RAM](#elastic-cpuram-hydrixvmelastic). `new-profile` reads these back
+see [§ Elastic CPU/RAM](#elastic-cpuram-hydrixvmelastic). `hydrix profile new` reads these back
 out of the live registry to suggest ceiling/floor values consistent with the rest of the
 fleet when scaffolding a new profile.
 
@@ -566,7 +566,7 @@ knowing the current machine's serial, which the short form exists specifically t
 
 Resolution works by checking whether the target name is a key present in
 `vm-registry.json`, not by matching against a fixed list of built-in profile names.
-A custom profile scaffolded with `new-profile` resolves exactly the same way as
+A custom profile scaffolded with `hydrix profile new` resolves exactly the same way as
 `browsing` or `pentest`, with no changes needed anywhere in the `shard` CLI.
 
 **Why per-machine at all:** each profile VM's `system.stateVersion` (see
@@ -1075,7 +1075,7 @@ The board ID is the hardware serial (`mb-...`), confirmed at the start; it names
    transfers, only offered with files), usb-sandbox, vault (offline KeePassXC). The core
    infra VMs are always there. Change it later in `layers/hosts.nix`.
 7. Profile VMs, one question each, default yes: browsing, comms, dev, lurking, pentest (with
-   its task slots). Each one picked is copied into `profiles/<name>/`; `new-profile` adds
+   its task slots). Each one picked is copied into `profiles/<name>/`; `hydrix profile new` adds
    more later.
 8. Hydrix source: `github:borttappat/Hydrix` by default, or any flake URL (a fork, a branch,
    a local `path:`).
@@ -1117,7 +1117,7 @@ shard -b builder-infra router     # the real router, on the infra store tier
 shard -S router-stable && shard -s router
 shard -bs browsing                # profile VMs, built on demand
 shard -b files vault              # the optional infra VMs you chose
-ensure-repos                      # clone modules/repos.nix entries through the git VM
+shard git ensure                      # clone modules/repos.nix entries through the git VM
 ```
 
 ### Adding a Machine to an Existing Config
@@ -1132,7 +1132,7 @@ It finds no `machines/<serial>.nix` for this board and enters **add** mode: it a
 login password, WiFi and disk, generates the two machine files, and leaves everything else
 in the repo (modules, profiles, infra, tasks) untouched. Secrets need nothing per machine:
 every secret is encrypted to the repo's master key, so the installer offers to unlock
-`secrets/master-age-key.age` with its passphrase. Skipped, run `hydrix-sops-setup --unlock`
+`secrets/master-age-key.age` with its passphrase. Skipped, run `hydrix secrets unlock`
 after first boot; until then VMs start without secrets.
 
 Reinstalling a machine already in the repo is the same command (**use-existing**): it keeps
@@ -1205,7 +1205,7 @@ Settings an existing system often has that conflict with Hydrix:
 ├── tasks/default.nix         # task slots
 ├── vpn/mullvad.nix           # Mullvad networks (confs in secrets/mullvad.yaml)
 ├── fonts/, colorschemes/, quickshell/, wallpapers/
-├── templates/profiles/_template/   # what new-profile copies
+├── templates/profiles/_template/   # what hydrix profile new copies
 ├── custom/                   # your own modules (empty)
 └── secrets/                  # sops: .sops.yaml, master-age-key.age, wifi.yaml,
                               # passwords.yaml, github.yaml (with gitsync)
@@ -1638,7 +1638,7 @@ hydrix.microvmHost.vms = {
 Older configs declared networks in `modules/wifi.nix` (`hydrix.router.wifi.networks`), which put them in the Nix store. That option no longer exists, and setting it fails evaluation with a message saying so. To migrate:
 
 ```bash
-setup-wifi-secrets    # reads modules/wifi.nix, encrypts to secrets/wifi.yaml
+hydrix secrets migrate wifi    # reads modules/wifi.nix, encrypts to secrets/wifi.yaml
 git add secrets/wifi.yaml
 ```
 
@@ -2221,7 +2221,7 @@ as before. The git boundary:
 
 | Who | Does | From |
 |---|---|---|
-| Host | Holds every clone, makes every commit | `hydrix.repos.entries`, `ensure-repos` |
+| Host | Holds every clone, makes every commit | `hydrix.repos.entries`, `shard git ensure` |
 | Git VM (gitsync) | Only holder of the GitHub key; clone, push, pull, fetch, status | entries with `push = true` |
 | Other VMs | Edit working trees, cannot commit | `microvmHost.vms.<vm>.repos` in the machine config |
 
@@ -2247,7 +2247,7 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
 
 - **Host** (`host/repos.nix`): holds clones and commits, but no GitHub credential in any boot
   mode. Each entry's directory is created at activation if missing (the git VM's shares need a
-  source when it starts). `ensure-repos` (run it yourself after install or after declaring a repo;
+  source when it starts). `shard git ensure` (run it yourself after install or after declaring a repo;
   starting the git VM asks for sudo) asks the git VM to clone every `clone = true` entry whose
   path is empty (`shard git clone <name>`), starting and stopping the VM around it. Existing
   clones are never pulled or overwritten. This works in lockdown: the git VM reaches GitHub
@@ -2341,16 +2341,16 @@ secrets/
 └── github.yaml              # GitHub SSH key (encrypted)
 ```
 
-#### `hydrix-sops-setup`
+#### `hydrix secrets`
 
 | Command | Purpose |
 |---|---|
-| `hydrix-sops-setup` | Fresh repo: generate the master key, activate it, write `.sops.yaml`. Existing repo: check that the master key is unlocked and is the only recipient in `.sops.yaml` and every secret. |
-| `hydrix-sops-setup --print-key` | Print the master public key. |
-| `hydrix-sops-setup --unlock` | Decrypt the master key with its passphrase and activate it on this machine immediately, for sops-nix services and your own `sops` runs. No rebuild needed. |
-| `hydrix-sops-setup --gen-master-key` | Generate the master key on a fresh repo (what bare `hydrix-sops-setup` does there). |
-| `hydrix-sops-setup --rekey` | Make the master key the only recipient: rewrites `.sops.yaml` and runs `sops updatekeys` on every secret, then verifies each one. |
-| `hydrix-sops-setup --enroll-fido2` | Enroll a FIDO2 hardware key (YubiKey, Titan, ...) for a future replacement of the master key. Does **not** add a recipient. |
+| `hydrix secrets` | Fresh repo: generate the master key, activate it, write `.sops.yaml`. Existing repo: check that the master key is unlocked and is the only recipient in `.sops.yaml` and every secret. |
+| `hydrix secrets key` | Print the master public key. |
+| `hydrix secrets unlock` | Decrypt the master key with its passphrase and activate it on this machine immediately, for sops-nix services and your own `sops` runs. No rebuild needed. |
+| `hydrix secrets new-key` | Generate the master key on a fresh repo (what bare `hydrix secrets` does there). |
+| `hydrix secrets rekey` | Make the master key the only recipient: rewrites `.sops.yaml` and runs `sops updatekeys` on every secret, then verifies each one. |
+| `hydrix secrets fido2` | Enroll a FIDO2 hardware key (YubiKey, Titan, ...) for a future replacement of the master key. Does **not** add a recipient. |
 
 The installers run all of this for you: a fresh install generates and activates the master key, an add-mode install or reinstall offers to unlock it. See [§ Installs and reinstalls](#installs-and-reinstalls).
 
@@ -2359,7 +2359,7 @@ The installers run all of this for you: a fresh install generates and activates 
 ```bash
 # 1. In machines/<serial>.nix: hydrix.secrets.enable = true;
 # 2. Generate the master key and .sops.yaml (asks for a passphrase)
-hydrix-sops-setup
+hydrix secrets
 # 3. Commit them
 git -C ~/hydrix-config add secrets/master-age-key.age secrets/.sops.yaml
 # 4. Create secrets, then rebuild
@@ -2371,7 +2371,7 @@ The unlocked key is also installed as `~/.config/sops/age/keys.txt`, so plain `s
 #### Installs and reinstalls
 
 - **Fresh `hydrix-config`**: the installer generates the master key, asks for its passphrase and activates it on the new machine directly.
-- **Add-mode install or reinstall**: the installer offers to unlock the committed master key. Otherwise run `hydrix-sops-setup --unlock` after first boot.
+- **Add-mode install or reinstall**: the installer offers to unlock the committed master key. Otherwise run `hydrix secrets unlock` after first boot.
 
 #### Encrypting on another machine
 
@@ -2379,7 +2379,7 @@ Encryption only needs the master **public** key, so a secret can be encrypted on
 
 ```bash
 # On the Hydrix host:
-hydrix-sops-setup --print-key
+hydrix secrets key
 # On the other machine, straight from the source file (no plaintext copy):
 sops -e --age <master-pubkey> /path/to/source.json > name.json
 # Move name.json (ciphertext) into secrets/, git add it, rebuild.
@@ -2392,8 +2392,8 @@ sops -e --age <master-pubkey> /path/to/source.json > name.json
 Repos set up before the single-key model also list per-machine SSH-derived keys (and possibly personal or FIDO2 keys). On a machine with the master key unlocked:
 
 ```bash
-hydrix-sops-setup            # reports any recipient other than the master key
-hydrix-sops-setup --rekey    # master key only, in .sops.yaml and every secret
+hydrix secrets            # reports any recipient other than the master key
+hydrix secrets rekey    # master key only, in .sops.yaml and every secret
 git -C ~/hydrix-config add secrets/ && git -C ~/hydrix-config commit -m 'chore(secrets): re-key to master key only'
 ```
 
@@ -2401,7 +2401,7 @@ Unlock the master key on **every** machine before it rebuilds with this module: 
 
 #### Replacing the master key with FIDO2
 
-`--enroll-fido2` stores the identity only. The swap itself is manual: make the FIDO2 key the only recipient in `.sops.yaml`, `sops updatekeys` every secret, remove `secrets/master-age-key.age`. Decrypt services run unattended at boot and a FIDO2 key needs a touch per decryption, so this needs its own design first.
+`hydrix secrets fido2` stores the identity only. The swap itself is manual: make the FIDO2 key the only recipient in `.sops.yaml`, `sops updatekeys` every secret, remove `secrets/master-age-key.age`. Decrypt services run unattended at boot and a FIDO2 key needs a touch per decryption, so this needs its own design first.
 
 #### Declaring secret files
 
@@ -2507,13 +2507,13 @@ Other VMs have no access to `/mnt/vm-secrets/wifi/`; the pentest, browsing, and 
 
 #### Adding a new machine
 
-Nothing per machine: run `hydrix-sops-setup --unlock` on it (the installers offer this during install). Until it is unlocked, decrypt services exit with a warning and VMs start without secrets.
+Nothing per machine: run `hydrix secrets unlock` on it (the installers offer this during install). Until it is unlocked, decrypt services exit with a warning and VMs start without secrets.
 
 #### Troubleshooting
 
 **`sops: could not decrypt`**
 
-The master key is not unlocked on this machine: run `hydrix-sops-setup --unlock`. If it is, `hydrix-sops-setup` reports any secret not encrypted to it.
+The master key is not unlocked on this machine: run `hydrix secrets unlock`. If it is, `hydrix secrets` reports any secret not encrypted to it.
 
 **Secret not appearing in VM**
 
@@ -3137,6 +3137,60 @@ resolution differs from the desktop's sets `hydrix.grub.theme.fontSize` (Plymout
 `fontSize` follows it) in its machine file. The lockscreen clock (`lockscreen.clockSize`)
 and the splash title are design sizes of their own.
 
+### Boot Font
+
+GRUB and Plymouth draw in the system font too. `hydrix.grub.theme.fontPackage` and
+`fontName` default to `font.package` and `font.family` (Iosevka when `font.package` is null),
+and `hydrix.plymouth`'s font options follow GRUB's. At build time
+(`theming/boot/boot-font.py`) fc-scan lists every face under `share/fonts` in the package and
+picks the family's upright face nearest Regular and its Bold: a bold face of the family, else a
+family named `<family> Bold` or `<family>Bold` (Cozette ships `CozetteVectorBold`), else
+Regular again. Static files beat variable ones, which are cut to the chosen instance. When the
+package has no scalable face of the family (a bitmap font such as Tamzen), Iosevka is used. The
+copies are renamed to `fontName` with Regular and Bold styles: grub-mkfont names a font
+`<family> Regular|Bold <size>` from the file's family and bold flag, and `theme.txt` asks for
+exactly those names, so the selected entry and the title never fall back to another font.
+
+What was picked, and why, is in `/etc/hydrix/boot-font/grub.txt` (and `plymouth.txt`).
+To check it after a rebuild:
+
+| Command | Shows |
+|---|---|
+| `cat /etc/hydrix/boot-font/grub.txt` | the files used, and the override below |
+| `hydrix-grub-preview` | the boot menu as GRUB draws it: a copy of the installed `/boot` booted in QEMU, the screenshot shown fullscreen until any key or click (`hydrix.grub.theme.preview = true`) |
+| `hydrix-plymouth-preview` | the splash in a window, with only the boot font, as in the initrd (`hydrix.plymouth.preview = true`) |
+
+When the scan picks the wrong files, or fails, set them by hand, in the machine file or
+`layers/hosts.nix`. Find the family and files with
+`fc-scan --format '%{family}\t%{style}\t%{file}\n' $(nix build --no-link --print-out-paths nixpkgs#<font>)/share/fonts`:
+
+```nix
+{
+  hydrix.grub.theme = {
+    fontPackage = pkgs.cozette;
+    fontName = "CozetteVector";           # the family embedded in the files
+    fontFileNames = {                     # relative to share/fonts/truetype
+      regular = "CozetteVector.ttf";      # "../opentype/X.otf" for other folders
+      bold = "CozetteVectorBold.ttf";
+    };
+  };
+}
+```
+
+`hydrix-grub-preview` runs after a rebuild, before a reboot. It reads `/boot` (with sudo when
+the ESP is root-only) without writing to it, leaves out `kernels/` and `EFI/`, and copies the
+rest onto a throwaway disk image whose FAT volume has the ESP's UUID, so `grub.cfg` finds its
+theme, wal override and fonts the way it does at boot. GRUB comes from this system's build,
+the firmware is OVMF, the screen is `boot.loader.grub.gfxmodeEfi`, and the copy's timeouts are
+set to -1 so the menu stays up. A missing font or theme shows in the screenshot as it would at
+boot. The screenshot is kept and shown fullscreen; any key or click closes it. Options:
+`--out FILE.png` (default `~/.cache/hydrix/grub-preview.png`), `--boot DIR`, `--wait SECONDS`,
+`--no-open` (save only).
+
+Plymouth follows; the same keys under `hydrix.plymouth` give the splash a font of its own.
+A pixel font is sharpest at whole multiples of its grid: set `hydrix.grub.theme.fontSize` (the
+menu size; title 1.6x, hints 0.75x) to one, e.g. 26 for Cozette's 13 px.
+
 ### Trying a Font
 
 `hydrix font try <nixpkgs font> [family] [--size N]` fetches a font package, lists the families
@@ -3479,13 +3533,13 @@ runs through sudo (no docker group). The VM's root is tmpfs, so its data gets a 
 `/home/.docker` inside the LUKS volume instead, so containers never land on a plain disk;
 without persistence it stays in RAM.
 
-Custom profiles start at CID 107+. Use `new-profile <name>` to scaffold one.
+Custom profiles start at CID 107+. Use `hydrix profile new <name>` to scaffold one.
 
 **Adding a new profile VM:**
 
 ```bash
 # Scaffold new profile (auto-discovers next free CID/workspace)
-new-profile myprofile
+hydrix profile new myprofile
 
 # Creates:
 #   profiles/myprofile/meta.nix     # CID, bridge, subnet, workspace, label, focusBorder
@@ -3921,7 +3975,7 @@ systemd.tmpfiles.rules = let u = config.hydrix.username; in [
 
 ### USB Sandbox (microvm-usb-sandbox)
 
-Ephemeral VM for safely handling USB storage devices. The whole USB device is hotplugged into it (`usb attach`); the host kernel never binds USB storage, so this VM's kernel is the only one that parses the medium. It is isolated from all networks except the files VM.
+Ephemeral VM for safely handling USB storage devices. The whole USB device is hotplugged into it (`hydrix usb attach`); the host kernel never binds USB storage, so this VM's kernel is the only one that parses the medium. It is isolated from all networks except the files VM.
 
 **Network architecture:**
 
@@ -3967,26 +4021,26 @@ stick in only sends a notification, which stays until clicked or the stick is un
 explicit command that shows the device and target and asks y/N:
 
 ```bash
-usb list                         # storage devices, where attached, which VMs accept them, host mode
-usb attach <busid> usb-sandbox   # e.g. usb attach 4-1 usb-sandbox; -y skips the prompt
-usb detach <busid>               # unmount inside the VM first
-usb host on|off|status           # let the host kernel read USB storage, on demand
+hydrix usb list                         # storage devices, where attached, which VMs accept them, host mode
+hydrix usb attach <busid> usb-sandbox   # e.g. hydrix usb attach 4-1 usb-sandbox; -y skips the prompt
+hydrix usb detach <busid>               # unmount inside the VM first
+hydrix usb host on|off|status           # let the host kernel read USB storage, on demand
 ```
 
-**Host USB storage on demand** (`usb host on`): for a stick you trust, to mount it on the host or
+**Host USB storage on demand** (`hydrix usb host on`): for a stick you trust, to mount it on the host or
 hand it to a libvirt VM through virt-manager's own USB dialog. After a warning and y/N it loads
 `usb_storage` and `uas` (`modprobe --ignore-install`, which skips the block for the module it
 names), so sticks appear as `/dev/sdX`, and sends a notification; plug-in notifications say the
-host reads the stick while it is on. `usb host off` unloads both modules again and refuses while
-a USB disk is mounted. Nothing persists: every boot starts blocked. `usb attach` refuses a stick
-that is mounted on the host. `usb attach <busid> <libvirt domain>` never needs host mode: it
+host reads the stick while it is on. `hydrix usb host off` unloads both modules again and refuses while
+a USB disk is mounted. Nothing persists: every boot starts blocked. `hydrix usb attach` refuses a stick
+that is mounted on the host. `hydrix usb attach <busid> <libvirt domain>` never needs host mode: it
 passes the whole device, and the guest parses it.
 
-A stick pulled out without `usb detach` gets a new address when plugged back in. `usb list`,
-`usb attach` and `usb detach` release such stale attachments by the address recorded at attach
+A stick pulled out without `hydrix usb detach` gets a new address when plugged back in. `hydrix usb list`,
+`hydrix usb attach` and `hydrix usb detach` release such stale attachments by the address recorded at attach
 time, including the entry left in the VM, so an old address can never pick up a different device.
 SPICE's own USB redirection is off (virt-manager `auto-redirect` false, and `deploy-windows` creates
-VMs with `--redirdev none`), so no device reaches a libvirt guest except through `usb attach`.
+VMs with `--redirdev none`), so no device reaches a libvirt guest except through `hydrix usb attach`.
 Older VMs keep their `<redirdev type='spicevmc'>` entries, which are harmless with auto-redirect
 off; remove them with `virsh edit` to close that path completely.
 
@@ -4168,13 +4222,13 @@ backup, a stolen laptop image) is then useless on its own, however weak the pass
 is a sops secret in hydrix-config, `secrets/vault.key`, decrypted on the host at boot and
 delivered to the vault VM only (`hydrix.secrets.vault.vms`); no other VM gets it.
 
-`hydrix-sops-setup --vault-key` stores the key (master key unlocked first). Paths are absolute.
+`hydrix secrets vault-key` stores the key (master key unlocked first). Paths are absolute.
 
 | Situation | Command |
 |-----------|---------|
-| No database yet | `hydrix-sops-setup --vault-key`, then enable (below); the first `hydrix vault` creates the database with the key |
-| Existing database, no key file | `hydrix-sops-setup --vault-key --add-to ~/vault/Passwords.kdbx` |
-| Existing database with its own key file | `hydrix-sops-setup --vault-key --from /path/to/its.key` |
+| No database yet | `hydrix secrets vault-key`, then enable (below); the first `hydrix vault` creates the database with the key |
+| Existing database, no key file | `hydrix secrets vault-key --add-to ~/vault/Passwords.kdbx` |
+| Existing database with its own key file | `hydrix secrets vault-key --from /path/to/its.key` |
 
 Then enable it and restart the VM:
 
@@ -4204,7 +4258,7 @@ master password they were made with; change it (`keepassxc-cli db-edit -p`) when
 
 The database moves as the one encrypted file, and `~/vault` is yours to track. Keep it in
 your own **private** git repository and declare it in `modules/repos.nix` (`vault = {};`, or
-`vault = { clone = false; };` until the remote exists): `ensure-repos` clones it into an empty
+`vault = { clone = false; };` until the remote exists): `shard git ensure` clones it into an empty
 `~/vault` on every machine and the git VM shares it. Commit on the host and `shard git push vault` after
 changes, and `shard git pull vault` on the other machine. Edit on one machine at a time: two
 edited copies of the binary file cannot be merged by git. A built-in `vault sync` that merges
@@ -4400,7 +4454,7 @@ through its secrets share, like WiFi credentials.
      [Interface]
      PrivateKey = ...
    ```
-   The `# Server:` line names the exit node in the exit-nodes widget. `setup-mullvad-secrets`
+   The `# Server:` line names the exit node in the exit-nodes widget. `hydrix secrets migrate mullvad`
    builds the file from conf files mapped in an old `bridges = { ... };` block (adding the
    `# Server:` line from each file name). Delete the plaintext confs afterwards.
 
@@ -5366,7 +5420,7 @@ Audit and reasoning: hydrix-config `investigations/vm-attack-surface/waypipe-202
 | Compositor starts (VMs already running) | `waypipe-connect-all` spawns one poller per running VM; each polls `PING->OK` then starts `waypipe-connect` immediately |
 | App launched | `hypr-ws-app` sends command to vsock:14508; VM runs app under `WAYLAND_DISPLAY=waypipe-0` |
 | Connection drops | VM `waypipe-vsock` has `Restart=always`; host `waypipe-connect` has restart loop - both self-heal |
-| `exit-wayland` | Kills all `waypipe-connect` processes; pushes `stop` to VMs; unsets `WAYLAND_DISPLAY` |
+| `hydrix session exit` | Kills all `waypipe-connect` processes; pushes `stop` to VMs; unsets `WAYLAND_DISPLAY` |
 
 **Display mode selection (vsock:14509):**
 
@@ -5453,7 +5507,7 @@ Rules are generated at build time from `vm-registry.json` so adding a new profil
 
 A persistent `WAYLAND_DISPLAY` in the systemd user environment after the compositor exits causes problems for anything gated on `ConditionEnvironment=!WAYLAND_DISPLAY`.
 
-**`exit-wayland`** - ends the session cleanly from any terminal:
+**`hydrix session exit`** - ends the session cleanly from any terminal:
 1. Kills all `waypipe-connect` processes and host waypipe clients
 2. Pushes `stop` to all running VMs via vsock:14509 in the background (VMs stop display services, return to neutral state)
 3. Unsets `WAYLAND_DISPLAY` and `DISPLAY` from the systemd user environment
@@ -5464,7 +5518,7 @@ A persistent `WAYLAND_DISPLAY` in the systemd user environment after the composi
 **Use the scaffold script**, it auto-discovers the next free CID/workspace, creates all files, and stages them for git:
 
 ```bash
-new-profile myprofile
+hydrix profile new myprofile
 ```
 
 The script scans existing profiles for the next free CID (starts at 107), prompts for any values it can't auto-derive, copies `templates/profiles/_template/`, substitutes `__PLACEHOLDER__` values, and runs `git add`. Profile VMs are **auto-discovered** by the flake and enabled on the host (`hydrix.microvmHost.knownVms`), no manual wiring in `flake.nix` or the machine config required. It then offers the host `rebuild` (bridge, registry), one `shard -b router files <name>` (files left out with `filesAccess = false`) and a restart of router and files.
@@ -5616,7 +5670,7 @@ hydrix.hyprland.actions.browser = "hypr-ws-app qutebrowser";
 | `routerConsole` | `Mod+Shift+R` | Router serial console |
 | `bluetooth` / `audioPanel` | `Mod+Shift+B` / `Mod+Shift+A` | Panels |
 | `todo` | `Mod+Shift+T` | Todo list |
-| `mute`, `volumeDown`, `volumeUp` | `Mod+F1/F2/F3` | `audio` CLI |
+| `mute`, `volumeDown`, `volumeUp` | `Mod+F1/F2/F3` | `hydrix audio` |
 | `brightnessDown/Up` | `Mod+F7/F8` | Brightness |
 | `vibrancyDown/Up` | `Mod+Shift+F7/F8` | Blur vibrancy |
 | `monitorLayout` | `Mod+F9` | Monitor arrangement GUI |
@@ -5638,7 +5692,13 @@ All scripts are wrapped via Nix and available in PATH after installation.
 |---------|---------|
 | `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
 | `hydrix-breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
-| `hydrix-news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
+| `hydrix news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
+| `hydrix info` | Keybindings, commands and tips from this document, in a pager |
+| `hydrix profile new [<name>]` | Scaffold a profile VM from `templates/profiles/_template` ([§ Adding a New Profile VM](#adding-a-new-profile-vm)) |
+| `hydrix usb list\|attach\|detach\|host` | USB storage for VMs ([§ USB Sandbox](#usb-sandbox-microvm-usb-sandbox)) |
+| `hydrix audio <command>` | Output (speakers, headphones, bluetooth, toggle), volume, mute, status |
+| `hydrix todo [ls\|add\|toggle\|...]` | The dashboard's todo list; an editor without arguments |
+| `hydrix session exit` | End the Hyprland session from any terminal |
 | `hydrix diff [target] [-r] [-f <path>] [--json]` | Settings your config sets against the value without them; `=` marks redundant ones ([§ Comparing with upstream](#comparing-with-upstream)) |
 | `hydrix update [target] [-i <input>\|-a] [--apply]` | Preview a flake update: news, changed defaults, warnings, package versions; `--apply` writes the lock ([§ Previewing an update](#previewing-an-update)) |
 | `hydrix fork [name]`, `unfork`, `merge`, `restore`, `diff <name> [--upstream]` | Take a component local, go back, merge Hydrix's changes into it, start over from Hydrix's copy, compare ([§ Components](#components)) |
@@ -5984,7 +6044,7 @@ xrun <command> [args...]
 
 | Module | Location | What it provides |
 |--------|----------|-----------------|
-| `wm/hyprland/waypipe.nix` | `theming/wm/hyprland/waypipe.nix` | Host-side scripts: `waypipe-connect`, `waypipe-connect-all`, `hypr-ws-app`, `vm-push-display-mode`, `exit-wayland`; PipeWire vsock audio bridge (`pulse-vsock`) |
+| `wm/hyprland/waypipe.nix` | `theming/wm/hyprland/waypipe.nix` | Host-side scripts: `waypipe-connect`, `waypipe-connect-all`, `hypr-ws-app`, `vm-push-display-mode`, `hydrix session exit`; PipeWire vsock audio bridge (`pulse-vsock`) |
 | `vm/display/waypipe-vm.nix` | `vm/display/waypipe-vm.nix` | VM-side systemd services: `display-mode` (vsock:14509), `waypipe-vsock`, `waypipe-launch` (vsock:14508), `pulse-vsock` (PulseAudio bridge to host) |
 
 **`theming/wm/hyprland/waypipe.nix`** is auto-imported via `theming/wm/hyprland/default.nix` and activates when `hyprland.enable` is true.
@@ -6092,7 +6152,7 @@ Windowless clients (waypipe's per-app forks, headless tools like `clip-test`'s `
 hyprctl clipguard           # per-hook stats, client-group map, PID/PPID, event log
 hyprctl clipguard bridge    # arm the one-shot cross-VM bridge from the focused VM
 hyprctl -j clipguard        # JSON, either subcommand, includes a seq-numbered events array
-clip-monitor-host           # host: live-tails the event log by polling hyprctl -j clipguard
+clip-log                    # host: the event log hypr-clip-guard writes, then follows it
 ```
 
 `hyprctl clipguard` shows:
@@ -6101,7 +6161,7 @@ clip-monitor-host           # host: live-tails the event log by polling hyprctl 
 - Current source groups (selection + primary), and current bridge arm state for each
 - Timestamped event log (last 256 entries with HH:MM:SS.mmm)
 
-`clip-monitor-host` is the more useful tool for live debugging: it polls the JSON form and prints only new events by their monotonic `seq`, so it reads like a live feed of every hook firing across all 4 protocols plus bridge arm/use/expire events, instead of a manually re-diffed snapshot. A VM-side `clip-test` exists too (`wl-paste --watch` based), but it can only ever see the two data-control protocols, never the interactive one (`wl_data_device`, what Ctrl+C/V actually uses), since that protocol is only ever pushed to the focused client and isn't passively observable by a bystander. `clip-test` opens with a `wayland-info` dump of clipboard-related globals so protocol availability inside a given VM session is directly visible rather than inferred from silence.
+`clip-log` is the more useful tool for live debugging: it formats and follows the event log the plugin writes itself, so it reads like a live feed of every hook firing across all 4 protocols plus bridge arm/use/expire events, instead of a manually re-diffed snapshot. A VM-side `clip-test` exists too (`wl-paste --watch` based), but it can only ever see the two data-control protocols, never the interactive one (`wl_data_device`, what Ctrl+C/V actually uses), since that protocol is only ever pushed to the focused client and isn't passively observable by a bystander. `clip-test` opens with a `wayland-info` dump of clipboard-related globals so protocol availability inside a given VM session is directly visible rather than inferred from silence.
 
 **Testing gotcha:** after rebuilding the plugin, do a full Hyprland restart, not `hyprctl plugin unload` followed by `load`. Live reload can leave the underlying `CFunctionHook` trampolines corrupted, silently disabling all blocking (not just anything related to a specific change) while `hyprctl plugin list` still reports the plugin as loaded. This produces a false "everything leaks" result across every group pair, a full restart resolves it with no code changes needed.
 

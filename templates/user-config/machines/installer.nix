@@ -142,8 +142,8 @@
     # ─────────────────────────────────────────────────────────────────────
     # Setup workflow:
     #   1. Set enable = true
-    #   2. Run: hydrix-sops-setup        (master key + secrets/.sops.yaml;
-    #                                     other machines: hydrix-sops-setup --unlock)
+    #   2. Run: hydrix secrets        (master key + secrets/.sops.yaml;
+    #                                     other machines: hydrix secrets unlock)
     #   3. Run: sops secrets/github.yaml (keys id_ed25519 and id_ed25519_pub: an SSH key,
     #                                     ideally a deploy key per repo, added on GitHub)
     #   4. Set githubSecretsFile below and rebuild
@@ -157,7 +157,7 @@
     #   hydrix wifi add SSID PASSWORD    (creates secrets/wifi.yaml on first save)
     #
     # Optional vault key file (password database needs it plus the master password):
-    #   hydrix-sops-setup --vault-key    (writes secrets/vault.key; also set
+    #   hydrix secrets vault-key    (writes secrets/vault.key; also set
     #                                     hydrix.vault.agent.keyFile in infra/vault)
     #
     secrets = {
@@ -314,6 +314,19 @@
     fontSize = 27;
   };
 
+  # GRUB and Plymouth use hydrix.graphical.font: fc-scan finds its Regular and Bold in
+  # font.package (Iosevka when it has no scalable face of the family). What was used:
+  # /etc/hydrix/boot-font/grub.txt. To pick the files by hand (Plymouth follows GRUB):
+  # hydrix.grub.theme = {
+  #   fontPackage = pkgs.jetbrains-mono;
+  #   fontName = "JetBrains Mono";                  # family embedded in the files (fc-scan)
+  #   fontFileNames = {                             # DEFAULT: null (fc-scan)
+  #     regular = "JetBrainsMono-Regular.ttf";      # relative to share/fonts/truetype
+  #     bold = "JetBrainsMono-Bold.ttf";
+  #   };
+  #   preview = true;                               # hydrix-grub-preview: the menu booted in QEMU
+  # };
+
   # QuickShell desktop dashboard (Hydrix theming/quickshell/dashboard.nix):
   # VMs, exit nodes, network, CPU, git, todo, weather and your own blocks in the left half
   # of each screen, plus hyprlock VMS/NETWORK widgets. On by default.
@@ -367,6 +380,6 @@
   # Frontends: `vault` (TUI) and `vault-pick` (Mod+P).
   # hydrix.passwords.backend = "vm";
   # The database is ~/vault/Passwords.kdbx. To carry it between machines, keep ~/vault in
-  # your own PRIVATE git repo and declare it in layers/hosts.nix (hydrix.repos.entries: `vault = {};`): ensure-repos
+  # your own PRIVATE git repo and declare it in layers/hosts.nix (hydrix.repos.entries: `vault = {};`): shard git ensure
   # clones it into an empty ~/vault, `shard git push vault` / `shard git pull vault` move it.
 }

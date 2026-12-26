@@ -19,6 +19,7 @@
   pkgs,
   ...
 }: let
+  helpFmt = import ../scripts/lib/help.nix {inherit pkgs;};
   cfg = config.hydrix.passwords;
   backend = import ../shared/vault/package.nix {inherit pkgs;};
   user = config.hydrix.username;
@@ -139,17 +140,20 @@
         prompt() { local v; read -rp "$1" v; printf '%s' "$v"; }
 
         usage() {
-          cat <<USAGE
-        usage: hydrix vault                     interactive (fzf)
-               hydrix vault status|unlock|lock
-               hydrix vault ls
-               hydrix vault get PATH [FIELD]    print a field (password username url notes totp)
-               hydrix vault copy PATH [FIELD]   copy a field, cleared after ''${VAULT_CLEAR}s
-               hydrix vault add [PATH]          prompts; empty password = generated
-               hydrix vault edit PATH [FIELD]
-               hydrix vault mv PATH NEWPATH     rename or move to another group
-               hydrix vault rm PATH             to the recycle bin
-               hydrix vault gen [LENGTH]
+          ${helpFmt} <<USAGE
+        Usage: hydrix vault [command]
+
+        Commands:
+          (none)                the fzf picker
+          status|unlock|lock    the vault VM's lock state
+          ls                    every entry
+          get PATH [FIELD]      print a field (password username url notes totp)
+          copy PATH [FIELD]     copy a field, cleared after ''${VAULT_CLEAR}s
+          add [PATH]            prompts; empty password = generated
+          edit PATH [FIELD]     change an entry
+          mv PATH NEWPATH       rename or move to another group
+          rm PATH               to the recycle bin
+          gen [LENGTH]          a generated password
         USAGE
         }
 
