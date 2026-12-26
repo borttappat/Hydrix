@@ -611,7 +611,7 @@ in {
                 # (shared with the host) and its path is sent back, and the host checks and
                 # writes it. The fetched sources land in the host store and database too, so
                 # the host evaluates offline.
-                if [[ -n "$rest" && ! "$rest" =~ ^[A-Za-z0-9_-]+( [A-Za-z0-9_-]+)*$ ]]; then
+                if [[ -n "$rest" && ! "$rest" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*( [A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)*$ ]]; then
                   echo "ERROR usage: UPDATE [input ...]"
                   exit 0
                 fi

@@ -11,9 +11,9 @@
 {inputs}: let
   inherit (inputs) home-manager microvm;
 
-  # Unstable overlay
-  overlay-unstable = final: prev: {
-    unstable = import inputs.nixpkgs-unstable {
+  # Unstable overlay (always available as pkgs.unstable)
+  overlay-unstable = nixpkgsUnstable: final: prev: {
+    unstable = import nixpkgsUnstable {
       inherit (prev.stdenv.hostPlatform) system;
       config.allowUnfree = true;
     };
@@ -48,14 +48,18 @@
 
   # The modules every Hydrix system starts from. core adds shared/core (shell,
   # packages, audio, nix settings), which the headless infra VMs leave out.
-  baseModules = core:
+  baseModules = {
+    core,
+    nixpkgs ? inputs.nixpkgs,
+    nixpkgsUnstable ? inputs.nixpkgs-unstable,
+  }:
     [
       {nixpkgs.config.allowUnfree = true;}
-      {nixpkgs.overlays = [overlay-unstable overlay-hydrix];}
+      {nixpkgs.overlays = [(overlay-unstable nixpkgsUnstable) overlay-hydrix];}
       ../shared/ca-distrust.nix
     ]
     ++ optionsModules
-    ++ inputs.nixpkgs.lib.optional core ../shared/core
+    ++ nixpkgs.lib.optional core ../shared/core
     ++ [
       home-manager.nixosModules.home-manager
       {
@@ -65,17 +69,23 @@
     ];
 
   # nixosSystem over baseModules, stylix when the inputs carry it, then modules.
-  # nixpkgs: a tier's own pin (e.g. inputs.nixpkgs-profile), so one tier can move
-  # to a newer nixpkgs before the others.
+  # nixpkgs: caller or tier override (e.g. inputs.nixpkgs-profile), defaulting to Hydrix's pin.
   mkSystem = {
     system ? "x86_64-linux",
     nixpkgs ? inputs.nixpkgs,
+    nixpkgsUnstable ? inputs.nixpkgs-unstable,
     extraInputs ? {},
     core ? true,
     specialArgs ? {},
     modules,
   }: let
-    allInputs = inputs // extraInputs;
+    allInputs =
+      inputs
+      // extraInputs
+      // {
+        inherit nixpkgs;
+        nixpkgs-unstable = nixpkgsUnstable;
+      };
   in
     nixpkgs.lib.nixosSystem {
       inherit system;
@@ -86,9 +96,9 @@
           hasStylix = allInputs ? stylix;
         };
       modules =
-        baseModules core
+        baseModules {inherit core nixpkgs nixpkgsUnstable;}
         ++ nixpkgs.lib.optional (allInputs ? stylix) allInputs.stylix.nixosModules.stylix
-        ++ modules (allInputs // {inherit nixpkgs;});
+        ++ modules allInputs;
     };
 
   # A module from an input, when the inputs carry it.
@@ -119,11 +129,13 @@
   # Headless infra VMs (router, builder, infra-base): no shared/core.
   mkInfraSystem = {
     system ? "x86_64-linux",
+    nixpkgs ? inputs.nixpkgs,
+    nixpkgsUnstable ? inputs.nixpkgs-unstable,
     extraInputs ? {},
     modules,
   }:
     mkSystem {
-      inherit system extraInputs;
+      inherit system nixpkgs nixpkgsUnstable extraInputs;
       core = false;
       modules = _: [microvm.nixosModules.microvm] ++ modules;
     };
@@ -150,13 +162,15 @@
     # =========================================================================
     mkHost = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       modules ? [],
       specialArgs ? {},
       extraInputs ? {},
       userColorschemesDir ? null,
     }:
       mkSystem {
-        inherit system specialArgs extraInputs;
+        inherit system nixpkgs nixpkgsUnstable specialArgs extraInputs;
         modules = allInputs:
           inputModule allInputs "nix-index-database" "nix-index"
           ++ inputModule allInputs "disko" "disko"
@@ -218,10 +232,10 @@
       hostConfig ? {},
       userColorschemesDir ? null,
       nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
     }:
       mkSystem {
-        inherit system nixpkgs;
-        extraInputs = extraInputs // {inherit nixpkgs;};
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules = allInputs:
           inputModule allInputs "nix-index-database" "nix-index"
           ++ [
@@ -256,6 +270,8 @@
     #                 Pass it here so the router VM can use it for PCI passthrough.
     mkMicrovmRouter = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       hostname ? "microvm-router",
       wifiPciAddress ? "",
       extraNetworks ? [],
@@ -264,7 +280,7 @@
       extraInputs ? {},
     }:
       mkInfraSystem {
-        inherit system extraInputs;
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
             ../vm/microvm/infra/microvm-router.nix
@@ -283,6 +299,8 @@
     # autostart = false; starts only via OnFailure on the main router.
     mkMicrovmRouterStable = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       hostname ? "microvm-router-stable",
       wifiPciAddress ? "",
       extraNetworks ? [],
@@ -291,7 +309,7 @@
       extraInputs ? {},
     }:
       mkInfraSystem {
-        inherit system extraInputs;
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
             ../vm/microvm/infra/microvm-router-stable.nix
@@ -306,12 +324,14 @@
     # =========================================================================
     mkBreakglass = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       modules ? [],
       specialArgs ? {},
       extraInputs ? {},
     }:
       mkSystem {
-        inherit system specialArgs extraInputs;
+        inherit system nixpkgs nixpkgsUnstable specialArgs extraInputs;
         core = false;
         # disko: on a disko install the root filesystem (and its LUKS device) come from the
         # machine's hydrix.disko layout, the same as for the host
@@ -330,13 +350,15 @@
     # =========================================================================
     mkMicrovmHostroute = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       name ? "microvm-hostroute",
       cid ? 218,
       modules ? [],
       extraInputs ? {},
     }:
       mkInfraSystem {
-        inherit system extraInputs;
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
             ../vm/microvm/infra/microvm-hostroute.nix
@@ -356,6 +378,8 @@
     #   (hydrix.builder.storeTier) instead of writing the host store.
     mkMicrovmBuilder = {
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       hostUsername, # Required: host user whose hydrix-config to mount
       modules ? [],
       extraInputs ? {},
@@ -366,7 +390,7 @@
       storeTier ? null,
     }:
       mkInfraSystem {
-        inherit system extraInputs;
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
             ../vm/microvm/infra/microvm-builder.nix
@@ -399,11 +423,13 @@
     mkInfraVm = {
       name,
       system ? "x86_64-linux",
+      nixpkgs ? inputs.nixpkgs,
+      nixpkgsUnstable ? inputs.nixpkgs-unstable,
       modules ? [],
       extraInputs ? {},
     }:
       mkInfraSystem {
-        inherit system extraInputs;
+        inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
             ../vm/microvm/infra/microvm-infra-base.nix
@@ -424,6 +450,9 @@ in
     hyprland = {
       inherit (import ../theming/wm/hyprland/render.nix {inherit (inputs.nixpkgs) lib;}) mkRaw mkGradient;
     };
+
+    # Hydrix's active nixpkgs pins (follow the caller's pin when hydrix.inputs.*.follows is set).
+    inherit (inputs) nixpkgs nixpkgs-unstable;
 
     # Files Hydrix ships for user configs to point at (wallpaper for GRUB and SDDM).
     assets = {

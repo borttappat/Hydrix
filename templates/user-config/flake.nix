@@ -19,30 +19,35 @@
 
   inputs = {
     # Hydrix framework (fork support: git+https://github.com/<youruser>/Hydrix.git)
+    # Hydrix provides default nixpkgs, nixpkgs-unstable (pkgs.unstable) and home-manager pins.
     hydrix.url = "@HYDRIX_URL@";
-    hydrix.inputs.nixpkgs.follows = "nixpkgs";
-    hydrix.inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
 
-    # NixOS channels (change nixpkgs.url to switch channels for host and VMs)
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
-    # Separate pin for the profile store tier (VMs with storeTier = "profile").
+    # Optional: override Hydrix's nixpkgs channel (home-manager follows it automatically).
+    # If you switch to a different NixOS release, override home-manager to match as well.
+    #   nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    #   hydrix.inputs.nixpkgs.follows = "nixpkgs";
+    #   nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
+    #   hydrix.inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
+    #   home-manager.url = "github:nix-community/home-manager/release-26.05";
+    #   home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    #   hydrix.inputs.home-manager.follows = "home-manager";
+
+    # Optional: separate pin for the profile store tier (VMs with storeTier = "profile").
     # Canary: `nix flake update nixpkgs-profile` moves only this tier.
-    nixpkgs-profile.url = "github:nixos/nixpkgs/nixos-26.05";
-    nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
+    #   nixpkgs-profile.url = "github:nixos/nixpkgs/nixos-26.05";
 
     # Optional Stylix auto-theming (uncomment if you want broader auto-theming):
     #   stylix.url = "github:danth/stylix/release-26.05";
-    #   stylix.inputs.nixpkgs.follows = "nixpkgs";
-    #   hydrix.inputs.stylix.follows = "stylix";
+    #   stylix.inputs.nixpkgs.follows = "hydrix/nixpkgs";
 
     disko.url = "github:nix-community/disko";
-    disko.inputs.nixpkgs.follows = "nixpkgs";
+    disko.inputs.nixpkgs.follows = "hydrix/nixpkgs";
 
     sops-nix.url = "github:Mic92/sops-nix";
-    sops-nix.inputs.nixpkgs.follows = "nixpkgs";
+    sops-nix.inputs.nixpkgs.follows = "hydrix/nixpkgs";
 
     nix-index-database.url = "github:Mic92/nix-index-database";
-    nix-index-database.inputs.nixpkgs.follows = "nixpkgs";
+    nix-index-database.inputs.nixpkgs.follows = "hydrix/nixpkgs";
   };
 
   outputs = {hydrix, ...} @ inputs:

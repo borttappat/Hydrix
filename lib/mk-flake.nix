@@ -15,7 +15,8 @@
   # it is built from these outputs.)
   root = rawArgs.root or (./. + "/no-config-root");
   hydrix = callerInputs.hydrix;
-  nixpkgs = callerInputs.nixpkgs;
+  nixpkgs = callerInputs.nixpkgs or inputs.nixpkgs;
+  nixpkgsUnstable = callerInputs.nixpkgs-unstable or inputs.nixpkgs-unstable;
   inherit (nixpkgs) lib;
 
   system = rawArgs.system or "x86_64-linux";
@@ -351,7 +352,7 @@
     machineName = host.name;
   in
     hydrixLib.mkHost {
-      inherit system userColorschemesDir;
+      inherit system nixpkgs nixpkgsUnstable userColorschemesDir;
       specialArgs =
         extraSpecialArgs
         // {
@@ -469,7 +470,7 @@
     in {
       inherit name;
       value = hydrixLib.mkMicroVM {
-        inherit system userProfiles hostConfig userColorschemesDir;
+        inherit system nixpkgsUnstable userProfiles hostConfig userColorschemesDir;
         profile =
           if isTask
           then taskCfg.profile
@@ -549,7 +550,7 @@
   infraVMConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
     value = hydrixLib.mkInfraVm {
-      inherit system;
+      inherit system nixpkgs nixpkgsUnstable;
       name = v.key;
       modules =
         [
@@ -576,7 +577,7 @@
   in {
     inherit name;
     value = mk {
-      inherit system extraNetworks;
+      inherit system nixpkgs nixpkgsUnstable extraNetworks;
       hostname = name;
       wifiPciAddress = mc.hydrix.hardware.vfio.wifiPciAddress;
       profileNetworks = allProfileNetworks;
@@ -609,8 +610,8 @@
         ++ [(allowedAccess mc')]
         ++ routerTier router))
       (routerConfig machineName hydrixLib.mkMicrovmRouterStable "microvm-router-stable-${machineName}" (_:
-          lib.optional (builtins.pathExists routerStableDefault) routerStableDefault
-          ++ [(storeView "microvm-router-stable-${machineName}" null)]))
+        lib.optional (builtins.pathExists routerStableDefault) routerStableDefault
+        ++ [(storeView "microvm-router-stable-${machineName}" null)]))
     ]
     ++ extraRouterConfigs {
       inherit machineName routerConfig tierView routerTier allowedAccess;
@@ -622,32 +623,32 @@
   # ── Standalone break-glass recovery systems (per machine) ────────────────
   breakglassModule = root + "/modules/breakglass.nix";
   breakglassConfigs = builtins.listToAttrs (map (host: let
-    machineName = host.name;
-  in {
-    name = "breakglass-${machineName}";
-    value = hydrixLib.mkBreakglass {
-      inherit system;
-      specialArgs =
-        extraSpecialArgs
-        // {
-          inherit (callerInputs) self hydrix;
-          inherit machineName;
-        };
-      extraInputs = hostExtraInputs;
-      modules =
-        [{hydrix.username = hostUsername;}]
-        ++ lib.optional (host.hardware != null) host.hardware
-        ++ infraBase
-        ++ lib.optional (builtins.pathExists breakglassModule) breakglassModule;
-    };
-  })
-  hosts);
+      machineName = host.name;
+    in {
+      name = "breakglass-${machineName}";
+      value = hydrixLib.mkBreakglass {
+        inherit system nixpkgs nixpkgsUnstable;
+        specialArgs =
+          extraSpecialArgs
+          // {
+            inherit (callerInputs) self hydrix;
+            inherit machineName;
+          };
+        extraInputs = hostExtraInputs;
+        modules =
+          [{hydrix.username = hostUsername;}]
+          ++ lib.optional (host.hardware != null) host.hardware
+          ++ infraBase
+          ++ lib.optional (builtins.pathExists breakglassModule) breakglassModule;
+      };
+    })
+    hosts);
 
   # ── Hostroute gateway VM (rootless host <-> router middle layer) ─────────
   hostrouteConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
     value = hydrixLib.mkMicrovmHostroute {
-      inherit system;
+      inherit system nixpkgs nixpkgsUnstable;
       name = v.vmName;
       cid = v.meta.vsockCid;
       modules = layer "base" ++ v.modules;
@@ -658,7 +659,7 @@
   builderConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
     value = hydrixLib.mkMicrovmBuilder ({
-        inherit system hostUsername;
+        inherit system nixpkgs nixpkgsUnstable hostUsername;
         modules = infraBase ++ v.modules;
       }
       // lib.optionalAttrs (v.meta ? buildsTier) {
@@ -673,12 +674,22 @@
     nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // hostrouteConfigs // builderConfigs;
   };
 
+  # Warn if the config declares its own nixpkgs/nixpkgs-unstable/home-manager without pointing
+  # Hydrix at it: without follows, Hydrix (and home-manager) keeps its own copy alongside it.
+  unfollowedInputs =
+    lib.optional (callerInputs ? nixpkgs && (callerInputs.nixpkgs.outPath or null) != (inputs.nixpkgs.outPath or null)) "nixpkgs"
+    ++ lib.optional (callerInputs ? nixpkgs-unstable && (callerInputs.nixpkgs-unstable.outPath or null) != (inputs.nixpkgs-unstable.outPath or null)) "nixpkgs-unstable"
+    ++ lib.optional (callerInputs ? home-manager && (callerInputs.home-manager.outPath or null) != (inputs.home-manager.outPath or null)) "home-manager";
+  unfollowedHint = lib.concatMapStringsSep ", " (n: "hydrix.inputs.${n}.follows = \"${n}\"") unfollowedInputs;
+
   # libvirtImages/vmImages built predefined base-*/vm-* disk images; removed. libvirt itself
   # stays (hydrix.libvirt.enable: libvirtd, virt-manager, hydrix libvirt windows, hydrix libvirt tune).
   removedArgs = builtins.filter (a: rawArgs ? ${a}) ["libvirtImages" "vmImages"];
 in
-  lib.warnIf (removedArgs != [])
-  "hydrix.lib.mkFlake: ${lib.concatStringsSep " and " removedArgs} no longer exist (predefined libvirt images were removed) and are ignored; delete them from flake.nix."
-  (lib.warnIf (legacyInfraNames != [])
-    "hydrix.lib.mkFlake: Hydrix now ships the infra VMs ${lib.concatStringsSep ", " legacyInfraNames}; they are still built from your infra/<name>/ files. To move over: set hydrix.infra.<name>.enable = true for the optional ones (files, gitsync, hostsync, usb-sandbox, vault), delete infra/<name>/meta.nix, and keep in infra/<name>/default.nix only your own settings (see the Hydrix template)."
-    (lib.recursiveUpdate baseOutputs extraOutputs))
+  lib.warnIf (unfollowedInputs != [])
+  "hydrix.lib.mkFlake: flake.nix declares ${lib.concatStringsSep ", " unfollowedInputs} without following it in Hydrix; add ${unfollowedHint} so Hydrix and home-manager share your pin."
+  (lib.warnIf (removedArgs != [])
+    "hydrix.lib.mkFlake: ${lib.concatStringsSep " and " removedArgs} no longer exist (predefined libvirt images were removed) and are ignored; delete them from flake.nix."
+    (lib.warnIf (legacyInfraNames != [])
+      "hydrix.lib.mkFlake: Hydrix now ships the infra VMs ${lib.concatStringsSep ", " legacyInfraNames}; they are still built from your infra/<name>/ files. To move over: set hydrix.infra.<name>.enable = true for the optional ones (files, gitsync, hostsync, usb-sandbox, vault), delete infra/<name>/meta.nix, and keep in infra/<name>/default.nix only your own settings (see the Hydrix template)."
+      (lib.recursiveUpdate baseOutputs extraOutputs)))

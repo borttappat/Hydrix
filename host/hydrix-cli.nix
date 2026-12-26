@@ -235,7 +235,7 @@
           inputs=(hydrix)
         fi
         for n in "''${inputs[@]}"; do
-          [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "hydrix update: not an input name: $n" >&2; exit 2; }
+          [[ "$n" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || { echo "hydrix update: not an input name: $n" >&2; exit 2; }
         done
 
         local dir name offline=()

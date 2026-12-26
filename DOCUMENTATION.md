@@ -88,7 +88,7 @@ What your config may rely on:
 | Public | Where |
 |---|---|
 | `hydrix.*` options | the option declarations (`*/options.nix`) and this document |
-| `hydrix.lib` | [`mkFlake`](#hydrixlibmkflake) and its arguments, the [library functions](#library-functions), `hydrix.lib.hyprland.{mkRaw,mkGradient}`, `hydrix.lib.assets.wallpaper` |
+| `hydrix.lib` | [`mkFlake`](#hydrixlibmkflake) and its arguments, the [library functions](#library-functions), `hydrix.lib.nixpkgs`, `hydrix.lib.nixpkgs-unstable`, `hydrix.lib.hyprland.{mkRaw,mkGradient}`, `hydrix.lib.assets.wallpaper` |
 | Named actions | [`hydrix.hyprland.actions`](#named-actions): binds name an action, Hydrix picks the command |
 | Commands | `rebuild`, `shard`, `hydrix` and the rest, as this document describes them |
 
@@ -1306,7 +1306,7 @@ outputs = inputs:
 
 | Argument | Default | Purpose |
 |---|---|---|
-| `inputs` | required | the flake's inputs; needs `hydrix` and `nixpkgs`, and `disko`, `sops-nix`, `nix-index-database`, `stylix` are passed on when present |
+| `inputs` | required | the flake's inputs; needs `hydrix`. `nixpkgs`, `nixpkgs-unstable` (`pkgs.unstable`) and `home-manager` default to Hydrix's pins and are optional overrides (`hydrix.inputs.<name>.follows = "<name>"`); `nixpkgs-<tier>`, `disko`, `sops-nix`, `nix-index-database` and `stylix` are picked up when present |
 | `root` | the flake's own source | where the directories above are read from |
 | `hosts.<name>` | `{}` | hosts declared here instead of in `machines/`: `modules` (list), `hardware` (path, optional). A name in both places is an error |
 | `hostUsername` | the first host's `hydrix.username` | the user every VM and builder runs for |
@@ -1368,8 +1368,8 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 | `forked` | a config's `local/<component>/` replaces Hydrix's component |
 | `binds` | the template sets no old-style bind list, and no two default binds share keys |
 
-The checks use Hydrix's own `flake.lock`; a config that follows its own `nixpkgs-unstable`
-(the template does) can differ from it.
+The checks use Hydrix's own `flake.lock`; a config that overrides `nixpkgs` or `nixpkgs-unstable`
+in its own `flake.nix` can differ from it.
 
 ---
 

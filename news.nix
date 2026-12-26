@@ -1105,4 +1105,22 @@
       preview now uses only the boot font, as the initrd does.
     '';
   }
+  {
+    id = "2026-12-26-default-nixpkgs";
+    date = "2026-12-26";
+    level = "info";
+    title = "Hydrix provides default nixpkgs, nixpkgs-unstable and home-manager pins";
+body = ''
+      hydrix.lib.mkFlake no longer requires nixpkgs in your flake.nix:
+      nixpkgs and nixpkgs-unstable (pkgs.unstable) default to Hydrix's own
+      pins, and Hydrix's home-manager follows nixpkgs automatically.
+      Configs that declare their own nixpkgs or nixpkgs-unstable keep
+      overriding Hydrix via hydrix.inputs.<name>.follows as before
+      (mkFlake warns if a declared pin is missing its follows line).
+      To adopt Hydrix's defaults, remove nixpkgs and nixpkgs-unstable from
+      flake.nix and point disko, sops-nix and nix-index-database at
+      follows = "hydrix/nixpkgs". hydrix update -i and shard builder update
+      now also accept nested input paths such as hydrix/nixpkgs.
+    '';
+  }
 ]

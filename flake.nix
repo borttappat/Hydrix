@@ -6,6 +6,7 @@
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
 
     home-manager.url = "github:nix-community/home-manager/release-26.05";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     microvm.url = "github:astro/microvm.nix";
   };
@@ -110,7 +111,7 @@
     # =========================================================================
     # DEV SHELL
     # =========================================================================
-    # Framework provides lib only; not meant to be built directly.
-    # Users build with their own nixpkgs version in their hydrix-config flake.
+    # Framework provides lib, modules, and default nixpkgs/home-manager pins.
+    # Users follow Hydrix's nixpkgs by default or override it in their hydrix-config flake.
   };
 }

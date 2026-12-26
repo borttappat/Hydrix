@@ -102,8 +102,6 @@
   template = (import (templateDir + "/flake.nix")).outputs {
     self = {outPath = templateDir;};
     hydrix = templateHydrix;
-    inherit (inputs) nixpkgs nixpkgs-unstable;
-    nixpkgs-profile = inputs.nixpkgs;
   };
   templateHost = template.nixosConfigurations.${serial};
 
@@ -121,7 +119,6 @@
   minimal = self.lib.mkFlake {
     inputs = {
       hydrix = self;
-      inherit (inputs) nixpkgs;
     };
     hosts.box = {
       modules = [./minimal/configuration.nix];
@@ -187,6 +184,8 @@ in {
     # The installer writes the username only into flake.nix (hostUsername).
     else if templateHost.config.hydrix.username != "alice"
     then throw "checks.template: the host's hydrix.username is ${templateHost.config.hydrix.username}, not hostUsername (alice)"
+    else if !(templateHost.pkgs ? unstable)
+    then throw "checks.template: pkgs.unstable is missing on the host"
     else
       evalCheck "template" [
         templateHost

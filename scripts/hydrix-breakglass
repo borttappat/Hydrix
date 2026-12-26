@@ -157,15 +157,23 @@ write_limine_uki() {
     sudo mv "${uki_out}.tmp" "$uki_out"
 }
 
-flake_nixpkgs_rev() {
-    local flake_dir="$1"
-    jq -r '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev // empty' "${flake_dir}/flake.lock" 2>/dev/null || true
+flake_nixpkgs_node() {
+    local flake_dir="$1" field="$2"
+    jq -r --arg f "$field" '
+        .nodes as $n | .root as $r
+        | def resolve($ref):
+            if ($ref | type) == "string" then $n[$ref]
+            elif ($ref | type) == "array" then
+                reduce $ref[] as $k ($n[$r]; if . then resolve(.inputs[$k]) else null end)
+            else null end;
+        (resolve($n[$r].inputs.nixpkgs) // resolve((resolve($n[$r].inputs.hydrix) // {}).inputs.nixpkgs))
+        | if $f == "rev" then .locked.rev // empty else .original.ref // empty end
+    ' "${flake_dir}/flake.lock" 2>/dev/null || true
 }
 
-flake_nixpkgs_ref() {
-    local flake_dir="$1"
-    jq -r '.nodes[.nodes[.root].inputs.nixpkgs].original.ref // empty' "${flake_dir}/flake.lock" 2>/dev/null || true
-}
+flake_nixpkgs_rev() { flake_nixpkgs_node "$1" rev; }
+
+flake_nixpkgs_ref() { flake_nixpkgs_node "$1" ref; }
 
 system_nixpkgs_short_rev() {
     local sys="$1"

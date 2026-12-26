@@ -3894,7 +3894,7 @@
               shift 2
           fi
           for n in "$@"; do
-              [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || { log_error "Not an input name: $n"; return 1; }
+              [[ "$n" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || { log_error "Not an input name: $n"; return 1; }
           done
           # Sources profiles fetch during evaluation (getFlake/fetchTree pins with a narHash):
           # no lock lists them, and without them the offline host cannot evaluate those
