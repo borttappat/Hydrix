@@ -1347,4 +1347,34 @@
       name the VM's role (source, destination, relay) and its last output.
     '';
   }
+  {
+    id = "2026-12-27-git-force-push";
+    date = "2026-12-27";
+    level = "info";
+    title = "shard git push --force, for history rewrites";
+    body = ''
+      shard git push --force <repo> [branch] replaces a remote branch, for
+      example after removing old secrets from history with git filter-repo.
+      It shows the remote head and the commits that would be dropped, asks
+      for the repo name, and pushes with a lease on that exact head. Plain
+      shard git push stays fast-forward only. Rebuild the git VM to use it:
+      shard -b gitsync.
+    '';
+  }
+  {
+    id = "2026-12-27-hyprland-system-channel";
+    date = "2026-12-27";
+    level = "action";
+    title = "hydrix.hyprland.fromUnstable removed: Hyprland from your channel";
+    body = ''
+      NixOS 26.11 ships Hyprland 0.57.2, so Hyprland, its plugins and the
+      portal now come from your nixpkgs channel (binary cache), not from
+      nixpkgs-unstable. Plugins Hydrix builds (hypr-clip-guard, hyprimate)
+      rebuild once against it; log out and back in after the rebuild. A config
+      that still sets hydrix.hyprland.fromUnstable stops evaluating with a
+      message: delete the line. For a newer Hyprland than your channel has,
+      overlay hyprland, hyprlandPlugins and xdg-desktop-portal-hyprland from
+      nixpkgs-unstable (the message shows the three lines).
+    '';
+  }
 ]

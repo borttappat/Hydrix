@@ -228,14 +228,6 @@ in {
   ];
 
   config = lib.mkIf (cfg.enable && config.hydrix.hyprland.enable) {
-    # hydrix.hyprland.fromUnstable: compositor, plugins and portal from one nixpkgs, so
-    # plugin headers always match the running Hyprland.
-    nixpkgs.overlays = lib.mkIf config.hydrix.hyprland.fromUnstable [
-      (final: prev: {
-        inherit (final.unstable) hyprland hyprlandPlugins xdg-desktop-portal-hyprland;
-      })
-    ];
-
     programs.hyprland = {
       enable = true;
       # Always the XWayland-capable build: it is the one in the binary cache,
@@ -249,7 +241,7 @@ in {
     assertions = [
       {
         assertion = lib.versionAtLeast config.programs.hyprland.package.version "0.57";
-        message = "Hydrix requires Hyprland 0.57 or later (Lua config), got ${config.programs.hyprland.package.version}; enable hydrix.hyprland.fromUnstable if your nixpkgs channel ships an older version.";
+        message = "Hydrix requires Hyprland 0.57 or later (Lua config), got ${config.programs.hyprland.package.version}; your nixpkgs channel ships an older one: use NixOS 26.11 or later, or overlay hyprland, hyprlandPlugins and xdg-desktop-portal-hyprland from a newer nixpkgs.";
       }
     ];
 

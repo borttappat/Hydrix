@@ -4880,10 +4880,78 @@
       }
 
       cmd_git_push() {
+          if [[ "''${1:-}" == "--force" || "''${1:-}" == "-f" ]]; then
+              shift
+              cmd_git_push_force "$@"
+              return
+          fi
           local repo="''${1:-}"
           local branch="''${2:-}"
-          [[ -z "$repo" || $# -gt 2 ]] && { log_error "Usage: shard git push <repo> [branch]"; return 1; }
+          [[ -z "$repo" || $# -gt 2 ]] && { log_error "Usage: shard git push [--force] <repo> [branch]"; return 1; }
           gitsync_vsock_cmd "PUSH $repo''${branch:+ $branch}"
+      }
+
+      # Force push, for history rewrites only. The git VM fetches and reports what the push
+      # would replace; nothing is pushed until the repo name is typed back, and then only
+      # with a lease on that exact remote head, so commits that reach the remote meanwhile
+      # are never overwritten.
+      cmd_git_push_force() {
+          local repo="''${1:-}" branch="''${2:-}"
+          [[ -z "$repo" || $# -gt 2 ]] && { log_error "Usage: shard git push --force <repo> [branch]"; return 1; }
+          [[ -t 0 ]] || { log_error "A force push asks for confirmation: run it from a terminal"; return 1; }
+
+          local we_started=false rc=0
+          if ! is_running "$GITSYNC_NAME"; then
+              log "Starting git-sync VM..."
+              cmd_start "$GITSYNC_NAME" || return 1
+              we_started=true
+          fi
+          _git_force() {
+              local out remote local_sha drop answer
+              wait_for_gitsync 60 || { log_error "Timeout waiting for git-sync VM to be ready"; return 1; }
+              out=$(vsock_query "$GITSYNC_CID" "$GITSYNC_GIT_PORT" \
+                  "FORCECHECK $repo''${branch:+ $branch}" 60 300 2>&1) || true
+              if ! grep -q '^DONE' <<<"$out"; then
+                  grep -v '^OK' <<<"$out" | sed 's/^/  /' >&2
+                  log_error "Check failed: nothing was pushed"
+                  return 1
+              fi
+              branch=$(sed -n 's/^BRANCH \([A-Za-z0-9._/-]*\)$/\1/p' <<<"$out" | head -1)
+              remote=$(sed -n 's/^REMOTE \([0-9a-f]\{40\}\|none\)$/\1/p' <<<"$out" | head -1)
+              local_sha=$(sed -n 's/^LOCAL \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | head -1)
+              drop=$(sed -n 's/^DROP \([0-9]*\)$/\1/p' <<<"$out" | head -1)
+              [[ -n "$branch" && -n "$remote" && -n "$local_sha" && -n "$drop" ]] \
+                  || { log_error "Unexpected answer from ''${GITSYNC_NAME}: nothing was pushed"; return 1; }
+
+              if [[ "$remote" == "$local_sha" ]]; then
+                  log_success "origin/''${branch} already is ''${local_sha:0:12}: nothing to push"
+                  return 0
+              fi
+              echo ""
+              log_warn "Force push ''${BOLD}''${repo}''${NC} ''${branch}"
+              echo "  local   ''${local_sha:0:12}"
+              if [[ "$remote" == none ]]; then
+                  echo "  remote  (no such branch yet)"
+              else
+                  echo "  remote  ''${remote:0:12}, replaced"
+                  echo "  ''${drop} commit(s) on the remote are not in the local branch and will be gone from it:"
+                  sed -n 's/^DROPPED /    /p' <<<"$out"
+                  [[ "$drop" -gt 10 ]] && echo "    ... and $((drop - 10)) more"
+              fi
+              echo ""
+              echo "  Clones and forks keep the old history; GitHub may keep old commits"
+              echo "  reachable by hash until its support removes them."
+              echo ""
+              read -r -p "Type ''${repo} to force-push, anything else cancels: " answer || answer=""
+              [[ "$answer" == "$repo" ]] || { log "Cancelled: nothing was pushed"; return 1; }
+              gitsync_vsock_cmd "FORCEPUSH $repo $branch $remote"
+          }
+          _git_force || rc=$?
+          if [[ "$we_started" == "true" ]] && is_running "$GITSYNC_NAME"; then
+              log "Stopping git-sync VM..."
+              cmd_stop "$GITSYNC_NAME" 2>/dev/null || true
+          fi
+          return $rc
       }
 
       cmd_git_pull() {
@@ -4931,6 +4999,10 @@
         clone <repo>          clone a declared repo into its empty host directory
         push <repo> [branch]  push the checked-out branch, or the named local branch to the
                               same name on the remote (never forced)
+        push --force <repo> [branch]
+                              replace the remote branch after a history rewrite: shows the
+                              commits it would drop, asks for the repo name, and pushes with
+                              a lease on the remote head it showed
         pull <repo>           pull changes from the remote
         fetch <repo>          fetch from all remotes
         status <repo>         git status and recent commits

@@ -2264,7 +2264,11 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
   you run `shard git push <name>` (the checked-out branch; `shard git push <name> <branch>`
   pushes that local branch to the same name, never forced, so a release branch moved with
   `git branch -f` goes out without a checkout), and the remote repo must
-  exist (create it on GitHub; an SSH key cannot). `shard git auth` is only for the optional `gh`
+  exist (create it on GitHub; an SSH key cannot). After a history rewrite (removing old
+  secrets with `git filter-repo`), `shard git push --force <name> [<branch>]` replaces the
+  remote branch: the git VM first reports the remote head and the commits the push would
+  drop, nothing goes out until you type the repo name, and the push carries a lease on that
+  exact head, so commits that reach the remote in between are never overwritten. `shard git auth` is only for the optional `gh`
   CLI (`hydrix.gitsync.gh.enable`).
 - **Repos that hold secrets**: a declared repo can stay local (`clone = false`, no remote) for
   as long as you like. The password database (`~/vault`) is safe to push once it needs a key
@@ -6067,7 +6071,7 @@ pipes Hyprland's output to the journal (`journalctl --user -t hyprland`) and sup
 
 Hydrix targets Hyprland 0.57+ and renders Lua configuration and IPC exclusively:
 
-- **`hydrix.hyprland.fromUnstable`**: defaults `true` until the system nixpkgs channel ships Hyprland 0.57+. Takes `hyprland`, `hyprlandPlugins` (`hy3`, `mkHyprlandPlugin` for `hypr-clip-guard`), and `xdg-desktop-portal-hyprland` from `nixpkgs-unstable` as one overlay, so plugin headers always match the running compositor and every `pkgs.hyprland` (`hyprctl` in scripts) follows. All from the binary cache.
+- **Hyprland version**: from the system channel (NixOS 26.11 ships 0.57.2; Hydrix needs 0.57+). For a newer one, overlay `hyprland`, `hyprlandPlugins` and `xdg-desktop-portal-hyprland` from a newer nixpkgs: `nixpkgs.overlays = [(final: prev: { inherit (final.unstable) hyprland hyprlandPlugins xdg-desktop-portal-hyprland; })];` Hydrix's plugins (`hy3`, `hypr-clip-guard`, `hyprimate`) build from `pkgs.hyprlandPlugins`, so they follow.
 - **`hydrix.hyprland.config`**: structured config model (`preamble`, `raw`, `settings`, `env`, `monitors`, `curves`, `animations`, `execOnce`, `binds`, `submaps`, `windowRules`, `layerRules`, `plugins`) rendered by `theming/wm/hyprland/render.nix` into `~/.config/hypr/hydrix-generated.lua` and `~/.config/hypr/hyprland.lua`. Runtime fragments (`colors.lua`, `vm-labels.lua`, `monitor-layout.lua`, `eww-dashboard.lua`, `vm-borders.lua`) and IPC (`hyprctl eval` + Lua dispatchers `hl.dsp.*`) speak Lua directly. Activation cleans up any legacy `.conf` files and asserts Hyprland >= 0.57.
 - **`hydrix.glitch.windows.hyprimate.enable`**: GPU window open/close glitch plugin (`theming/wm/hyprland/hyprimate.nix` + `theming/glitch/hyprimate.nix`), replacing the overlay `windows.open` path on Hyprland 0.57+.
 

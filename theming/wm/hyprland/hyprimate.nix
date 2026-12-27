@@ -1,6 +1,6 @@
 # hyprimate: GPU window, workspace and wallpaper animations (github.com/JustinBacher/hyprimate),
-# built like hypr-clip-guard against the running Hyprland (pkgs.hyprlandPlugins follows
-# hydrix.hyprland.fromUnstable). Needs Hyprland 0.57+, so the Lua config.
+# built like hypr-clip-guard against the running Hyprland (pkgs.hyprlandPlugins, so it
+# follows any overlay of hyprland). Needs Hyprland 0.57+, so the Lua config.
 #
 # Enabling only loads it: every built-in animation starts off, and effect packages
 # (hydrix.glitch's window glitch, or any effect.json) switch on the events they drive.

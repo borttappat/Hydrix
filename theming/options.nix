@@ -10,6 +10,16 @@
 }: let
   cfg = config.hydrix;
 in {
+  imports = [
+    (lib.mkRemovedOptionModule ["hydrix" "hyprland" "fromUnstable"] ''
+      Hyprland, its plugins and the portal come from your nixpkgs channel. For a newer
+      Hyprland than the channel has, add this overlay to your config (plugins follow it):
+        nixpkgs.overlays = [(final: prev: {
+          inherit (final.unstable) hyprland hyprlandPlugins xdg-desktop-portal-hyprland;
+        })];
+    '')
+  ];
+
   options.hydrix.graphical = {
     enable = lib.mkEnableOption "Hydrix graphical environment";
 
@@ -1394,19 +1404,6 @@ in {
       description = ''
         Enable the Hyprland/Wayland window manager stack.
         Activates: Hyprland, the QuickShell shell, hypridle, hyprlock, hypr-focus-daemon.
-      '';
-    };
-
-    fromUnstable = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = ''
-        Take Hyprland, its plugin set (hyprlandPlugins: hy3, mkHyprlandPlugin for
-        hypr-clip-guard) and xdg-desktop-portal-hyprland from nixpkgs-unstable instead of
-        the system nixpkgs, as one set so plugins always build against the running
-        compositor. Applied as an overlay, so every `pkgs.hyprland` (hyprctl in scripts)
-        follows. All from the binary cache. Defaults to true until the system nixpkgs
-        channel ships Hyprland 0.57+ (Lua config).
       '';
     };
 

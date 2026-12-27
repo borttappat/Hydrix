@@ -88,7 +88,7 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 
 Some more visual/graphical features:
 
-- **Hyprland 0.57+ (Lua-only)** - the only supported compositor, configured via the structured `hydrix.hyprland.config` model rendered to Lua (`hydrix.hyprland.fromUnstable` defaults to `true` until stable nixpkgs ships 0.57+). VM apps are forwarded as native windows via waypipe over vsock, and `hyprland-launch` supervises restarts with a minimal fallback config after repeated crashes.
+- **Hyprland 0.57+ (Lua-only)** - the only supported compositor, configured via the structured `hydrix.hyprland.config` model rendered to Lua (Hyprland from the system channel, NixOS 26.11 or later). VM apps are forwarded as native windows via waypipe over vsock, and `hyprland-launch` supervises restarts with a minimal fallback config after repeated crashes.
 - **QuickShell UI suite** (`hydrix.quickshell.*`, on by default) - unified QML desktop shell for Hyprland: status bar (`monobar`/`dualbar`), launcher/dmenu (`hydrix launcher`), floating notification center (`Mod+Shift+N`), floating popup suite (help, bluetooth, audio, wallpaper picker, vault, VM control deck, files, power), and optional desktop dashboard (`hydrix.quickshell.dashboard.enable`), all live-themed in wal colors and customizable by forking one module's QML (`hydrix fork quickshell-bar`, `-dashboard`, `-launcher`, `-notifications`, `-popups`). See [DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite)
 - **SDDM & hyprlock** - themed SDDM login manager and `hyprlock` lockscreen (with `hydrix.quickshell.dashboard.lockscreen` VMS/NETWORK blocks and glitch bursts).
 - **Fast VM terminals** - shell integrations generated at build time, plus two opt-in VM settings, both off by default and listed commented in the template's `layers/guests.nix`: a resident alacritty per VM (`hydrix.microvm.terminalDaemon.enable`) and a cached store view (`hydrix.microvm.storeCache = "always"`). See [DOCUMENTATION.md § VM Terminal Speed](DOCUMENTATION.md#vm-terminal-speed-opt-in-settings)
@@ -413,9 +413,9 @@ hydrix session exit          # end the session cleanly from any terminal
 
 `hyprland-launch` logs to the journal (`journalctl --user -t hyprland`), restarts Hyprland after
 a crash, and switches to a minimal Lua fallback config (terminal, launcher, no plugins, no VMs)
-after two quick crashes. `hydrix.hyprland.fromUnstable` defaults to `true` so Hyprland 0.57+, its
-plugins (`hy3`, `hypr-clip-guard`, `hyprimate`), and `xdg-desktop-portal-hyprland` come from
-`nixpkgs-unstable` as one set until the system channel ships 0.57+.
+after two quick crashes. Hyprland, its plugins (`hy3`, `hypr-clip-guard`, `hyprimate`) and
+`xdg-desktop-portal-hyprland` come from the system channel as one set; a nixpkgs overlay of
+those three gives a newer Hyprland, and the plugins follow it.
 See [DOCUMENTATION.md § Wayland Stack](DOCUMENTATION.md#wayland-stack-hyprland) and
 [DOCUMENTATION.md § QuickShell UI Suite](DOCUMENTATION.md#quickshell-ui-suite).
 

@@ -8,6 +8,10 @@
 #
 # vsock 14512 (one command per connection, from `shard git`):
 #   CLONE|PUSH|PULL|FETCH|STATUS <repo>, REPOS, PING
+#   FORCECHECK <repo> [<branch>], FORCEPUSH <repo> <branch> <remote sha|none>: history
+#   rewrites only. FORCECHECK fetches and reports what a force push would replace;
+#   FORCEPUSH pushes with a lease on exactly that remote head, so commits that reach the
+#   remote in between are never overwritten.
 # CLONE fills the host's empty directory for a declared repo: the host holds no GitHub
 # credential, so this is how shard git ensure clones. The VM never commits: commits are made on
 # the host, this VM only moves them.
@@ -60,7 +64,66 @@
       fi
     }
 
+    # A local branch to push: the named one, or the checked-out one.
+    pick_branch() {
+      branch="$1"
+      if [ -z "$branch" ]; then
+        branch=$(git branch --show-current 2>/dev/null)
+        [ -n "$branch" ] || { echo "ERROR no branch checked out: name one"; exit 0; }
+      fi
+      case "$branch" in
+        -*|*[!A-Za-z0-9._/-]*) echo "ERROR invalid branch name: $branch"; exit 0 ;;
+      esac
+      if ! git check-ref-format --branch "$branch" >/dev/null 2>&1 \
+        || ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+        echo "ERROR branch not found: $branch"
+        exit 0
+      fi
+    }
+
     case "$cmd" in
+      FORCECHECK)
+        read -r repo branch extra <<< "$rest"
+        if [ -n "$extra" ] || [ -z "$repo" ]; then echo "ERROR usage: FORCECHECK <repo> [<branch>]"; exit 0; fi
+        repo_dir "$repo"
+        pick_branch "$branch"
+        echo "OK checking $repo $branch"
+        line=$(git ls-remote origin "refs/heads/$branch" 2>&1) || { echo "$line"; echo "ERROR cannot reach origin"; exit 0; }
+        remote=$(printf '%s\n' "$line" | head -n 1 | cut -f 1)
+        local_sha=$(git rev-parse "refs/heads/$branch")
+        echo "BRANCH $branch"
+        echo "LOCAL $local_sha"
+        if [ -z "$remote" ]; then
+          echo "REMOTE none"
+          echo "DROP 0"
+        else
+          echo "REMOTE $remote"
+          if ! git cat-file -e "$remote^{commit}" 2>/dev/null; then
+            git fetch --quiet origin "refs/heads/$branch" 2>&1 || { echo "ERROR fetch failed"; exit 0; }
+          fi
+          echo "DROP $(git rev-list --count "refs/heads/$branch..$remote")"
+          git log --format='DROPPED %h %s' -10 "refs/heads/$branch..$remote" 2>&1
+        fi
+        echo "DONE"
+        ;;
+      FORCEPUSH)
+        read -r repo branch expect extra <<< "$rest"
+        if [ -n "$extra" ] || [ -z "$expect" ]; then echo "ERROR usage: FORCEPUSH <repo> <branch> <remote sha|none>"; exit 0; fi
+        repo_dir "$repo"
+        pick_branch "$branch"
+        case "$expect" in
+          none) lease="" ;;
+          *[!0-9a-f]*) echo "ERROR invalid remote sha: $expect"; exit 0 ;;
+          *) [ ''${#expect} -eq 40 ] || { echo "ERROR invalid remote sha: $expect"; exit 0; }; lease="$expect" ;;
+        esac
+        echo "OK force-pushing $repo $branch"
+        if git push --force-with-lease="refs/heads/$branch:$lease" origin \
+          "refs/heads/$branch:refs/heads/$branch" 2>&1; then
+          echo "DONE"
+        else
+          echo "ERROR force push refused or failed (the remote moved since the check? run it again)"
+        fi
+        ;;
       PUSH)
         # PUSH <repo> [<branch>]: a named branch goes to the same name on origin, whatever is
         # checked out (a release branch moved with `git branch -f`). Never forced.
@@ -147,7 +210,8 @@
         ;;
       *)
         echo "ERROR unknown command: $cmd"
-        echo "Commands: CLONE <repo>, PUSH <repo>, PULL <repo>, FETCH <repo>, STATUS <repo>, REPOS, PING"
+        echo "Commands: CLONE <repo>, PUSH <repo>, PULL <repo>, FETCH <repo>, STATUS <repo>, REPOS, PING,"
+        echo "  FORCECHECK <repo> [<branch>], FORCEPUSH <repo> <branch> <remote sha|none>"
         ;;
     esac
   '';
