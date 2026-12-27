@@ -51,6 +51,9 @@ in {
     (lib.mkIf (cfg.enable || cfg.devices != []) {
       microvm.qemu.extraArgs = ["-device" "qemu-xhci,id=xhci"] ++ lib.concatMap usbHost cfg.devices;
 
+      # A passed-through device (a USB WiFi adapter) may need its firmware.
+      hardware.enableRedistributableFirmware = lib.mkDefault true;
+
       # Stock qemu_kvm already has the usb-host device, but microvm.nix
       # re-overrides it into a test-runner build without USB redirection or
       # libusb (its closure-size optimisation). Handing it a qemu_kvm whose

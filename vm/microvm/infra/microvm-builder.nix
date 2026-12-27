@@ -417,8 +417,44 @@ in {
             # -t600: wait up to 600s for handler output after client closes write direction
             # Without this, default -t0.5 kills the handler 0.5s after client sends EOF
             while true; do
-              ${pkgs.socat}/bin/socat -t600 VSOCK-LISTEN:14510,reuseaddr,fork EXEC:"${buildHandler}"
+              ${pkgs.socat}/bin/socat -t600 VSOCK-LISTEN:14510,reuseaddr,fork EXEC:"${coalescedHandler}"
             done
+          '';
+          # Nix writes each progress event on its own, and a burst of them (thousands of
+          # build log lines) as tiny vsock packets made the host's read fail with ENOBUFS.
+          # The handler's output leaves in chunks: every 100 ms, or at 64 KiB.
+          coalesce = pkgs.writeScript "builder-output-coalesce" ''
+            #!${pkgs.python3}/bin/python3
+            import os
+            import select
+            import time
+
+            buf = bytearray()
+            last = time.monotonic()
+
+
+            def flush():
+                view = memoryview(bytes(buf))
+                buf.clear()
+                while view:
+                    view = view[os.write(1, view):]
+
+
+            while True:
+                ready, _, _ = select.select([0], [], [], 0.1)
+                if ready:
+                    data = os.read(0, 65536)
+                    if not data:
+                        break
+                    buf += data
+                now = time.monotonic()
+                if buf and (len(buf) >= 65536 or now - last >= 0.1):
+                    flush()
+                    last = now
+            flush()
+          '';
+          coalescedHandler = pkgs.writeShellScript "builder-vsock-handler-coalesced" ''
+            ${buildHandler} | ${coalesce}
           '';
           buildHandler = pkgs.writeShellScript "builder-vsock-handler" ''
             # Ensure PATH includes required tools (socat EXEC has minimal environment)

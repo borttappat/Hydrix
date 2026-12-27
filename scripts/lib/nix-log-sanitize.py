@@ -13,8 +13,12 @@ connection, so any line it cannot handle is skipped.
 import io
 import json
 import re
+import signal
 import sys
 import unicodedata
+
+# Ctrl+C is shard's to handle: this keeps reading until the stream ends.
+signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 KEEP = {"\n", "\t"}
 SGR = re.compile(r"(\x1b\[[0-9;]{0,32}m)")

@@ -264,7 +264,9 @@
   in
     base
     // {
-      override = f: mkFirefoxWrapped (firefoxPkg.override f);
+      # Mirrors the wrapper's arguments: home-manager only passes policies and
+      # appDataDir to an override whose arguments include cfg.
+      override = lib.mirrorFunctionArgs firefoxPkg.override (f: mkFirefoxWrapped (firefoxPkg.override f));
       # symlinkJoin doesn't carry version/pname; the vanilla nixpkgs firefox
       # module needs cfg.package.version to build language-pack download URLs.
       inherit (firefoxPkg) version pname;

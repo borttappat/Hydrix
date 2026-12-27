@@ -346,7 +346,7 @@ def probe_target(target: Target, log: Logger) -> HardwareProbe:
 
     serial = _derive_serial(kv.get("board_name", ""), kv.get("product_name", ""))
     drm_res = kv.get("drm_res", "") or "auto"
-    state_ver = kv.get("nixos_ver", "") or "26.05"
+    state_ver = kv.get("nixos_ver", "") or "26.11"
 
     disks = _probe_disks(target, kv.get("live_sources", ""), log)
 

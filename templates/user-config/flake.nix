@@ -24,20 +24,20 @@
 
     # Optional: override Hydrix's nixpkgs channel (home-manager follows it automatically).
     # If you switch to a different NixOS release, override home-manager to match as well.
-    #   nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    #   nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     #   hydrix.inputs.nixpkgs.follows = "nixpkgs";
     #   nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     #   hydrix.inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
-    #   home-manager.url = "github:nix-community/home-manager/release-26.05";
+    #   home-manager.url = "github:nix-community/home-manager/release-26.11";
     #   home-manager.inputs.nixpkgs.follows = "nixpkgs";
     #   hydrix.inputs.home-manager.follows = "home-manager";
 
     # Optional: separate pin for the profile store tier (VMs with storeTier = "profile").
     # Canary: `nix flake update nixpkgs-profile` moves only this tier.
-    #   nixpkgs-profile.url = "github:nixos/nixpkgs/nixos-26.05";
+    #   nixpkgs-profile.url = "github:nixos/nixpkgs/nixos-26.11";
 
     # Optional Stylix auto-theming (uncomment if you want broader auto-theming):
-    #   stylix.url = "github:danth/stylix/release-26.05";
+    #   stylix.url = "github:danth/stylix/release-26.11";
     #   stylix.inputs.nixpkgs.follows = "hydrix/nixpkgs";
 
     disko.url = "github:nix-community/disko";

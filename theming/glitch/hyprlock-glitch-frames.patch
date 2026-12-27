@@ -147,7 +147,7 @@
 +        glitchTimer.reset();
 +    }
 +
-     if (g_pHyprlock->m_bTerminate)
+     if (g_pHyprlock->isTerminating())
          return;
  
 @@ -132,6 +189,12 @@
@@ -316,7 +316,7 @@
 +    }
 +    glitch.active = false;
 +
-     if (g_pHyprlock->m_bTerminate)
+     if (g_pHyprlock->isTerminating())
          return;
  
 @@ -193,8 +238,31 @@

@@ -1486,8 +1486,6 @@ in {
       '';
     };
 
-    boot.initrd.systemd.enable = true;
-
     # Per file rather than one directory symlink, so the runtime overlay cpio
     # replaces each file instead of writing through a symlink into the store.
     boot.initrd.systemd.contents = lib.genAttrs (map (f: "${themeDir}/${f}") themeFiles)
@@ -1508,7 +1506,6 @@ in {
     # problem — leave show_status on its default.
     boot.kernelParams = [ "quiet" ];
     boot.consoleLogLevel = 0;
-    boot.initrd.verbose = false;
 
     systemd.services.hydrix-plymouth-boot-status = lib.mkIf cfg.showMessages {
       description = "Forward boot failures and stalled jobs to Plymouth";

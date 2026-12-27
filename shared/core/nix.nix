@@ -90,6 +90,8 @@
   # Off everywhere by default; a machine or VM profile enables it on its own.
   services.openssh.enable = lib.mkDefault false;
 
-  # Firmware
-  hardware.enableAllFirmware = lib.mkDefault true;
+  # Firmware: the host gets the redistributable set (GPU, audio, Bluetooth, microcode).
+  # Profile and task VMs see only virtio devices and get none, unless they take USB
+  # devices (vm/microvm/usb-passthrough.nix); the routers set their own.
+  hardware.enableRedistributableFirmware = lib.mkOverride 1200 config.hydrix.isHost;
 }

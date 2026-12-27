@@ -140,7 +140,7 @@ class HardwareProbe:
     wifi_ssid: str = ""
     wifi_password: str = ""
     grub_gfxmode: str = "auto"
-    state_version: str = "26.05"
+    state_version: str = "26.11"
     is_efi: bool = True
     is_nixos: bool = False
     mem_total_mb: int = 0
@@ -158,7 +158,7 @@ class InstallConfig:
     username: str = "user"
     hostname: str = "hydrix"
     serial: str = ""
-    state_version: str = "26.05"
+    state_version: str = "26.11"
 
     # Disk / disko
     device: str = ""

@@ -58,7 +58,7 @@
       "@ROUTER_TYPE@" = "microvm";
       "@WAN_MODE@" = "pci-passthrough";
       "@WAN_DEVICE@" = "";
-      "@STATE_VERSION@" = "26.05";
+      "@STATE_VERSION@" = "26.11";
     } (lib.concatStringsSep "\n" (builtins.filter (l: !(lib.hasInfix "grub-entries.nix" l))
         (lib.splitString "\n" (builtins.readFile (templateDir + "/machines/installer.nix"))))));
 

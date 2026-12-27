@@ -29,13 +29,12 @@
   routerCfg = cfg.router;
   vpnCfg = routerCfg.vpn;
 
-  # QEMU for VFIO passthrough: the binary-cache, closure-minimised QEMU other
-  # microVMs use, with its seccomp sandbox on (`-sandbox on`, added by
-  # microvm.nix because configureFlags list --enable-seccomp). The .override
-  # no-op stops microvm.nix re-overriding it into a derivation nothing has
-  # built.
+  # QEMU for VFIO passthrough: the binary-cache qemu_kvm other microVMs use,
+  # with its seccomp sandbox on (`-sandbox on`, added by microvm.nix because
+  # configureFlags list --enable-seccomp). The .override no-op stops
+  # microvm.nix re-overriding it into a derivation nothing has built.
   qemuVfio = let
-    qemu = pkgs.qemu_kvm.override {nixosTestRunner = true;};
+    qemu = pkgs.qemu_kvm;
   in
     qemu // {override = _: qemu;};
 

@@ -395,6 +395,19 @@
           systemctl is-active --quiet nix-daemon.service 2>/dev/null
       }
 
+      # Set while this run holds the host store for the host builder (its nix-daemon stopped,
+      # the store read-write). A run that ends on an error or a signal (Ctrl+C) with it set
+      # stops the builder from the EXIT trap, which puts both back. A successful
+      # `shard builder start` leaves the builder running.
+      HOST_BUILDER_OWNED=0
+      builder_restore_host() {
+          local rc="$1"
+          [[ $HOST_BUILDER_OWNED -eq 1 && $rc -ne 0 ]] || return 0
+          trap "" INT TERM HUP
+          log_warn "Ended early: stopping ''${BUILDER_NAME} and restoring the host nix-daemon"
+          cmd_stop "$BUILDER_NAME" || true
+      }
+
       # Wait for gitsync vsock to be ready
       # Pings the git port (14512) directly - the same port the real command runs
       # on. Polling the separate status port (14513) instead used to let the host
@@ -530,7 +543,7 @@
       # host. Every request gets its own log (the newest 10 are kept), last-build.log links
       # the newest, and BUILDER_LAST_LOG names this one for the caller. Replay: nom --json < <log>
       builder_send_build() {
-          local cid="$1" request="$2" rc=0 sp sock_rc=0 interrupted=0
+          local cid="$1" request="$2" rc=0 sp sock_rc=0 interrupted=0 outer_int
           local state="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix"
           local build_log raw err
           mkdir -p "$state/builds"
@@ -555,6 +568,7 @@
           sp=$!
           # Ctrl+C ends the display; this also ends the connection, so the build fails cleanly
           # and the caller still stops its builder.
+          outer_int=$(trap -p INT)
           trap 'kill "$sp" 2>/dev/null; interrupted=1' INT
           # tee -p keeps writing the log if nom exits, so the display cannot end the build.
           # The OK and DONE protocol lines stay in the log only: the step header says as much.
@@ -564,7 +578,7 @@
               | { grep --line-buffered -vE '^(OK|DONE) ' || true; } \
               | nom --json
           wait "$sp" || sock_rc=$?
-          trap - INT
+          eval "''${outer_int:-trap - INT}"
           rm -f "$raw"
           if [[ $interrupted -eq 1 ]]; then
               log_error "Interrupted"
@@ -2019,6 +2033,7 @@
 
           # Builder VM: stop host nix-daemon and remount store as read-write
           if is_builder "$vm_name"; then
+              HOST_BUILDER_OWNED=1
               if host_daemon_running; then
                   log_builder "Stopping host nix-daemon (required for builder)..."
                   sudo systemctl stop nix-daemon.service nix-daemon.socket
@@ -2223,6 +2238,7 @@
                   restore_store_ro || true
                   log "Restarting host nix-daemon..."
                   sudo systemctl start nix-daemon.socket
+                  HOST_BUILDER_OWNED=0
                   log_success "Host state restored"
               else
                   log_error "''${vm_name} is not running"
@@ -2290,6 +2306,7 @@
               restore_store_ro || true
               log_builder "Restarting host nix-daemon..."
               sudo systemctl start nix-daemon.socket
+              HOST_BUILDER_OWNED=0
               log_success "Host nix-daemon restarted"
           fi
       }
@@ -5540,7 +5557,9 @@
       main() {
           SHARD_CMDLINE="shard $*"
           BACKUP_NOTICE_FILE=$(mktemp -t shard-backup-notice.XXXXXX)
-          trap 'builder_unlock; backup_notices' EXIT
+          trap 'builder_restore_host $?; builder_unlock; backup_notices' EXIT
+          # A signal exits, so the EXIT trap runs (bash skips it when a signal kills it)
+          trap 'exit 130' INT TERM HUP
 
           if [[ $# -lt 1 ]]; then
               usage

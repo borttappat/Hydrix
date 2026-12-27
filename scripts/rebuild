@@ -97,8 +97,15 @@ log() { echo "${C_LOG}::${C_OFF} $*"; }
 err() { echo "${C_ERR}!!${C_OFF} $*" >&2; }
 step() { echo; echo "${C_STEP}>${C_OFF} ${C_BOLD}$*${C_OFF}"; }
 
+# The live build display passes through untouched (nh-passthrough.py); only the activation
+# output is tidied. Without python3 everything goes through awk, which holds back nom's
+# unfinished last line.
 filter_activation() {
-    awk -v color="$COLOR" -f "${SCRIPT_DIR}/lib/activation-filter.awk"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -u "${SCRIPT_DIR}/lib/nh-passthrough.py" "${SCRIPT_DIR}/lib/activation-filter.awk" "$COLOR"
+    else
+        awk -v color="$COLOR" -f "${SCRIPT_DIR}/lib/activation-filter.awk"
+    fi
 }
 
 if [[ -n "$BUILD_TAG" ]] && [[ ! "$BUILD_TAG" =~ ^[a-zA-Z0-9:_.-]+$ ]]; then

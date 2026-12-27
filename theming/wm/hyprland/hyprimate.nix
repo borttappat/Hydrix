@@ -31,7 +31,8 @@
       tar -xzf $src --strip-components=1 -C $out
     '';
   };
-  wasmtime = pkgs.unstable.wasmtime;
+  # Upstream pins major 51 (builds against 51.0.0); the system channel's is cached.
+  wasmtime = pkgs.wasmtime;
   wasmtimeCapi = pkgs.symlinkJoin {
     name = "wasmtime-c-api-${wasmtime.version}";
     paths = [wasmtime.dev wasmtime.lib];

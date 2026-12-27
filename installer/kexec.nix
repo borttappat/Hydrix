@@ -38,16 +38,21 @@
           "xfs"
         ];
 
-        # Scripted Stage 1 so postMountCommands reliably carries /hydrix-kexec across switch_root
-        # Copy into /mnt-root/etc/hydrix-kexec (not /run, which Stage 2 overmounts with a fresh tmpfs)
-        boot.initrd.systemd.enable = lib.mkForce false;
-        boot.initrd.postMountCommands = ''
-          if [ -d /hydrix-kexec ]; then
-            mkdir -p /mnt-root/etc
-            cp -a /hydrix-kexec /mnt-root/etc/hydrix-kexec
-            chmod 700 /mnt-root/etc/hydrix-kexec
-          fi
-        '';
+        # Carry the cpio overlay (/hydrix-kexec) across switch_root once the root is mounted.
+        # It goes to /etc/hydrix-kexec, not /run, which Stage 2 overmounts with a fresh tmpfs.
+        boot.initrd.systemd.services.hydrix-kexec-carry = {
+          description = "Carry Hydrix kexec files into the root";
+          after = ["initrd-fs.target"];
+          before = ["initrd.target"];
+          wantedBy = ["initrd.target"];
+          unitConfig.ConditionPathIsDirectory = "/hydrix-kexec";
+          serviceConfig.Type = "oneshot";
+          script = ''
+            mkdir -p /sysroot/etc
+            cp -a /hydrix-kexec /sysroot/etc/hydrix-kexec
+            chmod 700 /sysroot/etc/hydrix-kexec
+          '';
+        };
 
         # Disable nouveau on Optimus laptops (prevents kexec GPU hangs) and enable zswap
         boot.kernelParams = [

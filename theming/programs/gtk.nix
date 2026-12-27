@@ -200,6 +200,7 @@ in {
 
         # Pointer cursor for Hyprland
         home.pointerCursor = lib.mkDefault {
+          enable = true;
           name = "Vanilla-DMZ";
           package = pkgs.vanilla-dmz;
           size = 24;

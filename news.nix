@@ -1,5 +1,5 @@
 # Hydrix news: user-visible changes, newest last. `rebuild` lists unread entries after a
-# switch; `hydrix-news` shows them in full (host/news.nix).
+# switch; `hydrix news` shows them in full (host/news.nix).
 #
 # Add an entry with every change a user should know about. level "action": the user has to
 # do something (a warning in the build says the same); "info": anything else worth knowing.
@@ -1288,6 +1288,48 @@
       plugin.<name> settings flashed the red config error bar at login.
       hyprland.lua now applies each plugin's settings only once that
       plugin is loaded. Nothing to change in your config.
+    '';
+  }
+  {
+    id = "2026-12-26-nixos-26-11";
+    date = "2026-12-26";
+    level = "info";
+    title = "Hydrix follows NixOS 26.11";
+    body = ''
+      Hydrix's nixpkgs is now nixos-26.11 and its home-manager release-26.11.
+      A config that follows Hydrix's pins (the template default) moves with
+      nix flake update. A config that sets its own nixpkgs input should switch
+      it to nixos-26.11 as well, and a home-manager override to release-26.11,
+      so the two releases match. Leave system.stateVersion as it is. A config
+      that sets its own home.pointerCursor also sets home.pointerCursor.enable
+      = true (home-manager 26.11 warns otherwise).
+    '';
+  }
+  {
+    id = "2026-12-27-firmware";
+    date = "2026-12-27";
+    level = "info";
+    title = "Only redistributable firmware, and only where hardware needs it";
+    body = ''
+      Hydrix no longer enables all firmware. The host gets the redistributable
+      set (GPU, audio, Bluetooth, CPU microcode); profile and task VMs get none,
+      except those that take USB devices (usbPassthrough or usbDevices in
+      meta.nix); the routers keep theirs. Firmware that is not redistributable
+      (Broadcom b43, FaceTime HD and the like) is gone. A machine that needs it
+      sets hardware.enableAllFirmware = true in its machines/<serial>.nix.
+    '';
+  }
+  {
+    id = "2026-12-27-builder-interrupt";
+    date = "2026-12-27";
+    level = "info";
+    title = "Ctrl+C during an isolated build restores the host";
+    body = ''
+      A shard or rebuild run that started the host builder and then ends on
+      an error or a signal (Ctrl+C, a closed terminal) now stops the builder
+      on its way out, so the host nix-daemon and the read-only store always
+      come back. Before, an interrupt could leave the daemon stopped until
+      shard builder stop.
     '';
   }
 ]
