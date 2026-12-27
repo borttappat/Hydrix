@@ -76,24 +76,15 @@
   # SERVICES
   # =========================================================================
 
-  services.tor = {
-    enable = true;
-    client.enable = true;
-  };
-
-  # Tor hardening - bridges censorship, protects against traffic analysis
+  # Everything through Tor or dropped: TCP and DNS go through Tor, all else is blocked, and
+  # Firefox uses Tor's SOCKS port. tor-status shows bootstrap and the exit check.
   hydrix.tor.hardening = {
     enable = true;
-
-    # Get bridges from torproject.org (send email: getobfs4bridges@torproject.org)
-    # bridgeType = "obfs4";  # Uncomment and set after getting bridge lines
+    # Bridges, if Tor is blocked where you are (fetch-tor-bridges says where to get them):
+    # bridgeType = "obfs4";
     # customBridges = ''
-    #   Bridge obfs4 1.2.3.4:443 0000000000000000000000000000000000000000 iat-mode=0
+    #   Bridge obfs4 192.0.2.1:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=... iat-mode=0
     # '';
-
-    # Level controls how router-side traffic shaping should behave
-    # (Router VM must also be configured for this to take effect)
-    level = "moderate"; # minimal | moderate | paranoid
   };
 
   # =========================================================================

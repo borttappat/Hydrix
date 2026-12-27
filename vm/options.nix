@@ -144,24 +144,22 @@ in {
 
     tor = {
       hardening = {
-        enable = lib.mkEnableOption "Tor hardening with traffic shaping";
-
-        level = lib.mkOption {
-          type = lib.types.enum ["minimal" "moderate" "paranoid"];
-          default = "minimal";
-          description = "Privacy level vs usability trade-off";
-        };
+        enable = lib.mkEnableOption ''
+          a Tor VM, fail closed: all TCP and DNS go through Tor (transparent proxy), everything
+          else (UDP, ICMP, IPv6) is dropped, and no firewall means no network. Browsers use
+          Tor's SOCKS port. Check with tor-status'';
 
         bridgeType = lib.mkOption {
           type = lib.types.enum ["none" "obfs4" "meek-azure" "snowflake"];
           default = "none";
-          description = "Pluggable transport for bypassing Tor blocks";
+          description = "Pluggable transport for the bridges in customBridges (meek-azure uses meek_lite bridge lines).";
         };
 
         customBridges = lib.mkOption {
           type = lib.types.lines;
           default = "";
-          description = "Custom bridge lines (overrides bridgeType if set)";
+          example = "Bridge obfs4 192.0.2.1:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=... iat-mode=0";
+          description = "Bridge lines, one per line, with or without the leading Bridge (fetch-tor-bridges says where to get them). Non-empty turns bridges on.";
         };
       };
     };

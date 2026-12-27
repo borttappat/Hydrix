@@ -43,6 +43,7 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
   - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hydrix-isolate)
   - [Break-Glass Recovery (`hydrix breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
   - [Builder VM](#builder-vm-isolated-host-builds)
+- [Tor VMs (Fail Closed)](#tor-vms-fail-closed)
 - [Vsock Communication](#vsock-communication)
 - [VM Store Sharing](#vm-store-sharing)
   - [Store Tiers](#store-tiers)
@@ -4601,6 +4602,40 @@ User-config router variants (such as a company-enrolled `corp-router` running Ta
 - **Stats server & dashboard (`router-stats-server`):** Reads optional corp VPN state from `/var/lib/hydrix-corp-vpn/{iface,mode,nets/}` (returning `null` when absent, so regular routers are unaffected). Exposes `CORP`, `CORPSET` (`on|off <network>` -> `corp-assign`), and `"corp"` in `ALL`, which the QuickShell dashboard renders as a `corp` row in `EXIT NODES` whenever non-null.
 
 ---
+
+## Tor VMs (Fail Closed)
+
+`hydrix.tor.hardening.enable = true` (the lurking template sets it) makes a profile VM send
+everything through Tor or drop it (Hydrix `vm/tor-hardening.nix`):
+
+- **TCP** goes to Tor's TransPort (`127.0.0.1:9040`), **DNS** (UDP 53) to its DNSPort
+  (`127.0.0.1:9053`). `.onion` names resolve into `10.192.0.0/10`, which the TransPort carries.
+- **Everything else is dropped**: UDP (QUIC, NTP), ICMP (`ping` fails), IPv6 (off). Only
+  loopback and Tor's own traffic (uid `tor`) leave the VM.
+- **Fail closed**: the nftables rules (`hydrix-tor-firewall.service`) load before
+  `systemd-networkd`, which requires them. If they fail, the VM has no network; if Tor stops,
+  nothing gets out. The rules refuse a manual stop.
+- **Browsers** use Tor's SOCKS port with remote DNS: Firefox through a locked proxy policy (WebRTC
+  off), Tor Browser through `TOR_PROVIDER=none` and `TOR_SOCKS_PORT=9050` (no second Tor inside
+  this one). Configure any other browser yourself (the owner's qutebrowser sets
+  `content.proxy = "socks://127.0.0.1:9050"`). Firefox is not Tor Browser: it is easier to
+  fingerprint.
+- **Static address required**: a microVM gets one from meta.nix (`<subnet>.<CID>`); DHCP would be
+  a packet outside Tor, so the module asserts it.
+- **Nix fetches**, `curl` and everything else work, through Tor (slower).
+- vsock (waypipe windows, metrics, notifications) is not IP and is unaffected.
+
+`tor-status` shows whether Tor runs, its last bootstrap line and the exit check
+(`check.torproject.org`, `"IsTor":true`).
+
+**Bridges**, where Tor is blocked: put bridge lines in `hydrix.tor.hardening.customBridges` (with
+or without the leading `Bridge`) and set `bridgeType` to `obfs4`, `snowflake` or `meek-azure`
+(meek_lite lines). `fetch-tor-bridges` says where to get them. A `bridgeType` without lines is an
+evaluation error. Transports that resolve a front domain ask the router directly; everything else
+stays inside Tor.
+
+The router still sees that the VM talks to Tor (guards or bridges); which exit it uses (Mullvad or
+the uplink) only changes who sees that.
 
 ## Vsock Communication
 

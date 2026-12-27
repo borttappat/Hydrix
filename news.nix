@@ -1392,4 +1392,19 @@
       libraries less on the host.
     '';
   }
+  {
+    id = "2026-12-27-tor-fail-closed";
+    date = "2026-12-27";
+    level = "action";
+    title = "Tor VMs send everything through Tor, or nothing";
+    body = ''
+      hydrix.tor.hardening (the lurking profile) only started a SOCKS proxy
+      before: browsers, DNS and Nix fetches went to the clearnet. Now all TCP
+      and DNS go through Tor, everything else is dropped, and the VM has no
+      network if the rules or Tor are not up. Firefox and Tor Browser use Tor's
+      SOCKS port. Remove hydrix.tor.hardening.level (it had no effect; the build
+      says so). Bridges now apply: customBridges plus bridgeType. Then rebuild
+      the VM (shard -bR lurking) and check with tor-status.
+    '';
+  }
 ]

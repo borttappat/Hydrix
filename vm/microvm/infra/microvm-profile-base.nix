@@ -541,7 +541,8 @@ in {
         matchConfig.MACAddress = (lib.head config.microvm.interfaces).mac;
         address = ["${ip}/24"];
         gateway = [gw];
-        dns = [gw];
+        # A Tor VM resolves through Tor (vm/tor-hardening.nix), not the router.
+        dns = lib.optional (!config.hydrix.tor.hardening.enable) gw;
         linkConfig.RequiredForOnline = "routable";
       };
     });
