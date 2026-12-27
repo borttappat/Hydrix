@@ -1,7 +1,8 @@
 """hydrix-xfer: streaming, end-to-end encrypted file transfer between VMs.
 
 The stream on the bridge networks is age(zstd(tar)). The host generates an
-X25519 identity per transfer: the source VM only gets the public recipient,
+age identity per transfer, post-quantum (ML-KEM-768 + X25519) when its age
+has them (1.3 and later), else X25519: the source VM only gets the public recipient,
 the receiving VM gets the identity over vsock (a second line on its agent
 connection, never argv or environment). The files VM in the middle only sees
 ciphertext and never holds a key, so it can neither read nor forge a stream.
@@ -38,8 +39,10 @@ ACCEPT_TIMEOUT = 60
 IDLE_TIMEOUT = 120
 PROGRESS_EVERY = 1.0
 STAGING = ".hydrix-xfer"
-IDENTITY_RE = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
-RECIPIENT_RE = re.compile(r"age1[0-9a-z]{58}")
+# X25519 or post-quantum hybrid (ML-KEM-768 + X25519, age 1.3 and later). The hybrid
+# identity is a 32-byte seed like an X25519 one; its recipient carries the ML-KEM key.
+IDENTITY_RE = re.compile(r"AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{58}")
+RECIPIENT_RE = re.compile(r"age1[0-9a-z]{58}|age1pq1[0-9a-z]{1900,2000}")
 ID_RE = re.compile(r"[0-9a-f]{16}")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -55,6 +58,24 @@ def spawn(*args, **kw):
     p = subprocess.Popen(*args, **kw)
     CHILDREN.append(p)
     return p
+
+
+def key_kind(s, secret):
+    """What a rejected key looks like, for the error message: a known age prefix and
+    the length, never any other part of it."""
+    if not s:
+        return "nothing (an empty line)"
+    head = s.split("1", 1)[0]
+    known = {
+        "AGE-SECRET-KEY-": "an X25519 identity",
+        "AGE-SECRET-KEY-PQ-": "a post-quantum identity",
+        "age": "an X25519 recipient",
+        "age1pq": "a post-quantum recipient",
+    }
+    if not secret and s.startswith("age1pq1"):
+        head = "age1pq"
+    desc = known.get(head, "no age key")
+    return f"{desc}, {len(s)} characters, that does not parse"
 
 
 def say(line):
@@ -216,7 +237,8 @@ def tree_size(path):
 
 def cmd_send(a):
     if not RECIPIENT_RE.fullmatch(a.recipient):
-        raise Fail("invalid recipient")
+        raise Fail("transfer key not accepted: expected an age X25519 or post-quantum "
+                   f"recipient, got {key_kind(a.recipient, False)}")
     rel = b64(a.path_b64)
     parts = rel_parts(rel)
     if not parts:
@@ -303,7 +325,8 @@ def extract(stream, dest, name, skipped):
 def cmd_recv(a):
     identity = sys.stdin.readline().strip()
     if not IDENTITY_RE.fullmatch(identity):
-        raise Fail("missing or invalid identity")
+        raise Fail("transfer key not accepted: expected an age X25519 or post-quantum "
+                   f"identity on the line after RECV, got {key_kind(identity, True)}")
     name = check_name(b64(a.name_b64))
     dest_rel = "/".join(rel_parts(b64(a.dest_b64)))
     root = os.path.realpath(a.root)

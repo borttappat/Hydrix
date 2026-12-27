@@ -4986,7 +4986,8 @@
       #
       # Data streams source VM :8888 -> files VM (relay) -> destination VM :8888
       # as age(zstd(tar)), with nothing written to disk on the way. Per transfer
-      # the host makes an age X25519 identity: the source only gets the public
+      # the host makes an age identity (post-quantum ML-KEM-768 + X25519 when its age
+      # has them, else X25519): the source only gets the public
       # recipient, the destination gets the identity over vsock, the files VM
       # gets no key at all. The destination extracts into staging and only moves
       # the result into place after the host has compared the ciphertext SHA-256
@@ -5118,7 +5119,7 @@
 
       # Wait until a background command reports LISTENING; prints that line.
       files_wait_listening() {
-          local out="$1" pid="$2" vm="$3" line
+          local out="$1" pid="$2" vm="$3" role="$4" line
           local deadline=$(( $(date +%s) + 30 ))
           while (( $(date +%s) < deadline )); do
               line=$(files_reply "$out" | grep -E '^(LISTENING|ERROR)' | head -1 || true)
@@ -5127,16 +5128,16 @@
                   return 0
               fi
               if [[ "$line" == ERROR* ]]; then
-                  log_error "''${vm}: ''${line}"
+                  files_report "$vm" "$role" "$line" "$out"
                   return 1
               fi
               if ! kill -0 "$pid" 2>/dev/null; then
-                  log_error "''${vm}: no reply from its files agent (vsock ''${VM_AGENT_PORT})"
+                  files_report "$vm" "$role" "no reply from its files agent (vsock ''${VM_AGENT_PORT})" "$out"
                   return 1
               fi
               sleep 0.2
           done
-          log_error "''${vm}: files agent did not get ready"
+          files_report "$vm" "$role" "files agent did not report LISTENING within 30s" "$out"
           return 1
       }
 
@@ -5166,12 +5167,44 @@
           FILES_VM="$(resolve_vm_name "$FILES_VM")"
       }
 
-      # Fresh age identity for one operation, held only in this shell.
+      # Fresh age identity for one operation, held only in this shell. age-keygen makes a
+      # post-quantum hybrid (ML-KEM-768 + X25519) from age 1.4 on; -pq asks for one on 1.3.
+      # An older age has no -pq and makes X25519. The VM agents accept both.
       files_keypair() {
-          FILES_SECRET=$(age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-' || true)
-          [[ -n "$FILES_SECRET" ]] || { log_error "age-keygen failed"; exit 1; }
+          FILES_SECRET=$({ age-keygen -pq 2>/dev/null || age-keygen 2>/dev/null; } \
+              | grep '^AGE-SECRET-KEY-' || true)
+          [[ -n "$FILES_SECRET" ]] || { log_error "age-keygen failed (host age: $(age --version 2>&1 | head -1))"; exit 1; }
           FILES_RECIPIENT=$(printf '%s\n' "$FILES_SECRET" | age-keygen -y)
+          if [[ "$FILES_SECRET" == AGE-SECRET-KEY-PQ-* ]]; then
+              FILES_KEY_KIND="post-quantum ML-KEM-768 + X25519"
+          else
+              FILES_KEY_KIND="X25519, not post-quantum (host age $(age --version 2>&1 | head -1))"
+          fi
           FILES_ID=$(openssl rand -hex 8)
+      }
+
+      # One failed side of a transfer: which VM, its role and request, the agent's last
+      # lines, and what to do about the errors that have a known cause.
+      files_report() {
+          local vm="$1" role="$2" res="$3" out="''${4:-}" short
+          short=$(vm_short_name "$vm")
+          log_error "''${vm} (''${role}): ''${res:-no reply}"
+          if [[ -n "$out" ]]; then
+              files_reply "$out" | grep -vE '^(PROGRESS|LISTENING)' | grep -vxF -- "$res" \
+                  | tail -n 5 | sed 's/^/   /' >&2 || true
+          fi
+          # stderr: callers run this inside $(...), which keeps only their stdout. Agents
+          # before post-quantum keys answer "missing or invalid identity" or "invalid recipient".
+          case "$res" in
+              *"transfer key not accepted"*|*"invalid identity"*|*"invalid recipient"*)
+                  log "  ''${short}'s files agent does not take this host's transfer keys (''${FILES_KEY_KIND:-unknown}): rebuild it, shard -bR ''${short}" ;;
+              *"destination exists"*)
+                  log "  Nothing is overwritten: pick another destination directory, or move the existing one away inside ''${short}" ;;
+              *"source not found"*|*"source is a symlink"*)
+                  log "  Source paths are relative to the home of ''${short}'s user" ;;
+              ""|*"no reply"*|*"did not report"*)
+                  log "  Is ''${short} running (shard -i ''${short})? Its log: shard -l ''${short}" ;;
+          esac >&2
       }
 
       # Compare the free space a receiver reported with the source size.
@@ -5239,29 +5272,29 @@
               "RECV $FILES_ID $(files_b64 "$name") $(files_b64 "$dst_path")"$'\n'"$FILES_SECRET"
           dst_pid=$FILES_LAST_PID
           FILES_SECRET=""
-          dst_ready=$(files_wait_listening "$dst_out" "$dst_pid" "$dst_vm") || exit 1
+          dst_ready=$(files_wait_listening "$dst_out" "$dst_pid" "$dst_vm" "destination, RECV into ''${dst_path:-home}") || exit 1
 
           files_bg "$src_out" "$src_cid" "$VM_AGENT_PORT" "SEND $FILES_RECIPIENT $(files_b64 "$src_path")"
           src_pid=$FILES_LAST_PID
-          src_ready=$(files_wait_listening "$src_out" "$src_pid" "$src_vm") || exit 1
+          src_ready=$(files_wait_listening "$src_out" "$src_pid" "$src_vm" "source, SEND ''${src_path}") || exit 1
           size=$(files_field "$src_ready" SIZE)
           files_check_space "$size" "$(files_field "$dst_ready" FREE)" "$dst_vm"
 
-          log "Streaming $(files_human "$size") through ''${FILES_VM_NAME} (age-encrypted)..."
+          log "Streaming $(files_human "$size") through ''${FILES_VM_NAME} (age, ''${FILES_KEY_KIND})..."
           files_bg "$relay_out" "$FILES_VM_CID" "$FILES_VSOCK_PORT" "RELAY $src_ip $dst_ip"
           relay_pid=$FILES_LAST_PID
           files_wait_progress "$relay_out" "$relay_pid"
 
           local relay_res src_res dst_res hash
           relay_res=$(files_result "$relay_out")
-          [[ "$relay_res" == OK* ]] || { log_error "''${FILES_VM_NAME}: ''${relay_res:-no reply}"; exit 1; }
+          [[ "$relay_res" == OK* ]] || { files_report "''${FILES_VM_NAME}" "relay" "$relay_res" "$relay_out"; exit 1; }
           wait "$src_pid" 2>/dev/null || true
           src_res=$(files_result "$src_out")
-          [[ "$src_res" == OK* ]] || { log_error "''${src_vm}: ''${src_res:-no reply}"; exit 1; }
+          [[ "$src_res" == OK* ]] || { files_report "$src_vm" "source, SEND ''${src_path}" "$src_res" "$src_out"; exit 1; }
           wait "$dst_pid" 2>/dev/null || true
           dst_res=$(files_result "$dst_out")
           files_warnings "$dst_vm" "$dst_out"
-          [[ "$dst_res" == OK* ]] || { log_error "''${dst_vm}: ''${dst_res:-no reply}"; exit 1; }
+          [[ "$dst_res" == OK* ]] || { files_report "$dst_vm" "destination, RECV into ''${dst_path:-home}" "$dst_res" "$dst_out"; exit 1; }
 
           hash=$(files_verify "$(files_field "$src_res" SHA256)" \
               "$(files_field "$relay_res" SHA256)" "$(files_field "$dst_res" SHA256)") || exit 1
@@ -5293,8 +5326,9 @@
                       already running.
 
       Security:
-        - Streamed as age(zstd(tar)): X25519 + ChaCha20-Poly1305, every 64 KiB chunk and the
-          end of the stream authenticated
+        - Streamed as age(zstd(tar)): post-quantum ML-KEM-768 + X25519 key exchange (X25519
+          alone with an age before 1.3), ChaCha20-Poly1305, every 64 KiB chunk and the end
+          of the stream authenticated
         - Fresh age identity per operation, made on the host: the source gets only the public
           recipient, the receiver gets the identity over vsock, the files VM never holds a key
         - Ciphertext only on bridge networks; nothing stored in transit, the files VM keeps no

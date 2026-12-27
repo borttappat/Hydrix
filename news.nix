@@ -1332,4 +1332,19 @@
       shard builder stop.
     '';
   }
+  {
+    id = "2026-12-27-files-post-quantum";
+    date = "2026-12-27";
+    level = "action";
+    title = "File transfers use post-quantum keys: rebuild VMs that send or receive";
+    body = ''
+      shard files transfer now makes a post-quantum age key per transfer
+      (ML-KEM-768 + X25519, age 1.3 and later), so a recorded transfer stays
+      unreadable to a future quantum computer. The files agent in each VM
+      accepts these keys from this release on: rebuild every VM you transfer
+      to or from (shard -bR <vm>). An agent that predates it rejects the key,
+      and shard now says which VM and how to fix it. Transfer errors also
+      name the VM's role (source, destination, relay) and its last output.
+    '';
+  }
 ]

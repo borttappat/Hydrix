@@ -3854,7 +3854,7 @@ Nothing is written to disk in transit: the data streams from the source VM, thro
 
 **Security model:**
 
-- The stream is `age(zstd(tar))`: X25519 key exchange and ChaCha20-Poly1305 over 64 KiB chunks, with the end of the stream authenticated, so any modified, reordered, replayed or truncated byte fails decryption
+- The stream is `age(zstd(tar))`: post-quantum ML-KEM-768 + X25519 key exchange (X25519 alone when the host's age is older than 1.3) and ChaCha20-Poly1305 over 64 KiB chunks, with the end of the stream authenticated, so any modified, reordered, replayed or truncated byte fails decryption
 - The host generates a fresh age identity for every operation and keeps it in memory only. The source VM gets only the public recipient. The receiving VM gets the identity over vsock, as a second line on its agent connection, never in argv, environment or a file (it reaches `age` through a pipe)
 - The files VM never holds a key: it relays ciphertext and cannot read or forge a stream (forging needs the recipient, which only the source gets)
 - Only ciphertext crosses bridge networks. Port 8888 on each VM accepts only the files VM's IP (`.2` on that bridge), by firewall and again by the helper itself; the files VM accepts no inbound connections
