@@ -184,10 +184,11 @@ in {
             size = lib.mkDefault font.size;
           };
 
-          # Icon theme
-          iconTheme = {
-            package = lib.mkDefault pkgs.papirus-icon-theme;
-            name = lib.mkDefault "Papirus-Dark";
+          # Icon theme for GTK windows (file dialogs, virt-manager); the bar and launcher
+          # draw Nerd Font glyphs instead. `gtk.iconTheme = null` installs none.
+          iconTheme = lib.mkDefault {
+            package = pkgs.papirus-icon-theme;
+            name = "Papirus-Dark";
           };
 
           # Cursor theme
@@ -223,17 +224,19 @@ in {
         };
 
         # Install theme packages
-        home.packages = with pkgs; [
-          # Theme packages
-          adw-gtk3
-          papirus-icon-theme
-          vanilla-dmz
-          # adwaita-qt/adwaita-qt6 come with qt.style above (home-manager installs a
-          # style's packages), so turning qt off removes them too.
+        # The icon theme itself comes with gtk.iconTheme; Adwaita backs it up (symbolic icons).
+        home.packages = with pkgs;
+          lib.optional (config.gtk.iconTheme != null) adwaita-icon-theme
+          ++ [
+            # Theme packages
+            adw-gtk3
+            vanilla-dmz
+            # adwaita-qt/adwaita-qt6 come with qt.style above (home-manager installs a
+            # style's packages), so turning qt off removes them too.
 
-          # dconf for virt-manager settings
-          dconf
-        ];
+            # dconf for virt-manager settings
+            dconf
+          ];
 
         # virt-manager specific settings via dconf
         dconf.settings = {

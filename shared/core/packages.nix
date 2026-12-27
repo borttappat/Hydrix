@@ -25,7 +25,7 @@
     procs
     bottom
     jq
-    unstable.alacritty
+    alacritty
     tmux
   ];
 
@@ -42,7 +42,7 @@
     git
     gh
     gnumake
-    unstable.nix-output-monitor
+    nix-output-monitor
     nh
     unzip
     p7zip
@@ -75,7 +75,6 @@
     gnupg
     age
     sops
-    adwaita-icon-theme
     gsettings-desktop-schemas
   ];
 

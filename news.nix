@@ -1377,4 +1377,19 @@
       nixpkgs-unstable (the message shows the three lines).
     '';
   }
+  {
+    id = "2026-12-27-gtk-icons-channel-tools";
+    date = "2026-12-27";
+    level = "info";
+    title = "GTK icon theme can be turned off; alacritty and nix-output-monitor from your channel";
+    body = ''
+      gtk.iconTheme (home-manager) now replaces Hydrix's Papirus default as a
+      whole: set it to null and no icon theme is installed (Papirus is about
+      280 MiB). Adwaita icons now come only with an icon theme, as its fallback.
+      The bar, launcher and terminal use Nerd Font glyphs and are not affected.
+      alacritty and nix-output-monitor come from your nixpkgs channel instead of
+      nixpkgs-unstable: same versions on NixOS 26.11, one copy of glibc and its
+      libraries less on the host.
+    '';
+  }
 ]
