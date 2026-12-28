@@ -5942,7 +5942,7 @@
     complete -c shard -n __shard_use_subcommand -a status -d 'Show VM status'
     complete -c shard -n __shard_use_subcommand -a list -d 'List all declared microVMs'
     complete -c shard -n __shard_use_subcommand -a logs -d 'Follow VM logs'
-    complete -c shard -n __shard_use_subcommand -a supply VM -d 'Isolated-host build workflow'
+    complete -c shard -n __shard_use_subcommand -a supply -d 'Isolated-host build workflow'
     complete -c shard -n __shard_use_subcommand -a git -d 'Git ops via git VM'
     complete -c shard -n __shard_use_subcommand -a transfer -d 'Encrypted inter-VM file transfer'
     complete -c shard -n __shard_use_subcommand -a pentest -d 'Bind engagements to task slots'
