@@ -10,7 +10,7 @@
 
   # Firewall: default-drop, no open ports.
   # Specialisations add ports as needed (e.g. administrative adds SSH).
-  # VMs open port 8888 for files-agent via extraCommands (not here).
+  # VMs open port 8888 for transfer-agent via extraCommands (not here).
   networking.firewall = {
     enable = lib.mkDefault true;
     allowedTCPPorts = lib.mkDefault [];

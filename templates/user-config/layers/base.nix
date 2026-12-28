@@ -1,4 +1,4 @@
-# Every system: the host, profile and task VMs, every infra VM, routers, builders and
+# Every system: the host, profile and task VMs, every infra VM, routers, supply VMs and
 # break-glass (Hydrix DOCUMENTATION.md, "Layers"). Only what is right everywhere.
 #
 # Layers set values with lib.mkDefault; machines/<serial>.nix and profiles/<name>/ override

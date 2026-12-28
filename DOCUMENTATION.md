@@ -36,13 +36,13 @@ Hydrix is an options-driven NixOS framework that provides complete network isola
 - [MicroVM Management](#microvm-management)
   - [Generations](#generations-shard--g)
   - [Task Slots](#task-slots-per-engagement-vms)
-  - [Files VM (Encrypted Inter-VM Transfer)](#files-vm-encrypted-inter-vm-transfer)
-  - [Hostsync VM (Host File Inbox)](#hostsync-vm-host-file-inbox)
-  - [USB Sandbox](#usb-sandbox-microvm-usb-sandbox)
+  - [Transfer VM (Encrypted Inter-VM Transfer)](#transfer-vm-encrypted-inter-vm-transfer)
+  - [Inbox VM (Host File Inbox)](#inbox-vm-host-file-inbox)
+  - [USB](#usb-microvm-usb)
   - [Passwords (vault VM)](#passwords-hydrixpasswords-vault-vm)
-  - [Host Network Gate (`hostroute`)](#host-network-gate-microvm-hostroute--hydrix-isolate)
+  - [Host Network Gate (`gate`)](#host-network-gate-microvm-gate--hydrix-isolate)
   - [Break-Glass Recovery (`hydrix breakglass`)](#standalone-break-glass-recovery-hydrix-breakglass)
-  - [Builder VM](#builder-vm-isolated-host-builds)
+  - [Supply VM](#supply-vm-isolated-host-builds)
 - [Tor VMs (Fail Closed)](#tor-vms-fail-closed)
 - [Vsock Communication](#vsock-communication)
 - [VM Store Sharing](#vm-store-sharing)
@@ -161,7 +161,7 @@ modules/graphical.nix
 | Command | Does |
 |---|---|
 | `hydrix diff` | this machine's host system |
-| `hydrix diff <vm>` | a VM by registry name (`browsing`, `router`, `pentest-task1`) or any `nixosConfigurations` name |
+| `hydrix diff <vm>` | a VM by registry name (`surf`, `router`, `pentest-task1`) or any `nixosConfigurations` name |
 | `hydrix diff -r` | only the redundant (`=`) settings |
 | `hydrix diff -f <path>` | only files under `<path>` (`modules/`, `profiles/dev`) |
 | `hydrix diff --json` | the raw list, for scripts |
@@ -186,7 +186,7 @@ the current lock and with the new one, and prints:
 - packages whose version changes, and those added or removed.
 
 If the config no longer evaluates with the new lock, it says so with the error and writes
-nothing. On an isolated host the builder locks the inputs (`shard builder update
+nothing. On an isolated host the supply VM locks the inputs (`shard supply update
 --output-lock-file`), so the preview works in lockdown. Nothing is built.
 
 | Command | Does |
@@ -312,21 +312,21 @@ Your config gets exactly the commit its `flake.lock` pins, until the next
 |   - WiFi hardware passed to router VM via VFIO                      |
 |   - No L3 presence on br-mgmt or any VM bridge (pure L2 plumbing)   |
 |   - Dedicated host-only bridge: br-host (192.168.99.1/24,           |
-|     gw & DNS 192.168.99.253) -- dead end while hostroute is stopped |
-|   - VM Bridges: br-mgmt, br-pentest, br-browse, br-comms, br-dev,   |
-|                 br-lurking, br-builder, br-files, plus custom       |
+|     gw & DNS 192.168.99.253) -- dead end while gate is stopped |
+|   - VM Bridges: br-mgmt, br-pentest, br-surf, br-comms, br-dev,   |
+|                 br-tor, br-supply, br-transfer, plus custom       |
 |                 profiles, infra VMs with routerTap, and task slots  |
 +---------------------------------------------------------------------+
            |                                      |
    br-host (192.168.99.0/24)                      | (host has NO IP on
-           | ^ mv-hostrt-in (.99.253)             |  br-mgmt or VM bridges)
+           | ^ mv-gate-in (.99.253)             |  br-mgmt or VM bridges)
    +-----------------------+                      |
-   | microvm-hostroute     | (STOPPED at boot;    |
+   | microvm-gate     | (STOPPED at boot;    |
    | CID: 218  (rootless,  |  toggled via         |
    |  squashfs, no         |  `hydrix isolate`)   |
    |  virtiofsd, nftables) |                      |
    +-----------------------+                      |
-           | ^ mv-hostrt-out (.100.2)             |
+           | ^ mv-gate-out (.100.2)             |
            v                                      |
      Router VM NICs (one QEMU TAP per bridge, router is .253 on each)
                             |
@@ -334,35 +334,35 @@ Your config gets exactly the commit its `flake.lock` pins, until the next
          |         ^ mv-router-mgmt              |
          +---- br-pentest  (192.168.102.0/24) ---+
          |         ^ mv-router-pent              |
-         +---- br-browse   (192.168.103.0/24) ---+
-         |         ^ mv-router-brow              |--- Router VM (WiFi)
+         +---- br-surf   (192.168.103.0/24) ---+
+         |         ^ mv-router-surf              |--- Router VM (WiFi)
          +---- br-comms    (192.168.104.0/24) ---+
          |         ^ mv-router-comm              |    CID: 200
          +---- br-dev      (192.168.105.0/24) ---+
          |         ^ mv-router-dev               |
-         +---- br-lurking  (192.168.106.0/24) ---+
-         |         ^ mv-router-lurk              |
-         +---- br-files    (192.168.108.0/24) ---+
-         |         ^ mv-router-file              |
-         +---- br-builder  (192.168.210.0/24) ---+
+         +---- br-tor  (192.168.106.0/24) ---+
+         |         ^ mv-router-tor              |
+         +---- br-transfer    (192.168.108.0/24) ---+
+         |         ^ mv-router-xfer              |
+         +---- br-supply  (192.168.210.0/24) ---+
                    ^ mv-router-bldr              |
                          |                       |
               +----------+----------+------------+-----------+
               |          |          |            |           |
          +--------+  +--------+  +--------+  +--------+  +--------+
-         |Pentest |  |Browsing|  |  Comms |  |  Dev   |  |Lurking |
+         |Pentest |  |Surf|  |  Comms |  |  Dev   |  |Tor |
          |   VM   |  |   VM   |  |   VM   |  |   VM   |  |   VM   |
          |CID:102 |  |CID:103 |  |CID:104 |  |CID:105 |  |CID:106 |
          +--------+  +--------+  +--------+  +--------+  +--------+
 
          +--------+  +--------+  +--------+
-         |Builder |  |Gitsync |  | Files  |
+         |Supply |  |Git |  | Files  |
          |   VM   |  |   VM   |  |   VM   |
          |CID:210 |  |CID:211 |  |CID:212 |
          +--------+  +--------+  +--------+
 ```
 
-Subnets shown are the template defaults from each `meta.nix`; gitsync shares `br-builder`. `br-host` (`192.168.99.0/24`) is never attached to the router VM — only `microvm-hostroute` bridges traffic (at L3 via kernel nftables NAT/DNS DNAT) between `br-host` and `br-mgmt`.
+Subnets shown are the template defaults from each `meta.nix`; git shares `br-supply`. `br-host` (`192.168.99.0/24`) is never attached to the router VM — only `microvm-gate` bridges traffic (at L3 via kernel nftables NAT/DNS DNAT) between `br-host` and `br-mgmt`.
 
 ### Router VM TAP Interfaces
 
@@ -370,14 +370,14 @@ The router VM has **one NIC per bridge**, acting as the DHCP/DNS gateway (`.253`
 
 | Router TAP | Bridge | Router IP | Subnet | Purpose |
 |------------|--------|-----------|--------|---------|
-| `mv-router-mgmt` | `br-mgmt` | 192.168.100.253 | 192.168.100.0/24 | Router ↔ `microvm-hostroute` uplink |
+| `mv-router-mgmt` | `br-mgmt` | 192.168.100.253 | 192.168.100.0/24 | Router ↔ `microvm-gate` uplink |
 | `mv-router-pent` | `br-pentest` | 192.168.102.253 | 192.168.102.0/24 | Pentest VM |
-| `mv-router-brow` | `br-browse` | 192.168.103.253 | 192.168.103.0/24 | Browsing VM |
+| `mv-router-surf` | `br-surf` | 192.168.103.253 | 192.168.103.0/24 | Surf VM |
 | `mv-router-comm` | `br-comms` | 192.168.104.253 | 192.168.104.0/24 | Comms VM |
 | `mv-router-dev` | `br-dev` | 192.168.105.253 | 192.168.105.0/24 | Dev VM |
-| `mv-router-lurk` | `br-lurking` | 192.168.106.253 | 192.168.106.0/24 | Lurking VM |
-| `mv-router-file` | `br-files` | 192.168.108.253 | 192.168.108.0/24 | Files VM |
-| `mv-router-bldr` | `br-builder` | 192.168.210.253 | 192.168.210.0/24 | Builder and gitsync VMs |
+| `mv-router-tor` | `br-tor` | 192.168.106.253 | 192.168.106.0/24 | Tor VM |
+| `mv-router-xfer` | `br-transfer` | 192.168.108.253 | 192.168.108.0/24 | Transfer VM |
+| `mv-router-bldr` | `br-supply` | 192.168.210.253 | 192.168.210.0/24 | Supply and git VMs |
 
 Custom profiles, infra VMs with a `routerTap`, and task slots each add a row the same way.
 
@@ -385,9 +385,9 @@ Custom profiles, infra VMs with a `routerTap`, and task slots each add a row the
 
 Every router NIC is described three times in different layers, and the three must agree:
 
-1. **QEMU (host)** creates the NIC: a host-side TAP (`mv-router-file`) plus a MAC address.
-2. **The QEMU tap script (host)** attaches that TAP to its bridge (`br-files`).
-3. **systemd `.link` files (guest)** rename the NIC. Inside the VM the kernel only sees a generic name like `ens5`; the MAC is the one thing both sides share, so each `.link` file says "the NIC with MAC X is `mv-router-file`". networkd, dnsmasq, nftables and the VPN scripts then match on that name.
+1. **QEMU (host)** creates the NIC: a host-side TAP (`mv-router-xfer`) plus a MAC address.
+2. **The QEMU tap script (host)** attaches that TAP to its bridge (`br-transfer`).
+3. **systemd `.link` files (guest)** rename the NIC. Inside the VM the kernel only sees a generic name like `ens5`; the MAC is the one thing both sides share, so each `.link` file says "the NIC with MAC X is `mv-router-xfer`". networkd, dnsmasq, nftables and the VPN scripts then match on that name.
 
 Each router module builds **one list** of NIC records, `{ tap, subnet, bridge, mac }`, and generates all three layers from it with helpers in `router-nics.nix`, so they cannot drift apart:
 
@@ -408,7 +408,7 @@ Each router module builds **one list** of NIC records, `{ tap, subnet, bridge, m
 | `06` | Main router LAN NICs (WAN NIC, when ethernet: `02:00:00:06:ff:02`) | third octet of the LAN's subnet, in hex |
 | `07` | Router-stable LAN NICs | third octet of the LAN's subnet, in hex |
 
-For example `br-files` (`192.168.108`) gets router NIC `02:00:00:06:6c:01`. Because the router owns `.253` on every LAN, subnets are unique per LAN and so are router MACs; adding or removing a network never changes another NIC's MAC, and the router role bytes never collide with a VM on the same bridge. Two LANs declared with the same subnet fail the build with `Router NICs share MAC(s) ...`.
+For example `br-transfer` (`192.168.108`) gets router NIC `02:00:00:06:6c:01`. Because the router owns `.253` on every LAN, subnets are unique per LAN and so are router MACs; adding or removing a network never changes another NIC's MAC, and the router role bytes never collide with a VM on the same bridge. Two LANs declared with the same subnet fail the build with `Router NICs share MAC(s) ...`.
 
 **Unknown NICs fail closed.** NetworkManager in the router manages only the WiFi device (and the ethernet WAN, when used) and never auto-creates wired DHCP profiles. A NIC that somehow misses its rename stays down instead of running a DHCP client on whatever bridge it is plugged into, and `router-nic-check` reports it:
 
@@ -422,7 +422,7 @@ TAPs are created by QEMU itself (TUNSETIFF), then bridged by the tap script QEMU
 
 **LAN IPs are assigned at VM boot via `systemd.network.networks`**, not after WiFi connects. `ConfigureWithoutCarrier = "yes"` means every LAN interface gets its static IP immediately when the VM starts, before any WiFi interaction. `dnsmasq` then provides DHCP and DNS to all subnets simultaneously.
 
-**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. VMs get internet through the router as soon as WiFi connects. The host itself stays isolated until you run `hydrix isolate off` (which starts `microvm-hostroute` to bridge `br-host` to `br-mgmt`), at which point host internet is available immediately with no sequential dependency on LAN configuration.
+**WAN (WiFi) is independent of LAN setup.** NetworkManager connects to WiFi in the background. VMs get internet through the router as soon as WiFi connects. The host itself stays isolated until you run `hydrix isolate off` (which starts `microvm-gate` to bridge `br-host` to `br-mgmt`), at which point host internet is available immediately with no sequential dependency on LAN configuration.
 
 **Custom profiles** with `routerTap` defined automatically get new TAP interfaces and `systemd.network.networks` entries added (e.g., `mv-router-<name>` -> `br-<name>`). No manual wiring needed after a host rebuild.
 
@@ -440,7 +440,7 @@ ACTION=="add", SUBSYSTEM=="net", KERNEL=="mv-*", RUN+="tap-assign %k"
 
 `tap-assign` calls a generated `tap-bridge-lookup` script that contains every known TAP→bridge mapping as a shell `case` statement. The lookup is built at Nix evaluation time from:
 - Static router TAPs (`mv-router-*`, `mv-rts-*`)
-- `infraTapBridges` from each infra VM's `meta.nix` (e.g. the files VM's per-bridge TAPs)
+- `infraTapBridges` from each infra VM's `meta.nix` (e.g. the transfer VM's per-bridge TAPs)
 - `extraNetworks` from auto-discovered profile `meta.nix` files
 
 This means a new profile added via `hydrix profile new` is automatically included after a host rebuild, no manual rule editing required.
@@ -514,7 +514,7 @@ shard console router-stable    # serial console access
 
 Short names accepted: `router-stable`, `stable-router`, `stable`.
 
-> **CIDs and subnets are user-configurable.** Built-in profiles (browsing, pentest, dev, comms, lurking) ship with default CIDs/subnets but these are declared in each profile's `meta.nix` in your `hydrix-config/profiles/<name>/meta.nix`. The host module writes all profile metadata to `/etc/hydrix/vm-registry.json` at activation, all scripts, the status bar, and the WM read from there at runtime, never from hardcoded maps. Adding a new VM type requires only `profiles/<name>/meta.nix` + `profiles/<name>/default.nix` in your config.
+> **CIDs and subnets are user-configurable.** Built-in profiles (surf, pentest, dev, comms, tor) ship with default CIDs/subnets but these are declared in each profile's `meta.nix` in your `hydrix-config/profiles/<name>/meta.nix`. The host module writes all profile metadata to `/etc/hydrix/vm-registry.json` at activation, all scripts, the status bar, and the WM read from there at runtime, never from hardcoded maps. Adding a new VM type requires only `profiles/<name>/meta.nix` + `profiles/<name>/default.nix` in your config.
 
 ### VM Registry (`/etc/hydrix/vm-registry.json`)
 
@@ -523,19 +523,19 @@ Generated at NixOS activation from all profile `meta.nix` files. Every runtime t
 ```json
 {
   "pentest":  { "vmName": "microvm-pentest-mb-ux5406sa",  "cid": 102, "bridge": "br-pentest",  "subnet": "192.168.102", "workspace": 2, "label": "PENTEST",  "focusBorder": "orange" },
-  "browsing": { "vmName": "microvm-browsing-mb-ux5406sa", "cid": 103, "bridge": "br-browse",   "subnet": "192.168.103", "workspace": 3, "label": "BROWSING", "focusBorder": "yellow" },
+  "surf": { "vmName": "microvm-surf-mb-ux5406sa", "cid": 103, "bridge": "br-surf",   "subnet": "192.168.103", "workspace": 3, "label": "SURF", "focusBorder": "yellow" },
   "comms":    { "vmName": "microvm-comms-mb-ux5406sa",    "cid": 104, "bridge": "br-comms",    "subnet": "192.168.104", "workspace": 4, "label": "COMMS",    "focusBorder": "green"  },
   "office":   { "vmName": "microvm-office-mb-ux5406sa",   "cid": 107, "bridge": "br-office",   "subnet": "192.168.107", "workspace": 7, "label": "OFFICE",   "focusBorder": null     }
 }
 ```
 
-The registry **key** (`"pentest"`, `"browsing"`, ...) is the stable, short profile name -
+The registry **key** (`"pentest"`, `"surf"`, ...) is the stable, short profile name -
 always the same regardless of machine. The `vmName` field is that machine's real, current
 `nixosConfiguration` name (`microvm-<profile>-<serial>`, one per machine - see
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); it's what every tool
 resolves at runtime, and it's the only field here that varies by machine.
 
-**Convention: `vsockCid` = subnet last octet = workspace number.** All three use the same number. Custom profiles start at CID 107+. Reserved: 200 (router), 201 (router-stable), 209 (usb-sandbox), 210 (builder), 211 (gitsync), 212 (files), 213 (vault), 214 (hostsync), 216 (builder-profile), 217 (builder-infra), 218 (hostroute).
+**Convention: `vsockCid` = subnet last octet = workspace number.** All three use the same number. Custom profiles start at CID 107+. Reserved: 200 (router), 201 (router-stable), 209 (usb), 210 (supply), 211 (git), 212 (transfer), 213 (vault), 214 (inbox), 216 (supply-profile), 217 (supply-infra), 218 (gate).
 
 Task slot entries (keyed `<profile>-task<N>`, e.g. `"pentest-task1"`) also carry a
 `taskSlot` field (`"task1"`); it is `null` for every other VM. `shard` finds task slots by
@@ -551,26 +551,26 @@ fleet when scaffolding a new profile.
 
 ### VM Naming and Machine Identity
 
-Every profile VM (browsing, pentest, dev, comms, lurking, and any custom profile) and every
+Every profile VM (surf, pentest, dev, comms, tor, and any custom profile) and every
 task VM (task1-3) is its own **per-machine** `nixosConfiguration` - `microvm-<profile>-<serial>`
-(e.g. `microvm-browsing-mb-ux5406sa`), the same pattern the router VM has always used
+(e.g. `microvm-surf-mb-ux5406sa`), the same pattern the router VM has always used
 (`microvm-router-<serial>`). A machine with two profiles and the router therefore has three
 independent nixosConfigurations under the hood, not one shared across every machine declared
 in your flake.
 
-**You never need to know or type `<serial>`.** The `shard` CLI (and `shard builder`)
-resolve short names - `browsing`, `pentest`, `task1`, ... - dynamically against
+**You never need to know or type `<serial>`.** The `shard` CLI (and `shard supply`)
+resolve short names - `surf`, `pentest`, `task1`, ... - dynamically against
 `/etc/hydrix/vm-registry.json`'s `vmName` field for *this* machine, every time. `shard start
-browsing` on one machine and the same command on a different machine each correctly resolve
+surf` on one machine and the same command on a different machine each correctly resolve
 to that machine's own VM - the short form is not a shortcut for a fixed name, it's the actual
 stable interface. Typing the raw `nixosConfigurations` attribute directly (`.#nixosConfigurations
-.microvm-browsing...`) still works if you need it (e.g. scripting, `nix build`), but requires
+.microvm-surf...`) still works if you need it (e.g. scripting, `nix build`), but requires
 knowing the current machine's serial, which the short form exists specifically to avoid.
 
 Resolution works by checking whether the target name is a key present in
 `vm-registry.json`, not by matching against a fixed list of built-in profile names.
 A custom profile scaffolded with `hydrix profile new` resolves exactly the same way as
-`browsing` or `pentest`, with no changes needed anywhere in the `shard` CLI.
+`surf` or `pentest`, with no changes needed anywhere in the `shard` CLI.
 
 **Why per-machine at all:** each profile VM's `system.stateVersion` (see
 [§ System State Version](#system-state-version)) and any machine-specific
@@ -582,8 +582,8 @@ accidental (with a single shared name across machines, one machine's overrides w
 into every other machine's build of the same profile).
 
 **Infra VMs are the exception, deliberately.** Router/router-stable are per-machine for a
-different, older reason (VFIO WiFi PCI address is inherently per-machine hardware). Builder,
-files, gitsync, hostroute, hostsync, usb-sandbox, and vault stay a single name shared across every
+different, older reason (VFIO WiFi PCI address is inherently per-machine hardware). Supply,
+transfer, git, gate, inbox, usb, and vault stay a single name shared across every
 machine - they hold no persistent state (see
 [§ Infra VM Persistence Model](#infra-vm-persistence-model)), so there is nothing
 machine-specific to isolate.
@@ -606,65 +606,65 @@ The table below shows the Hydrix built-in profile **defaults**, your `meta.nix` 
 | VM | Default Bridge | Default Static IP |
 |----|---------------|------------------|
 | `pentest` | `br-pentest` | `<subnet>.<CID>` |
-| `browsing` | `br-browse` | `<subnet>.<CID>` |
+| `surf` | `br-surf` | `<subnet>.<CID>` |
 | `comms` | `br-comms` | `<subnet>.<CID>` |
 | `dev` | `br-dev` | `<subnet>.<CID>` |
-| `lurking` | `br-lurking` | `<subnet>.<CID>` |
+| `tor` | `br-tor` | `<subnet>.<CID>` |
 
 Each VM configures this IP on its main TAP interface via systemd-networkd, with the router (`<subnet>.253`) as gateway and DNS server. `shard pentest lan forward` targets this address.
 
-### Files VM Cross-Bridge Wiring
+### Transfer VM Cross-Bridge Wiring
 
-The Files VM (`microvm-files`, CID 212) has **multiple TAP interfaces**, one per profile bridge, task slot and file-capable infra VM, for direct L2 access during encrypted file transfers:
+The Transfer VM (`microvm-transfer`, CID 212) has **multiple TAP interfaces**, one per profile bridge, task slot and file-capable infra VM, for direct L2 access during encrypted file transfers:
 
 ```
-Files VM (192.168.108.10 on br-files)
-├── mv-files      (-> br-files, home)
-├── mv-files-pent (-> br-pentest)
-├── mv-files-brow (-> br-browse)
-├── mv-files-comm (-> br-comms)
-├── mv-files-dev  (-> br-dev)
-├── mv-files-task1..N (-> br-taskN)
-├── mv-files-usb  (-> br-usb-sandbox)
-└── mv-files-hsy  (-> br-hostsync)
+Transfer VM (192.168.108.10 on br-transfer)
+├── mv-xfer      (-> br-transfer, home)
+├── mv-xfer-pent (-> br-pentest)
+├── mv-xfer-surf (-> br-surf)
+├── mv-xfer-comm (-> br-comms)
+├── mv-xfer-dev  (-> br-dev)
+├── mv-xfer-task1..N (-> br-taskN)
+├── mv-xfer-usb  (-> br-usb)
+└── mv-xfer-inbox  (-> br-inbox)
 ```
 
-`br-files` also carries the router's own NIC for this subnet (`mv-router-file`, `192.168.108.253`); that TAP belongs to the router VM, not the Files VM.
+`br-transfer` also carries the router's own NIC for this subnet (`mv-router-xfer`, `192.168.108.253`); that TAP belongs to the router VM, not the Transfer VM.
 
 **Opting a profile out.** Every discovered profile gets a TAP unless its `meta.nix` says otherwise:
 
 ```nix
 # profiles/<name>/meta.nix
-filesAccess = false;   # no files VM interface on this bridge, no transfers in or out
+transferAccess = false;   # no transfer VM interface on this bridge, no transfers in or out
 ```
 
-Both sides read the same flag in Hydrix `vm/microvm/infra/builtin.nix`: the files VM's meta (host-side TAP to bridge wiring) and its relay module (the VM's own interfaces). The lurking template sets it. Use it for any VM that should only be reachable through the router, then `rebuild` and `shard -bR files`.
+Both sides read the same flag in Hydrix `vm/microvm/infra/builtin.nix`: the transfer VM's meta (host-side TAP to bridge wiring) and its relay module (the VM's own interfaces). The tor template sets it. Use it for any VM that should only be reachable through the router, then `rebuild` and `shard -bR files`.
 
-Per-bridge IPs: the Files VM gets `.2` on each bridge (e.g. `192.168.103.2` on `br-browse`). It communicates directly over these TAPs, bypassing router forwarding rules, and does not forward between them (`ip_forward = 0`, forward chain drops everything), so it is not a path between VM networks. While it runs, though, it can reach every VM whose bridge it sits on.
+Per-bridge IPs: the Transfer VM gets `.2` on each bridge (e.g. `192.168.103.2` on `br-surf`). It communicates directly over these TAPs, bypassing router forwarding rules, and does not forward between them (`ip_forward = 0`, forward chain drops everything), so it is not a path between VM networks. While it runs, though, it can reach every VM whose bridge it sits on.
 
 ---
 
-### Host Network Gate (`microvm-hostroute` & `hydrix isolate`)
+### Host Network Gate (`microvm-gate` & `hydrix isolate`)
 
-Hydrix builds **one host NixOS boot entry per generation** — there are no `lockdown`, `administrative`, or `fallback` specialisations. Host internet egress is controlled instead by starting or stopping a dedicated, rootless middle-layer firewall VM (`microvm-hostroute`, CID 218):
+Hydrix builds **one host NixOS boot entry per generation** — there are no `lockdown`, `administrative`, or `fallback` specialisations. Host internet egress is controlled instead by starting or stopping a dedicated, rootless middle-layer firewall VM (`microvm-gate`, CID 218):
 
 ```
 Host (192.168.99.1/24, gw & DNS 192.168.99.253)
-   ↕  br-host (192.168.99.0/24 — host + hostroute ONLY; router is NOT attached)
-microvm-hostroute (CID 218 — STOPPED at boot)
-   ├── mv-hostrt-in  (192.168.99.253/24)
-   └── mv-hostrt-out (192.168.100.2/24, gw 192.168.100.253)
-   ↕  br-mgmt (192.168.100.0/24 — hostroute + router ONLY; host has NO IP here)
+   ↕  br-host (192.168.99.0/24 — host + gate ONLY; router is NOT attached)
+microvm-gate (CID 218 — STOPPED at boot)
+   ├── mv-gate-in  (192.168.99.253/24)
+   └── mv-gate-out (192.168.100.2/24, gw 192.168.100.253)
+   ↕  br-mgmt (192.168.100.0/24 — gate + router ONLY; host has NO IP here)
 router / router-stable (192.168.100.253/24) → WAN
 ```
 
-- **Isolated by default at boot:** `microvm-hostroute` is never autostarted. While it is stopped, `br-host` has no gateway attached, so no L2 or L3 path exists between the host and the router (`ping` returns `Destination Host Unreachable`). Stopping the VM also flushes the host's neighbor/ARP entry on `br-host`.
+- **Isolated by default at boot:** `microvm-gate` is never autostarted. While it is stopped, `br-host` has no gateway attached, so no L2 or L3 path exists between the host and the router (`ping` returns `Destination Host Unreachable`). Stopping the VM also flushes the host's neighbor/ARP entry on `br-host`.
 - **Live toggle without switching generations or running host networking scripts:**
 
 ```bash
-hydrix isolate status   # Show ISOLATED vs ONLINE + live hostroute state
-hydrix isolate off      # Start microvm-hostroute (prompts y/N; -y to skip)
-hydrix isolate on       # Stop microvm-hostroute (isolates host in ~1s; VMs unaffected)
+hydrix isolate status   # Show ISOLATED vs ONLINE + live gate state
+hydrix isolate off      # Start microvm-gate (prompts y/N; -y to skip)
+hydrix isolate on       # Stop microvm-gate (isolates host in ~1s; VMs unaffected)
 hydrix isolate toggle   # Flip state
 hydrix-net-online       # Silent check (exit 0 when online, 1 when isolated)
 ```
@@ -672,9 +672,9 @@ hydrix-net-online       # Silent check (exit 0 when online, 1 when isolated)
 - **Rootless host-side, zero-privilege guest-side:**
   - Runs as unprivileged QEMU (`microvm:kvm`) with `microvm.storeOnDisk = true` (self-contained read-only `squashfs`) and `microvm.shares = []` — **no host-root `virtiofsd` helper process is spawned at all**.
   - Inside the guest: `security.sudo.enable = false`, `security.wrappers = {}` (zero SUID binaries), locked root (`hashedPassword = "!"`), no interactive getty, `nix.enable = false`, zero userspace proxy/DNS parsers.
-  - Pure in-kernel `nftables` (`table inet hostroute`): `input: DROP`, `forward: DROP` except `mv-hostrt-in -> mv-hostrt-out` from exact source `192.168.99.1` (anti-spoofing), TCP MSS clamping, masquerade to `192.168.100.2`, and kernel-level DNS DNAT (`192.168.99.253:53` → `192.168.100.253:53` UDP/TCP).
+  - Pure in-kernel `nftables` (`table inet gate`): `input: DROP`, `forward: DROP` except `mv-gate-in -> mv-gate-out` from exact source `192.168.99.1` (anti-spoofing), TCP MSS clamping, masquerade to `192.168.100.2`, and kernel-level DNS DNAT (`192.168.99.253:53` → `192.168.100.253:53` UDP/TCP).
   - Read-only vsock `STATUS` responder on port `14504` running under `DynamicUser = true` with `CapabilityBoundingSet = ""`, `RestrictAddressFamilies = ["AF_VSOCK"]`, and full systemd sandboxing.
-- **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-hostroute.service"]`, so `hydrix isolate on` tears down Tailscale automatically.
+- **Tied host network daemons:** `tailscaled` (when enabled via `hydrix.services.tailscale.enable = true`) is manual-start and carries `partOf = ["microvm@microvm-gate.service"]`, so `hydrix isolate on` tears down Tailscale automatically.
 - **VMs are completely unaffected** when `hydrix isolate` toggles: profile and infra VMs route directly through the router VM on their own bridges.
 
 ### Standalone Break-Glass Recovery (`hydrix breakglass`)
@@ -695,21 +695,21 @@ Emergency recovery is a **standalone, minimal TTY-only NixOS system** (`breakgla
 
 ```bash
 hydrix breakglass status    # Show booted kernel, installed current/prev slots, timestamps
-hydrix breakglass update    # Build breakglass-<machine> (via builder if isolated), rotate current -> prev
+hydrix breakglass update    # Build breakglass-<machine> (via supply if isolated), rotate current -> prev
 hydrix breakglass confirm   # Drop prev slot once the new entry has been verified
 hydrix breakglass gc        # Prune stale break-glass GC roots
 ```
 
 **Drift notification:** every `rebuild` runs `hydrix breakglass --check-drift`, which compares the `nixpkgs` revision in `flake.lock` against the `nixpkgs` revision baked into the installed break-glass entry (ignoring kernel version differences since break-glass stays on LTS). When `nixpkgs` moves, `rebuild` prints a one-line reminder to run `hydrix breakglass update` after verifying your reboot.
 
-### Builder VM (Isolated-Host Builds)
+### Supply VM (Isolated-Host Builds)
 
-The Builder VM enables nix package builds while the host is isolated (`microvm-hostroute` stopped). It fetches dependencies through the router VM and writes build outputs directly to the host's `/nix/store`.
+The Supply VM enables nix package builds while the host is isolated (`microvm-gate` stopped). It fetches dependencies through the router VM and writes build outputs directly to the host's `/nix/store`.
 
 **Architecture:**
 
 ```
-Host (Isolated: hostroute stopped)       Builder VM                     Router VM
+Host (Isolated: gate stopped)       Supply VM                     Router VM
 
  /nix/store (R/O)       <-virtiofs->     /nix/store       --vsock-->    WiFi (WAN)
  nix-daemon: STOPPED     (mounted)      (host store, R/W) internet
@@ -721,45 +721,45 @@ Host (Isolated: hostroute stopped)       Builder VM                     Router V
 **Setup** in your `machines/<serial>.nix`:
 
 ```nix
-hydrix.builder.enable = true;      # Enables Builder VM support
+hydrix.supply.enable = true;      # Enables Supply VM support
 ```
 
-The Builder VM (`microvm-builder`, CID 210) is automatically declared by the framework - no manual VM declaration needed.
+The Supply VM (`microvm-supply`, CID 210) is automatically declared by the framework - no manual VM declaration needed.
 
 **Commands:**
 
 ```bash
 # Full workflow (build target, then switch to host)
-shard builder build browsing      # Build microVM in builder
-shard builder build host          # Build host config (skips builder if all inputs cached)
+shard supply build surf      # Build microVM in supply
+shard supply build host          # Build host config (skips supply if all inputs cached)
 
 # Build AND apply host config
-shard builder switch
+shard supply switch
 
-# Fetch a target's sources and dependencies; stops the builder again (while it runs the host
-# nix-daemon is down). Several in a row: shard builder start first, then stop when done
-shard builder fetch pentest
+# Fetch a target's sources and dependencies; stops the supply VM again (while it runs the host
+# nix-daemon is down). Several in a row: shard supply start first, then stop when done
+shard supply fetch pentest
 
 # Manual control
-shard builder start       # Start builder (stops host nix-daemon)
-shard builder shell       # Attach to builder console
-shard builder status      # Check builder state
-shard builder stop        # Stop builder (restarts host nix-daemon)
+shard supply start       # Start supply (stops host nix-daemon)
+shard supply shell       # Attach to supply console
+shard supply status      # Check supply state
+shard supply stop        # Stop supply (restarts host nix-daemon)
 ```
 
 **Named targets:**
 
 | Target | Resolves To | Purpose |
 |--------|-------------|---------|
-| `browsing` | `microvm-browsing-<serial>` (this machine, resolved from vm-registry.json) | Browsing VM |
+| `surf` | `microvm-surf-<serial>` (this machine, resolved from vm-registry.json) | Surf VM |
 | `pentest` | `microvm-pentest-<serial>` | Pentest VM |
 | `dev` | `microvm-dev-<serial>` | Dev VM |
 | `comms` | `microvm-comms-<serial>` | Comms VM |
-| `lurking` | `microvm-lurking-<serial>` | Lurking VM |
+| `tor` | `microvm-tor-<serial>` | Tor VM |
 | `task1` / `task2` / `task3` | `microvm-pentest-task<N>-<serial>` | Task pentest slots |
 | `router` | `microvm-router-<serial>` | Router VM |
-| `hostroute` | `microvm-hostroute` | Rootless host network gate VM |
-| `builder` | `microvm-builder` | Builder VM itself (shared, not per-machine) |
+| `gate` | `microvm-gate` | Rootless host network gate VM |
+| `supply` | `microvm-supply` | Supply VM itself (shared, not per-machine) |
 | `host` | Host system | Host NixOS configuration |
 | `.#path` | Raw flake path | e.g., `.#nixosConfigurations.microvm-dev-<serial>` |
 
@@ -770,75 +770,75 @@ targets resolve it automatically. See
 **How it works:**
 
 1. **Start**: Host nix-daemon stops, `/nix/store` remounted R/W
-2. **Build**: Builder evaluates flake from `/mnt/hydrix` (your config)
+2. **Build**: Supply evaluates flake from `/mnt/hydrix` (your config)
 3. **Fetch**: Dependencies fetched via router VM (has internet)
-4. **Build**: Compilation happens in Builder with virtiofs store access, every build in Nix's
+4. **Build**: Compilation happens in Supply with virtiofs store access, every build in Nix's
    sandbox (see below)
-5. **Stop**: Outputs written to host's `/nix/store`, Builder stops
+5. **Stop**: Outputs written to host's `/nix/store`, Supply stops
 6. **Switch**: Host nix-daemon restarts, host builds instant (all deps cached)
 
-**The host target** (`rebuild` while isolated, `shard builder build host`, `shard builder
-switch`) is evaluated and built on the host; the builder only wakes up when upstream packages
+**The host target** (`rebuild` while isolated, `shard supply build host`, `shard supply
+switch`) is evaluated and built on the host; the supply VM only wakes up when upstream packages
 are actually missing:
 
 1. **Evaluate**: the host evaluates its toplevel `.drv` while its nix-daemon still runs
    (pure evaluation by default so Nix's flake eval cache works; `--impure` is only added
    when `rebuild -t <tag>` sets `HYDRIX_BUILD_TAG`).
-2. **Local-cache fast path (`host_drv_needs_builder`)**: a dry-run checks the missing
+2. **Local-cache fast path (`host_drv_needs_supply`)**: a dry-run checks the missing
    derivations. When every missing derivation is pure local NixOS/Home-Manager assembly
    (no FODs, no uncached upstream packages), the host skips stopping `nix-daemon` and skips
-   booting `microvm-builder` completely, building directly offline (`nix build <drv>^* --offline`)
+   booting `microvm-supply` completely, building directly offline (`nix build <drv>^* --offline`)
    and saving about 20 to 30 s per rebuild.
-3. **Fetch (only when upstream paths are missing)**: the builder starts and gets
+3. **Fetch (only when upstream paths are missing)**: the supply VM starts and gets
    `FETCHDRV <drv>`, fetching substitutes and building only fixed-output source derivations.
-4. **Build**: the builder stops, the host builds the rest offline (`nix build <drv>^*`).
+4. **Build**: the supply VM stops, the host builds the rest offline (`nix build <drv>^*`).
 5. **Switch**: `nixos-rebuild switch --no-reexec --store-path <toplevel>`, no re-evaluation.
 
-The host builds because the builder's sandbox setup pays for every input path over virtiofs:
+The host builds because the supply VM's sandbox setup pays for every input path over virtiofs:
 a derivation with a system closure as input costs about 3s more there than on the host.
 Fallbacks: a host evaluation that fails offline (a source not fetched yet) leaves evaluation to
-the builder, which gets any `-t <tag>` on an `ENV` line after `BUILD` and replies
-`DONE <toplevel>`; a failed `FETCHDRV` (or a builder without it) builds everything in the
-builder. VM targets keep the flow above: they are small, and tier systems build in their tier
-builders.
+the supply VM, which gets any `-t <tag>` on an `ENV` line after `BUILD` and replies
+`DONE <toplevel>`; a failed `FETCHDRV` (or a supply VM without it) builds everything in the
+supply. VM targets keep the flow above: they are small, and tier systems build in their tier
+supply VMs.
 
-**Sandboxed builds.** The builder holds the host's `/nix/store` and `/nix/var/nix`
+**Sandboxed builds.** The supply VM holds the host's `/nix/store` and `/nix/var/nix`
 read-write, so root inside it would reach the host. Every build therefore runs in Nix's
 sandbox (`sandbox = true`, `sandbox-fallback = false`): only its declared inputs, no network
 except fixed-output fetches, no view of `/mnt/hydrix` or of other builds. Only root is a
 trusted Nix user, so nothing can request `--option sandbox false`. The host builds with the
-same settings, so anything that builds on the host builds in the builder.
+same settings, so anything that builds on the host builds in the supply VM.
 
-**Builder shell access:**
+**Supply shell access:**
 
 ```bash
-shard builder shell
+shard supply shell
 
-# Inside builder shell:
+# Inside supply shell:
 nix flake metadata                        # Check flake inputs
-nix build .#microvm-browsing-<serial>     # Manual build (use your machine's serial)
+nix build .#microvm-surf-<serial>     # Manual build (use your machine's serial)
 exit                                       # Return to host
 ```
 
-**Builder status:**
+**Supply status:**
 
 ```bash
-shard builder status
+shard supply status
 
 # Output:
-# Builder state: running
+# Supply state: running
 # Process ID: 12345
-# Target: browsing
+# Target: surf
 # Progress: fetching...
 ```
 
-**Recovery if builder crashes:**
+**Recovery if supply crashes:**
 
 ```bash
-# Manual recovery if builder is stuck
-shard stop microvm-builder  # This also restores host nix-daemon
+# Manual recovery if supply is stuck
+shard stop microvm-supply  # This also restores host nix-daemon
 
-# If store is still rw after builder crash
+# If store is still rw after supply crash
 sudo mount -o remount,ro,bind /nix/store
 sudo systemctl start nix-daemon
 ```
@@ -847,8 +847,8 @@ sudo systemctl start nix-daemon
 
 ### Infra VM Persistence Model
 
-Infra VMs (router, router-stable, builder, files, gitsync, hostroute, hostsync, usb-sandbox, vault) are
-**ephemeral by default** - same pattern as the `lurking` profile VM. Nothing is special about
+Infra VMs (router, router-stable, supply, transfer, git, gate, inbox, usb, vault) are
+**ephemeral by default** - same pattern as the `tor` profile VM. Nothing is special about
 how this works: no volume is declared for a given path, so it lives on microvm.nix's default
 tmpfs root and is wiped on every restart. Data that legitimately needs to survive is either an
 explicit, documented exception, or lives on the host (delivered via a virtiofs share) rather
@@ -857,11 +857,11 @@ than inside the VM at all.
 | VM | Persistent state | Why |
 |---|---|---|
 | router / router-stable | None - `/var/lib` is fully ephemeral | NetworkManager connections, dnsmasq leases, and VPN pin state all reset to declared config on every restart. This also means `shard purge` is no longer required after WiFi credential changes - a plain restart now gives the same clean state. |
-| hostroute | None - `storeOnDisk = true` (`squashfs`), `shares = []`, zero volumes | Pure in-kernel nftables firewall/NAT/DNS-DNAT gate between `br-host` and `br-mgmt`. Zero host-root `virtiofsd` helpers, zero writable disks, started and stopped on demand via `hydrix isolate off\|on`. |
-| builder | `/root/.cache/nix` (8GB, eval cache) | The only intentional exception. The builder doesn't keep its own nix store at all - it mounts the host's real `/nix/store` R/W via virtiofs and writes straight into it, so nothing built here is ever at risk of being lost. This one volume is pure performance (avoids 2+ min cold eval per builder start) with zero security/secrets sensitivity. |
-| files | None, and no volumes at all | A relay only: transfers stream through it and nothing is written. `shard files transfer` starts it and stops it after every transfer, so it starts clean every time. |
-| gitsync | None by default | SSH keys re-derive fresh from host secrets every boot (no need to persist) - push/pull works with no persistent state at all. `hydrix.gitsync.gh.enable` (default `false`) opts into the `gh` CLI plus a small `/var/lib/gitsync/gh-config` volume for its OAuth token, for users who'd rather authenticate with gh than manage an SSH deploy key. |
-| hostsync, usb-sandbox, vault | None | Inbox data (hostsync) and the KeepassXC database (vault) already live on the host via virtiofs, not inside the VM - the VM itself holds nothing that needs to survive a restart. |
+| gate | None - `storeOnDisk = true` (`squashfs`), `shares = []`, zero volumes | Pure in-kernel nftables firewall/NAT/DNS-DNAT gate between `br-host` and `br-mgmt`. Zero host-root `virtiofsd` helpers, zero writable disks, started and stopped on demand via `hydrix isolate off\|on`. |
+| supply | `/root/.cache/nix` (8GB, eval cache) | The only intentional exception. The supply VM doesn't keep its own nix store at all - it mounts the host's real `/nix/store` R/W via virtiofs and writes straight into it, so nothing built here is ever at risk of being lost. This one volume is pure performance (avoids 2+ min cold eval per supply start) with zero security/secrets sensitivity. |
+| transfer | None, and no volumes at all | A relay only: transfers stream through it and nothing is written. `shard transfer` starts it and stops it after every transfer, so it starts clean every time. |
+| git | None by default | SSH keys re-derive fresh from host secrets every boot (no need to persist) - push/pull works with no persistent state at all. `hydrix.git.gh.enable` (default `false`) opts into the `gh` CLI plus a small `/var/lib/git/gh-config` volume for its OAuth token, for users who'd rather authenticate with gh than manage an SSH deploy key. |
+| inbox, usb, vault | None | Inbox data (inbox) and the KeepassXC database (vault) already live on the host via virtiofs, not inside the VM - the VM itself holds nothing that needs to survive a restart. |
 
 The shared base (`vm/microvm/infra/microvm-infra-base.nix`) declares no volumes at all - each
 infra VM's own module is responsible for declaring only the specific, intentional exceptions
@@ -929,18 +929,18 @@ To set a real password: `mkpasswd -m sha-512`, then `hydrix.router.hashedPasswor
 
 ### VM-to-VM Isolation
 
-Each VM subnet is isolated from all others at the router's `forward` chain. A compromised browsing VM cannot reach the pentest or dev VM's subnet, and vice versa. Because each router LAN interface drops packets whose source is outside its own subnet, a VM also cannot pose as another network to get past these rules or to pick another network's VPN exit.
+Each VM subnet is isolated from all others at the router's `forward` chain. A compromised surf VM cannot reach the pentest or dev VM's subnet, and vice versa. Because each router LAN interface drops packets whose source is outside its own subnet, a VM also cannot pose as another network to get past these rules or to pick another network's VPN exit.
 
 ```
-pentest  -> browse:  BLOCKED
+pentest  -> surf:  BLOCKED
 pentest  -> comms:   BLOCKED
-browse   -> dev:     BLOCKED
+surf   -> dev:     BLOCKED
 any VM   -> WAN:     ALLOWED  (via NAT through router, per-network route, see Mullvad VPN)
 ```
 
 Exceptions are explicit: `hydrix.router.microvm.firewall.sharedSubnets` (subnets open to all), `firewall.allowedAccessTo` (scoped IP/port pairs), and connections redirected by a DNAT rule on the router itself (`ct status dnat`, e.g. `router-lan-control` port forwards), which only root on the router can create.
 
-The files VM (`microvm-files`) bypasses this intentionally by connecting directly to bridges via dedicated TAP interfaces on every profile bridge whose `meta.nix` does not set `filesAccess = false`, and every task slot bridge. Keys for encrypted file transfer travel exclusively over vsock, never over bridge networks, and the files VM never holds one.
+The transfer VM (`microvm-transfer`) bypasses this intentionally by connecting directly to bridges via dedicated TAP interfaces on every profile bridge whose `meta.nix` does not set `transferAccess = false`, and every task slot bridge. Keys for encrypted file transfer travel exclusively over vsock, never over bridge networks, and the transfer VM never holds one.
 
 ### Uplink LAN Access (`shard pentest lan`)
 
@@ -976,26 +976,26 @@ Host internet egress instead uses a **separate, dedicated bridge (`br-host`, `19
 
 | Bridge | Host IP | Attached VMs | Reachable from Host |
 |--------|---------|--------------|---------------------|
-| `br-host` | `192.168.99.1/24` (gw/DNS `.99.253`) | `microvm-hostroute` only (stopped at boot) | Dead end until `hydrix isolate off` |
-| `br-mgmt` | no address | `router` (`.100.253`), `microvm-hostroute` (`.100.2`) | Never directly |
+| `br-host` | `192.168.99.1/24` (gw/DNS `.99.253`) | `microvm-gate` only (stopped at boot) | Dead end until `hydrix isolate off` |
+| `br-mgmt` | no address | `router` (`.100.253`), `microvm-gate` (`.100.2`) | Never directly |
 | `br-shared` & all VM bridges | no address | Profile / infra VMs + router | Never directly |
 
-When `microvm-hostroute` is **stopped** (default at boot, or after `hydrix isolate on`):
+When `microvm-gate` is **stopped** (default at boot, or after `hydrix isolate on`):
 - No gateway exists on `br-host` — host has no L2/L3 path to the router or internet
-- Host builds happen via `microvm-builder` (or directly offline when all upstream packages are already cached)
-- Git push/pull happens via `microvm-gitsync`, which mounts repos from the host
+- Host builds happen via `microvm-supply` (or directly offline when all upstream packages are already cached)
+- Git push/pull happens via `microvm-git`, which mounts repos from the host
 - All host↔VM management uses `vhost-vsock`, independent of bridge networking
 
-When `microvm-hostroute` is **running** (`hydrix isolate off`):
-- `microvm-hostroute` forwards strictly `br-host` (`192.168.99.1`) → `br-mgmt` (`192.168.100.2` masqueraded → router `192.168.100.253`) and DNATs DNS queries (`192.168.99.253:53` → `192.168.100.253:53`) in kernel `nftables`
+When `microvm-gate` is **running** (`hydrix isolate off`):
+- `microvm-gate` forwards strictly `br-host` (`192.168.99.1`) → `br-mgmt` (`192.168.100.2` masqueraded → router `192.168.100.253`) and DNATs DNS queries (`192.168.99.253:53` → `192.168.100.253:53`) in kernel `nftables`
 - Runs rootless on the host (unprivileged QEMU `microvm:kvm`, `storeOnDisk = true` squashfs, zero `virtiofsd`) and privilege-free inside the guest (no `sudo`, no SUID wrappers, no getty, no `nix`, no userspace proxies)
 - All VM isolation properties remain unchanged; VMs still cannot reach the host on any bridge
-- `hydrix isolate on` stops `microvm-hostroute` (~1 s), flushes the host's ARP neighbor cache on `br-host`, and stops `tailscaled` via `partOf`
+- `hydrix isolate on` stops `microvm-gate` (~1 s), flushes the host's ARP neighbor cache on `br-host`, and stops `tailscaled` via `partOf`
 
 **Host firewall** (`host/networking.nix`): `table inet hydrix-vm-isolation` drops every new connection
 arriving on a bridge (`br-host` and `br-mgmt` included) in an input chain at `priority filter - 1`, ahead of the
 NixOS firewall. A port opened there (`allowedTCPPorts`, a service's `openFirewall`) therefore never
-reaches any bridge: neither `hostroute` nor the router nor any VM can initiate a connection or ping the host. Only replies (`ct state established,related`) to connections the host initiated pass on `br-host`.
+reaches any bridge: neither `gate` nor the router nor any VM can initiate a connection or ping the host. Only replies (`ct state established,related`) to connections the host initiated pass on `br-host`.
 
 **SSH** is off everywhere by default (`shared/core/nix.nix`: `services.openssh.enable = mkDefault false`):
 host, profile VMs, task VMs and infra VMs. Enable it where it is wanted, in `modules/host.nix`, a machine
@@ -1021,7 +1021,7 @@ Not covered: kernel memory, the wipe's own pages, and the root dm-crypt key, whi
 
 ### WiFi Credentials and the Nix Store
 
-All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked into a VM's closure is readable by every VM, including a compromised browsing or pentest VM. WiFi credentials are therefore never part of a build: they live sops-encrypted in `secrets/wifi.yaml` and are delivered only to the router VM at boot via virtiofs. There is no Nix option for declaring networks (`hydrix.router.wifi.networks` was removed). See [Secrets Management](#secrets-management) for setup, and [WiFi Credential Management](#wifi-credential-management-hydrix-wifi) for the `hydrix wifi` workflow.
+All VMs share the host's `/nix/store` read-only via virtiofs, so anything baked into a VM's closure is readable by every VM, including a compromised surf or pentest VM. WiFi credentials are therefore never part of a build: they live sops-encrypted in `secrets/wifi.yaml` and are delivered only to the router VM at boot via virtiofs. There is no Nix option for declaring networks (`hydrix.router.wifi.networks` was removed). See [Secrets Management](#secrets-management) for setup, and [WiFi Credential Management](#wifi-credential-management-hydrix-wifi) for the `hydrix wifi` workflow.
 
 ---
 
@@ -1073,11 +1073,11 @@ The board ID is the hardware serial (`mb-...`), confirmed at the start; it names
 4. WiFi for the router VM: the detected network, another one, or none (add networks after
    boot with `hydrix wifi`).
 5. Locale: a preset, or timezone, locale and keymaps by hand.
-6. Optional infra VMs, one question each, default yes: files (encrypted transfers between
-   VMs), gitsync (git push and pull for an isolated host), hostsync (a host inbox for those
-   transfers, only offered with files), usb-sandbox, vault (offline KeePassXC). The core
+6. Optional infra VMs, one question each, default yes: transfer (encrypted transfers between
+   VMs), git (git push and pull for an isolated host), inbox (a host inbox for those
+   transfers, only offered with transfer), usb, vault (offline KeePassXC). The core
    infra VMs are always there. Change it later in `layers/hosts.nix`.
-7. Profile VMs, one question each, default yes: browsing, comms, dev, lurking, pentest (with
+7. Profile VMs, one question each, default yes: surf, comms, dev, tor, pentest (with
    its task slots). Each one picked is copied into `profiles/<name>/`; `hydrix profile new` adds
    more later.
 8. Hydrix source: `github:borttappat/Hydrix` by default, or any flake URL (a fork, a branch,
@@ -1099,9 +1099,9 @@ evaluate stops the install here.
 - your password hash goes into `/etc/shadow` and, encrypted, `secrets/passwords.yaml`
 - secrets: the [master key](#secrets-management) is created behind a passphrase and
   activated, `secrets/.sops.yaml` names it as the only recipient, the WiFi network goes into
-  `secrets/wifi.yaml`, and with gitsync chosen it offers an SSH deploy key
+  `secrets/wifi.yaml`, and with git chosen it offers an SSH deploy key
   (`secrets/github.yaml`; add its public key on GitHub)
-- router-stable, builder and hostroute are built (they run from the host store, so they work
+- router-stable, supply and gate are built (they run from the host store, so they work
   before any store tier exists), plus the [break-glass](#standalone-break-glass-recovery-hydrix-breakglass) entry
 - the flake inputs are fetched into the store, so the isolated host evaluates offline
 - everything is committed as the first commit of `~/hydrix-config`
@@ -1116,10 +1116,10 @@ build yet, so its autostart starts router-stable instead, which already serves W
 needed:
 
 ```bash
-shard -b builder-infra router     # the real router, on the infra store tier
+shard -b supply-infra router     # the real router, on the infra store tier
 shard -S router-stable && shard -s router
-shard -bs browsing                # profile VMs, built on demand
-shard -b files vault              # the optional infra VMs you chose
+shard -bs surf                # profile VMs, built on demand
+shard -b transfer vault              # the optional infra VMs you chose
 shard git ensure                      # clone modules/repos.nix entries through the git VM
 ```
 
@@ -1187,7 +1187,7 @@ Settings an existing system often has that conflict with Hydrix:
   since break-glass and the installer's boot entries are GRUB entries. Without disko, the
   config's own loader wins over Hydrix's GRUB default.
 - **NetworkManager on the host** with a router VM: Hydrix turns it off (the router VM owns
-  the WiFi card); host networking is the bridges and hostroute.
+  the WiFi card); host networking is the bridges and gate.
 - **Firewall rules on the VM bridges** and **a standalone home-manager for the same user**
   (Hydrix runs home-manager as a NixOS module): not detected, remove them.
 
@@ -1204,14 +1204,14 @@ Settings an existing system often has that conflict with Hydrix:
 ├── modules/                  # shared by every machine (user.nix, common.nix, vms.nix,
 │                             # repos.nix, hyprland.nix, graphical.nix, fish.nix, ...)
 ├── profiles/<name>/          # profile VMs: meta.nix (identity), default.nix, packages
-├── infra/                    # settings on top of Hydrix's infra VMs (router, builder, vault)
+├── infra/                    # settings on top of Hydrix's infra VMs (router, supply, vault)
 ├── tasks/default.nix         # task slots
 ├── vpn/mullvad.nix           # Mullvad networks (confs in secrets/mullvad.yaml)
 ├── fonts/, colorschemes/, quickshell/, wallpapers/
 ├── templates/profiles/_template/   # what hydrix profile new copies
 ├── custom/                   # your own modules (empty)
 └── secrets/                  # sops: .sops.yaml, master-age-key.age, wifi.yaml,
-                              # passwords.yaml, github.yaml (with gitsync)
+                              # passwords.yaml, github.yaml (with git)
 ```
 
 Every file is yours to edit; Hydrix never rewrites it. The template it comes from, and what
@@ -1255,7 +1255,7 @@ only rebuilds the runner):
 boot, about 12 s for an 8 GB VM, measured with everything else equal. The stock kernel already zeroes
 on allocation, so no allocation sees old data either way; what `init_on_free` adds is that freed
 secrets do not linger in RAM. A profile that wants that adds `boot.kernelParams = [ "init_on_free=1" ];`
-(the lurking template does).
+(the tor template does).
 
 Sysctls apply on a live switch (`shard -r`), boot parameters and the module lock on the next
 boot (`shard -R`). Values are `lib.mkDefault`, so a profile loosens one with a plain
@@ -1285,7 +1285,7 @@ Hydrix auto-detects your config with this priority:
 ### `hydrix.lib.mkFlake`
 
 A hydrix-config's `flake.nix` is one `mkFlake` call. It finds the config's hosts and VMs,
-builds the VM registry, the routers, hostroute, the builders and break-glass recovery, and
+builds the VM registry, the routers, gate, the supply VMs and break-glass recovery, and
 returns `nixosConfigurations`. Every directory is optional:
 
 | Directory | Read as |
@@ -1296,7 +1296,7 @@ returns `nixosConfigurations`. Every directory is optional:
 | `infra/<name>/` | settings for a Hydrix infra VM, or a custom infra VM with its own `meta.nix` |
 | `tasks/default.nix` | task slots |
 | `colorschemes/`, `vpn/mullvad.nix` | colorschemes, router VPN settings |
-| `modules/common.nix`, `modules/repos.nix`, `modules/tier-kernels.nix`, `modules/breakglass.nix` | picked up where Hydrix needs them outside the layers and `sharedModules`/`hostModules` (routers, builders, the git VM, tier kernels, break-glass); `layers/base.nix` replaces `modules/common.nix` there |
+| `modules/common.nix`, `modules/repos.nix`, `modules/tier-kernels.nix`, `modules/breakglass.nix` | picked up where Hydrix needs them outside the layers and `sharedModules`/`hostModules` (routers, supply VMs, the git VM, tier kernels, break-glass); `layers/base.nix` replaces `modules/common.nix` there |
 
 ```nix
 outputs = inputs:
@@ -1312,7 +1312,7 @@ outputs = inputs:
 | `inputs` | required | the flake's inputs; needs `hydrix`. `nixpkgs`, `nixpkgs-unstable` (`pkgs.unstable`) and `home-manager` default to Hydrix's pins and are optional overrides (`hydrix.inputs.<name>.follows = "<name>"`); `nixpkgs-<tier>`, `disko`, `sops-nix`, `nix-index-database` and `stylix` are picked up when present |
 | `root` | the flake's own source | where the directories above are read from |
 | `hosts.<name>` | `{}` | hosts declared here instead of in `machines/`: `modules` (list), `hardware` (path, optional). A name in both places is an error |
-| `hostUsername` | the first host's `hydrix.username` | the user every VM and builder runs for |
+| `hostUsername` | the first host's `hydrix.username` | the user every VM and supply runs for |
 | `system` | `"x86_64-linux"` | |
 | `sharedModules`, `hostModules` | `[]` | modules for hosts and profile/task VMs, and for hosts only (the layers do the same from files) |
 | `extraInputs`, `extraSpecialArgs` | `{}` | more inputs and special args for hosts and VMs |
@@ -1328,7 +1328,7 @@ once for every system it belongs to. Each is an ordinary NixOS module: options, 
 
 | File | Reaches |
 |---|---|
-| `layers/base.nix` | every system: hosts, profile and task VMs, infra VMs, routers, builders, hostroute, break-glass |
+| `layers/base.nix` | every system: hosts, profile and task VMs, infra VMs, routers, supply VMs, gate, break-glass |
 | `layers/common.nix` | hosts and profile/task VMs (the systems you use: shell, fonts, editor) |
 | `layers/hosts.nix` | every host |
 | `layers/guests.nix` | every profile and task VM |
@@ -1336,7 +1336,7 @@ once for every system it belongs to. Each is an ordinary NixOS module: options, 
 A machine (`machines/<name>.nix`) or profile (`profiles/<name>/`) sets what only it needs.
 Layers set values with `lib.mkDefault`, machine and profile files with a plain assignment,
 which wins. Keep `base.nix` to what every system needs (time zone, locale, console keymap,
-Nix settings): its packages land in the routers, the builders and break-glass too. Two layers
+Nix settings): its packages land in the routers, the supply VMs and break-glass too. Two layers
 setting the same option to different values is an evaluation error; lists such as
 `environment.systemPackages` merge. `hydrix diff` shows each setting with the file it comes from.
 
@@ -1350,14 +1350,14 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 
 | Function | Purpose |
 |----------|---------|
-| `hydrix.lib.mkFlake` | A whole config: hosts, VMs, routers, builders, break-glass (above) |
+| `hydrix.lib.mkFlake` | A whole config: hosts, VMs, routers, supply VMs, break-glass (above) |
 | `hydrix.lib.mkHost` | Create single-entry host configuration |
 | `hydrix.lib.mkBreakglass` | Create standalone TTY break-glass recovery configuration (`breakglass-<machine>`) |
 | `hydrix.lib.mkMicroVM` | Create MicroVM configuration |
 | `hydrix.lib.mkMicrovmRouter` | Create MicroVM router (main, tunable) |
 | `hydrix.lib.mkMicrovmRouterStable` | Create stable fallback router (manual "break glass", never auto-starts) |
-| `hydrix.lib.mkMicrovmHostroute` | Create rootless host network gate VM (`microvm-hostroute`, CID 218) |
-| `hydrix.lib.mkMicrovmBuilder` | Create builder VM for isolated-host builds |
+| `hydrix.lib.mkMicrovmGate` | Create rootless host network gate VM (`microvm-gate`, CID 218) |
+| `hydrix.lib.mkMicrovmSupply` | Create supply VM for isolated-host builds |
 
 ### Checks
 
@@ -1365,7 +1365,7 @@ routers `microvm-router-<host>` and `microvm-router-stable-<host>`, break-glass
 
 | Check | What it covers |
 |---|---|
-| `template` | the skeleton as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, browsing VM, router; it fails on a layer placeholder the installer does not fill |
+| `template` | the skeleton as the installer fills it in (`machines/installer.nix` and `installer-hardware.nix` with sample values, disko off): host, surf VM, router; it fails on a layer placeholder the installer does not fill |
 | `minimal` | an existing system through `mkFlake`'s `hosts` only: no directories, systemd-boot, no disko input |
 | `layers` | each `layers/<name>.nix` reaches the systems it is for, and only those |
 | `forked` | a config's `local/<component>/` replaces Hydrix's component |
@@ -1429,7 +1429,7 @@ running today.
 the same way each VM inherits its own per-machine identity (see
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)). You never set
 `system.stateVersion` per-VM, and a second machine with a different value only ever affects
-its own VMs. Infra VMs (router-stable, builder, files, gitsync, hostsync, usb-sandbox, vault)
+its own VMs. Infra VMs (router-stable, supply, transfer, git, inbox, usb, vault)
 don't participate in this at all - they're ephemeral (see
 [§ Infra VM Persistence Model](#infra-vm-persistence-model)), so there's no stateful service
 config to protect from drifting.
@@ -1571,7 +1571,7 @@ shard rebuild comms
 
 ### Host Clock
 
-The host has no NTP of its own while isolated (`microvm-hostroute` stopped), and a dead CMOS battery resets the
+The host has no NTP of its own while isolated (`microvm-gate` stopped), and a dead CMOS battery resets the
 hardware clock (RTC) to the firmware's default date, years off. `host/clock.nix` covers both:
 
 - **Router time** (`hydrix.clock.fromRouter.enable`, on with the microvm router):
@@ -1649,7 +1649,7 @@ Then add the wiring above, delete `modules/wifi.nix` and its `./modules/wifi.nix
 
 ### Networking
 
-Built-in bridges (`br-host`, `br-mgmt`, `br-pentest`, `br-comms`, `br-browse`, `br-dev`, `br-builder`, `br-lurking`, `br-files`) are created automatically, no configuration needed for the default set.
+Built-in bridges (`br-host`, `br-mgmt`, `br-pentest`, `br-comms`, `br-surf`, `br-dev`, `br-supply`, `br-tor`, `br-transfer`) are created automatically, no configuration needed for the default set.
 
 To add a custom bridge beyond the built-in set, use `extraNetworks`. Each entry creates a host bridge (`br-<name>`), TAP attachment rules, and a DHCP subnet in the router VM. Declare it once; it is injected into both the host and router VM configs automatically.
 
@@ -1692,18 +1692,18 @@ Advanced networking options (rarely needed):
     # machine config overrides with a plain assignment. Only declare what you change:
     # every VM is enabled by default without an entry.
     byName = {
-      browsing.autostart = false;
+      surf.autostart = false;
       dev.repos = { hydrix-config = "rw"; };
       pentest.encryption = true;
       router.secrets = [ "wifi" ];
     };
   };
 
-  hydrix.builder.enable = true;      # Builder VM for lockdown mode builds
+  hydrix.supply.enable = true;      # Supply VM for lockdown mode builds
 }
 ```
 
-`byName` keys are the registry names (`browsing`, `dev`, `router`, `gitsync`, `pentest-task1`,
+`byName` keys are the registry names (`surf`, `dev`, `router`, `git`, `pentest-task1`,
 ...); an unknown one is a build error that lists the valid names. The full-name form
 `hydrix.microvmHost.vms."microvm-dev-<serial>"` sets the same options and still works.
 
@@ -1711,7 +1711,7 @@ Advanced networking options (rarely needed):
 wiring the flake sets for you - it's how the router's per-machine name gets threaded into
 the host module, not a user customization surface. There's no equivalent for profile/task
 VM names: those are always `microvm-<profile>-<serial>` and are never user-renameable, since
-that fixed pattern is exactly what lets the short-form CLI (`shard start browsing`) resolve
+that fixed pattern is exactly what lets the short-form CLI (`shard start surf`) resolve
 them.
 
 #### Coupled vs Decoupled VMs
@@ -1724,7 +1724,7 @@ runs `shard -b` on every infra VM that has been built on the machine before, and
 restarted automatically. A fresh install builds or links every enabled infra VM, coupled VM and
 autostart VM once (`hydrix-firstboot-vms`; the list is `hydrix.microvmHost.firstbootVms`). The
 installer prebuilds that same list while the live system is online (router, router-stable and
-builder required, the rest best-effort), so a lockdown first boot only links them from the store,
+supply required, the rest best-effort), so a lockdown first boot only links them from the store,
 and autostart goes through `hydrix-microvm-autostart-<name>`. A VM that shuts itself down (`poweroff`, and also
 `reboot`, since QEMU runs with `-no-reboot`) stays off; only a crash restarts it automatically
 (`microvm@` runs with `Restart=on-failure`). Restart a VM with `shard -R <vm>`. `shard -S`/`-R` first ask the VM's
@@ -1809,9 +1809,9 @@ machine, plain-assign it directly - it wins over the profile's `meta.nix`-derive
 
 ```nix
 # machines/<serial>.nix
-hydrix.vmElastic.vms.lurking.cpuLowFloorPct = 100;
-hydrix.vmElastic.vms.lurking.shrinkMemory = true;  # balloon this VM (memoryReclaim off there)
-hydrix.vmElastic.vms.lurking.memFloorMb = 2048;     # shrinkMemory only
+hydrix.vmElastic.vms.tor.cpuLowFloorPct = 100;
+hydrix.vmElastic.vms.tor.shrinkMemory = true;  # balloon this VM (memoryReclaim off there)
+hydrix.vmElastic.vms.tor.memFloorMb = 2048;     # shrinkMemory only
 hydrix.vmElastic.hostPressure.lowPct = 15;          # shrink VMs earlier under host pressure
 hydrix.vmElastic.vms.dev.enable = false;  # opt this VM out of elastic management entirely
 ```
@@ -2225,7 +2225,7 @@ as before. The git boundary:
 | Who | Does | From |
 |---|---|---|
 | Host | Holds every clone, makes every commit | `hydrix.repos.entries`, `shard git ensure` |
-| Git VM (gitsync) | Only holder of the GitHub key; clone, push, pull, fetch, status | entries with `push = true` |
+| Git VM (git) | Only holder of the GitHub key; clone, push, pull, fetch, status | entries with `push = true` |
 | Other VMs | Edit working trees, cannot commit | `microvmHost.vms.<vm>.repos` in the machine config |
 
 ```nix
@@ -2255,7 +2255,7 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
   path is empty (`shard git clone <name>`), starting and stopping the VM around it. Existing
   clones are never pulled or overwritten. This works in lockdown: the git VM reaches GitHub
   through the router.
-- **Git VM** (`hydrix.gitsync.agent`, `vm/microvm/infra/gitsync-agent.nix`): mounts every
+- **Git VM** (`hydrix.git.agent`, `vm/microvm/infra/git-agent.nix`): mounts every
   `push = true` entry at `/mnt/repos/<name>` (uid-squashed, no mknod/setfcap) and answers
   `shard git clone|push|pull|fetch|status|repos <name>` on vsock 14512, refusing undeclared
   names; `clone` only fills an empty, host-shared directory. Its
@@ -2270,7 +2270,7 @@ hydrix.microvmHost.byName.dev.repos = { hydrix-config = "rw"; };  # or "ro"
   remote branch: the git VM first reports the remote head and the commits the push would
   drop, nothing goes out until you type the repo name, and the push carries a lease on that
   exact head, so commits that reach the remote in between are never overwritten. `shard git auth` is only for the optional `gh`
-  CLI (`hydrix.gitsync.gh.enable`).
+  CLI (`hydrix.git.gh.enable`).
 - **Repos that hold secrets**: a declared repo can stay local (`clone = false`, no remote) for
   as long as you like. The password database (`~/vault`) is safe to push once it needs a key
   file as well as the master password ([Key file](#key-file-optional)).
@@ -2290,14 +2290,14 @@ The PWR pill shows `powerprofilesctl`'s profile, or the ACPI platform profile; s
 `hydrix.quickshell.bar.powerProfileCommand` to a command that prints the profile name when your
 machine switches profiles some other way (a vendor tool, your own script).
 Right of the workspaces, HOST ONLINE or HOST OFFLINE shows the host network gate
-([§ Host Network Gate](#host-network-gate-microvm-hostroute--hydrix-isolate)): online while `microvm-hostroute` runs (`hydrix
+([§ Host Network Gate](#host-network-gate-microvm-gate--hydrix-isolate)): online while `microvm-gate` runs (`hydrix
 isolate off`), offline once it stops. A click toggles it (`hydrix isolate toggle -y`, no
-question; a failure shows as a notification). It is on for hosts with hostroute and a router;
+question; a failure shows as a notification). It is on for hosts with gate and a router;
 turn it off with `hydrix.quickshell.bar.hostNetwork.enable = false`.
 
 ### Status Bar VM Integration
 
-**workspace-desc** - Shows current workspace label (e.g., "BROWSING", "PENTEST") read from `/etc/hydrix/vm-registry.json` at runtime. Works automatically for any VM added to your config. A click turns focus mode on for that workspace's VM (`hydrix focus <vm>`), or off when it is on that VM already.
+**workspace-desc** - Shows current workspace label (e.g., "SURF", "PENTEST") read from `/etc/hydrix/vm-registry.json` at runtime. Works automatically for any VM added to your config. A click turns focus mode on for that workspace's VM (`hydrix focus <vm>`), or off when it is on that VM already.
 
 Labels can be overridden temporarily at runtime with `ws-name`:
 
@@ -2435,7 +2435,7 @@ hydrix.secrets = {
 
 # Per-VM opt-in: only listed VMs receive each secret type (by VM name, resolved to this
 # machine's VM).
-hydrix.microvmHost.byName.browsing.secrets = [ "discord" ];
+hydrix.microvmHost.byName.surf.secrets = [ "discord" ];
 hydrix.microvmHost.byName.router.secrets   = [ "wifi" ];
 ```
 
@@ -2515,7 +2515,7 @@ secrets/wifi.yaml (age-encrypted, git-tracked)
 /mnt/vm-secrets/wifi/networks.json (inside the router VM only)
 ```
 
-Other VMs have no access to `/mnt/vm-secrets/wifi/`; the pentest, browsing, and dev VMs only receive the secret types listed in their own `secrets = [...]` declaration.
+Other VMs have no access to `/mnt/vm-secrets/wifi/`; the pentest, surf, and dev VMs only receive the secret types listed in their own `secrets = [...]` declaration.
 
 #### Adding a new machine
 
@@ -2608,7 +2608,7 @@ Hydrix uses pywal-based colorschemes with real-time synchronization between the 
 Each VM has its own declarative colorscheme that drives pywal inside the VM:
 
 ```nix
-# profiles/browsing/default.nix
+# profiles/surf/default.nix
 hydrix.colorscheme = "hydrix";   # default colorscheme 
 ```
 
@@ -2764,15 +2764,15 @@ engagement label     -> its slot's registry key (pentest-google -> pentest-task1
 Set a fixed border color per VM profile in **`meta.nix`** (not `default.nix`):
 
 ```nix
-# profiles/browsing/meta.nix
+# profiles/surf/meta.nix
 {
   vsockCid    = 103;
-  bridge      = "br-browse";
-  tapId       = "mv-browse";
-  routerTap   = "mv-router-brow";
+  bridge      = "br-surf";
+  tapId       = "mv-surf";
+  routerTap   = "mv-router-surf";
   subnet      = "192.168.103";
   workspace   = 3;
-  label       = "BROWSING";
+  label       = "SURF";
   focusBorder = "yellow";        # ← here
 }
 ```
@@ -2786,12 +2786,12 @@ Named colors: `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pin
 #### `dynamicColorMap` and `hydrix-focus`
 
 `hydrix.vmThemeSync.focusDaemon.dynamicColorMap` maps a profile to a wal colour key, so its
-border shifts with every wallpaper change. Defaults: pentest `color1`, browsing `color2`,
-comms `color5`, dev `color6`, lurking `color7`; anything else gets `baseColor`.
+border shifts with every wallpaper change. Defaults: pentest `color1`, surf `color2`,
+comms `color5`, dev `color6`, tor `color7`; anything else gets `baseColor`.
 
 ```nix
 hydrix.vmThemeSync.focusDaemon = {
-  dynamicColorMap = { pentest = "color1"; browsing = "color4"; };
+  dynamicColorMap = { pentest = "color1"; surf = "color4"; };
   baseColor = "color4";
   hostColor = "color3";
   gradientAngle = 45;
@@ -2951,13 +2951,13 @@ its panel: history, clear, do not disturb.
   the card's background (backgrounds follow `border-radius`), each fading toward the far
   corner, around a fill clipped to the padding box.
 
-- **Summaries are headlines:** Hydrix's own notifications keep the summary short (`BROWSING VM
+- **Summaries are headlines:** Hydrix's own notifications keep the summary short (`SURF VM
   ready`, `PENTEST VM not running`) and put details in the body, for daemons that show only one
   line. Category `hydrix-log` marks a notification whose news was already shown another way
   (shard's start stages through `statusCommand`): a daemon may keep it in its history without
   showing it. `hydrix-host` is an ordinary host notification. VM notifications always carry
   `hydrix-vm-<vm>`, set by the relay, so a VM cannot claim either.
-  Toggles say their state in the summary (`Focus mode on: browsing`, `Mouse focus off`), and
+  Toggles say their state in the summary (`Focus mode on: surf`, `Mouse focus off`), and
   every notification names its component with `-a` (`focus`, `vault`, `shard`, `waypipe`, ...),
   which a notification history shows as its source.
 - **Another daemon:** `notifications.daemon = "none"` leaves swaync out entirely, for a daemon
@@ -3257,7 +3257,7 @@ host and in every graphical profile VM (Hydrix `theming/fonts/font-try.nix`):
   That is the same nixpkgs your config builds from, so the font you try is the one it installs,
   and an offline host needs nothing. The window shows on the VM's workspace.
 - **On the host** it comes from your config's own system, evaluated offline; while the host is
-  offline the fetch goes through the builder VM (`shard builder fetch <drv>`).
+  offline the fetch goes through the supply VM (`shard supply fetch <drv>`).
 
 Tab completes the package (`hydrix font list`: font packages in that nixpkgs, by name, cached),
 and a name it cannot find gets suggestions. In VMs, `hydrix` has `font` and, with
@@ -3295,7 +3295,7 @@ New terminal windows pick up the updated font. Already-running terminals keep th
 ### Commands
 
 The `shard` CLI. Lifecycle operations work as either a word or a same-letter
-flag; flags combine and run in the order given (`shard -bs browsing` builds
+flag; flags combine and run in the order given (`shard -bs surf` builds
 then starts). Every other command is word-only.
 
 ```bash
@@ -3344,13 +3344,13 @@ no rebuild. A VM built before generations existed becomes generation 1 at its ne
 
 ```bash
 shard -g list [vm]                        # default: what every start boots; running: what runs now
-shard -g switch lurking prev              # or a number, or latest
-shard -g purge lurking 3 4                # chosen generations
+shard -g switch tor prev              # or a number, or latest
+shard -g purge tor 3 4                # chosen generations
 shard -g gc [vm ...] [-f]                 # keep only default, running and protected, then collect
 shard -g unprotect router                 # release an infra VM's protected generation
 ```
 
-**Protected generation (infra VMs).** When a headless VM or a builder starts and answers its
+**Protected generation (infra VMs).** When a headless VM or a supply VM starts and answers its
 switch service (`STATUS`), the generation it runs becomes its protected one and the previous
 protected one is released. The protected generation's record gets `chattr +i`, and so do two
 small directories holding its GC roots, in the host store (`gcroots/microvm/protected-<vm>`) and,
@@ -3395,8 +3395,8 @@ Each VM keeps its newest `hydrix.microvmHost.keepGenerations` (default 10, the d
 generation included; 0 keeps all): a build that records a new one drops the oldest roots.
 `shard -g gc` drops every generation but the default and the running one (all VMs, or the
 named ones), removes leftover roots in both stores (dropped or deleted generations, a tier
-builder's own per-VM out-link), trims stopped tier VMs' views to their current system, then
-collects garbage in the host store and, through each tier builder (`GC`), in the tier stores,
+supply's own per-VM out-link), trims stopped tier VMs' views to their current system, then
+collects garbage in the host store and, through each tier supply VM (`GC`), in the tier stores,
 which nothing else collects. `shard -g` completes actions, VM names and generation numbers in
 fish.
 
@@ -3575,10 +3575,10 @@ Declared in `hydrix-config/profiles/<name>/meta.nix`, auto-discovered by the fla
 | Name | CID | WS | Bridge | Subnet | Persistence |
 |------|-----|----|--------|--------|-------------|
 | `pentest` | 102 | 2 | br-pentest | 192.168.102 | persistent, LUKS-encrypted |
-| `browsing` | 103 | 3 | br-browse | 192.168.103 | 10GB home |
+| `surf` | 103 | 3 | br-surf | 192.168.103 | 10GB home |
 | `comms` | 104 | 4 | br-comms | 192.168.104 | persistent |
 | `dev` | 105 | 5 | br-dev | 192.168.105 | 50GB + 20GB docker |
-| `lurking` | 106 | 6 | br-lurking | 192.168.106 | Ephemeral |
+| `tor` | 106 | 6 | br-tor | 192.168.106 | Ephemeral |
 
 Each is actually its own per-machine `microvm-<name>-<serial>` nixosConfiguration - see
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity).
@@ -3633,10 +3633,10 @@ hydrix.microvmHost.byName.myprofile = { autostart = false; };
 hydrix.router.vpn.mullvad.networks = [ "myprofile" ];   # conf as key myprofile in secrets/mullvad.yaml
 ```
 
-4. Rebuild in order - router and files VM have their TAP interfaces baked into the QEMU runner at build time, so they need a full restart to pick up the new bridge:
+4. Rebuild in order - router and transfer VM have their TAP interfaces baked into the QEMU runner at build time, so they need a full restart to pick up the new bridge:
 ```bash
 rebuild                       # host: creates br-myprofile, updates tapLookupScript + vm-registry
-shard rebuild router files      # router picks up new subnet TAP; files VM picks up new bridge leg
+shard rebuild router transfer      # router picks up new subnet TAP; transfer VM picks up new bridge leg
 shard build myprofile
 shard start myprofile
 ```
@@ -3658,26 +3658,26 @@ Infrastructure VMs fall into two categories:
 |------|-----|---------|
 | `microvm-router` | 200 | WiFi VFIO passthrough |
 | `microvm-router-stable` | 201 | Break-glass fallback router |
-| `microvm-builder` | 210 | Lockdown-mode nix builds |
+| `microvm-supply` | 210 | Lockdown-mode nix builds |
 
 **Template-based** - declared in `hydrix-config/infra/<name>/`, auto-discovered by the flake. Hydrix provides a starting template; the user owns the config. Reserved CIDs: do not reuse these for profile or custom infra VMs.
 
 | Name | CID | Purpose |
 |------|-----|---------|
-| `microvm-usb-sandbox` | 209 | Safe USB storage handling |
-| `microvm-gitsync` | 211 | Lockdown-mode git push/pull |
-| `microvm-files` | 212 | Encrypted inter-VM file transfer |
+| `microvm-usb` | 209 | Safe USB storage handling |
+| `microvm-git` | 211 | Lockdown-mode git push/pull |
+| `microvm-transfer` | 212 | Encrypted inter-VM file transfer |
 | `microvm-vault` | 213 | Offline KeePassXC password database (`hydrix.passwords`) |
-| `microvm-hostsync` | 214 | Secure host file inbox/outbox via virtiofs |
-| `microvm-builder-profile` | 216 | Builds the profile store tier |
-| `microvm-builder-infra` | 217 | Builds the infra store tier |
+| `microvm-inbox` | 214 | Secure host file inbox/outbox via virtiofs |
+| `microvm-supply-profile` | 216 | Builds the profile store tier |
+| `microvm-supply-infra` | 217 | Builds the infra store tier |
 
-### Tor Hardening (lurking profile example)
+### Tor Hardening (tor profile example)
 
 The `tor-hardening.nix` module provides Tor anonymity hardening for VMs. Import it in your VM profile and configure:
 
 ```nix
-# profiles/lurking/packages.nix
+# profiles/tor/packages.nix
 { config, lib, pkgs, ... }: {
   imports = [
     ../../modules/tor-hardening.nix  # Tor hardening module
@@ -3712,23 +3712,23 @@ The `tor-hardening.nix` module provides Tor anonymity hardening for VMs. Import 
 - **Bridge helper** - `fetch-tor-bridges` command to get bridges from torproject.org
 
 **Built-in infra VMs.** Hydrix ships the infra VMs (`vm/microvm/infra/builtin.nix`: CID, TAPs,
-subnet, store tier, wiring). The core set (router, router-stable, hostroute, builder,
-builder-profile, builder-infra) is always built. The optional ones are built when a machine turns
+subnet, store tier, wiring). The core set (router, router-stable, gate, supply,
+supply-profile, supply-infra) is always built. The optional ones are built when a machine turns
 them on, and each machine registers and runs only its own:
 
 ```nix
 # modules/vms.nix (or machines/<serial>.nix)
 hydrix.infra = {
-  files.enable = true;        # CID 212, encrypted transfers between VMs
-  gitsync.enable = true;      # CID 211, git push/pull with the GitHub key
-  hostsync.enable = true;     # CID 214, files VM -> ~/vm-inbox (needs files)
-  usb-sandbox.enable = true;  # CID 209, USB storage handling
+  transfer.enable = true;     # CID 212, encrypted transfers between VMs
+  git.enable = true;      # CID 211, git push/pull with the GitHub key
+  inbox.enable = true;     # CID 214, transfer VM -> ~/vm-inbox (needs transfer)
+  usb.enable = true;  # CID 209, USB storage handling
   vault.enable = true;        # CID 213, offline KeePassXC
 };
 ```
 
 `infra/<name>/default.nix` adds your settings on top of a built-in VM (router DNS and packages,
-the builder's `localInputs`, the vault's `keyFile`). A config that still declares a built-in VM
+the supply VM's `localInputs`, the vault's `keyFile`). A config that still declares a built-in VM
 itself with `infra/<name>/meta.nix` keeps building it from its own files, with a warning.
 
 **Adding a new user infra VM** (no `~/Hydrix` changes needed):
@@ -3760,7 +3760,7 @@ shard build microvm-myinfra
 shard start microvm-myinfra
 ```
 
-If `routerTap` is set, the flake feeds it into `extraNetworks`, which automatically wires a router TAP and routes that subnet - no changes to router config required. If omitted, the VM is isolated and only reachable from other VMs sharing its bridge (like usb-sandbox).
+If `routerTap` is set, the flake feeds it into `extraNetworks`, which automatically wires a router TAP and routes that subnet - no changes to router config required. If omitted, the VM is isolated and only reachable from other VMs sharing its bridge (like usb).
 
 ### VM Panel
 
@@ -3774,7 +3774,7 @@ The TUI's MicroVM menu includes task slots. Task slots display their bound engag
 For work that benefits from isolation per target or engagement, Hydrix supports **task slots**: a pool of generic VMs, built once, that named engagements are bound to at runtime without a host rebuild.
 
 **How it works:**
-- All slots come from one block in `hydrix-config/tasks/default.nix`, expanded by Hydrix (`lib/task-slots.nix`) for `hydrix.lib.mkFlake` and the files VM. Slot N gets CID = subnet last octet = `baseCid + N - 1`. Like every other profile/task VM, each slot is a per-machine `microvm-<profile>-task<N>-<serial>` nixosConfiguration (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); use the short `taskN` form, it always resolves correctly.
+- All slots come from one block in `hydrix-config/tasks/default.nix`, expanded by Hydrix (`lib/task-slots.nix`) for `hydrix.lib.mkFlake` and the transfer VM. Slot N gets CID = subnet last octet = `baseCid + N - 1`. Like every other profile/task VM, each slot is a per-machine `microvm-<profile>-task<N>-<serial>` nixosConfiguration (see [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity)); use the short `taskN` form, it always resolves correctly.
 - Every slot is its own network: bridge `br-taskN`, subnet `192.168.<cid>.0/24`, router TAP `mv-router-taskN`, passed to the host and both routers as `extraNetworks`. The router's auto-generated inter-bridge drop rules therefore isolate each slot from every other VM network, including the other slots and the base profile VM.
 - An engagement is only a name bound to a slot. Bindings live in `~/.local/share/hydrix/engagements.json` and archived volumes in `/var/lib/microvms/.engagements/<name>/`, both outside the flake, so engagement names never reach git or the nix store.
 
@@ -3795,7 +3795,7 @@ For work that benefits from isolation per target or engagement, Hydrix supports 
 }
 ```
 
-Changing `count` or `baseCid` needs `rebuild` (bridges, registry), then `shard -bR router files` (new subnets and TAPs), then `shard -b taskN` for new slots. To give slots VPN egress, add their `br-taskN` bridges to the router's Mullvad bridge map.
+Changing `count` or `baseCid` needs `rebuild` (bridges, registry), then `shard -bR router transfer` (new subnets and TAPs), then `shard -b taskN` for new slots. To give slots VPN egress, add their `br-taskN` bridges to the router's Mullvad bridge map.
 
 **Engagement workflow:**
 
@@ -3851,25 +3851,25 @@ vsock, build-time rules), so binding never needs a rebuild:
 - Lab environment (Windows, Active Directory, multi-machine networks)
 - RAM snapshots (suspended mid-session state)
 
-### Files VM (Encrypted Inter-VM Transfer)
+### Transfer VM (Encrypted Inter-VM Transfer)
 
-The files VM (`microvm-files`, CID 212, fixed infra) is an encrypted jump host for moving files between VMs. It has direct L2 TAP connections to each bridge you grant it access to, so it can reach VMs without going through the router. Source and destination IPs are derived at runtime from the VM registry (`subnet + .10`).
+The transfer VM (`microvm-transfer`, CID 212, fixed infra) is an encrypted jump host for moving files between VMs. It has direct L2 TAP connections to each bridge you grant it access to, so it can reach VMs without going through the router. Source and destination IPs are derived at runtime from the VM registry (`subnet + .10`).
 
-Nothing is written to disk in transit: the data streams from the source VM, through the files VM, into the destination as one encrypted stream, so a transfer's size is limited only by free space on the destination (checked before anything is sent). The protocol is `vm/dev/xfer.py` (`hydrix.microvm.xfer`), shared by the per-VM agent (`vm/dev/files-agent.nix`, vsock 14506) and the files VM (vsock 14505).
+Nothing is written to disk in transit: the data streams from the source VM, through the transfer VM, into the destination as one encrypted stream, so a transfer's size is limited only by free space on the destination (checked before anything is sent). The protocol is `vm/dev/xfer.py` (`hydrix.microvm.xfer`), shared by the per-VM agent (`vm/dev/transfer-agent.nix`, vsock 14506) and the transfer VM (vsock 14505).
 
 **Security model:**
 
 - The stream is `age(zstd(tar))`: post-quantum ML-KEM-768 + X25519 key exchange (X25519 alone when the host's age is older than 1.3) and ChaCha20-Poly1305 over 64 KiB chunks, with the end of the stream authenticated, so any modified, reordered, replayed or truncated byte fails decryption
 - The host generates a fresh age identity for every operation and keeps it in memory only. The source VM gets only the public recipient. The receiving VM gets the identity over vsock, as a second line on its agent connection, never in argv, environment or a file (it reaches `age` through a pipe)
-- The files VM never holds a key: it relays ciphertext and cannot read or forge a stream (forging needs the recipient, which only the source gets)
-- Only ciphertext crosses bridge networks. Port 8888 on each VM accepts only the files VM's IP (`.2` on that bridge), by firewall and again by the helper itself; the files VM accepts no inbound connections
+- The transfer VM never holds a key: it relays ciphertext and cannot read or forge a stream (forging needs the recipient, which only the source gets)
+- Only ciphertext crosses bridge networks. Port 8888 on each VM accepts only the transfer VM's IP (`.2` on that bridge), by firewall and again by the helper itself; the transfer VM accepts no inbound connections
 - The receiver extracts into a staging directory (`<root>/.hydrix-xfer/`), creating only regular files and directories under the single top-level name the host asked for. Absolute paths, `..`, other top-level names and duplicates abort the transfer; links and special files are skipped with a warning
-- The host moves the result into place (`COMMIT`) only after the source, files VM and receiver report the same ciphertext SHA-256. An existing `<dest>/<name>` is never overwritten: the receiver refuses before anything is sent
-- Any failure, timeout (60s to connect, 120s without data) or Ctrl-C aborts every side and deletes staged data. One `shard files` operation runs at a time (host lock)
+- The host moves the result into place (`COMMIT`) only after the source, transfer VM and receiver report the same ciphertext SHA-256. An existing `<dest>/<name>` is never overwritten: the receiver refuses before anything is sent
+- Any failure, timeout (60s to connect, 120s without data) or Ctrl-C aborts every side and deletes staged data. One `shard transfer` operation runs at a time (host lock)
 - Source files are never modified or moved
-- The files VM is strictly a relay: no storage, no volumes (tmpfs root only). `shard files transfer` starts it when needed and stops it when the transfer ends, even if it was already running, so it starts clean every time
+- The transfer VM is strictly a relay: no storage, no volumes (tmpfs root only). `shard transfer` starts it when needed and stops it when the transfer ends, even if it was already running, so it starts clean every time
 
-**Transfer flow** (`shard files transfer pentest/projects/report comms/pentest/`):
+**Transfer flow** (`shard transfer pentest/projects/report comms/pentest/`):
 
 ```
 1. Host: age-keygen -> IDENTITY + RECIPIENT, transfer ID, in memory only
@@ -3881,36 +3881,36 @@ Nothing is written to disk in transit: the data streams from the source VM, thro
 3. Host -> pentest (vsock 14506): SEND <recipient> <path>
    pentest listens on 8888 -> LISTENING SIZE=<bytes>   (host checks SIZE <= FREE)
 
-4. Host -> files VM (vsock 14505): RELAY <pentest-ip> <comms-ip>
-   files VM connects to both and pipes bytes:
-   pentest: tar | zstd | age -r RECIPIENT  ->  files VM  ->  comms: age -d | zstd -d | checked extract to staging
+4. Host -> transfer VM (vsock 14505): RELAY <pentest-ip> <comms-ip>
+   transfer VM connects to both and pipes bytes:
+   pentest: tar | zstd | age -r RECIPIENT  ->  transfer VM  ->  comms: age -d | zstd -d | checked extract to staging
    each side -> OK SHA256=<ciphertext hash>
 
 5. Host compares the three hashes, then -> comms: COMMIT <id> <sha256>
    comms re-checks the hash and renames staging -> ~/pentest/report
 
 6. Host -> all three: ABORT (stops any helper, drops staging; no-op after a commit),
-   then stops the files VM
+   then stops the transfer VM
 ```
 
-**Agent roots**: paths are relative to `hydrix.files.agent.root` on each VM, the user's home by default. hostsync roots it at its inbox (`~/vm-inbox` on the host), usb-sandbox at the sandbox user's home.
+**Agent roots**: paths are relative to `hydrix.transfer.agent.root` on each VM, the user's home by default. inbox roots it at its inbox (`~/vm-inbox` on the host), usb at the sandbox user's home.
 
-**Setup**: turn the files VM on (`modules/vms.nix` or a machine config); add hostsync for
+**Setup**: turn the transfer VM on (`modules/vms.nix` or a machine config); add inbox for
 transfers to `~/vm-inbox` on the host:
 
 ```nix
-hydrix.infra.files.enable = true;
-hydrix.infra.hostsync.enable = true;   # optional
+hydrix.infra.transfer.enable = true;
+hydrix.infra.inbox.enable = true;   # optional
 ```
 
-A profile stays out with `filesAccess = false;` in its `meta.nix`.
+A profile stays out with `transferAccess = false;` in its `meta.nix`.
 
 **Commands:**
 
 ```bash
 # Move files between VMs (source files untouched)
-shard files transfer pentest/projects/report comms/pentest/
-shard files transfer dev/src/tool pentest/tools/
+shard transfer pentest/projects/report comms/pentest/
+shard transfer dev/src/tool pentest/tools/
 
 ```
 
@@ -3918,98 +3918,98 @@ shard files transfer dev/src/tool pentest/tools/
 
 ```
 Host (age identity, orchestration)
- │  vsock 14505 → files VM (CID 212): RELAY/ABORT
- │  vsock 14506 → any regular VM, hostsync or usb-sandbox: SEND/RECV/COMMIT/ABORT
+ │  vsock 14505 → transfer VM (CID 212): RELAY/ABORT
+ │  vsock 14506 → any regular VM, inbox or usb: SEND/RECV/COMMIT/ABORT
  │
-Files VM (192.168.108.10 on br-files)
- ├── mv-files      → br-files       (192.168.108.10) [always]
- ├── mv-files-pent → br-pentest     (192.168.102.2)  [profile VMs, auto-discovered]
- ├── mv-files-brow → br-browse      (192.168.103.2)
- ├── mv-files-dev  → br-dev         (192.168.105.2)
- ├── mv-files-comm → br-comms       (192.168.104.2)
- ├── mv-files-lurk → br-lurking     (192.168.106.2)
- ├── mv-files-task1 → br-task1      (192.168.115.2)  [task slots, from tasks/default.nix]
- ├── mv-files-usb  → br-usb-sandbox (192.168.209.2)  [usb-sandbox, explicit]
- └── mv-files-hsy  → br-hostsync    (192.168.214.2)  [hostsync, explicit]
+Transfer VM (192.168.108.10 on br-transfer)
+ ├── mv-xfer      → br-transfer       (192.168.108.10) [always]
+ ├── mv-xfer-pent → br-pentest     (192.168.102.2)  [profile VMs, auto-discovered]
+ ├── mv-xfer-surf → br-surf      (192.168.103.2)
+ ├── mv-xfer-dev  → br-dev         (192.168.105.2)
+ ├── mv-xfer-comm → br-comms       (192.168.104.2)
+ ├── mv-xfer-tor → br-tor     (192.168.106.2)
+ ├── mv-xfer-task1 → br-task1      (192.168.115.2)  [task slots, from tasks/default.nix]
+ ├── mv-xfer-usb  → br-usb (192.168.209.2)  [usb, explicit]
+ └── mv-xfer-inbox  → br-inbox    (192.168.214.2)  [inbox, explicit]
 
 Profile/infra VMs: static .10 IPs on their bridge
- port 8888: one-shot transfer listener (send or receive), files VM IP only
- vsock 14506: vm-files-agent (receives host SEND/RECV/COMMIT/ABORT commands)
+ port 8888: one-shot transfer listener (send or receive), transfer VM IP only
+ vsock 14506: vm-transfer-agent (receives host SEND/RECV/COMMIT/ABORT commands)
 ```
 
-The files VM's TAP list is **auto-discovered** at build time (Hydrix `vm/microvm/infra/builtin.nix`) from `profiles/*/meta.nix`, the task slots, and usb-sandbox and hostsync when those are built. Adding a new profile automatically adds a new TAP after rebuilding the files VM.
+The transfer VM's TAP list is **auto-discovered** at build time (Hydrix `vm/microvm/infra/builtin.nix`) from `profiles/*/meta.nix`, the task slots, and usb and inbox when those are built. Adding a new profile automatically adds a new TAP after rebuilding the transfer VM.
 
-### Files VM - Implementation Details
+### Transfer VM - Implementation Details
 
 Two cooperating agents handle all file operations:
 
-**Files VM orchestrator** (`vm/microvm/infra/files-relay.nix`, wired by `vm/microvm/infra/builtin.nix`, vsock 14505) - multi-homed, one TAP per participating VM. Every profile takes part unless its `meta.nix` sets `filesAccess = false` (lurking does); every task slot and, when built, usb-sandbox and hostsync take part too. The TAP name, MAC address and `.2` IP are derived from each VM's meta at build time, so a new profile joins without any other change.
+**Transfer VM orchestrator** (`vm/microvm/infra/transfer-relay.nix`, wired by `vm/microvm/infra/builtin.nix`, vsock 14505) - multi-homed, one TAP per participating VM. Every profile takes part unless its `meta.nix` sets `transferAccess = false` (tor does); every task slot and, when built, usb and inbox take part too. The TAP name, MAC address and `.2` IP are derived from each VM's meta at build time, so a new profile joins without any other change.
 
-**Per-VM agent** (`vm/dev/files-agent.nix`, vsock 14506) - runs inside every profile VM, and in hostsync and usb-sandbox (`filesAgent = true` in their `meta.nix`). Handles `SEND`, `RECV`, `COMMIT`, `ABORT` on behalf of the host. Opens port 8888 exclusively to the files VM's `.2` address on the VM's own bridge subnet - that address is derived from `vmSubnet` in the VM's config, which itself comes from `meta.nix`. No hardcoded IPs anywhere in the per-VM agent.
+**Per-VM agent** (`vm/dev/transfer-agent.nix`, vsock 14506) - runs inside every profile VM, and in inbox and usb (`transferAgent = true` in their `meta.nix`). Handles `SEND`, `RECV`, `COMMIT`, `ABORT` on behalf of the host. Opens port 8888 exclusively to the transfer VM's `.2` address on the VM's own bridge subnet - that address is derived from `vmSubnet` in the VM's config, which itself comes from `meta.nix`. No hardcoded IPs anywhere in the per-VM agent.
 
 **What is dynamic vs explicit:**
 
 | Thing | How it's determined |
 |-------|-------------------|
-| Which VMs participate | Every profile without `filesAccess = false`, every task slot, usb-sandbox and hostsync when built |
+| Which VMs participate | Every profile without `transferAccess = false`, every task slot, usb and inbox when built |
 | TAP names, MACs, IPs for those VMs | Fully dynamic - derived from each VM's meta at build time |
 | Bridge attachment (`tapBridges`) | Auto-derived from the same list |
 | Port 8888 firewall rule (per VM) | Dynamic - uses `vmSubnet` from that VM's own config, traced back to `meta.nix` |
 
-Traffic between the files VM and profile VMs never touches the router. The files VM reaches each profile VM directly over the shared bridge via its dedicated per-bridge TAP.
+Traffic between the transfer VM and profile VMs never touches the router. The transfer VM reaches each profile VM directly over the shared bridge via its dedicated per-bridge TAP.
 
-### Hostsync VM (Host File Inbox)
+### Inbox VM (Host File Inbox)
 
-`microvm-hostsync` (CID 214) is a minimal infra VM that bridges the encrypted file transfer system to the host filesystem. It has no internet access and no persistent storage of its own, its only writable surface is a virtiofs share pointing at `~/vm-inbox/` on the host.
+`microvm-inbox` (CID 214) is a minimal infra VM that bridges the encrypted file transfer system to the host filesystem. It has no internet access and no persistent storage of its own, its only writable surface is a virtiofs share pointing at `~/vm-inbox/` on the host.
 
 **Security model:**
 
 - Regular VMs have no direct host filesystem access whatsoever
-- Only hostsync can write to the host, and only to `~/vm-inbox/` - blast radius is one directory
-- Every write is host-started (`shard files transfer ... hostsync/`); the stream, authored by the
+- Only inbox can write to the host, and only to `~/vm-inbox/` - blast radius is one directory
+- Every write is host-started (`shard transfer ... inbox/`); the stream, authored by the
   source VM, is unpacked with checks (regular files and directories only, no owners or permissions,
   into staging first), the share's virtiofsd cannot create device nodes, and `/home` is mounted
   `nosuid,nodev` on the host
-- Files arrive at hostsync age-encrypted and stay in staging until the host has matched the
-  SHA-256 reported by the source, the files VM and hostsync
-- Port 8888 accepts connections only from the files VM (`192.168.214.2`), enforced by nftables
+- Files arrive at inbox age-encrypted and stay in staging until the host has matched the
+  SHA-256 reported by the source, the transfer VM and inbox
+- Port 8888 accepts connections only from the transfer VM (`192.168.214.2`), enforced by nftables
 
-**VM → Host** (`shard files transfer browsing/wallpapers/Sunset.png hostsync/wallpapers`):
+**VM → Host** (`shard transfer surf/wallpapers/Sunset.png inbox/wallpapers`):
 
 ```
-browsing VM  →  [encrypted, br-browse]  →  files VM  →  [encrypted, br-hostsync]  →  hostsync VM
+surf VM  →  [encrypted, br-surf]  →  transfer VM  →  [encrypted, br-inbox]  →  inbox VM
                                                                                            │
                                                                                      virtiofs (rw)
                                                                                            │
                                                                                     ~/vm-inbox/wallpapers/
 ```
 
-The standard `shard files transfer` protocol is used unmodified: hostsync runs the same files agent as every other VM (vsock 14506), with `hydrix.files.agent.root` set to the inbox.
+The standard `shard transfer` protocol is used unmodified: inbox runs the same transfer agent as every other VM (vsock 14506), with `hydrix.transfer.agent.root` set to the inbox.
 
 **Host -> VM** (drop a file into `~/vm-inbox/`, then transfer out):
 
 ```bash
 cp ~/somefile.txt ~/vm-inbox/
-shard files transfer hostsync/somefile.txt pentest/
+shard transfer inbox/somefile.txt pentest/
 ```
 
-The same agent handles `SEND`, so hostsync can act as a transfer source.
+The same agent handles `SEND`, so inbox can act as a transfer source.
 
 **Commands:**
 
 ```bash
 # VM -> Host
-shard files transfer <src-vm>/<path> hostsync/            # extract to ~/vm-inbox/
-shard files transfer <src-vm>/<path> hostsync/<subdir>    # extract to ~/vm-inbox/<subdir>/
+shard transfer <src-vm>/<path> inbox/            # extract to ~/vm-inbox/
+shard transfer <src-vm>/<path> inbox/<subdir>    # extract to ~/vm-inbox/<subdir>/
 
 # Host -> VM (drop file into ~/vm-inbox/ first)
-shard files transfer hostsync/<filename> <dst-vm>/<path>
+shard transfer inbox/<filename> <dst-vm>/<path>
 ```
 
 **Enable in your machine config** (included in the default template):
 
 ```nix
-hydrix.microvmHost.byName.hostsync.enable = true;
+hydrix.microvmHost.byName.inbox.enable = true;
 
 # Required: pre-create the inbox before virtiofsd starts
 systemd.tmpfiles.rules = let u = config.hydrix.username; in [
@@ -4021,38 +4021,38 @@ systemd.tmpfiles.rules = let u = config.hydrix.username; in [
 
 | Item | Value |
 |------|-------|
-| Bridge | `br-files` |
+| Bridge | `br-transfer` |
 | Subnet | `192.168.108.0/24` |
-| Files VM IP | `192.168.108.10` |
-| Files VM per-bridge IP | `192.168.1xx.2` |
+| Transfer VM IP | `192.168.108.10` |
+| Transfer VM per-bridge IP | `192.168.1xx.2` |
 | Router leg | `192.168.108.253` |
 | vsock CID | `212` |
-| Home TAP | `mv-files` -> `br-files` |
-| Router TAP | `mv-router-file` -> `br-files` |
+| Home TAP | `mv-xfer` -> `br-transfer` |
+| Router TAP | `mv-router-xfer` -> `br-transfer` |
 
-### USB Sandbox (microvm-usb-sandbox)
+### USB (microvm-usb)
 
-Ephemeral VM for safely handling USB storage devices. The whole USB device is hotplugged into it (`hydrix usb attach`); the host kernel never binds USB storage, so this VM's kernel is the only one that parses the medium. It is isolated from all networks except the files VM.
+Ephemeral VM for safely handling USB storage devices. The whole USB device is hotplugged into it (`hydrix usb attach`); the host kernel never binds USB storage, so this VM's kernel is the only one that parses the medium. It is isolated from all networks except the transfer VM.
 
 **Network architecture:**
 
-usb-sandbox sits on a dedicated isolated bridge (`br-usb-sandbox`) that has no router leg and no internet access. The files VM has a second TAP (`mv-files-usb`) on the same bridge, giving it direct L2 access to usb-sandbox without going through the router. No other VM can reach usb-sandbox.
+usb sits on a dedicated isolated bridge (`br-usb`) that has no router leg and no internet access. The transfer VM has a second TAP (`mv-xfer-usb`) on the same bridge, giving it direct L2 access to usb without going through the router. No other VM can reach usb.
 
 ```
 Host
- │  vsock 14506 → usb-sandbox (CID 209)   [SEND / RECV / COMMIT / ABORT]
- │  vsock 14505 → files VM    (CID 212)   [RELAY / ABORT]
+ │  vsock 14506 → usb (CID 209)   [SEND / RECV / COMMIT / ABORT]
+ │  vsock 14505 → transfer VM    (CID 212)   [RELAY / ABORT]
  │
- │  br-usb-sandbox (192.168.209.0/24, no router, no internet)
- │   ├── usb-sandbox  (192.168.209.10)  mv-usb-sandbox TAP
- │   └── files VM     (192.168.209.2)   mv-files-usb TAP
+ │  br-usb (192.168.209.0/24, no router, no internet)
+ │   ├── usb  (192.168.209.10)  mv-usb TAP
+ │   └── transfer VM     (192.168.209.2)   mv-xfer-usb TAP
 ```
 
 **Transfer flow (USB → VM):**
-The standard transfer flow (see [Files VM](#files-vm-encrypted-inter-vm-transfer)) with usb-sandbox as the source:
+The standard transfer flow (see [Transfer VM](#transfer-vm-encrypted-inter-vm-transfer)) with usb as the source:
 1. Host -> dest VM (vsock 14506): `RECV ...` with the age identity on line 2, dest listens on 8888
-2. Host -> usb-sandbox (vsock 14506): `SEND <recipient> usb/sda1/file`, usb-sandbox listens on 8888
-3. Host -> files VM (vsock 14505): `RELAY 192.168.209.209 <dest-ip>` streams the ciphertext across
+2. Host -> usb (vsock 14506): `SEND <recipient> usb/sda1/file`, usb listens on 8888
+3. Host -> transfer VM (vsock 14505): `RELAY 192.168.209.209 <dest-ip>` streams the ciphertext across
 4. Host compares the three SHA-256 values, then `COMMIT` on the dest VM moves the file into place
 
 The identity is generated on the host and sent exclusively over vsock -> it never crosses a bridge network.
@@ -4060,14 +4060,14 @@ The identity is generated on the host and sent exclusively over vsock -> it neve
 **Setup** in your `machines/<serial>.nix`:
 
 ```nix
-hydrix.microvmHost.byName.usb-sandbox.enable = true;
+hydrix.microvmHost.byName.usb.enable = true;
 ```
 
 Then rebuild and start:
 
 ```bash
 rebuild
-shard start microvm-usb-sandbox
+shard start microvm-usb
 ```
 
 **Host-side USB device pass-through** (Hydrix `host/usb.nix`):
@@ -4079,7 +4079,7 @@ explicit command that shows the device and target and asks y/N:
 
 ```bash
 hydrix usb list                         # storage devices, where attached, which VMs accept them, host mode
-hydrix usb attach <busid> usb-sandbox   # e.g. hydrix usb attach 4-1 usb-sandbox; -y skips the prompt
+hydrix usb attach <busid> usb   # e.g. hydrix usb attach 4-1 usb; -y skips the prompt
 hydrix usb detach <busid>               # unmount inside the VM first
 hydrix usb host on|off|status           # let the host kernel read USB storage, on demand
 ```
@@ -4104,7 +4104,7 @@ off; remove them with `virsh edit` to close that path completely.
 Any microVM whose `meta.nix` sets `usbPassthrough = true` accepts devices this way (an xHCI
 controller plus QMP `device_add usb-host`); libvirt domains get a `virsh attach-device` USB
 hostdev. In a Hydrix microVM, USB block devices arrive read-only (a guest udev rule);
-`usb-rw <dev>` (`usb rw` in usb-sandbox) makes one writable.
+`usb-rw <dev>` (`usb rw` in usb) makes one writable.
 
 Devices a VM should always have, such as a USB WiFi adapter for the pentest VM, go in its
 `meta.nix` as `usbDevices = [ "148f:5572" ];` (vendor:product from `lsusb`). They attach at
@@ -4139,7 +4139,7 @@ lsblk
 
 ```bash
 # Transfer to another VM
-shard files transfer usb-sandbox/usb/sda1/<path> dev/<dest>
+shard transfer usb/usb/sda1/<path> dev/<dest>
 ```
 
 Paths are relative to `/home/sandbox/` inside the VM. USB drives mount at `/home/sandbox/usb/`.
@@ -4149,9 +4149,9 @@ Paths are relative to `/home/sandbox/` inside the VM. USB drives mount at `/home
 | Protection | Status |
 |------------|--------|
 | Network isolation from host |  Isolated bridge, no host IP, no internet |
-| Network isolation from other VMs |  Only files VM access via br-usb-sandbox (port 8888) |
+| Network isolation from other VMs |  Only transfer VM access via br-usb (port 8888) |
 | Read-only USB access |  Set read-only on arrival in the VM; `usb rw` lifts it |
-| Encrypted file transfers |  AES-256-CBC via files VM |
+| Encrypted file transfers |  AES-256-CBC via transfer VM |
 | Host never parses the medium |  `usb_storage`/`uas` blocked on the host; whole device passed after y/N |
 | **Host USB core (enumeration)** |  **Not protected** |
 | **Firmware-level attacks** |  **Not protected** |
@@ -4463,7 +4463,7 @@ The VM never writes to the host. Each VM with `packageSource` runs `vm-staging-s
    file for git tracking and sends `unstage` to the VM.
 
 When the host evaluates the package, `fetchTree` resolves the pinned nixpkgs by its hash: free
-when it is already in the store, otherwise fetched (through the builder VM in lockdown mode). A
+when it is already in the store, otherwise fetched (through the supply VM in lockdown mode). A
 package pinned to a different nixpkgs than the host adds that nixpkgs (and possibly its
 toolchain) to the store.
 
@@ -4506,7 +4506,7 @@ through its secrets share, like WiFi credentials.
    sops ~/hydrix-config/secrets/mullvad.yaml
    ```
    ```yaml
-   browsing: |
+   surf: |
      # Server: se-got-wg-001
      [Interface]
      PrivateKey = ...
@@ -4519,7 +4519,7 @@ through its secrets share, like WiFi credentials.
    ```nix
    {
      enable = true;
-     networks = [ "browsing" "pentest" "comms" ];
+     networks = [ "surf" "pentest" "comms" ];
    }
    ```
    Networks not listed go direct (no VPN, no kill switch). A listed network whose conf is
@@ -4541,7 +4541,7 @@ the network in `$NETWORK`; the default adds `Table = off` and strips IPv6 and DN
 
 ### How It Works
 
-At router boot, `vpn-boot-assign` brings up a `wg-<network>` WireGuard interface for each entry in `networks` and routes that network's traffic through it. Networks not listed go direct. The router uses policy routing (one table per subnet, table ID = CID) so each bridge is fully isolated, a browsing VM and a pentest VM can exit through different countries simultaneously.
+At router boot, `vpn-boot-assign` brings up a `wg-<network>` WireGuard interface for each entry in `networks` and routes that network's traffic through it. Networks not listed go direct. The router uses policy routing (one table per subnet, table ID = CID) so each bridge is fully isolated, a surf VM and a pentest VM can exit through different countries simultaneously.
 
 **Fail closed.** `vpn-policy-init` installs every network's table before any interface comes up, each ending in an `unreachable` default. A network only reaches the WAN when its table says so:
 
@@ -4567,18 +4567,18 @@ on or off (router-stats-server, vsock 14506):
 
 ```bash
 shard router vpn                            # every network: wg-<network>, direct or blocked
-shard router vpn browsing off               # browsing goes out directly
-shard router vpn browsing on                # back through wg-browsing
+shard router vpn surf off               # surf goes out directly
+shard router vpn surf on                # back through wg-surf
 ```
 
 The full set is `vpn-assign` on the router console (`shard -c router`). No rebuild required.
 
 ```bash
 vpn-status                                  # Show all bridge assignments and tunnel state
-vpn-assign browsing off                     # Bypass VPN for browsing VM (direct)
-vpn-assign browsing on                      # Re-enable VPN (wg-browsing)
-vpn-assign browsing blocked                 # Kill switch: no traffic
-vpn-assign dev wg-browsing                  # dev exits through browsing's tunnel
+vpn-assign surf off                     # Bypass VPN for surf VM (direct)
+vpn-assign surf on                      # Re-enable VPN (wg-surf)
+vpn-assign surf blocked                 # Kill switch: no traffic
+vpn-assign dev wg-surf                  # dev exits through surf's tunnel
 vpn-assign wg-pentest disconnect            # Tear down tunnel (pentest blocked)
 vpn-assign wg-pentest connect               # Bring tunnel back up and reroute
 vpn-assign list-mullvad                     # List configured exit nodes
@@ -4605,7 +4605,7 @@ User-config router variants (such as a company-enrolled `corp-router` running Ta
 
 ## Tor VMs (Fail Closed)
 
-`hydrix.tor.hardening.enable = true` (the lurking template sets it) makes a profile VM send
+`hydrix.tor.hardening.enable = true` (the tor template sets it) makes a profile VM send
 everything through Tor or drop it (Hydrix `vm/tor-hardening.nix`):
 
 - **TCP** goes to Tor's TransPort (`127.0.0.1:9040`), **DNS** (UDP 53) to its DNSPort
@@ -4649,18 +4649,18 @@ All host-VM communication uses virtio-vsock. No SSH or network access to VMs. Ea
 | 14502 | vm-staging | Host -> VM | List/pull staged packages (`hydrix package`) |
 | 14503 | vm-colorscheme | Host -> VM | Push colorscheme updates (REFRESH) |
 | 14504 | vm-switch | Host -> VM | Live NixOS config switch (SWITCH/TEST/STATUS/PING) |
-| 14505 | files-agent | Host -> Files VM | Transfer relay (RELAY/ABORT) |
-| 14506 | vm-files-agent | Host -> any VM | Per-VM file ops (SEND/RECV/COMMIT/ABORT) |
+| 14505 | transfer-agent | Host -> Transfer VM | Transfer relay (RELAY/ABORT) |
+| 14506 | vm-transfer-agent | Host -> any VM | Per-VM file ops (SEND/RECV/COMMIT/ABORT) |
 | 14506 | router-stats-server | Host -> Router | WiFi/net/WireGuard/corp-VPN status + WiFi credential sync (see [Polling Architecture](#polling-architecture) below). Commands: `PING`, `TIME`, `POLL`/`STATUS`, `NET`, `WG`, `VPN`, `CORP`, `ALL`, `ADD`/`REMOVE`, `VPNSET`, `CORPSET`, `WEATHER` |
 | 14505 | pulse-vsock | VM -> Host | PulseAudio/PipeWire audio bridge, only for VMs with `audio = true` in meta.nix |
 | 14508 | waypipe-launch | Host -> VM | App launch commands (Wayland mode) |
 | 14509 | display-mode | Host -> VM | Display mode selector / readiness gate: `PING`/`waypipe-reconnect`/`STATUS`/`DIAG`/`stop` |
-| 14510 | builder-build | Host -> Builder | Send build commands |
-| 14511 | builder-status | Host -> Builder | Query builder status |
+| 14510 | supply-build | Host -> Supply | Send build commands |
+| 14511 | supply-status | Host -> Supply | Query supply status |
 | 14518 | vm-notify-relay | VM -> Host | Forwards `org.freedesktop.Notifications` calls to a host popup. Opt-in per VM via `notifyForward = true` in the profile's `meta.nix`, which drives both `hydrix.microvm.notifyForward.enable` and the host's per-CID allowlist |
 | 146xx | waypipe per-VM | VM -> Host | Wayland tunnel, one port per VM: `14600 + CID - 100` |
 
-> **waypipe per-VM ports**: browsing (CID 103) -> 14603, pentest (CID 102) -> 14602, lurking (CID 106) -> 14606, etc. This avoids collision when multiple VMs are tunnelled simultaneously.
+> **waypipe per-VM ports**: surf (CID 103) -> 14603, pentest (CID 102) -> 14602, tor (CID 106) -> 14606, etc. This avoids collision when multiple VMs are tunnelled simultaneously.
 
 ### Protocol
 
@@ -4784,7 +4784,7 @@ timer, and stopping candidates one at a time finds it.
 ## VM Store Sharing
 
 VMs share a store via virtiofs with a writable overlay, avoiding multi-gigabyte per-VM stores.
-Infra VMs (router, builder, files, ...) share the host's `/nix/store`. Profile VMs and task
+Infra VMs (router, supply, transfer, ...) share the host's `/nix/store`. Profile VMs and task
 slots whose `meta.nix` sets `storeTier = "profile"` (the template default) run from the
 profile store tier instead, see [Store Tiers](#store-tiers).
 
@@ -4818,15 +4818,15 @@ Where to change it, per VM or for all of them, and how to check it: [VM Terminal
 ### Store Tiers
 
 The host's own store holds what the host runs. VM software is built into separate stores,
-one per tier, each by its own builder VM:
+one per tier, each by its own supply VM:
 
-| Tier | Store | Builder | VMs (`storeTier` in `meta.nix`) |
+| Tier | Store | Supply | VMs (`storeTier` in `meta.nix`) |
 |------|-------|---------|-------------------------------|
-| profile | `/var/lib/hydrix/stores/profile` | `infra/builder-profile` (CID 216) | profile VMs, task slots |
-| infra | `/var/lib/hydrix/stores/infra` | `infra/builder-infra` (CID 217) | router, files, gitsync, hostsync, usb-sandbox, vault |
+| profile | `/var/lib/hydrix/stores/profile` | `infra/supply-profile` (CID 216) | profile VMs, task slots |
+| infra | `/var/lib/hydrix/stores/infra` | `infra/supply-infra` (CID 217) | router, transfer, git, inbox, usb, vault |
 
 The host never builds tier packages and never reads a tier store's contents; it only checks
-that a built path exists there. No VM shares the whole host store except the host `builder`:
+that a built path exists there. No VM shares the whole host store except the host `supply`:
 a VM on the host store (no `storeTier`) boots from a view of only its own closure,
 `/var/lib/hydrix/stores/views/<vm>/nix/store`, which the host service
 `hydrix-store-view@<vm>` copies from the host store before every start, whoever starts it
@@ -4834,25 +4834,25 @@ a VM on the host store (no `storeTier`) boots from a view of only its own closur
 before switching. On btrfs the copies are reflinks; elsewhere the first start copies the whole
 closure (about 2 GB for router-stable) and later ones only what changed. If the copy fails,
 the VM does not start. Four VMs stay on the host store on purpose: the host
-`builder` (it writes the host store and builds everything else, tier builders included),
-the tier builders themselves (a builder cannot build its own tier before it exists),
+`supply` (it writes the host store and builds everything else, tier supply VMs included),
+the tier supply VMs themselves (a supply VM cannot build its own tier before it exists),
 `router-stable`, the break-glass router (when a router build or a tier is broken, it still
-boots from what the host has and gives the builders network to repair it), and
-`hostroute` (self-contained `storeOnDisk = true` squashfs built from the host store with
+boots from what the host has and gives the supply VMs network to repair it), and
+`gate` (self-contained `storeOnDisk = true` squashfs built from the host store with
 `shares = []` so it spawns zero host-root `virtiofsd` helpers).
 
 The router on the infra tier (`storeTier` in its meta, `vm/microvm/infra/builtin.nix`; the flake gives the
-regular or corp router its view, `routerTierModule`) is built by builder-infra, which needs
+regular or corp router its view, `routerTierModule`) is built by supply-infra, which needs
 network, so the router's boot autostart falls back: when the router has no build yet (a fresh
 install, where firstboot leaves tier VMs out) or does not start, it starts `router-stable`
-instead. Then `shard -b builder-infra router`, `shard -S router-stable`, `shard -s router`.
+instead. Then `shard -b supply-infra router`, `shard -S router-stable`, `shard -s router`.
 Updating a working router is `shard -bR router` as for any VM (the running router gives
-builder-infra network while it builds the new one); `shard -g switch router prev` goes back
+supply-infra network while it builds the new one); `shard -g switch router prev` goes back
 to the previous build.
 
-A tier builder boots from a view of its own closure, not the whole host store:
-`/var/lib/hydrix/stores/views/<builder>/nix/store`, which `shard` refreshes at every start
-from `nix-store -qR` of the builder's runner (`tier-view.py --copy`). The files are copies,
+A tier supply VM boots from a view of its own closure, not the whole host store:
+`/var/lib/hydrix/stores/views/<supply>/nix/store`, which `shard` refreshes at every start
+from `nix-store -qR` of the supply VM's runner (`tier-view.py --copy`). The files are copies,
 since hard links cannot leave the `/nix/store` mount; on btrfs they are reflinks and cost no
 space, elsewhere the first start copies the closure (about 1 to 2 GB) and later starts only
 the paths that changed.
@@ -4860,26 +4860,26 @@ the paths that changed.
 A tier build (`shard -b <vm>` for a VM with `storeTier`) runs in four steps:
 
 1. **Host part.** The host builds the runner and the kernel (`system.build.tierHost`), through
-   the host builder in lockdown. Skipped when that exact path is already built.
-2. **Export.** The host evaluates the VM (the tier builder never sees the flake or any source
+   the host supply VM in lockdown. Skipped when that exact path is already built.
+2. **Export.** The host evaluates the VM (the tier supply VM never sees the flake or any source
    tree) and exports to its cache (`/var/lib/hydrix/caches/host`) the build recipes and what
    the host already has: the kernel and every output the VM shares with the host store.
-3. **Build.** The tier builder (builder-profile, builder-infra) copies the recipes from the cache and builds the system into the
+3. **Build.** The tier supply VM (supply-profile, supply-infra) copies the recipes from the cache and builds the system into the
    tier store, substituting from the host cache and cache.nixos.org.
 4. **View.** The VM gets its own view of the tier store,
    `/var/lib/hydrix/stores/views/<vm>/nix/store`: hardlinks of only its closure
    (`scripts/lib/tier-view.py`). That view is the VM's `/nix/.ro-store`, so a VM never sees
    another VM's system or packages.
 
-The host cache is unsigned: only host root writes it, and the tier builder reads it read-only
+The host cache is unsigned: only host root writes it, and the tier supply VM reads it read-only
 and trusted (`file:///mnt/cache-host?trusted=1`). Caches flow down only. The tier stores are
-mounted `nosuid,nodev` on the host (`hydrix-tier-stores-nosuid`), and a tier builder refuses to
+mounted `nosuid,nodev` on the host (`hydrix-tier-stores-nosuid`), and a tier supply VM refuses to
 start without that. A tier can have its own nixpkgs input (`nixpkgs-<tier>`, e.g.
 `nixpkgs-profile`, same URL as `nixpkgs`), so it can move to a newer revision first; without one
 (the infra tier) it follows `nixpkgs` and shares most of its closure with the host through the
 cache. A tier VM cannot be coupled to the host build (an assertion), and a fresh install's
 `hydrix-firstboot-vms` leaves tier VMs out: build them with `shard -b` once their tier
-builder is built.
+supply is built.
 
 Infra VMs on a tier have no writable store layer of their own; `vm/microvm/store.nix`
 gives them an overlay with its upper on the tmpfs root (microvm.nix mounts a store share that
@@ -4906,7 +4906,7 @@ Garbage collection of the tier store: [Generations](#generations-shard--g).
   from the host, so guest root cannot skip this. That step reads the shared store's listing
   once and prints one line on the console: `Writable store layer: N cached paths kept, M
   dropped (shared or whiteout), Ts`.
-- `"ephemeral"` (default without persistence, e.g. lurking): the writable layer is emptied at
+- `"ephemeral"` (default without persistence, e.g. tor): the writable layer is emptied at
   each boot.
 
 The volume size is `persistence.storeOverlaySize` (pentest and task slots: 50 GB,
@@ -4927,25 +4927,25 @@ created).
 **Rule:** anything a VM shares with the host is either read-only to the VM, enforced by the
 host (`readOnly = true` on the share, so virtiofsd runs with `--readonly`; a guest's own
 read-only mount can be remounted by guest root), or written only during an operation the
-host starts (builder builds, `shard git`, `shard files transfer`, vault commands). Shares a
+host starts (supply builds, `shard git`, `shard transfer`, vault commands). Shares a
 VM can write additionally get `hydrix.microvm.writableShareArgs`
 (`--modcaps=-mknod:-setfcap`: no device nodes or file capabilities); shares holding the user's
-own files (vault, hostsync inbox, gitsync repos) use `hydrix.microvm.ownedShareArgs`, which also
+own files (vault, inbox, git repos) use `hydrix.microvm.ownedShareArgs`, which also
 squashes every guest uid/gid to `hydrix.microvm.hostOwner` (default 1000/100; those VMs' service
 users are pinned to it, and the shares set `posixAcl = false`). The host mounts
 `/home` and the repo views `nosuid,nodev` (`hydrix-home-nosuid`), so nothing a guest writes
 can carry a working setuid bit or device node. Files that come from another VM through
-`shard files` are unpacked with checks (regular files and directories only, no owners or
+`shard transfer` are unpacked with checks (regular files and directories only, no owners or
 permissions, into staging first; Hydrix `vm/dev/xfer.py`).
 
 | Tag | Source (Host) | Mount (VM) | Access | Purpose |
 |-----|---------------|------------|--------|---------|
-| `nix-store` | `/nix/store` | `/nix/.ro-store` | read-only (builder: read-write) | Shared nix store |
+| `nix-store` | `/nix/store` | `/nix/.ro-store` | read-only (supply: read-write) | Shared nix store |
 | `vm-config` / `router-config` | `/var/lib/microvms/<vm>/config` | `/mnt/vm-config`, `/mnt/router-config` | read-only | Live switch registration (the host writes and removes it) |
 | `hydrix-config` | `~/.config/hydrix` | `/mnt/hydrix-config` | read-only | Host theming state, libvirt VMs only (microVMs get colors pushed over vsock 14503) |
 | `vm-secrets` | `/run/hydrix-secrets/<vm>` | `/mnt/vm-secrets` | read-only | Provisioned secrets |
 | `repo-<name>` | `/run/hydrix-repos/<vm>/<name>` | same path as on the host | `"rw"`: read-write except `readOnlyPaths`; `"ro"`: read-only | Host working tree (only with `repos`) |
-| `vault-data`, `host-inbox`, gitsync `repo-*` | `~/vault`, `~/vm-inbox`, repos | `/mnt/...` | read-write, host-started operations | Vault database, hostsync inbox, git sync |
+| `vault-data`, `host-inbox`, git `repo-*` | `~/vault`, `~/vm-inbox`, repos | `/mnt/...` | read-write, host-started operations | Vault database, inbox, git repos |
 
 #### Repo Views
 
@@ -4988,15 +4988,15 @@ Paths exist in the VM's `/nix/store` via virtiofs but the VM's local nix databas
 
 ### Host Rebuild
 
-Hydrix builds a single host boot entry per generation (no specialisation multiplier), evaluates purely by default (so Nix's flake eval cache works), and skips `microvm-builder` automatically when every upstream package is already in `/nix/store`. Non-dual-boot installs also default `hydrix.boot.osProber = false` to avoid scanning disks on every switch.
+Hydrix builds a single host boot entry per generation (no specialisation multiplier), evaluates purely by default (so Nix's flake eval cache works), and skips `microvm-supply` automatically when every upstream package is already in `/nix/store`. Non-dual-boot installs also default `hydrix.boot.osProber = false` to avoid scanning disks on every switch.
 
 ```bash
-# Standard host rebuild (offline fast-path if cached, builder VM if upstream fetches needed,
+# Standard host rebuild (offline fast-path if cached, supply VM if upstream fetches needed,
 # or direct nh/nixos-rebuild when the host is online)
 rebuild
 
 # Options
-rebuild -u              # Update hydrix flake input first (via builder if isolated)
+rebuild -u              # Update hydrix flake input first (via supply if isolated)
 rebuild -U              # Update all flake inputs first
 rebuild -p              # Pre-build VM configs after
 rebuild -a              # Also build infra VMs already built on this machine
@@ -5010,64 +5010,64 @@ hydrix breakglass update
 
 At the end of every `rebuild`, `hydrix breakglass --check-drift` compares the `nixpkgs` revision in `flake.lock` against the installed break-glass entry and reminds you to run `hydrix breakglass update` once you verify the new generation after a reboot.
 
-### Builder VM (Isolated Host)
+### Supply VM (Isolated Host)
 
-The builder VM enables nix builds while the host is isolated (`microvm-hostroute` stopped). It fetches dependencies via the router VM and writes build outputs directly to the host's `/nix/store`.
+The supply VM enables nix builds while the host is isolated (`microvm-gate` stopped). It fetches dependencies via the router VM and writes build outputs directly to the host's `/nix/store`.
 
 **Commands:**
 
 ```bash
 # Build a single target
-shard builder build browsing
-shard builder build host
+shard supply build surf
+shard supply build host
 
 # Build multiple targets in one session (eval cache stays warm)
-shard builder build browsing pentest dev
+shard supply build surf pentest dev
 
-# Build and immediately switch host config (skips builder VM when all inputs are cached)
-shard builder switch
+# Build and immediately switch host config (skips supply VM when all inputs are cached)
+shard supply switch
 
-# Fetch a target's sources and dependencies (stops the builder again; for several in a row,
-# shard builder start first, then shard builder stop)
-shard builder fetch pentest
+# Fetch a target's sources and dependencies (stops the supply VM again; for several in a row,
+# shard supply start first, then shard supply stop)
+shard supply fetch pentest
 
 # Update flake inputs without host network (rebuild -u / -U do this while isolated)
-shard builder update                # every input
-shard builder update hydrix         # one input
+shard supply update                # every input
+shard supply update hydrix         # one input
 
 # Manual control
-shard builder start                 # Start builder (stops host nix-daemon)
-shard builder shell                 # Attach to builder console
-shard builder status                # Check builder state
-shard builder stop                  # Stop builder (restarts host nix-daemon)
+shard supply start                 # Start supply (stops host nix-daemon)
+shard supply shell                 # Attach to supply console
+shard supply status                # Check supply state
+shard supply stop                  # Stop supply (restarts host nix-daemon)
 ```
 
-**Updating inputs while isolated.** `shard builder update [input ...]` has the builder lock
-the flake anew (`UPDATE`; `/mnt/hydrix` is read-only in the builder), add the new lock file to
+**Updating inputs while isolated.** `shard supply update [input ...]` has the supply VM lock
+the flake anew (`UPDATE`; `/mnt/hydrix` is read-only in the supply VM), add the new lock file to
 the store it shares with the host and send its path. The host checks it (a store path of that
 name holding a version 7 flake lock), writes `flake.lock` and lists the inputs that moved.
 `--output-lock-file <file>` writes the checked lock to `<file>` instead and leaves
 `flake.lock` alone (`hydrix update` uses it). The
 fetched sources are in the host store and database already, so the host evaluates offline
 afterwards. This works for a `path:` Hydrix input and for a remote one alike, and needs no
-GitHub credentials: the builder only downloads public sources (private inputs would come
-through gitsync clones instead).
+GitHub credentials: the supply VM only downloads public sources (private inputs would come
+through git clones instead).
 
 The same run fetches what no lock lists: the narHash-pinned sources profiles use during
 evaluation (see Flake input roots below). `flake-input-roots.py --list-fetch` names the ones
-missing from the host store, and the builder fetches them (`FETCH`: a pinned flake with every
+missing from the host store, and the supply VM fetches them (`FETCH`: a pinned flake with every
 input of its own lock through `nix flake archive`, a source tree through `nix flake prefetch`;
-github refs with a full rev only). After `rebuild -u`/`-U` or `shard builder update` the host
+github refs with a full rev only). After `rebuild -u`/`-U` or `shard supply update` the host
 evaluates every profile offline, as `nix flake update` leaves an online machine. A tier build
 that still hits a missing source while isolated (a pin added since the update, a fetch without a
-narHash) asks `Fetch it through microvm-builder and build again?` and retries once; without a
-terminal it fails with `shard builder fetch <vm>`.
+narHash) asks `Fetch it through microvm-supply and build again?` and retries once; without a
+terminal it fails with `shard supply fetch <vm>`.
 
 **Flake input roots.** An isolated host cannot download an input source a garbage collection
 took. `scripts/lib/flake-input-roots.py` roots every input already in the store as
 `/nix/var/nix/gcroots/hydrix-inputs/<input>` (its store path follows from the `narHash` in
 `flake.lock`; inputs evaluation never fetched, such as an unused git input, are left alone).
-`rebuild`, every `shard -b`, `shard builder update` and `shard -g gc` refresh them, and links
+`rebuild`, every `shard -b`, `shard supply update` and `shard -g gc` refresh them, and links
 for inputs the lock no longer has go. Sources a profile fetches during evaluation are
 rooted too when they carry a `narHash` (`profiles/<profile>/**/*.nix`, as
 `pin-<profile>-<file>-<n>`): pulled packages' `builtins.fetchTree` pins, and
@@ -5075,9 +5075,9 @@ rooted too when they carry a `narHash` (`profiles/<profile>/**/*.nix`, as
 its own `flake.lock`. That keeps such a flake out of the config's inputs (nobody without the
 profile fetches it) and still safe offline. A fetch without a `narHash` is not rooted: a
 garbage collection takes it and the offline host can no longer evaluate that VM;
-`shard builder fetch <vm>` brings it back.
+`shard supply fetch <vm>` brings it back.
 
-**The builder builds itself.** While isolated, `shard -b builder` runs the builder's existing
+**The supply VM builds itself.** While isolated, `shard -b supply` runs the supply VM's existing
 build to build the new one (the host could not fetch the build tools a garbage collection
 took); only the very first build, with no `current` yet, builds on the host.
 
@@ -5085,92 +5085,92 @@ took); only the very first build, with no `current` yet, builds on the host.
 
 | Target | Resolves To |
 |--------|-------------|
-| `browsing` | `microvm-browsing-<serial>` (this machine) |
+| `surf` | `microvm-surf-<serial>` (this machine) |
 | `pentest` | `microvm-pentest-<serial>` |
 | `dev` | `microvm-dev-<serial>` |
 | `comms` | `microvm-comms-<serial>` |
-| `lurking` | `microvm-lurking-<serial>` |
+| `tor` | `microvm-tor-<serial>` |
 | `task1` / `task2` / `task3` | `microvm-pentest-task<N>-<serial>` |
 | `router` | `microvm-router-<serial>` |
-| `hostroute` | `microvm-hostroute` (shared, not per-machine) |
-| `builder` | `microvm-builder` (shared, not per-machine) |
+| `gate` | `microvm-gate` (shared, not per-machine) |
+| `supply` | `microvm-supply` (shared, not per-machine) |
 | `host` | Host NixOS config |
 
 **Operational flow:**
 
 ```
-shard builder build browsing
+shard supply build surf
 
 1. Host nix-daemon stops, /nix/store remounted R/W
-2. Builder VM starts with virtiofs /nix/store access
-3. Builder evaluates flake (cached after first build)
+2. Supply VM starts with virtiofs /nix/store access
+3. Supply evaluates flake (cached after first build)
 4. Dependencies fetched via router VM (has internet)
-5. Build happens in builder, outputs written to host's /nix/store
-6. Builder stops, /nix/store remounted R/O
+5. Build happens in supply, outputs written to host's /nix/store
+6. Supply stops, /nix/store remounted R/O
 7. Host nix-daemon restarts
 8. Host builds packages instantly (all deps already in store)
 ```
 
 ```
-shard builder build host   (rebuild while isolated)
+shard supply build host   (rebuild while isolated)
 
 1. Host evaluates the toplevel .drv (pure eval, nix-daemon still runs)
 2. Local-cache fast path: if every missing .drv is local assembly, build
    directly offline on host and skip steps 3 to 5 (about 20 to 30 s saved)
-3. Otherwise: host nix-daemon stops, builder starts
-4. FETCHDRV <drv>: builder fetches substitutes and builds source fetches only
-5. Builder stops, host nix-daemon restarts
+3. Otherwise: host nix-daemon stops, supply starts
+4. FETCHDRV <drv>: supply fetches substitutes and builds source fetches only
+5. Supply stops, host nix-daemon restarts
 6. Host builds the rest offline
 7. nixos-rebuild switch --no-reexec --store-path <toplevel>
 ```
 
 **Local flake inputs (`localInputs`):**
 
-The builder evaluates the user flake from `/mnt/hydrix` (a read-only share of
+The supply VM evaluates the user flake from `/mnt/hydrix` (a read-only share of
 `~/hydrix-config`). A local input such as `hydrix.url = "path:/home/<user>/Hydrix"` is
-locked by its absolute host path, so the builder needs that path too.
-`hydrix.builder.localInputs` shares each listed path read-only (enforced by the host
-virtiofsd) at the same absolute path, and adds it to the builder's git `safe.directory`:
+locked by its absolute host path, so the supply VM needs that path too.
+`hydrix.supply.localInputs` shares each listed path read-only (enforced by the host
+virtiofsd) at the same absolute path, and adds it to the supply VM's git `safe.directory`:
 
 ```nix
-# infra/builder/default.nix
+# infra/supply/default.nix
 {config, ...}: {
-  hydrix.builder.localInputs = ["/home/${config.hydrix.builder.hostUsername}/Hydrix"];
+  hydrix.supply.localInputs = ["/home/${config.hydrix.supply.hostUsername}/Hydrix"];
 }
 ```
 
 An offline build then resolves the input exactly as the host does. With `hydrix.url` on a
 remote the share is simply unused. Every listed path must exist on the host, or the
-builder's virtiofsd fails to start.
+supply's virtiofsd fails to start.
 
-**Builder shell access:**
+**Supply shell access:**
 
 ```bash
-shard builder shell
+shard supply shell
 
-# Inside builder:
+# Inside supply:
 nix flake metadata                        # Check flake inputs
-nix build .#microvm-browsing-<serial>     # Manual build (use your machine's serial)
-exit                                       # Return to host, builder stops
+nix build .#microvm-surf-<serial>     # Manual build (use your machine's serial)
+exit                                       # Return to host, supply stops
 ```
 
 **Status checking:**
 
 ```bash
-shard builder status
+shard supply status
 
 # Output:
-# Builder state: running
+# Supply state: running
 # Process ID: 12345
-# Target: browsing
+# Target: surf
 # Progress: building...
 ```
 
-**Recovery if builder crashes:**
+**Recovery if supply crashes:**
 
 ```bash
-# If builder is stuck
-shard stop microvm-builder  # This also restores host nix-daemon
+# If supply is stuck
+shard stop microvm-supply  # This also restores host nix-daemon
 
 # If store is still rw after crash
 sudo mount -o remount,ro,bind /nix/store
@@ -5179,12 +5179,12 @@ sudo systemctl start nix-daemon
 
 **Persistent eval cache:**
 
-The builder maintains an 8GB persistent volume (`builder-cache.img` at `/root/.cache/nix`) that survives restarts. First build after purge is slow (2+ min for flake eval); subsequent builds skip evaluation entirely.
+The supply VM maintains an 8GB persistent volume (`supply-cache.img` at `/root/.cache/nix`) that survives restarts. First build after purge is slow (2+ min for flake eval); subsequent builds skip evaluation entirely.
 
 To reset:
 ```bash
-shard builder purge          # Remove builder-cache.img
-shard builder start          # Rebuild clean cache
+shard supply purge          # Remove supply-cache.img
+shard supply start          # Rebuild clean cache
 ```
 
 ### Libvirt VMs
@@ -5332,8 +5332,8 @@ the config, `git status`) and, on the host, `rb` for `rebuild`. Hydrix's fish se
 | Abbreviation | Expands to | Purpose |
 |--------------|------------|---------|
 | `s` | `shard` | MicroVM lifecycle CLI |
-| `sb` | `shard builder` | Builder VM |
-| `sbu` | `shard builder update` | Update flake inputs through the builder |
+| `sb` | `shard supply` | Supply VM |
+| `sbu` | `shard supply update` | Update flake inputs through the supply VM |
 | `hi` | `hydrix isolate` | Toggle the host network gate |
 | `hbg` | `hydrix breakglass` | Break-glass recovery entry |
 | `hf` | `hydrix focus` | Focus mode |
@@ -5343,17 +5343,17 @@ multiple VM names directly, so no separate multi-VM subcommand is needed:
 
 ```fish
 # Build multiple VMs at once
-shard build files pentest browsing
+shard build files pentest surf
 
 # Restart multiple VMs
-shard restart files pentest browsing dev
+shard restart files pentest surf dev
 
 # Rebuild (build + switch) multiple VMs
-shard rebuild vault files pentest browsing
+shard rebuild vault files pentest surf
 
 # Flag form combines actions too, run in the order given, flag-major across
 # every listed VM (build both, then start both):
-s -bs pentest browsing
+s -bs pentest surf
 ```
 
 ### Babelfish
@@ -5387,10 +5387,10 @@ Workspaces are mapped to VMs via the `hypr-ws-app` script (`shard run <cmd>`, th
 |-----------|--------|----------|
 | WS1 | Host | Always host terminal |
 | WS2 | Pentest VM | Active VM tracking |
-| WS3 | Browsing VM | Active VM tracking |
+| WS3 | Surf VM | Active VM tracking |
 | WS4 | Comms VM | Fixed (comms) |
 | WS5 | Dev VM | Active VM tracking |
-| WS6 | Lurking VM | Fixed (lurking) |
+| WS6 | Tor VM | Fixed (tor) |
 | WS7-9 | Host | Always host terminal |
 | WS10 | Router | Serial console |
 
@@ -5408,7 +5408,7 @@ shard run (Super+Return)
   -> launch app on appropriate target
 ```
 
-**workspace-desc module** (status bar) - Shows workspace label (e.g., "BROWSING") with colored underline:
+**workspace-desc module** (status bar) - Shows workspace label (e.g., "SURF") with colored underline:
 
 ```bash
 # Runtime lookup (no hardcoded values)
@@ -5423,7 +5423,7 @@ jq -r --argjson w "$ws" \
 
 ### Active VM Tracking
 
-For workspace types that support multiple VMs (pentest, browsing, dev), `hypr-ws-app` remembers your last-used VM in `~/.cache/hydrix/active-vms.json`.
+For workspace types that support multiple VMs (pentest, surf, dev), `hypr-ws-app` remembers your last-used VM in `~/.cache/hydrix/active-vms.json`.
 
 **Selection logic**:
 1. If active VM is set and still running → use it
@@ -5466,7 +5466,7 @@ VM side (waypipe server):                   Host side (waypipe client, patched):
 The VM's waypipe server connects *out* to the host (VM→HOST vsock works because `vhost_vsock` is loaded on the host). The host's waypipe client listens on a per-VM vsock port.
 
 **The host decides a VM's identity and rights, never the VM** (`<key>` is the VM's registry name:
-`browsing`, `pentest`, `pentest-task1`, ...):
+`surf`, `pentest`, `pentest-task1`, ...):
 - Security context: `hydrix-secctx` (Hydrix `theming/wm/hyprland/secctx/`, Rust), started by
   `waypipe-connect` outside the sandbox, creates a Wayland security context (app id
   `hydrix-<key>`) and holds it open; the waypipe client gets only that context's socket
@@ -5583,7 +5583,7 @@ VM windows are routed to the correct workspace by the compositor via title-prefi
 
 ```lua
 -- generated by Hydrix theming/wm/hyprland/hyprland.nix from the VM registry
-hl.window_rule({ match = { title = "^\\[browsing\\].*" }, workspace = "3" })
+hl.window_rule({ match = { title = "^\\[surf\\].*" }, workspace = "3" })
 hl.window_rule({ match = { title = "^\\[pentest\\].*" }, workspace = "2" })
 hl.window_rule({ match = { title = "^\\[pentest-task1\\].*" }, workspace = "2" })
 ```
@@ -5610,17 +5610,17 @@ A persistent `WAYLAND_DISPLAY` in the systemd user environment after the composi
 hydrix profile new myprofile
 ```
 
-The script scans existing profiles for the next free CID (starts at 107), prompts for any values it can't auto-derive, copies `templates/profiles/_template/`, substitutes `__PLACEHOLDER__` values, and runs `git add`. Profile VMs are **auto-discovered** by the flake and enabled on the host (`hydrix.microvmHost.knownVms`), no manual wiring in `flake.nix` or the machine config required. It then offers the host `rebuild` (bridge, registry), one `shard -b router files <name>` (files left out with `filesAccess = false`) and a restart of router and files.
+The script scans existing profiles for the next free CID (starts at 107), prompts for any values it can't auto-derive, copies `templates/profiles/_template/`, substitutes `__PLACEHOLDER__` values, and runs `git add`. Profile VMs are **auto-discovered** by the flake and enabled on the host (`hydrix.microvmHost.knownVms`), no manual wiring in `flake.nix` or the machine config required. It then offers the host `rebuild` (bridge, registry), one `shard -b router transfer <name>` (files left out with `transferAccess = false`) and a restart of router and files.
 
 **After scaffolding, complete integration manually:**
 
 1. Declare in `machines/<serial>.nix` (optional, only for non-default settings): `hydrix.microvmHost.byName.myprofile = { autostart = false; };`
 2. Customise `profiles/myprofile/default.nix`: colorscheme, RAM/vCPUs, packages
 3. Add VPN if needed: `"myprofile"` in `hydrix.router.vpn.mullvad.networks`, its conf as key `myprofile` in `secrets/mullvad.yaml`
-4. Rebuild in order (router and files VM have TAPs baked into their QEMU runner):
+4. Rebuild in order (router and transfer VM have TAPs baked into their QEMU runner):
 ```bash
 rebuild                       # creates bridge, updates tapLookupScript + vm-registry
-shard rebuild router files      # picks up new subnet TAP + new bridge leg
+shard rebuild router transfer      # picks up new subnet TAP + new bridge leg
 shard build myprofile && shard start myprofile
 ```
 
@@ -5631,7 +5631,7 @@ shard build myprofile && shard start myprofile
 - `shard router status` includes the new bridge
 
 **What you add manually:**
-- Dedicated keybindings (e.g., `Mod+Control+b` always opens browser on browsing VM)
+- Dedicated keybindings (e.g., `Mod+Control+b` always opens browser on surf VM)
 - App-specific shortcuts if you want them beyond workspace-routing
 
 ---
@@ -5784,12 +5784,12 @@ All scripts are wrapped via Nix and available in PATH after installation.
 
 | Command | Purpose |
 |---------|---------|
-| `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via builder VM) |
+| `rebuild [-u\|-U\|-p\|-a\|-t <tag>\|-v]` | Rebuild single-entry host system (fast offline path or via supply VM) |
 | `hydrix breakglass status\|update\|confirm\|gc` | Manage standalone TTY break-glass recovery boot entry |
 | `hydrix news [--all\|--mark-read]` | Unread Hydrix news, every entry, or mark all read ([§ News](#news)) |
 | `hydrix info` | Keybindings, commands and tips from this document, in a pager |
 | `hydrix profile new [<name>]` | Scaffold a profile VM from `templates/profiles/_template` ([§ Adding a New Profile VM](#adding-a-new-profile-vm)) |
-| `hydrix usb list\|attach\|detach\|host` | USB storage for VMs ([§ USB Sandbox](#usb-sandbox-microvm-usb-sandbox)) |
+| `hydrix usb list\|attach\|detach\|host` | USB storage for VMs ([§ USB](#usb-microvm-usb)) |
 | `hydrix audio <command>` | Output (speakers, headphones, bluetooth, toggle), volume, mute, status |
 | `hydrix todo [ls\|add\|toggle\|...]` | The dashboard's todo list; an editor without arguments |
 | `hydrix session exit` | End the Hyprland session from any terminal |
@@ -5805,9 +5805,9 @@ All scripts are wrapped via Nix and available in PATH after installation.
 
 | Command | Purpose |
 |---------|---------|
-| `hydrix isolate [on\|off\|toggle\|status]` | Host network gate: `on` stops `microvm-hostroute` (isolated), `off` starts it; no argument toggles |
-| `hydrix-net-online` | Exit 0 if host has internet egress (`hostroute` running or break-glass), 1 otherwise |
-| `shard router status` | Router VM, hostroute and bridges |
+| `hydrix isolate [on\|off\|toggle\|status]` | Host network gate: `on` stops `microvm-gate` (isolated), `off` starts it; no argument toggles |
+| `hydrix-net-online` | Exit 0 if host has internet egress (`gate` running or break-glass), 1 otherwise |
+| `shard router status` | Router VM, gate and bridges |
 
 ### WiFi Management
 
@@ -5910,23 +5910,23 @@ already part of the loaded config; the QuickShell bar follows monitor changes by
 
 ## Troubleshooting
 
-### Files VM Transfer Fails (`curl rc=7`)
+### Transfer VM Transfer Fails (`curl rc=7`)
 
-`curl rc=7` means the destination VM isn't reachable. The files VM reaches each profile VM at `<subnet>.10` over a dedicated TAP on that bridge.
+`curl rc=7` means the destination VM isn't reachable. The transfer VM reaches each profile VM at `<subnet>.10` over a dedicated TAP on that bridge.
 
 **Check 1 - TAP on correct bridge:**
 ```bash
-bridge link show | grep mv-files   # Each should say "master br-<profile>"
+bridge link show | grep mv-xfer   # Each should say "master br-<profile>"
 ```
 If any TAP shows the wrong bridge, trigger the repair service:
 ```bash
 sudo systemctl restart microvm-tap-bridges
-bridge link show | grep mv-files   # Verify
+bridge link show | grep mv-xfer   # Verify
 ```
 If that doesn't fix it, the lookup script may not know about the profile yet (host not rebuilt after adding the profile). Run `rebuild` first, then restart the repair service.
 
 **Check 2 - Profile VM has correct static IP:**
-From the files VM console (`shard console microvm-files`), ping the target VM:
+From the transfer VM console (`shard console microvm-transfer`), ping the target VM:
 ```bash
 ping 192.168.102.10   # Replace with target subnet
 ```
@@ -5938,7 +5938,7 @@ If unreachable, the profile VM may have the wrong IP. Check `subnet` in `profile
 echo "PING" | socat -T5 - VSOCK-CONNECT:<cid>:14506
 # Expected: PONG
 ```
-Port 8888 on each profile VM only accepts connections from the files VM's `.2` address on that bridge. If the files VM TAP was on the wrong bridge it had the wrong source IP, and iptables would drop it even if the VM was otherwise reachable.
+Port 8888 on each profile VM only accepts connections from the transfer VM's `.2` address on that bridge. If the transfer VM TAP was on the wrong bridge it had the wrong source IP, and iptables would drop it even if the VM was otherwise reachable.
 
 ### MicroVM Won't Start
 
@@ -6025,17 +6025,17 @@ on the volume: replace it with `hydrix wifi remove SSID` followed by `hydrix wif
 
 ### Host Has No Internet (Expected by Default)
 
-The host boots isolated with `microvm-hostroute` stopped. For Nix builds, `rebuild` and `shard` handle offline builds / `microvm-builder` automatically:
+The host boots isolated with `microvm-gate` stopped. For Nix builds, `rebuild` and `shard` handle offline builds / `microvm-supply` automatically:
 
 ```bash
 rebuild
-shard builder build <target>
+shard supply build <target>
 ```
 
 When you intentionally need temporary host internet (e.g., Tailscale, Steam, host browser):
 
 ```bash
-hydrix isolate off      # Start rootless microvm-hostroute (br-host -> br-mgmt -> router)
+hydrix isolate off      # Start rootless microvm-gate (br-host -> br-mgmt -> router)
 hydrix isolate on       # Isolate host again (~1s; VMs unaffected)
 ```
 
@@ -6110,7 +6110,7 @@ Hydrix targets Hyprland 0.57+ and renders Lua configuration and IPC exclusively:
 - **`hydrix.hyprland.config`**: structured config model (`preamble`, `raw`, `settings`, `env`, `monitors`, `curves`, `animations`, `execOnce`, `binds`, `submaps`, `windowRules`, `layerRules`, `plugins`) rendered by `theming/wm/hyprland/render.nix` into `~/.config/hypr/hydrix-generated.lua` and `~/.config/hypr/hyprland.lua`. Runtime fragments (`colors.lua`, `vm-labels.lua`, `monitor-layout.lua`, `eww-dashboard.lua`, `vm-borders.lua`) and IPC (`hyprctl eval` + Lua dispatchers `hl.dsp.*`) speak Lua directly. Activation cleans up any legacy `.conf` files and asserts Hyprland >= 0.57.
 - **`hydrix.glitch.windows.hyprimate.enable`**: GPU window open/close glitch plugin (`theming/wm/hyprland/hyprimate.nix` + `theming/glitch/hyprimate.nix`), replacing the overlay `windows.open` path on Hyprland 0.57+.
 
-Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match needs a trailing `.*` (`match.title = "^\\[browsing\\].*"`), or it only matches a window titled exactly `[browsing]`.
+Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match needs a trailing `.*` (`match.title = "^\\[surf\\].*"`), or it only matches a window titled exactly `[surf]`.
 
 ### On-Demand Ephemeral XWayland (`xrun`)
 
@@ -6177,7 +6177,7 @@ The `hypr-clip-guard` Hyprland C++ plugin hooks all clipboard delivery methods i
 | VM-A → VM-B, on a paste key | **Allowed for that paste** (Ctrl+V, Ctrl+Shift+V, Shift+Insert, middle click; see Pasting Between VMs below) |
 | microVM ↔ libvirt VM | **Blocked** (libvirt VMs are their own group, see below) |
 
-A VM's group is its label (`browsing`, `pentest-task1`, or `pentest-google` for a slot bound to an engagement), read from the client's process: every VM application reaches Hyprland through that VM's host waypipe client, whose command line (`--title-prefix "[<label>] "`, set by `waypipe-connect`) names the group. Nothing the VM sends decides it, and it holds for windowless clients too (e.g. `wl-paste` through waypipe). Each task slot is its own group, isolated from pentest and the other slots. "Host" means any other client; for those the plugin still uses the window title (a host window has no `[vm-name]` prefix), falling back to PID/PPID lineage.
+A VM's group is its label (`surf`, `pentest-task1`, or `pentest-google` for a slot bound to an engagement), read from the client's process: every VM application reaches Hyprland through that VM's host waypipe client, whose command line (`--title-prefix "[<label>] "`, set by `waypipe-connect`) names the group. Nothing the VM sends decides it, and it holds for windowless clients too (e.g. `wl-paste` through waypipe). Each task slot is its own group, isolated from pentest and the other slots. "Host" means any other client; for those the plugin still uses the window title (a host window has no `[vm-name]` prefix), falling back to PID/PPID lineage.
 
 **Libvirt VMs (virt-manager/virt-viewer):** these have no waypipe title prefix to tag them with, since libvirt controls the window title, not Hydrix. Without special handling they'd fall through to the untagged "host" default and become an unrestricted bridge between otherwise isolated microVM groups, since any group can always reach "host" and "host" can always reach whatever's currently focused. Instead, `classifyWindow()` checks window **class** first: any window whose class contains `virt-manager`, `virt-viewer`, or `remote-viewer` is tagged into its own `"libvirt"` group before falling back to the title-prefix check, so it's isolated from every microVM group exactly like microVM groups are isolated from each other. No changes to the allow/block policy itself were needed, correct tagging alone was sufficient.
 

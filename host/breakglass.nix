@@ -161,7 +161,7 @@ in {
         fzf
         zoxide
 
-        # Hydrix microVM CLI (for emergency builder/router repairs if needed)
+        # Hydrix microVM CLI (for emergency supply/router repairs if needed)
         shardPkg
       ]
       ++ cfg.breakglass.extraPackages;

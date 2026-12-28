@@ -7,7 +7,7 @@
 # Supports:
 # - Pre-converted base16 YAML schemes (colorschemes/base16/*.yaml)
 # - Pywal JSON conversion at build time (colorschemes/*.json)
-# - VM-type based colors (pentest=red, comms=blue, browsing=green, dev=purple)
+# - VM-type based colors (pentest=red, comms=blue, surf=green, dev=purple)
 #
 # Usage in profiles:
 #   hydrix.graphical.colorscheme = "hydrix";  # Auto-converts colorschemes/hydrix.json

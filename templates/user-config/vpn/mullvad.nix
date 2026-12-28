@@ -13,7 +13,7 @@
 #   2. Select a country/city/server -> download one .conf per network
 #   3. Put the confs in secrets/mullvad.yaml:
 #        sops secrets/mullvad.yaml
-#          browsing: |
+#          surf: |
 #            # Server: se-got-wg-001
 #            [Interface]
 #            PrivateKey = ...
@@ -32,20 +32,20 @@
 #
 # RUNTIME MANAGEMENT (from router console, no rebuild needed):
 #   vpn-assign status                       # Show all network assignments
-#   vpn-assign browsing direct              # Bypass VPN for browsing VM
-#   vpn-assign browsing wg-browsing         # Re-enable VPN for browsing VM
-#   vpn-assign browsing blocked             # Kill switch
+#   vpn-assign surf direct              # Bypass VPN for surf VM
+#   vpn-assign surf wg-surf         # Re-enable VPN for surf VM
+#   vpn-assign surf blocked             # Kill switch
 # Runtime assignments last until the router restarts; networks below are the boot default.
 #   vpn-assign list-mullvad                 # List configured exit nodes
 #
-# Valid network names match your profile names: browsing, pentest, comms, dev, lurking
+# Valid network names match your profile names: surf, pentest, comms, dev, tor
 # Networks not listed go direct (no VPN, no kill switch). A listed network whose
 # conf is missing stays blocked.
 {
   enable = false;
 
   networks = [
-    # "browsing"
+    # "surf"
     # "pentest"
     # "comms"
   ];

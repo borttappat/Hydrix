@@ -4,7 +4,7 @@ The stream on the bridge networks is age(zstd(tar)). The host generates an
 age identity per transfer, post-quantum (ML-KEM-768 + X25519) when its age
 has them (1.3 and later), else X25519: the source VM only gets the public recipient,
 the receiving VM gets the identity over vsock (a second line on its agent
-connection, never argv or environment). The files VM in the middle only sees
+connection, never argv or environment). The transfer VM in the middle only sees
 ciphertext and never holds a key, so it can neither read nor forge a stream.
 
 age authenticates every 64 KiB chunk and the end of the stream, so a modified,
@@ -164,7 +164,7 @@ def listen_one(port, allow, ready):
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise Fail("no connection from the files VM")
+                raise Fail("no connection from the transfer VM")
             srv.settimeout(left)
             try:
                 conn, addr = srv.accept()
@@ -275,7 +275,7 @@ def cmd_send(a):
             sent += len(chunk)
         conn.shutdown(socket.SHUT_WR)
     except OSError as e:
-        raise Fail(f"stream to the files VM broke: {e.strerror or e}")
+        raise Fail(f"stream to the transfer VM broke: {e.strerror or e}")
     finally:
         conn.close()
         age.stdout.close()
@@ -408,7 +408,7 @@ def cmd_recv(a):
             failure = f"decryption failed: {age_err} ({failure})"
         if not failure and feed_err:
             e = feed_err[0]
-            failure = f"stream from the files VM broke: {getattr(e, 'strerror', None) or e}"
+            failure = f"stream from the transfer VM broke: {getattr(e, 'strerror', None) or e}"
         if not failure and zstd.returncode != 0:
             failure = f"decompression failed: {tail(stderr.get('zstd', b''))}"
         if not failure and not os.path.lexists(os.path.join(data, name)):

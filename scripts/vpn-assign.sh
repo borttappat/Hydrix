@@ -301,9 +301,9 @@ list_mullvad() {
     [ "$found" = false ] && echo -e "${YELLOW}No Mullvad confs: list networks in vpn/mullvad.nix, their confs in secrets/mullvad.yaml${NC}"
     echo ""
     echo -e "${BLUE}Usage:${NC}"
-    echo "  vpn-assign browsing on                  # route browsing through wg-browsing"
-    echo "  vpn-assign browsing off                 # browsing direct"
-    echo "  vpn-assign dev wg-browsing              # dev shares browsing's exit node"
+    echo "  vpn-assign surf on                  # route surf through wg-surf"
+    echo "  vpn-assign surf off                 # surf direct"
+    echo "  vpn-assign dev wg-surf              # dev shares surf's exit node"
 }
 
 resolve_tunnel_name() {
@@ -365,10 +365,10 @@ if that tunnel fails), every other network goes direct.
 Examples:
   vpn-assign status                    # what goes where right now
   vpn-assign list-mullvad              # exit nodes, endpoints, up/down
-  vpn-assign browsing off              # browsing direct for a moment
-  vpn-assign browsing on               # and back through wg-browsing
-  vpn-assign browsing blocked          # kill switch: no traffic at all
-  vpn-assign dev wg-browsing           # dev exits through browsing's tunnel
+  vpn-assign surf off              # surf direct for a moment
+  vpn-assign surf on               # and back through wg-surf
+  vpn-assign surf blocked          # kill switch: no traffic at all
+  vpn-assign dev wg-surf           # dev exits through surf's tunnel
   vpn-assign pentest direct            # same as: vpn-assign pentest off
   vpn-assign wg-pentest disconnect     # drop the tunnel, pentest blocked
   vpn-assign wg-pentest connect        # tunnel back, pentest rerouted

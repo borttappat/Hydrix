@@ -229,38 +229,38 @@ in {
     networking = {
       bridges = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = ["br-host" "br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"];
+        default = ["br-host" "br-mgmt" "br-pentest" "br-comms" "br-surf" "br-dev" "br-supply" "br-tor" "br-transfer"];
         description = "Network bridges to create";
       };
 
       hostBridge = lib.mkOption {
         type = lib.types.str;
         default = "br-host";
-        description = "Host-only bridge connecting the host to hostroute-vm (never shared with router-vm).";
+        description = "Host-only bridge connecting the host to gate-vm (never shared with router-vm).";
       };
 
       hostBridgeIp = lib.mkOption {
         type = lib.types.str;
         default = "192.168.99.1";
-        description = "Static host IP on br-host (routed via hostroute-vm when it is running).";
+        description = "Static host IP on br-host (routed via gate-vm when it is running).";
       };
 
       hostGatewayIp = lib.mkOption {
         type = lib.types.str;
         default = "192.168.99.253";
-        description = "Downstream IP of hostroute-vm on br-host (host default gateway and DNS).";
+        description = "Downstream IP of gate-vm on br-host (host default gateway and DNS).";
       };
 
-      hostrouteUpstreamIp = lib.mkOption {
+      gateUpstreamIp = lib.mkOption {
         type = lib.types.str;
         default = "192.168.100.2";
-        description = "Upstream IP of hostroute-vm on br-mgmt (routes to router-vm at routerIp).";
+        description = "Upstream IP of gate-vm on br-mgmt (routes to router-vm at routerIp).";
       };
 
       hostIp = lib.mkOption {
         type = lib.types.str;
         default = "192.168.100.1";
-        description = "Management bridge subnet anchor (br-mgmt, 192.168.100.0/24, connecting hostroute to router).";
+        description = "Management bridge subnet anchor (br-mgmt, 192.168.100.0/24, connecting gate to router).";
       };
 
       routerIp = lib.mkOption {
@@ -280,8 +280,8 @@ in {
         default = "";
         description = ''
           This VM's own subnet prefix (e.g. "192.168.102"). Set in each
-          profile's default.nix from its meta.nix. Used by files-agent to
-          open port 8888 to the files VM (.2 on this subnet).
+          profile's default.nix from its meta.nix. Used by transfer-agent to
+          open port 8888 to the transfer VM (.2 on this subnet).
         '';
       };
 
@@ -295,10 +295,10 @@ in {
           pulse = 14505;
           waypipeLaunch = 14508;
           displayMode = 14509;
-          builderBuild = 14510;
-          builderStatus = 14511;
-          gitsyncGit = 14512;
-          gitsyncStatus = 14513;
+          supplyBuild = 14510;
+          supplyStatus = 14511;
+          git = 14512;
+          gitStatus = 14513;
           vaultAgent = 14514;
           lanControl = 14516;
           # Router only: WiFi/net/WireGuard status + credential sync, one
@@ -339,7 +339,7 @@ in {
           options = {
             name = lib.mkOption {
               type = lib.types.str;
-              description = "Profile name (e.g. \"browsing\"). Used to derive the bash variable name IFACE_<NAME>.";
+              description = "Profile name (e.g. \"surf\"). Used to derive the bash variable name IFACE_<NAME>.";
             };
             subnet = lib.mkOption {
               type = lib.types.str;
@@ -347,7 +347,7 @@ in {
             };
             routerTap = lib.mkOption {
               type = lib.types.str;
-              description = "Router-side TAP interface name (max 15 chars), e.g. \"mv-router-brow\".";
+              description = "Router-side TAP interface name (max 15 chars), e.g. \"mv-router-surf\".";
             };
           };
         });
@@ -360,7 +360,7 @@ in {
         description = ''
           All discovered profile networks, injected into the router VM at build time.
           Each entry configures an IP, DHCP range, and firewall subnet on the router.
-          Defaults to hydrix.microvm.defaultProfiles (browsing/comms/lurking), so the
+          Defaults to hydrix.microvm.defaultProfiles (surf/comms/tor), so the
           router serves those out of the box. hydrix-config's flake.nix normally
           populates this explicitly from profiles/*/meta.nix instead (passed as the
           profileNetworks argument to mkMicrovmRouter, which only overrides this option
@@ -373,7 +373,7 @@ in {
         default = {};
         description = ''
           TAP interface → bridge name mappings for infra VMs that use built-in subnets
-          (e.g. files VM with multiple bridge TAPs). Aggregated from infra meta.nix
+          (e.g. transfer VM with multiple bridge TAPs). Aggregated from infra meta.nix
           tapBridges fields by flake.nix and used by microvm-host.nix to generate
           udev rules and bridge attachment scripts.
         '';
@@ -449,7 +449,7 @@ in {
             buildsTier = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
-              description = "Store tier this builder VM owns (hydrix.builder.storeTier). Set in meta.nix.";
+              description = "Store tier this supply VM owns (hydrix.supply.storeTier). Set in meta.nix.";
             };
             memCeilingMb = lib.mkOption {
               type = lib.types.nullOr lib.types.int;
@@ -522,7 +522,7 @@ in {
         });
         default = {};
         description = ''
-          Registry entries for infrastructure VMs (router, builder, etc.).
+          Registry entries for infrastructure VMs (router, supply, etc.).
           Merged into /etc/hydrix/vm-registry.json alongside profile VMs.
           Declared by infra VM modules; read by the same runtime tooling.
         '';
@@ -540,8 +540,8 @@ in {
         enable = lib.mkEnableOption "GitHub SSH key provisioning";
         vms = lib.mkOption {
           type = lib.types.listOf lib.types.str;
-          default = [config.hydrix.microvmHost.vmNames.gitsync];
-          defaultText = lib.literalExpression "[ config.hydrix.microvmHost.vmNames.gitsync ]";
+          default = [config.hydrix.microvmHost.vmNames.git];
+          defaultText = lib.literalExpression "[ config.hydrix.microvmHost.vmNames.git ]";
           description = ''
             MicroVMs that receive the GitHub key (secrets/github.yaml) when
             githubSecretsFile is set. Only the git VM by default: it pushes and pulls for

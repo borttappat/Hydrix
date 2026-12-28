@@ -12,7 +12,7 @@
 in {
   options.hydrix = {
     # Streaming end-to-end encrypted transfer (age over zstd over tar), used by
-    # the per-VM files agent and the files VM. Protocol: dev/xfer.py.
+    # the per-VM transfer agent and the transfer VM. Protocol: dev/xfer.py.
     microvm.xfer = lib.mkOption {
       type = lib.types.package;
       readOnly = true;
@@ -20,11 +20,11 @@ in {
         export PATH=${lib.makeBinPath [pkgs.age pkgs.zstd pkgs.gnutar pkgs.coreutils]}
         exec ${pkgs.python3}/bin/python3 ${./dev/xfer.py} "$@"
       '';
-      description = "Transfer helper for `shard files` (send, recv, commit, abort, relay).";
+      description = "Transfer helper for `shard transfer` (send, recv, commit, abort, relay).";
     };
 
     # The desktop user on the host. Writable shares that hold the user's own
-    # files (vault, hostsync inbox, gitsync repos) squash every guest uid/gid
+    # files (vault, inbox, git repos) squash every guest uid/gid
     # to it, so nothing a guest creates there is root-owned on the host. The
     # VM's service user is pinned to the same uid so it keeps owning its files.
     microvm.hostOwner = {
@@ -74,7 +74,7 @@ in {
       example = "/var/lib/hydrix/stores/profile/nix/store";
       description = ''
         Host directory shared read-only as the VM's store (with shareStore). Any other value
-        than /nix/store is a tier store written by a tier builder (hydrix.builder.storeTier):
+        than /nix/store is a tier store written by a tier supply VM (hydrix.supply.storeTier):
         the VM's system is built there, and the runner the host builds no longer references
         it, so the VM's closure never enters the host store (vm/microvm/store.nix).
       '';
@@ -98,7 +98,7 @@ in {
       storeName = lib.mkOption {
         type = lib.types.str;
         default = "unknown-vm";
-        description = "NixOS configuration key for this VM (e.g. microvm-lurking). Used for host-side paths and service names. Set by the flake - do not override in user configs.";
+        description = "NixOS configuration key for this VM (e.g. microvm-tor). Used for host-side paths and service names. Set by the flake - do not override in user configs.";
       };
       hostname = lib.mkOption {
         type = lib.types.str;
@@ -125,7 +125,7 @@ in {
     vmType = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "System type: host or VM profile type (e.g. browsing, pentest, dev, or any user-defined profile name)";
+      description = "System type: host or VM profile type (e.g. surf, pentest, dev, or any user-defined profile name)";
     };
 
     isHost = lib.mkOption {
@@ -199,14 +199,14 @@ in {
       };
     });
     default = {
-      browsing = {
+      surf = {
         vsockCid = 103;
-        bridge = "br-browse";
-        tapId = "mv-browse";
-        routerTap = "mv-router-brow";
+        bridge = "br-surf";
+        tapId = "mv-surf";
+        routerTap = "mv-router-surf";
         subnet = "192.168.103";
         workspace = 3;
-        label = "BROWSING";
+        label = "SURF";
       };
       comms = {
         vsockCid = 104;
@@ -217,20 +217,20 @@ in {
         workspace = 4;
         label = "COMMS";
       };
-      lurking = {
+      tor = {
         vsockCid = 106;
-        bridge = "br-lurking";
-        tapId = "mv-lurking";
-        routerTap = "mv-router-lurk";
+        bridge = "br-tor";
+        tapId = "mv-tor";
+        routerTap = "mv-router-tor";
         subnet = "192.168.106";
         workspace = 6;
-        label = "LURKING";
+        label = "TOR";
       };
     };
     description = ''
       Default CID/bridge/tapId/subnet/workspace metadata for Hydrix's built-in profile
-      VMs, so `hydrix.lib.mkMicroVM { profile = "browsing"; ... }` (etc for comms,
-      lurking) is buildable and reachable through the router with zero hydrix-config
+      VMs, so `hydrix.lib.mkMicroVM { profile = "surf"; ... }` (etc for comms,
+      tor) is buildable and reachable through the router with zero hydrix-config
       customization -- no profiles/<name>/meta.nix required. hydrix-config's own
       profiles/<name>/default.nix (plain assignment, not mkDefault) fully overrides any
       entry here, so this is purely a fallback for consumers with nothing to override

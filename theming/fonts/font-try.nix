@@ -3,7 +3,7 @@
 # (FONTCONFIG_FILE), so the system's fonts stay as they are; prints the settings to use it.
 #
 # On the host the package comes from the config's own system (evaluated offline) and,
-# while the host is offline, is fetched through the builder VM (shard builder fetch <drv>).
+# while the host is offline, is fetched through the supply VM (shard supply fetch <drv>).
 # In a profile VM it comes from `nixpkgs`, which the VM's flake registry points at the
 # nixpkgs it was built from, fetched over the VM's own network. The same nixpkgs either
 # way, so a font tried in a VM is the package the config installs.
@@ -100,11 +100,11 @@
         drv=$(jq -r . <<<"$info")
         if ! out=$(nix-store --realise "$drv" 2>/dev/null | head -n 1) || [ -z "$out" ]; then
           if command -v shard >/dev/null; then
-            echo "Fetching $attr through the builder VM..." >&2
-            shard builder fetch "$drv" >&2 || exit 1
+            echo "Fetching $attr through the supply VM..." >&2
+            shard supply fetch "$drv" >&2 || exit 1
           fi
           out=$(nix-store --realise "$drv" | head -n 1) || {
-            echo "hydrix font try: could not fetch $attr (offline? hydrix isolate off, or the builder)" >&2
+            echo "hydrix font try: could not fetch $attr (offline? hydrix isolate off, or the supply VM)" >&2
             exit 1
           }
         fi

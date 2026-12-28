@@ -103,7 +103,7 @@ host_is_online() {
     if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE; then
         return 0
     fi
-    if systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null; then
+    if systemctl is-active --quiet microvm@microvm-gate.service 2>/dev/null; then
         return 0
     fi
     return 1
@@ -275,13 +275,13 @@ cmd_update() {
     if host_is_online; then
         toplevel=$(nix build "${flake_dir}#${attr}" --no-link --print-out-paths | head -n1)
     else
-        # Isolated host: evaluate offline first; only wake builder if missing inputs exist
+        # Isolated host: evaluate offline first; only wake supply if missing inputs exist
         drv=$(nix eval --raw --offline "${flake_dir}#${attr}.drvPath")
         if ! toplevel=$(nix build "${drv}^*" --offline --no-link --print-out-paths 2>/dev/null | head -n1) \
            || [[ -z "$toplevel" || ! -d "$toplevel" ]]; then
-            log "Fetching missing break-glass dependencies via builder VM..."
-            # Inside microvm-builder, hydrix-config is mounted at /mnt/hydrix
-            shard builder fetch "/mnt/hydrix#${attr}"
+            log "Fetching missing break-glass dependencies via supply VM..."
+            # Inside microvm-supply, hydrix-config is mounted at /mnt/hydrix
+            shard supply fetch "/mnt/hydrix#${attr}"
             toplevel=$(nix build "${drv}^*" --offline --no-link --print-out-paths | head -n1)
         fi
     fi

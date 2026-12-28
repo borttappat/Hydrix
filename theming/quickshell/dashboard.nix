@@ -72,8 +72,8 @@
   vmBorders = lib.mapAttrs (_: v: v.focusBorder) (
     lib.filterAttrs (_: v: (v.focusBorder or null) != null) vmRegistry
   );
-  # Map router TAP suffixes (e.g. "brow" from "mv-router-brow", "task1" from "mv-router-task1")
-  # back to canonical VM registry keys ("browsing", "pentest-task1", ...).
+  # Map router TAP suffixes (e.g. "surf" from "mv-router-surf", "task1" from "mv-router-task1")
+  # back to canonical VM registry keys ("surf", "pentest-task1", ...).
   taskSlotToKey = lib.listToAttrs (lib.concatLists (
     lib.mapAttrsToList (key: v:
       lib.optional ((v.taskSlot or null) != null) {

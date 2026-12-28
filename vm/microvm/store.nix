@@ -8,7 +8,7 @@
 # with any other source only through an overlay. init= and the closure registration
 # (regInfo=, loaded into the guest's Nix database at boot) lose their string context and the
 # runner gets no system symlink: the host builds the runner without realising the system.
-# The tier builder builds system.build.tierSystem, which holds both, into the tier store.
+# The tier supply VM builds system.build.tierSystem, which holds both, into the tier store.
 #
 # A VM on the host store (no tier) with hydrix.microvm.hostStoreView set shares a view of
 # only its closure, /var/lib/hydrix/stores/views/<name>/nix/store, instead of the whole host
@@ -77,7 +77,7 @@ in {
       ];
       # What the host builds for a tier VM, before the tier build: the runner, and the kernel
       # outputs the tier system links (the runner holds only bzImage). The kernel is compiled
-      # on the host, and shard exports it to the host cache for the tier builder.
+      # on the host, and shard exports it to the host cache for the tier supply VM.
       system.build.tierHost = pkgs.linkFarm "hydrix-tier-host" [
         {
           name = "runner";

@@ -60,10 +60,10 @@
     extraNetworks;
   allNetworks = profileNetworks ++ extraOnlyNetworks;
 
-  # Files VM subnet - derived from allNetworks by routerTap name (set in infra/files/meta.nix).
-  # Falls back to the canonical default if the files VM is not present.
-  filesNetwork = lib.findFirst (n: n.routerTap or "" == "mv-router-file") null allNetworks;
-  filesSubnet =
+  # Transfer VM subnet - derived from allNetworks by routerTap name (set in infra/transfer/meta.nix).
+  # Falls back to the canonical default if the transfer VM is not present.
+  filesNetwork = lib.findFirst (n: n.routerTap or "" == "mv-router-xfer") null allNetworks;
+  transferSubnet =
     if filesNetwork != null
     then filesNetwork.subnet
     else "192.168.212";
@@ -91,7 +91,7 @@
   routerNics = import ./router-nics.nix {inherit lib;};
   frameworkBridges = {
     "mv-rts-mgmt" = "br-mgmt";
-    "mv-rts-bldr" = "br-builder";
+    "mv-rts-bldr" = "br-supply";
   };
   nics =
     map (l:
@@ -400,9 +400,9 @@ in {
             ct state established,related accept
             ct state invalid drop
             ${antiSpoof}
-            # Files VM - allow HTTP file transfers between VMs
-            ip saddr ${filesSubnet}.0/24 tcp dport 8888 accept
-            ip saddr ${filesSubnet}.0/24 ip daddr ${filesSubnet}.0/24 accept
+            # Transfer VM - allow HTTP file transfers between VMs
+            ip saddr ${transferSubnet}.0/24 tcp dport 8888 accept
+            ip saddr ${transferSubnet}.0/24 ip daddr ${transferSubnet}.0/24 accept
             # Allow forwarding out to WAN/VPN (any non-LAN egress)
             oifname != $LAN_IFACES accept
           }

@@ -1,8 +1,8 @@
-# Lurking Profile - User Customizations
+# Tor Profile - User Customizations
 #
-# This is layered ON TOP of Hydrix's base lurking profile.
+# This is layered ON TOP of Hydrix's base tor profile.
 # Hydrix base provides: waypipe forwarding, sound, graphical stack
-# This profile adds: Tor, anonymous browsing packages
+# This profile adds: Tor, anonymous surf packages
 #
 # EPHEMERAL by design - all data lost on restart for maximum privacy.
 #
@@ -25,15 +25,15 @@
   # VM IDENTITY & COLORS
   # =========================================================================
 
-  # Custom hostname (default: lurking-vm)
+  # Custom hostname (default: tor-vm)
   # Note: this VM is ephemeral — no persistent volume to orphan.
-  # hydrix.vm.hostname = "my-lurking";
+  # hydrix.vm.hostname = "my-tor";
 
   # Colorscheme for this VM (default: the host\'s; see colorschemes/):
   # hydrix.colorscheme = "hydrix";
 
   # Firefox user-agent: "firefox-windows" matches the Tor Browser UA, maximising
-  # anonymity set when browsing over Tor (all Tor Browser users look identical).
+  # anonymity set when surf over Tor (all Tor Browser users look identical).
   # Presets: "edge-windows" | "chrome-windows" | "chrome-mac" | "safari-mac" | "firefox-windows"
   hydrix.graphical.firefox.userAgent = "firefox-windows";
   # Minimal extension set — ephemeral profile, no password manager

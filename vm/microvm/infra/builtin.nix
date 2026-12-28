@@ -6,7 +6,7 @@
 # merged over its meta. CIDs 200-218 stay reserved whether or not a VM is built.
 #
 #   profiles     profile name -> meta.nix attrset (profiles/*/meta.nix)
-#   profilesDir  the hydrix-config's profiles/ (the files relay reads it), or null
+#   profilesDir  the hydrix-config's profiles/ (the transfer relay reads it), or null
 #   taskSlots    expanded task slots (lib/task-slots.nix)
 #   present      name -> bool: whether that infra VM is built
 #   reposModule  the hydrix-config's modules/repos.nix (the git VM's repos), or null
@@ -21,7 +21,7 @@
   repos ? {},
 }: let
   abbrev4 = n: builtins.substring 0 4 n;
-  filesProfiles = lib.filterAttrs (_: m: m.filesAccess or true) profiles;
+  transferProfiles = lib.filterAttrs (_: m: m.transferAccess or true) profiles;
 
   meta = {
     # WiFi VFIO passthrough router (mkMicrovmRouter, one per machine)
@@ -46,22 +46,22 @@
       builtinVm = true;
     };
 
-    # Rootless host <-> router gate (br-host <-> hostroute <-> br-mgmt); host store, storeOnDisk
-    hostroute = {
+    # Rootless host <-> router gate (br-host <-> gate <-> br-mgmt); host store, storeOnDisk
+    gate = {
       vsockCid = 218;
-      label = "HOSTROUTE";
+      label = "GATE";
       hasDisplay = false;
       builtinVm = true;
       tapBridges = {
-        "mv-hostrt-in" = "br-host";
-        "mv-hostrt-out" = "br-mgmt";
+        "mv-gate-in" = "br-host";
+        "mv-gate-out" = "br-mgmt";
       };
     };
 
-    # Builds for the isolated host; network shared with the git VM and the tier builders
-    builder = {
+    # Builds for the isolated host; network shared with the git VM and the tier supply VMs
+    supply = {
       vsockCid = 210;
-      label = "BUILDER";
+      label = "SUPPLY";
       hasDisplay = false;
       builtinVm = true;
       routerTap = "mv-router-bldr";
@@ -69,88 +69,88 @@
     };
 
     # Builds the infra store tier (/var/lib/hydrix/stores/infra)
-    builder-infra = {
+    supply-infra = {
       vsockCid = 217;
-      label = "BUILDER-INFRA";
+      label = "SUPPLY-INFRA";
       hasDisplay = false;
       builtinVm = true;
       buildsTier = "infra";
-      bridge = "br-builder";
-      tapId = "mv-build-infra";
+      bridge = "br-supply";
+      tapId = "mv-supply-infra";
       tapMac = "02:00:00:02:17:01";
       subnet = "192.168.210";
     };
 
     # Builds the profile store tier (/var/lib/hydrix/stores/profile)
-    builder-profile = {
+    supply-profile = {
       vsockCid = 216;
-      label = "BUILDER-PROFILE";
+      label = "SUPPLY-PROFILE";
       hasDisplay = false;
       builtinVm = true;
       buildsTier = "profile";
-      bridge = "br-builder";
-      tapId = "mv-build-prof";
+      bridge = "br-supply";
+      tapId = "mv-supply-prof";
       tapMac = "02:00:00:02:16:01";
       subnet = "192.168.210";
     };
 
     # Encrypted inter-VM file transfer relay: a TAP on every profile and task bridge
-    files = {
+    transfer = {
       vsockCid = 212;
       storeTier = "infra";
       hasDisplay = false;
       subnet = "192.168.212";
-      tapId = "mv-files";
+      tapId = "mv-xfer";
       tapMac = "02:00:00:02:00:01";
-      routerTap = "mv-router-file";
+      routerTap = "mv-router-xfer";
       tapBridges =
-        {"mv-files" = "br-files";}
-        // lib.mapAttrs' (n: m: lib.nameValuePair "mv-files-${abbrev4 n}" m.bridge) filesProfiles
-        // builtins.listToAttrs (map (t: lib.nameValuePair "mv-files-${t.name}" t.bridge) taskSlots)
-        // lib.optionalAttrs (present "usb-sandbox") {"mv-files-usb" = "br-usb-sandbox";}
-        // lib.optionalAttrs (present "hostsync") {"mv-files-hsy" = "br-hostsync";};
+        {"mv-xfer" = "br-transfer";}
+        // lib.mapAttrs' (n: m: lib.nameValuePair "mv-xfer-${abbrev4 n}" m.bridge) transferProfiles
+        // builtins.listToAttrs (map (t: lib.nameValuePair "mv-xfer-${t.name}" t.bridge) taskSlots)
+        // lib.optionalAttrs (present "usb") {"mv-xfer-usb" = "br-usb";}
+        // lib.optionalAttrs (present "inbox") {"mv-xfer-inbox" = "br-inbox";};
     };
 
     # Pushes and pulls the host's clones (the only VM with the GitHub key)
-    gitsync = {
+    git = {
       vsockCid = 211;
       storeTier = "infra";
       hasDisplay = false;
-      bridge = "br-builder";
-      tapId = "mv-gitsync";
+      bridge = "br-supply";
+      tapId = "mv-git";
       tapMac = "02:00:00:02:11:01";
       subnet = "192.168.210";
-      label = "GITSYNC";
-      tapBridges = {"mv-gitsync" = "br-builder";};
+      label = "GIT";
+      tapBridges = {"mv-git" = "br-supply";};
     };
 
-    # Host file inbox: decrypts transfers from the files relay into ~/vm-inbox; no internet
-    hostsync = {
+    # Host file inbox: decrypts transfers from the transfer relay into ~/vm-inbox; no internet
+    inbox = {
       vsockCid = 214;
       storeTier = "infra";
       hasDisplay = false;
       subnet = "192.168.214";
-      tapId = "mv-hostsync";
+      tapId = "mv-inbox";
       tapMac = "02:00:00:02:d6:01";
-      label = "HOSTSYNC";
-      filesAgent = true;
-      tapBridges = {"mv-hostsync" = "br-hostsync";};
+      label = "INBOX";
+      transferAgent = true;
+      tapBridges = {"mv-inbox" = "br-inbox";};
     };
 
-    # Ephemeral VM for USB storage (usb attach <busid> usb-sandbox); reachable by the files relay only
-    usb-sandbox = {
+    # Ephemeral VM for USB storage (usb attach <busid> usb); reachable by the transfer relay only
+    usb = {
       vsockCid = 209;
       storeTier = "infra";
       hasDisplay = false;
-      filesAgent = true;
+      transferAgent = true;
       usbPassthrough = true;
-      bridge = "br-usb-sandbox";
-      tapId = "mv-usb-sandbox";
+      bridge = "br-usb";
+      tapId = "mv-usb";
       tapMac = "02:00:00:02:6d:01";
       subnet = "192.168.209";
-      label = "USB SANDBOX";
+      label = "USB";
       description = "Ephemeral VM for safe USB storage device handling";
-      tapBridges = {"mv-usb-sandbox" = "br-usb-sandbox";};
+      tapBridges = {"mv-usb" = "br-usb";};
     };
 
     # Offline KeePassXC database (vsock 14514); no network interface
@@ -164,54 +164,54 @@
   };
 
   module = {
-    files = {
-      hydrix.files.relay = {
+    transfer = {
+      hydrix.transfer.relay = {
         enable = true;
-        meta = meta.files;
+        meta = meta.transfer;
         inherit profilesDir;
         tasks = taskSlots;
         extraInterfaces =
-          lib.optionalAttrs (present "usb-sandbox") {
-            "usb-sandbox" = {
-              tap = "mv-files-usb";
+          lib.optionalAttrs (present "usb") {
+            "usb" = {
+              tap = "mv-xfer-usb";
               mac = "02:00:00:02:6d:02";
-              inherit (meta.usb-sandbox) subnet;
+              inherit (meta.usb) subnet;
             };
           }
-          // lib.optionalAttrs (present "hostsync") {
-            "hostsync" = {
-              tap = "mv-files-hsy";
+          // lib.optionalAttrs (present "inbox") {
+            "inbox" = {
+              tap = "mv-xfer-inbox";
               mac = "02:00:00:02:d6:02";
-              inherit (meta.hostsync) subnet;
+              inherit (meta.inbox) subnet;
             };
           };
       };
     };
 
-    gitsync = {
+    git = {
       imports =
         if reposModule != null
         then [reposModule]
         else [{hydrix.repos.entries = lib.mapAttrs (_: lib.mkDefault) repos;}];
-      microvm.vsock.cid = meta.gitsync.vsockCid;
+      microvm.vsock.cid = meta.git.vsockCid;
       microvm.interfaces = [
         {
           type = "tap";
-          id = meta.gitsync.tapId;
-          mac = meta.gitsync.tapMac;
+          id = meta.git.tapId;
+          mac = meta.git.tapMac;
         }
       ];
-      hydrix.gitsync.agent.enable = true;
+      hydrix.git.agent.enable = true;
     };
 
-    hostsync.hydrix.hostsync.agent = {
+    inbox.hydrix.inbox.agent = {
       enable = true;
-      meta = meta.hostsync;
+      meta = meta.inbox;
     };
 
-    usb-sandbox.hydrix.usbSandbox = {
+    usb.hydrix.usb = {
       enable = true;
-      meta = meta.usb-sandbox;
+      meta = meta.usb;
     };
 
     # The database lives in ~/vault on the host, shared as /var/lib/vault (virtiofs, uid-squashed
@@ -287,7 +287,7 @@
     };
   };
 in {
-  core = ["router" "router-stable" "hostroute" "builder" "builder-infra" "builder-profile"];
-  optional = ["files" "gitsync" "hostsync" "usb-sandbox" "vault"];
+  core = ["router" "router-stable" "gate" "supply" "supply-infra" "supply-profile"];
+  optional = ["transfer" "git" "inbox" "usb" "vault"];
   inherit meta module;
 }

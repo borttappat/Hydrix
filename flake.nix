@@ -78,10 +78,10 @@
 
       # Profiles (folder-based)
       pentest  = ./vm/profiles/pentest;
-      browsing = ./vm/profiles/browsing;
+      surf = ./vm/profiles/surf;
       dev      = ./vm/profiles/dev;
       comms    = ./vm/profiles/comms;
-      lurking  = ./vm/profiles/lurking;
+      tor  = ./vm/profiles/tor;
 
       # Default = shared options + core (minimal)
       default = { ... }: {

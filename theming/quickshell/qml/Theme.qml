@@ -63,10 +63,10 @@ QtObject {
     property var vmBorders: ({})
     property var focusDynamicMap: ({
         pentest: "color1",
-        browsing: "color2",
+        surf: "color2",
         comms: "color5",
         dev: "color6",
-        lurking: "color7"
+        tor: "color7"
     })
     property string focusBaseColor: "color4"
     property string focusHostColor: "color3"

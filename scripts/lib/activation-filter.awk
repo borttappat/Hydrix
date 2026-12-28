@@ -1,5 +1,5 @@
 # Tidy switch-to-configuration output into nh-style unit summary blocks.
-# Shared by `rebuild` and `shard` (-w / -r / builder switch).
+# Shared by `rebuild` and `shard` (-w / -r / supply switch).
 #
 # Usage: awk -v color=1 -f activation-filter.awk
 function c(code, s) { return color ? "\033[" code "m" s "\033[0m" : s }

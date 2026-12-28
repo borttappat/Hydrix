@@ -86,7 +86,7 @@ in {
       }
     ];
 
-    # No-swap enforcement: sensitive Tor/browsing data should not live in compressed RAM,
+    # No-swap enforcement: sensitive Tor/surf data should not live in compressed RAM,
     # and zram sizing at boot conflicts with elastic ballooning (hydrix.vmElastic).
     zramSwap.enable = lib.mkForce false;
     networking.enableIPv6 = lib.mkDefault false;

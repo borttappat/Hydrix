@@ -250,7 +250,7 @@
       mode="''${mode:-drun}"
 
       if [ "$mode" = dmenu ] && [ -t 0 ]; then
-        choice=$(printf 'browsing\npentest\ndev\ncomms\nlurking\n' | hydrix-qs-launcher dmenu "''${args[@]}") || exit 1
+        choice=$(printf 'surf\npentest\ndev\ncomms\ntor\n' | hydrix-qs-launcher dmenu "''${args[@]}") || exit 1
         printf '%s\n' "$choice"
         exit 0
       fi

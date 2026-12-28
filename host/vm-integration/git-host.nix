@@ -17,7 +17,7 @@
   pkgs,
   ...
 }: let
-  cfg = config.hydrix.gitsync;
+  cfg = config.hydrix.git;
 in {
   config = lib.mkIf cfg.enable {
     # Ensure socat is available for vsock communication

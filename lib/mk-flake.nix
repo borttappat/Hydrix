@@ -58,7 +58,7 @@
   commonModule = root + "/modules/common.nix";
 
   # Layers (layers/<name>.nix, each optional): settings for a group of systems.
-  #   base    every system: host, profile and task VMs, infra VMs, routers, builders, break-glass
+  #   base    every system: host, profile and task VMs, infra VMs, routers, supply VMs, break-glass
   #   common  host and profile/task VMs
   #   hosts   every machine
   #   guests  every profile and task VM
@@ -66,7 +66,7 @@
     p = root + "/layers/${n}.nix";
   in
     lib.optional (builtins.pathExists p) p;
-  # Configs from before layers/ have modules/common.nix, which reaches the routers, builders
+  # Configs from before layers/ have modules/common.nix, which reaches the routers, supply VMs
   # and break-glass as base does.
   infraBase = layer "base" ++ lib.optional (builtins.pathExists commonModule) commonModule;
 
@@ -105,7 +105,7 @@
 
   # Profiles the framework's router already defines built-in bridges for;
   # every other profile gets its own bridge/subnet via extraNetworks.
-  frameworkProfiles = ["browsing" "pentest" "dev" "comms" "lurking"];
+  frameworkProfiles = ["surf" "pentest" "dev" "comms" "tor"];
 
   # ── VM discovery (profiles/, infra/, tasks/) ───────────────────────────────
   discoveredMetas =
@@ -445,7 +445,7 @@
     hydrix.microvm.storeSource = "/var/lib/hydrix/stores/views/${name}/nix/store";
   };
   # A VM on a tier sees its view of the tier store, any other one its view of the host store
-  # (vm/microvm/store.nix): no VM shares the whole host store except the host builder.
+  # (vm/microvm/store.nix): no VM shares the whole host store except the host supply VM.
   storeView = name: tier:
     if tier != null
     then tierView name
@@ -566,7 +566,7 @@
             };
           }
         ]
-        ++ lib.optional (v.meta.filesAgent or false) {hydrix.files.agent.enable = lib.mkDefault true;}
+        ++ lib.optional (v.meta.transferAgent or false) {hydrix.transfer.agent.enable = lib.mkDefault true;}
         ++ [(storeView v.vmName (v.meta.storeTier or null))];
     };
   }) (builtins.filter (v: !(isBuiltin v)) (ofKind "infra")));
@@ -644,21 +644,21 @@
     })
     hosts);
 
-  # ── Hostroute gateway VM (rootless host <-> router middle layer) ─────────
-  hostrouteConfigs = builtins.listToAttrs (map (v: {
+  # ── Gate gateway VM (rootless host <-> router middle layer) ─────────
+  gateConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
-    value = hydrixLib.mkMicrovmHostroute {
+    value = hydrixLib.mkMicrovmGate {
       inherit system nixpkgs nixpkgsUnstable;
       name = v.vmName;
       cid = v.meta.vsockCid;
       modules = layer "base" ++ v.modules;
     };
-  }) (builtins.filter (v: v.key == "hostroute") (ofKind "infra")));
+  }) (builtins.filter (v: v.key == "gate") (ofKind "infra")));
 
-  # ── Builder VMs (host builder + tier builders) ────────────────────────────
-  builderConfigs = builtins.listToAttrs (map (v: {
+  # ── Supply VMs (host supply VM + tier supply VMs) ────────────────────────────
+  supplyConfigs = builtins.listToAttrs (map (v: {
     name = v.vmName;
-    value = hydrixLib.mkMicrovmBuilder ({
+    value = hydrixLib.mkMicrovmSupply ({
         inherit system nixpkgs nixpkgsUnstable hostUsername;
         modules = infraBase ++ v.modules;
       }
@@ -668,10 +668,10 @@
         inherit (v.meta) tapId tapMac;
         storeTier = v.meta.buildsTier;
       });
-  }) (builtins.filter (v: v.key == "builder" || v.meta ? buildsTier) (ofKind "infra")));
+  }) (builtins.filter (v: v.key == "supply" || v.meta ? buildsTier) (ofKind "infra")));
 
   baseOutputs = {
-    nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // hostrouteConfigs // builderConfigs;
+    nixosConfigurations = machineConfigs // breakglassConfigs // vmConfigs // infraVMConfigs // routerConfigs // gateConfigs // supplyConfigs;
   };
 
   # Warn if the config declares its own nixpkgs/nixpkgs-unstable/home-manager without pointing
@@ -691,5 +691,5 @@ in
   (lib.warnIf (removedArgs != [])
     "hydrix.lib.mkFlake: ${lib.concatStringsSep " and " removedArgs} no longer exist (predefined libvirt images were removed) and are ignored; delete them from flake.nix."
     (lib.warnIf (legacyInfraNames != [])
-      "hydrix.lib.mkFlake: Hydrix now ships the infra VMs ${lib.concatStringsSep ", " legacyInfraNames}; they are still built from your infra/<name>/ files. To move over: set hydrix.infra.<name>.enable = true for the optional ones (files, gitsync, hostsync, usb-sandbox, vault), delete infra/<name>/meta.nix, and keep in infra/<name>/default.nix only your own settings (see the Hydrix template)."
+      "hydrix.lib.mkFlake: Hydrix now ships the infra VMs ${lib.concatStringsSep ", " legacyInfraNames}; they are still built from your infra/<name>/ files. To move over: set hydrix.infra.<name>.enable = true for the optional ones (files, git, inbox, usb, vault), delete infra/<name>/meta.nix, and keep in infra/<name>/default.nix only your own settings (see the Hydrix template)."
       (lib.recursiveUpdate baseOutputs extraOutputs)))

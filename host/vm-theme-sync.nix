@@ -193,10 +193,10 @@ in {
         type = lib.types.attrsOf lib.types.str;
         default = {
           pentest = "color1";
-          browsing = "color2";
+          surf = "color2";
           comms = "color5";
           dev = "color6";
-          lurking = "color7";
+          tor = "color7";
         };
         description = "Map VM types to wal color keys for dynamic mode (first gradient stop)";
       };

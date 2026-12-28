@@ -138,7 +138,7 @@
   wanMac = "02:00:00:06:ff:02";
   infraBridges = {
     "mv-router-mgmt" = "br-mgmt";
-    "mv-router-bldr" = "br-builder";
+    "mv-router-bldr" = "br-supply";
   };
   nics =
     map (l: routerNics.mkNic "06" (l // {bridge = infraBridges.${l.tap} or null;}))
@@ -284,7 +284,7 @@
         iifname != @lan_access oifname != ${lanTapSetNft} ${lib.concatMapStringsSep " " (t: "oifname != \"${t}\"") tunnelIfaces} ip daddr ${privateNets} drop
 
         # Clamp forwarded TCP MSS to egress route MTU (prevents PMTU blackholes
-        # over WiFi, PPPoE, WireGuard, and Tailscale for builder and all VMs)
+        # over WiFi, PPPoE, WireGuard, and Tailscale for supply and all VMs)
         oifname != ${lanTapSetNft} tcp flags syn tcp option maxseg size set rt mtu
 
         # Allow forwarding out to WAN/VPN (any non-LAN egress)
@@ -912,7 +912,7 @@ in {
       resolveLocalQueries = lib.mkDefault true;
       settings = {
         conf-dir = "/etc/dnsmasq.d/,*.conf";
-        # Higher forward limit so parallel builder fetches do not drop UDP queries
+        # Higher forward limit so parallel supply fetches do not drop UDP queries
         dns-forward-max = lib.mkDefault 500;
         cache-size = lib.mkDefault 1000;
       };

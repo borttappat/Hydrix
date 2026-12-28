@@ -143,7 +143,7 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Install Firefox on the host system. Set to false to keep browsing in VMs only
+        Install Firefox on the host system. Set to false to keep surf in VMs only
         (the host is offline unless `hydrix isolate off`).
       '';
     };
@@ -689,8 +689,8 @@ in {
           ncg = "sudo nix-collect-garbage -d";
           hyd = "cd ${dir} && git status";
           s = "shard";
-          sb = "shard builder";
-          sbu = "shard builder update";
+          sb = "shard supply";
+          sbu = "shard supply update";
           hi = "hydrix isolate";
           hbg = "hydrix breakglass";
           hf = "hydrix focus";

@@ -9,9 +9,9 @@
 # Usage:
 #   1. Enable in your machine config: hydrix.microvmHost.enable = true;
 #   2. Rebuild host: rebuild
-#   3. Build microVM: shard -b browsing
-#   4. Start microVM: shard -s browsing
-#   5. Or enable autostart: hydrix.microvmHost.vms."microvm-browsing".autostart = true;
+#   3. Build microVM: shard -b surf
+#   4. Start microVM: shard -s surf
+#   5. Or enable autostart: hydrix.microvmHost.vms."microvm-surf".autostart = true;
 #
 # Coupled vs decoupled VMs:
 #   Only "coupled" VMs are placed in config.microvm.vms, which builds the VM's
@@ -65,13 +65,13 @@
 
   enabledVMs = lib.filterAttrs (_: v: v.enable) allVms;
 
-  # Store tiers named in the registry (storeTier/buildsTier), see hydrix.builder.storeTier.
+  # Store tiers named in the registry (storeTier/buildsTier), see hydrix.supply.storeTier.
   storeTiers =
     lib.unique (lib.concatMap (v: lib.filter (t: t != null) [(v.storeTier or null) (v.buildsTier or null)])
       (lib.attrValues config.hydrix.networking.vmRegistry));
 
   # Coupled vs decoupled split (see header comment). Names absent from
-  # vmClasses (router/router-stable/builder, wired outside knownVms) count
+  # vmClasses (router/router-stable/supply, wired outside knownVms) count
   # as "infra".
   vmClass = name: cfg.vmClasses.${name} or "infra";
   isCoupled = name: vmCfg:
@@ -86,11 +86,11 @@
   decoupledVMs = lib.filterAttrs (name: vmCfg: !(isCoupled name vmCfg)) enabledVMs;
   decoupledAutostartVMs = lib.filterAttrs (_: v: v.autostart) decoupledVMs;
   infraVMs = lib.filterAttrs (name: _: vmClass name == "infra") enabledVMs;
-  # VMs on a store tier (storeTier in meta.nix): their system is built by their tier builder
+  # VMs on a store tier (storeTier in meta.nix): their system is built by their tier supply VM
   # (shard -b), never by a Nix build on the host.
   tierVms = map (v: v.vmName) (lib.filter (v: (v.storeTier or null) != null) (lib.attrValues config.hydrix.networking.vmRegistry));
   # Built and linked once on a fresh install (hydrix-firstboot-vms, prebuilt by the installer).
-  # Tier VMs are left out: a runner alone cannot boot them (shard -b once the tier builder is).
+  # Tier VMs are left out: a runner alone cannot boot them (shard -b once the tier supply VM is).
   firstbootVMs = lib.filterAttrs (name: _: !(lib.elem name tierVms)) (coupledVMs // infraVMs // decoupledAutostartVMs);
 
   # Filter VMs that have any secrets to provision
@@ -141,7 +141,7 @@
   stableRouterEnabled =
     builtins.hasAttr stableRouterVmName allVms && allVms.${stableRouterVmName}.enable;
 
-  # A router on a store tier is built by its tier builder, which needs network first: at boot
+  # A router on a store tier is built by its tier supply VM, which needs network first: at boot
   # the router's autostart starts router-stable (host store) when the router has no build yet
   # (a fresh install) or does not start (a broken build).
   routerFallback = name: name == routerVmName && stableRouterEnabled && lib.elem name tierVms;
@@ -155,7 +155,7 @@
     # Infrastructure TAPs - always present, not user-configurable
     {
       "mv-router-mgmt" = "br-mgmt";
-      "mv-router-bldr" = "br-builder";
+      "mv-router-bldr" = "br-supply";
     }
     # Profile TAPs - generated from discovered profileNetworks.
     # profileNetworks has { name, subnet, routerTap } for every profile.
@@ -218,8 +218,8 @@
       # --- Framework infrastructure router TAPs (hardcoded, not user-configurable) ---
       mv-router-wan)  echo "br-wan" ;;
       mv-router-mgmt) echo "br-mgmt" ;;
-      mv-router-bldr) echo "br-builder" ;;
-      mv-rts-bldr)    echo "br-builder" ;;
+      mv-router-bldr) echo "br-supply" ;;
+      mv-rts-bldr)    echo "br-supply" ;;
       # Stable-router management TAP
       mv-rts-mgmt) echo "br-mgmt" ;;
       # --- Profile router TAPs - generated from profileNetworks ---
@@ -251,7 +251,7 @@
       # --- Infra VM TAPs (exact matches from tapBridges in meta.nix) ---
       ${lib.concatStringsSep "\n      " (lib.mapAttrsToList (tap: bridge: "${tap}) echo \"${bridge}\" ;;") infraTapBridges)}
       # --- Profile VM TAPs (glob patterns, covers tapId + per-task TAPs) ---
-      # Derives the TAP prefix from the bridge name: "br-browse" → "mv-browse*".
+      # Derives the TAP prefix from the bridge name: "br-surf" → "mv-surf*".
       # This matches the tapId convention (tapId = "mv-<bridgeSuffix>") used by
       # both framework profiles and user-defined profiles, without needing tapId
       # to be exposed in profileNetworks or vmRegistry.
@@ -269,10 +269,9 @@
       )
       config.hydrix.networking.extraNetworks}
       # --- Legacy/fixed infra globs ---
-      mv-hostrt-in)  echo "${config.hydrix.networking.hostBridge}" ;;
-      mv-hostrt-out) echo "br-mgmt" ;;
-      mv-build*)     echo "br-builder" ;;
-      mv-gitsyn*)    echo "br-builder" ;;
+      mv-gate-in)  echo "${config.hydrix.networking.hostBridge}" ;;
+      mv-gate-out) echo "br-mgmt" ;;
+      mv-supply*)    echo "br-supply" ;;
     esac
   '';
 
@@ -291,7 +290,7 @@ in {
   # Note: microvm.nixosModules.host is imported by mkHost in lib/default.nix
   # Options for hydrix.microvmHost are declared in modules/options.nix
 
-  imports = [./vm-elastic.nix ./store-view.nix];
+  imports = [./vm-elastic.nix ./store-view.nix ./rename-state.nix];
 
   config = lib.mkMerge [
     {hydrix.microvmHost.firstbootVms = lib.attrNames firstbootVMs;}
@@ -310,15 +309,15 @@ in {
       ];
     })
 
-    # The host bridge and br-mgmt belong to hostroute (and the routers' fixed TAPs).
+    # The host bridge and br-mgmt belong to gate (and the routers' fixed TAPs).
     # Any other VM there could answer as the host's gateway or as the router.
     (let
       netCfg = config.hydrix.networking;
       hostBridge = netCfg.hostBridge;
       reserved = br: br == hostBridge || br == "br-mgmt";
       allowedTaps = br:
-        lib.optional (br == hostBridge) "mv-hostrt-in"
-        ++ lib.optional (br == "br-mgmt") "mv-hostrt-out";
+        lib.optional (br == hostBridge) "mv-gate-in"
+        ++ lib.optional (br == "br-mgmt") "mv-gate-out";
       infraIntruders = lib.filter (tap: let
         br = infraTapBridges.${tap};
       in
@@ -329,28 +328,28 @@ in {
         ++ map (n: "br-${n.name}") netCfg.extraNetworks;
       networkIntruders = lib.filter reserved networkBridges;
     in
-      lib.mkIf (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
+      lib.mkIf (config.hydrix.gate.enable && config.hydrix.router.type != "none") {
         assertions = [
           {
             assertion = hostBridge != "br-mgmt";
             message = "hydrix.networking.hostBridge must not be br-mgmt (the router's management bridge)";
           }
           {
-            assertion = (infraTapBridges."mv-hostrt-in" or null) == hostBridge;
-            message = "infra/hostroute/meta.nix: tapBridges.\"mv-hostrt-in\" must equal hydrix.networking.hostBridge (${hostBridge})";
+            assertion = (infraTapBridges."mv-gate-in" or null) == hostBridge;
+            message = "infra/gate/meta.nix: tapBridges.\"mv-gate-in\" must equal hydrix.networking.hostBridge (${hostBridge})";
           }
           {
             assertion = infraIntruders == [];
-            message = "TAPs on the host bridge or br-mgmt (reserved for hostroute): ${lib.concatMapStringsSep ", " (t: "${t} -> ${infraTapBridges.${t}}") infraIntruders}";
+            message = "TAPs on the host bridge or br-mgmt (reserved for gate): ${lib.concatMapStringsSep ", " (t: "${t} -> ${infraTapBridges.${t}}") infraIntruders}";
           }
           {
             assertion = networkIntruders == [];
-            message = "VM networks using the host bridge or br-mgmt (reserved for hostroute): ${lib.concatStringsSep ", " networkIntruders}";
+            message = "VM networks using the host bridge or br-mgmt (reserved for gate): ${lib.concatStringsSep ", " networkIntruders}";
           }
         ];
       })
 
-    # A tier VM's system is built by its tier builder (shard -b), never by the host build: a
+    # A tier VM's system is built by its tier supply VM (shard -b), never by the host build: a
     # coupled one would get a runner whose system the host never built.
     (let
       coupledTier = lib.filter (n: coupledVMs ? ${n}) tierVms;
@@ -389,7 +388,7 @@ in {
           hostBridge = config.hydrix.networking.hostBridge;
           hostBridgeIp = config.hydrix.networking.hostBridgeIp;
           hostGatewayIp = config.hydrix.networking.hostGatewayIp;
-          hostrouteEnabled = config.hydrix.hostroute.enable && config.hydrix.router.type != "none";
+          gateEnabled = config.hydrix.gate.enable && config.hydrix.router.type != "none";
           hostPrefix = 24;
           routerVmName = routerVmName;
           stableRouterVmName = stableRouterVmName;
@@ -406,8 +405,8 @@ in {
       };
     }
 
-    # Default: enable microvm-router, microvm-router-stable, and microvm-hostroute
-    # Note: autostart for router is controlled by router.nix; hostroute stays OFF at boot
+    # Default: enable microvm-router, microvm-router-stable, and microvm-gate
+    # Note: autostart for router is controlled by router.nix; gate stays OFF at boot
     (lib.mkIf cfg.enable {
       hydrix.microvmHost.vms =
         {
@@ -420,8 +419,8 @@ in {
             autostart = lib.mkDefault false;
           };
         }
-        // lib.optionalAttrs (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
-          "microvm-hostroute" = {
+        // lib.optionalAttrs (config.hydrix.gate.enable && config.hydrix.router.type != "none") {
+          "microvm-gate" = {
             enable = lib.mkDefault true;
             autostart = lib.mkDefault false;
           };
@@ -487,7 +486,7 @@ in {
       environment.systemPackages = [
         pkgs.virtiofsd
         pkgs.socat # For microvm-router console access
-        pkgs.openssl # For shard files passphrase generation
+        pkgs.openssl # For shard transfer passphrase generation
         # vsock-cmd: reliable AF_VSOCK client with proper SHUT_WR half-close.
         # socat closes the whole connection on stdin EOF, racing slow handlers.
         # Usage: echo "CMD args" | vsock-cmd <cid> <port> [timeout_secs]
@@ -571,9 +570,9 @@ in {
           # Runtime settings (glitch.conf) and the wal colors libvirt VMs mount read-only
           "d /home/${username}/.config/hydrix 0755 ${username} users -"
         ]
-        # hostsync virtiofs source - virtiofsd crashes if source path is missing at start.
-        # Create unconditionally when hostsync VM is enabled so first boot always works.
-        ++ lib.optionals (cfg.vms ? "microvm-hostsync" && cfg.vms."microvm-hostsync".enable) [
+        # inbox virtiofs source - virtiofsd crashes if source path is missing at start.
+        # Create unconditionally when inbox VM is enabled so first boot always works.
+        ++ lib.optionals (cfg.vms ? "microvm-inbox" && cfg.vms."microvm-inbox".enable) [
           "d /home/${username}/vm-inbox 0755 ${username} users -"
         ]
         # /var/lib/microvms/<name> is created by `shard -b`, hydrix-firstboot-vms
@@ -585,8 +584,8 @@ in {
         # stay root:root.
         ++ (lib.mapAttrsToList (name: _: "z /var/lib/microvms/${name} 0755 microvm kvm -")
           enabledVMs)
-        # Tier stores and the host's export cache (hydrix.builder.storeTier, shard cache).
-        # Store directories take mode and owner only on creation (":"): the tier builder's
+        # Tier stores and the host's export cache (hydrix.supply.storeTier, shard cache).
+        # Store directories take mode and owner only on creation (":"): the tier supply VM's
         # Nix sets its own, and the store share must exist before virtiofsd starts.
         ++ lib.optionals (storeTiers != []) ([
             "d /var/lib/hydrix 0755 root root -"
@@ -598,7 +597,7 @@ in {
             # Rewritten on activation: WantMassQuery lets Nix plan substitutions with it,
             # Priority 30 puts it ahead of cache.nixos.org (40).
             "f+ /var/lib/hydrix/caches/host/nix-cache-info 0644 root root - StoreDir: /nix/store\\nWantMassQuery: 1\\nPriority: 30\\n"
-            # Nix creates these when it opens a file:// cache; a tier builder mounts the cache
+            # Nix creates these when it opens a file:// cache; a tier supply VM mounts the cache
             # read-only, so a missing one makes its Nix drop the cache with only a warning.
             "d /var/lib/hydrix/caches/host/nar 0755 root root -"
             "d /var/lib/hydrix/caches/host/realisations 0755 root root -"
@@ -731,10 +730,10 @@ in {
           };
         }
 
-        # Flush stale neighbor entries on br-host as soon as hostroute stops so
+        # Flush stale neighbor entries on br-host as soon as gate stops so
         # host sockets fail fast with EHOSTUNREACH instead of waiting for ARP timeout.
-        (lib.mkIf (config.hydrix.hostroute.enable && config.hydrix.router.type != "none") {
-          "microvm@microvm-hostroute" = {
+        (lib.mkIf (config.hydrix.gate.enable && config.hydrix.router.type != "none") {
+          "microvm@microvm-gate" = {
             overrideStrategy = "asDropin";
             serviceConfig.ExecStopPost = [
               "+${pkgs.iproute2}/bin/ip neigh flush dev ${config.hydrix.networking.hostBridge}"
@@ -821,7 +820,12 @@ in {
           microvm-tap-bridges = {
             description = "Ensure microVM TAP interfaces are attached to bridges";
             wantedBy = ["multi-user.target"];
-            after = ["network.target" "microvm-router-taps.service" "microvm-router-stable-taps.service"];
+            # A switch does not start the netdev unit of a bridge that is new (a renamed or
+            # added VM); this unit restarts on every switch, so it brings each bridge up.
+            wants = map (br: "${br}-netdev.service") (lib.attrNames config.networking.bridges);
+            after =
+              ["network.target" "microvm-router-taps.service" "microvm-router-stable-taps.service"]
+              ++ map (br: "network-addresses-${br}.service") (lib.attrNames config.networking.bridges);
             # Re-run on every activation to fix TAPs detached by bridge recreation
             restartIfChanged = true;
             partOf = ["network.target"];
@@ -1005,7 +1009,7 @@ in {
           })
         (lib.filterAttrs (_: v: (v.hostRepos or {}) != {}) enabledVMs))
 
-        # First-boot VM builder: builds every infra VM, coupled VM and autostart
+        # First-boot VM supply: builds every infra VM, coupled VM and autostart
         # VM, and links /var/lib/microvms/<name>/current for the Hydrix CLI.
         # Other profile/task VMs (e.g. microvm-pentest by default) are left
         # unbuilt until an explicit `shard -b <name>`.
@@ -1129,7 +1133,7 @@ in {
     # request, from upstream microvm.nix's setBalloonScript) to ask it to shrink to
     # a percentage of its configured mem. deflate-on-oom means the balloon grows
     # back automatically the moment the guest actually needs the memory.
-    # VMs write into shares under /home (vault, hostsync inbox, gitsync repos)
+    # VMs write into shares under /home (vault, inbox, git repos)
     # through a virtiofsd running as host root. Mount /home nosuid,nodev before
     # any VM or user session starts, so nothing a guest writes there can carry
     # a working setuid bit or device node on the host.
@@ -1159,12 +1163,12 @@ in {
       };
     })
 
-    # Tier builders write /var/lib/hydrix/stores/<tier> the same way, through a virtiofsd
+    # Tier supply VMs write /var/lib/hydrix/stores/<tier> the same way, through a virtiofsd
     # running as host root, and that directory is on the root filesystem. Bind it nosuid,nodev
-    # before any VM starts. shard also refuses to start a tier builder without it.
+    # before any VM starts. shard also refuses to start a tier supply VM without it.
     (lib.mkIf (cfg.enable && storeTiers != []) {
       systemd.services.hydrix-tier-stores-nosuid = {
-        description = "Mount the VM store tiers nosuid,nodev (tier builders write there)";
+        description = "Mount the VM store tiers nosuid,nodev (tier supply VMs write there)";
         wantedBy = ["multi-user.target"];
         after = ["local-fs.target" "systemd-tmpfiles-setup.service"];
         before = ["microvms.target"];

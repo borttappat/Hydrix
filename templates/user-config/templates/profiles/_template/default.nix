@@ -56,7 +56,7 @@
     # The VM keeps all of mem and returns cold page cache to the host itself.
     # memoryReclaim.enable = false; # off: keep the cache (then shrinkMemory on the host)
     persistence = {
-      enable = true;     # false: ephemeral, a fresh home each boot (comms, lurking)
+      enable = true;     # false: ephemeral, a fresh home each boot (comms, tor)
       homeSize = 10240;  # 10GB, adjust as needed
     };
     # docker.enable = true; # data on its own volume, or inside the encrypted home

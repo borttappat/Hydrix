@@ -11,13 +11,13 @@ with hard links to the tier store's files, so the view costs directory entries, 
 add    adds missing paths only: a running VM keeps everything it booted with.
 exact  also removes what the closure no longer needs; only while the VM is stopped.
 
-The tier store is written by a tier builder, so it is untrusted: every entry must be a
+The tier store is written by a tier supply VM, so it is untrusted: every entry must be a
 plain store path name, nothing is looked up outside <tier root>/nix/store, symlinks are
 recreated as symlinks and never followed, and anything but files, directories and
 symlinks is skipped. A path appears in the view only once complete (built under a
 temporary name, then renamed).
 
---copy builds a tier builder's view of its own closure in the host store: <paths file>
+--copy builds a tier supply VM's view of its own closure in the host store: <paths file>
 lists the store paths (nix-store -qR of its runner, from the host). The host /nix/store is
 a separate mount, which hard links cannot cross, so files are copied: reflinked where the
 filesystem can (btrfs), plain copies otherwise.

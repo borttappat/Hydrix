@@ -1,5 +1,5 @@
 # Nix settings every Hydrix system that runs Nix shares: shared/core (host, profile VMs) and
-# the builders, which skip core. Binary caches and their keys live only here.
+# the supply VMs, which skip core. Binary caches and their keys live only here.
 {lib, ...}: {
   nix.settings = {
     experimental-features = ["nix-command" "flakes"];

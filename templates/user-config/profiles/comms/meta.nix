@@ -11,7 +11,7 @@
   focusBorder = "green";
   notifyForward = true;   # host accepts this VM's notifications (vsock:14518)
   # audio = true;          # host audio over vsock:14505 (speakers, microphone); off unless set
-  storeTier = "profile";   # runs from the profile store tier, built by builder-profile
+  storeTier = "profile";   # runs from the profile store tier, built by supply-profile
 
   mem  = 2304;             # ceiling, MB - balloon reclaims idle memory
   vcpu = 4;                # ceiling - generous headroom, balloons down properly when idle

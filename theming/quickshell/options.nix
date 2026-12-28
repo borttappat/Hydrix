@@ -1,6 +1,6 @@
 # Hydrix QuickShell UI Suite options (hydrix.quickshell.*).
 #
-# Imported by lib/default.nix in optionsModules so host, VM, router and builder
+# Imported by lib/default.nix in optionsModules so host, VM, router and supply
 # configurations can all evaluate machine files that set hydrix.quickshell.*.
 {
   config,
@@ -221,14 +221,14 @@ in {
         type = lib.types.bool;
         default =
           (config.hydrix.isHost or false)
-          && (config.hydrix.hostroute.enable or false)
+          && (config.hydrix.gate.enable or false)
           && (config.hydrix.router.type or "none") != "none";
         defaultText = lib.literalExpression ''
-          config.hydrix.isHost && config.hydrix.hostroute.enable
+          config.hydrix.isHost && config.hydrix.gate.enable
             && config.hydrix.router.type != "none"'';
         description = ''
           The HOST ONLINE / HOST OFFLINE pill right of the workspaces: whether the host
-          network gate is open (microvm-hostroute running, `hydrix isolate off`) or closed.
+          network gate is open (microvm-gate running, `hydrix isolate off`) or closed.
         '';
       };
 

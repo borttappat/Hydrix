@@ -126,7 +126,7 @@
       packagesModule
     );
 
-  # Headless infra VMs (router, builder, infra-base): no shared/core.
+  # Headless infra VMs (router, supply, infra-base): no shared/core.
   mkInfraSystem = {
     system ? "x86_64-linux",
     nixpkgs ? inputs.nixpkgs,
@@ -189,11 +189,11 @@
             # MicroVM host management (virtiofsd, TAP interfaces)
             ../host/microvm
 
-            # Builder VM host integration
-            ../host/vm-integration/builder-host.nix
+            # Supply VM host integration
+            ../host/vm-integration/supply-host.nix
 
             # Git-sync VM host integration
-            ../host/vm-integration/gitsync-host.nix
+            ../host/vm-integration/git-host.nix
 
             # Host-specific modules (networking, VFIO, specialisations, hardware)
             ../host
@@ -251,7 +251,7 @@
           ++ [
             {
               hydrix.vm.storeName = nixpkgs.lib.mkForce hostname;
-              # The profile name (browsing, dev, ...): the store name carries the machine serial,
+              # The profile name (surf, dev, ...): the store name carries the machine serial,
               # nothing depends on the hostname (volumes, MAC and LUKS use the store name).
               hydrix.vm.hostname = nixpkgs.lib.mkDefault profile;
               hydrix.vmType = nixpkgs.lib.mkDefault profile;
@@ -346,13 +346,13 @@
       };
 
     # =========================================================================
-    # mkMicrovmHostroute - Rootless, ephemeral host-to-router gateway VM
+    # mkMicrovmGate - Rootless, ephemeral host-to-router gateway VM
     # =========================================================================
-    mkMicrovmHostroute = {
+    mkMicrovmGate = {
       system ? "x86_64-linux",
       nixpkgs ? inputs.nixpkgs,
       nixpkgsUnstable ? inputs.nixpkgs-unstable,
-      name ? "microvm-hostroute",
+      name ? "microvm-gate",
       cid ? 218,
       modules ? [],
       extraInputs ? {},
@@ -361,7 +361,7 @@
         inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
-            ../vm/microvm/infra/microvm-hostroute.nix
+            ../vm/microvm/infra/microvm-gate.nix
             {
               networking.hostName = name;
               microvm.vsock.cid = cid;
@@ -371,21 +371,21 @@
       };
 
     # =========================================================================
-    # mkMicrovmBuilder - Create the MicroVM builder for isolated-host builds
+    # mkMicrovmSupply - Create the MicroVM supply for isolated-host builds
     # =========================================================================
     # hostUsername: Username on the host machine (for mounting ~/hydrix-config)
-    # name/cid/tapId/tapMac/storeTier: a second builder that owns a tier store
-    #   (hydrix.builder.storeTier) instead of writing the host store.
-    mkMicrovmBuilder = {
+    # name/cid/tapId/tapMac/storeTier: a second supply that owns a tier store
+    #   (hydrix.supply.storeTier) instead of writing the host store.
+    mkMicrovmSupply = {
       system ? "x86_64-linux",
       nixpkgs ? inputs.nixpkgs,
       nixpkgsUnstable ? inputs.nixpkgs-unstable,
       hostUsername, # Required: host user whose hydrix-config to mount
       modules ? [],
       extraInputs ? {},
-      name ? "microvm-builder",
+      name ? "microvm-supply",
       cid ? 210,
-      tapId ? "mv-builder",
+      tapId ? "mv-supply",
       tapMac ? "02:00:00:02:10:01",
       storeTier ? null,
     }:
@@ -393,11 +393,11 @@
         inherit system nixpkgs nixpkgsUnstable extraInputs;
         modules =
           [
-            ../vm/microvm/infra/microvm-builder.nix
+            ../vm/microvm/infra/microvm-supply.nix
             {
               networking.hostName = name;
               microvm.vsock.cid = cid;
-              hydrix.builder = {inherit hostUsername tapId tapMac storeTier;};
+              hydrix.supply = {inherit hostUsername tapId tapMac storeTier;};
             }
           ]
           ++ modules;

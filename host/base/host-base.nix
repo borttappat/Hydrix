@@ -17,7 +17,7 @@
     gtk-application-prefer-dark-theme=1
   '';
 
-  # nftables for the host (VMs keep iptables — files-agent uses extraCommands)
+  # nftables for the host (VMs keep iptables — transfer-agent uses extraCommands)
   networking.nftables.enable = true;
 
   # Prevent hibernation exposing decrypted LUKS contents in a hibernation image.

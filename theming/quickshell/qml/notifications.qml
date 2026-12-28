@@ -214,8 +214,8 @@ ShellRoot {
         const samples = [
             { app: "shard", summary: "Host build finished", body: "Lockdown generation switched cleanly.", urg: "normal", cat: "" },
             { app: "waypipe", summary: "[pentest] Burp Suite ready", body: "Proxy listening on 127.0.0.1:8080.", urg: "normal", cat: "hydrix-vm-pentest" },
-            { app: "vpn", summary: "VPN alert: browsing", body: "Handshake stale (>180s) on wg-browsing.", urg: "critical", cat: "hydrix-vm-browsing" },
-            { app: "usb", summary: "USB storage plugged in", body: "Blocked on host. Run: hydrix usb attach 3-1 usb-sandbox", urg: "low", cat: "" }
+            { app: "vpn", summary: "VPN alert: surf", body: "Handshake stale (>180s) on wg-surf.", urg: "critical", cat: "hydrix-vm-surf" },
+            { app: "usb", summary: "USB storage plugged in", body: "Blocked on host. Run: hydrix usb attach 3-1 usb", urg: "low", cat: "" }
         ];
         const s = samples[sampleCursor % samples.length];
         sampleCursor = sampleCursor + 1;

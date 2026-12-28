@@ -1,6 +1,6 @@
 # Hydrix Host Options
 #
-# Hardware (VFIO, GRUB mode), router, virtualisation, disko, power, builder, gitsync, microvmHost.
+# Hardware (VFIO, GRUB mode), router, virtualisation, disko, power, supply, git, microvmHost.
 # Host machines import this.
 {
   config,
@@ -14,8 +14,8 @@ in {
     # =========================================================================
     # OPTIONAL INFRA VMS
     # =========================================================================
-    # Built-in infra VMs beyond the core set (router, router-stable, hostroute and the
-    # builders, always present). hydrix.lib.mkFlake builds one when any machine turns it on;
+    # Built-in infra VMs beyond the core set (router, router-stable, gate and the
+    # supply VMs, always present). hydrix.lib.mkFlake builds one when any machine turns it on;
     # a machine registers and runs only the ones it turns on. Settings for the VM itself go in
     # the hydrix-config's infra/<name>/default.nix.
     infra = let
@@ -26,21 +26,21 @@ in {
           inherit description;
         };
     in {
-      files.enable = vm ''
-        Files VM (CID 212): relays age-encrypted transfers between VMs (`shard files`),
+      transfer.enable = vm ''
+        Transfer VM (CID 212): relays age-encrypted transfers between VMs (`shard transfer`),
         with an interface on every profile and task bridge. Holds no key, stores nothing.
       '';
-      gitsync.enable = vm ''
+      git.enable = vm ''
         Git VM (CID 211): the only machine with the GitHub key; pushes and pulls the host's
         clones (`shard git push|pull <repo>`, hydrix.repos).
       '';
-      hostsync.enable = vm ''
-        Hostsync VM (CID 214): decrypts transfers from the files VM into ~/vm-inbox on the
+      inbox.enable = vm ''
+        Inbox VM (CID 214): decrypts transfers from the transfer VM into ~/vm-inbox on the
         host. No internet.
       '';
-      usb-sandbox.enable = vm ''
-        USB sandbox VM (CID 209): an ephemeral VM USB storage is handed to
-        (`usb attach <busid> usb-sandbox`), so the host never parses it.
+      usb.enable = vm ''
+        USB VM (CID 209): an ephemeral VM USB storage is handed to
+        (`usb attach <busid> usb`), so the host never parses it.
       '';
       vault.enable = vm ''
         Vault VM (CID 213): the KeePassXC database (~/vault), decrypted only inside this
@@ -170,11 +170,11 @@ in {
             }
           ];
           description = ''
-            Infrastructure LAN segments the router serves (management, builder, etc.).
+            Infrastructure LAN segments the router serves (management, supply, etc.).
             Defaults to just the management LAN, derived from hydrix.networking.hostIp,
             so the router is reachable from the host out of the box. hydrix-config's
             flake.nix extends this with additional entries from infra/*/meta.nix entries
-            that declare routerTap + subnet (builder, etc.) - those are appended on top
+            that declare routerTap + subnet (supply, etc.) - those are appended on top
             of this default, not a replacement for it.
             These subnets get static IPs, DHCP ranges, and firewall rules in the router VM.
           '';
@@ -262,7 +262,7 @@ in {
           networks = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [];
-            example = ["browse" "pentest"];
+            example = ["surf" "pentest"];
             description = ''
               Networks (router network names) that exit through their own Mullvad
               WireGuard tunnel, wg-<network>. Only the names live in Nix; the conf
@@ -582,13 +582,13 @@ in {
       };
     };
 
-    hostroute = {
+    gate = {
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
         description = ''
-          Enable the rootless, ephemeral hostroute microVM that sits between the
-          host (br-host) and the router VM (br-mgmt). When hostroute is down, the
+          Enable the rootless, ephemeral gate microVM that sits between the
+          host (br-host) and the router VM (br-mgmt). When gate is down, the
           host has no L2/L3 path to the router; starting it (`hydrix isolate off`) brings
           up host internet access without switching specialisations.
         '';
@@ -596,18 +596,18 @@ in {
     };
 
     # =========================================================================
-    # BUILDER VM
+    # SUPPLY VM
     # =========================================================================
 
-    builder = {
-      enable = lib.mkEnableOption "Builder VM host integration for isolated-host builds";
+    supply = {
+      enable = lib.mkEnableOption "Supply VM host integration for isolated-host builds";
     };
 
     # =========================================================================
     # GIT-SYNC VM
     # =========================================================================
 
-    gitsync = {
+    git = {
       enable = lib.mkEnableOption "Git-sync VM host integration for isolated-host git operations";
     };
 
@@ -685,7 +685,7 @@ in {
 
       defaultBridge = lib.mkOption {
         type = lib.types.str;
-        default = "br-browse";
+        default = "br-surf";
         description = "Default bridge for microVM TAP interfaces";
       };
 
@@ -694,8 +694,8 @@ in {
         default = map (name: "microvm-${name}") (builtins.attrNames cfg.microvm.defaultProfiles);
         description = ''
           All VM names managed by this flake. Defaults to Hydrix's built-in profile
-          registry (hydrix.microvm.defaultProfiles: microvm-browsing, microvm-comms,
-          microvm-lurking) so those are known to the host's VM management (autostart,
+          registry (hydrix.microvm.defaultProfiles: microvm-surf, microvm-comms,
+          microvm-tor) so those are known to the host's VM management (autostart,
           secrets provisioning, vm-registry.json) with zero hydrix-config customization.
           hydrix-config's flake.nix normally populates this explicitly instead (plain
           assignment from profiles/*/meta.nix discovery), which fully supersedes this
@@ -712,43 +712,13 @@ in {
           infra/*/meta.nix, and tasks/task*/meta.nix discovery, do not set
           manually. Selects which VMs coupleProfiles applies to (profile/
           task) and which `rebuild -a` builds (infra, which also covers any
-          name absent from this map: router/router-stable/builder, wired
+          name absent from this map: router/router-stable/supply, wired
           outside knownVms).
         '';
       };
 
       # Default VM names (can be overridden by user)
       vmNames = {
-        browse = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-browsing";
-          description = "Name for the browsing VM";
-        };
-        hack = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-pentest";
-          description = "Name for the pentest/hacking VM";
-        };
-        dev = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-dev";
-          description = "Name for the development VM";
-        };
-        comms = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-comms";
-          description = "Name for the communications VM";
-        };
-        lurk = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-lurking";
-          description = "Name for the lurking/research VM";
-        };
-        build = lib.mkOption {
-          type = lib.types.str;
-          default = "microvm-builder";
-          description = "Name for the builder VM";
-        };
         router = lib.mkOption {
           type = lib.types.str;
           default = "microvm-router";
@@ -759,10 +729,10 @@ in {
           default = "microvm-router-stable";
           description = "Name for the stable fallback router VM.";
         };
-        gitsync = lib.mkOption {
+        git = lib.mkOption {
           type = lib.types.str;
-          default = "microvm-gitsync";
-          description = "Name for the git-sync VM";
+          default = "microvm-git";
+          description = "Name for the git VM";
         };
       };
 
@@ -775,7 +745,7 @@ in {
           Useful for machine-specific VM tuning: USB passthrough, virtiofsd thread counts, etc.
 
           Example:
-            hydrix.microvmHost.profileOverrides.browsing = { lib, ... }: {
+            hydrix.microvmHost.profileOverrides.surf = { lib, ... }: {
               microvm.virtiofsd.threadPoolSize = lib.mkForce 1;
             };
         '';
@@ -789,7 +759,7 @@ in {
             Periodically ask running microVMs to shrink via virtio-balloon.
             free-page-reporting (always on) only reports pages the guest buddy
             allocator considers genuinely free; it never touches reclaimable
-            page cache, so network- or filesystem-heavy VMs (browsing, router)
+            page cache, so network- or filesystem-heavy VMs (surf, router)
             drift up to ~100% of their configured mem and stay there. This
             issues the same QMP balloon request `microvm-balloon` exposes,
             forcing the guest to reclaim cache under pressure. Safe with
@@ -798,7 +768,7 @@ in {
             with respect to interactive latency: the timer has no concept of
             "in active use," so it can evict a GUI/browser VM's cache mid-
             session. Especially bad on high-latency-fetch VMs (e.g. Tor over
-            the lurking profile): an evicted page has to be re-fetched over
+            the tor profile): an evicted page has to be re-fetched over
             the VM's own network path instead of served from cache, which
             reads as a sudden stall. Confirmed causing noticeable interactive
             slowdown when enabled unconditionally across all VM classes
@@ -823,7 +793,7 @@ in {
         readOnly = true;
         description = ''
           VMs hydrix-firstboot-vms builds and links on a fresh install: every enabled infra
-          VM, coupled VM and autostart VM, except VMs on a store tier (their tier builder
+          VM, coupled VM and autostart VM, except VMs on a store tier (their tier supply VM
           builds them, shard -b). Set by the framework; the installer reads it to
           prebuild the same set while the live system is online, so an isolated first boot
           only links them from the store.
@@ -842,7 +812,7 @@ in {
         '';
         description = ''
           Settings for vms.<vm>, keyed by the VM's registry name (dev, pentest, router,
-          gitsync, pentest-task1, ...) instead of its full per-machine name. Each key resolves
+          git, pentest-task1, ...) instead of its full per-machine name. Each key resolves
           through hydrix.networking.vmRegistry to this machine's VM, so a shared module can
           configure VMs without knowing any machine's serial. Definitions from several
           modules merge like any NixOS option (shared modules use lib.mkDefault, a machine

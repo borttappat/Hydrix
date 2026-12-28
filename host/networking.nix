@@ -11,7 +11,7 @@ let
   # Generate bridge config from built-in list, plus the host bridge when it is
   # renamed away from the default list (hydrix.networking.hostBridge)
   bridgeConfigs = lib.genAttrs
-    (lib.unique (netCfg.bridges ++ lib.optional cfg.hostroute.enable netCfg.hostBridge))
+    (lib.unique (netCfg.bridges ++ lib.optional cfg.gate.enable netCfg.hostBridge))
     (br: { interfaces = []; });
 
   # Extra bridges from user-defined profiles (those with a new subnet + routerTap)
@@ -19,7 +19,7 @@ let
     (map (n: "br-${n.name}") netCfg.extraNetworks)
     (_: { interfaces = []; });
 
-  # Bridges from infra VM tapBridges — auto-discovers usb-sandbox, files, and any
+  # Bridges from infra VM tapBridges — auto-discovers usb, files, and any
   # future user infra VM without requiring changes to the default bridges list.
   infraBridgeConfigs = lib.genAttrs
     (lib.unique (lib.attrValues netCfg.infraTapBridges))
@@ -45,14 +45,14 @@ in {
     # Create bridges (built-in + user-defined extra networks + infra VMs + WAN if ethernet mode)
     networking.bridges = bridgeConfigs // extraBridgeConfigs // infraBridgeConfigs // wanBridgeConfig;
 
-    # Host IP, gateway and DNS live on br-host (routed through microvm-hostroute).
+    # Host IP, gateway and DNS live on br-host (routed through microvm-gate).
     # The host NEVER holds an IP on br-mgmt (router-vm's management bridge): when
-    # microvm-hostroute is DOWN, br-host has zero peers and no L2/L3 path exists
-    # between host and router. Starting hostroute (`hydrix isolate off`) brings up host
+    # microvm-gate is DOWN, br-host has zero peers and no L2/L3 path exists
+    # between host and router. Starting gate (`hydrix isolate off`) brings up host
     # internet without reconfiguring host networking or switching specialisations.
     networking.interfaces = lib.mapAttrs (_: _: { useDHCP = false; })
       (bridgeConfigs // extraBridgeConfigs // infraBridgeConfigs // wanBridgeConfig)
-      // lib.optionalAttrs cfg.hostroute.enable {
+      // lib.optionalAttrs cfg.gate.enable {
         "${netCfg.hostBridge}" = {
           useDHCP = false;
           ipv4.addresses = [{
@@ -67,12 +67,12 @@ in {
         "${routerCfg.wan.device}".useDHCP = false;
       };
 
-    networking.defaultGateway = lib.mkIf cfg.hostroute.enable {
+    networking.defaultGateway = lib.mkIf cfg.gate.enable {
       address = netCfg.hostGatewayIp;
       interface = netCfg.hostBridge;
     };
 
-    networking.nameservers = lib.mkIf cfg.hostroute.enable [ netCfg.hostGatewayIp ];
+    networking.nameservers = lib.mkIf cfg.gate.enable [ netCfg.hostGatewayIp ];
 
     # NixOS's network-setup silently skips bridge member enslaving in some cases.
     # This service runs after network-setup and guarantees the WAN device is
@@ -93,7 +93,7 @@ in {
       '';
     };
 
-    # No default gateway here: the host is isolated until hostroute starts
+    # No default gateway here: the host is isolated until gate starts
     # (hydrix isolate off), which provides the route.
 
     # Disable IPv6 link-local on all VM bridges — host has no IPv6 VM networking

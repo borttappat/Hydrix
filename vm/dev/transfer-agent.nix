@@ -1,16 +1,16 @@
-# Files Agent - per-VM vsock service for `shard files` transfers
+# Transfer Agent - per-VM vsock service for `shard transfer` transfers
 #
 # Imported by every profile VM (microvm-profile-base.nix) and by infra VMs
-# whose meta.nix sets `filesAgent = true`. Listens on vsock 14506 for host
+# whose meta.nix sets `transferAgent = true`. Listens on vsock 14506 for host
 # commands; the data itself moves over port 8888 on the VM's bridge, to or
-# from the files VM (.2 on this subnet) only, as an age-encrypted stream
+# from the transfer VM (.2 on this subnet) only, as an age-encrypted stream
 # (see dev/xfer.py, `hydrix.microvm.xfer`).
 #
-# Commands (paths and names base64, relative to hydrix.files.agent.root):
+# Commands (paths and names base64, relative to hydrix.transfer.agent.root):
 #   PING                               -> PONG
 #   LIST                               -> relative file paths under root (one per line, max 4000)
 #   SEND <age-recipient> <path>        listen on 8888, stream tar|zstd|age of
-#                                      <path> to the files VM
+#                                      <path> to the transfer VM
 #                                      -> LISTENING SIZE=<n>, then OK SHA256=<h> BYTES=<n>
 #   RECV <id> <name> <dest>            second line: the age identity. Listen on
 #     <identity>                       8888, decrypt and extract <name> into
@@ -24,18 +24,18 @@
   pkgs,
   ...
 }: let
-  cfg = config.hydrix.files.agent;
+  cfg = config.hydrix.transfer.agent;
   username = config.hydrix.username;
   userHome = "/home/${username}";
   vmType = config.hydrix.vmType;
   vmSubnet = config.hydrix.networking.vmSubnet;
   xfer = config.hydrix.microvm.xfer;
-  state = "/run/hydrix-files-agent";
+  state = "/run/hydrix-transfer-agent";
 
   # One command per vsock connection. Arguments go to the helper as
   # --opt=value, so nothing a field contains can become an option; the helper
   # validates every value.
-  handlerScript = pkgs.writeShellScript "vm-files-handler" ''
+  handlerScript = pkgs.writeShellScript "vm-transfer-handler" ''
     set -euo pipefail
     X() { ${xfer} --state ${state} "$@"; }
     read -r CMD A1 A2 A3 _ || exit 0
@@ -77,12 +77,12 @@
     esac
   '';
 in {
-  options.hydrix.files.agent = {
-    enable = lib.mkEnableOption "per-VM files transfer agent (vsock 14506)";
+  options.hydrix.transfer.agent = {
+    enable = lib.mkEnableOption "per-VM transfer agent (vsock 14506)";
     root = lib.mkOption {
       type = lib.types.str;
       default = userHome;
-      description = "Directory that `shard files` paths for this VM are relative to.";
+      description = "Directory that `shard transfer` paths for this VM are relative to.";
     };
     user = lib.mkOption {
       type = lib.types.str;
@@ -93,7 +93,7 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Open port 8888 to the files VM (.2 on hydrix.networking.vmSubnet) in the
+        Open port 8888 to the transfer VM (.2 on hydrix.networking.vmSubnet) in the
         iptables firewall. Turn off in VMs with their own nftables ruleset and
         allow that port there.
       '';
@@ -104,8 +104,8 @@ in {
     systemd.tmpfiles.rules =
       lib.optional (cfg.root == userHome) "d ${userHome}/shared 0750 ${username} users -";
 
-    systemd.services.vm-files-agent = {
-      description = "VM files agent (vsock 14506)";
+    systemd.services.vm-transfer-agent = {
+      description = "VM transfer agent (vsock 14506)";
       wantedBy = ["multi-user.target"];
       after = ["local-fs.target" "systemd-tmpfiles-setup.service"];
       serviceConfig = {
@@ -113,7 +113,7 @@ in {
         Restart = "always";
         RestartSec = "1s";
         User = cfg.user;
-        RuntimeDirectory = "hydrix-files-agent";
+        RuntimeDirectory = "hydrix-transfer-agent";
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectSystem = "strict";

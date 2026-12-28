@@ -2,7 +2,7 @@
 
 Usage: tier-apps.py <tier root> <tier system path> <username>
 
-The tier store is written by a tier builder, so it is untrusted. Every symlink is
+The tier store is written by a tier supply VM, so it is untrusted. Every symlink is
 resolved inside <tier root> and must stay under /nix/store there; names lose control
 and format characters and are capped; commands must be plain program names. Prints
 "name<TAB>command" lines, sorted, as the launcher's list_vm_apps does for host-store VMs:

@@ -36,7 +36,7 @@ in {
     usbPeripherals = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Keep USB storage/HID drivers (this VM handles real USB devices, e.g. usb-sandbox).";
+      description = "Keep USB storage/HID drivers (this VM handles real USB devices, e.g. usb).";
     };
 
     sound = lib.mkOption {

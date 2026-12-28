@@ -1,10 +1,10 @@
-# Git VM agent (hydrix.gitsync.agent): pushes, pulls and fetches the host's clones on the
+# Git VM agent (hydrix.git.agent): pushes, pulls and fetches the host's clones on the
 # host's command, from an isolated host too (the VM reaches GitHub through the router).
 #
 # Repos: every hydrix.repos.entries entry with push = true, shared from its host path at
 # /mnt/repos/<name> (uid-squashed to the host user, no mknod/setfcap). Credentials: the
 # GitHub SSH key the host stages into /mnt/vm-secrets/ssh (hydrix.secrets.github.vms), copied
-# fresh on every boot; or `gh auth login` with hydrix.gitsync.gh.enable.
+# fresh on every boot; or `gh auth login` with hydrix.git.gh.enable.
 #
 # vsock 14512 (one command per connection, from `shard git`):
 #   CLONE|PUSH|PULL|FETCH|STATUS <repo>, REPOS, PING
@@ -22,12 +22,12 @@
   pkgs,
   ...
 }: let
-  cfg = config.hydrix.gitsync;
+  cfg = config.hydrix.git;
   repos = lib.filterAttrs (_: e: e.push) config.hydrix.repos.entries;
   repoNames = lib.attrNames repos;
 
   # name|url per repo for CLONE (sshUrl first: the key is what this VM authenticates with).
-  cloneUrls = pkgs.writeText "gitsync-clone-urls" (lib.concatStrings (lib.mapAttrsToList (name: e: let
+  cloneUrls = pkgs.writeText "git-clone-urls" (lib.concatStrings (lib.mapAttrsToList (name: e: let
     url =
       if e.sshUrl != null
       then e.sshUrl
@@ -36,9 +36,9 @@
     lib.optionalString (url != null) "${name}|${url}\n")
   repos));
 
-  gitHandler = pkgs.writeShellScript "gitsync-vsock-handler" ''
+  gitHandler = pkgs.writeShellScript "git-vsock-handler" ''
     export PATH="${lib.makeBinPath (with pkgs; [coreutils git openssh glibc.bin util-linux])}:$PATH"
-    export HOME="/home/gitsync"
+    export HOME="/home/git"
 
     read -r cmd rest
 
@@ -216,7 +216,7 @@
     esac
   '';
 
-  statusHandler = pkgs.writeShellScript "gitsync-status-handler" ''
+  statusHandler = pkgs.writeShellScript "git-status-handler" ''
     read -r cmd
     if ${pkgs.procps}/bin/pgrep -x "git" > /dev/null; then echo "BUSY"; else echo "IDLE"; fi
   '';
@@ -243,7 +243,7 @@
       ""
     ];
 in {
-  options.hydrix.gitsync = {
+  options.hydrix.git = {
     agent.enable = lib.mkEnableOption "the git VM agent (push/pull hydrix.repos entries for the host)";
 
     gh.enable = lib.mkOption {
@@ -277,7 +277,7 @@ in {
     microvm.volumes = lib.mkForce (lib.optionals cfg.gh.enable [
       {
         image = "/var/lib/microvms/${config.networking.hostName}/gh-config.qcow2";
-        mountPoint = "/var/lib/gitsync/gh-config";
+        mountPoint = "/var/lib/git/gh-config";
         size = 64;
         autoCreate = true;
       }
@@ -285,16 +285,16 @@ in {
 
     boot.kernelModules = ["vmw_vsock_virtio_transport"];
 
-    users.users.gitsync = {
+    users.users.git = {
       # Same uid as the host owner of its writable shares (uid translation).
       # No wheel/sudo: this user runs git against remote repositories.
       uid = config.hydrix.microvm.hostOwner.uid;
       isNormalUser = true;
       extraGroups = [];
-      password = "gitsync";
-      home = "/home/gitsync";
+      password = "git";
+      home = "/home/git";
     };
-    services.getty.autologinUser = "gitsync";
+    services.getty.autologinUser = "git";
     services.haveged.enable = true;
 
     environment.systemPackages = with pkgs; [git openssh socat vim] ++ lib.optionals cfg.gh.enable [gh];
@@ -305,58 +305,58 @@ in {
         insteadOf = https://github.com/
     '';
 
-    systemd.services.gitsync-setup = {
+    systemd.services.git-setup = {
       description = "Set up the git VM's SSH directory";
       wantedBy = ["multi-user.target"];
       after = ["local-fs.target"];
-      before = ["gitsync-vsock.service"];
+      before = ["git-vsock.service"];
       serviceConfig.Type = "oneshot";
       serviceConfig.RemainAfterExit = true;
       script = ''
-        mkdir -p /var/lib/gitsync/ssh
-        ln -sfn /var/lib/gitsync/ssh /home/gitsync/.ssh
+        mkdir -p /var/lib/git/ssh
+        ln -sfn /var/lib/git/ssh /home/git/.ssh
 
         ${lib.optionalString cfg.gh.enable ''
-          mkdir -p /var/lib/gitsync/gh-config /home/gitsync/.config
-          ln -sfn /var/lib/gitsync/gh-config /home/gitsync/.config/gh
-          chown -R gitsync:users /home/gitsync/.config /var/lib/gitsync/gh-config
+          mkdir -p /var/lib/git/gh-config /home/git/.config
+          ln -sfn /var/lib/git/gh-config /home/git/.config/gh
+          chown -R git:users /home/git/.config /var/lib/git/gh-config
         ''}
         if [ -f "/mnt/vm-secrets/ssh/id_ed25519" ]; then
-          cp /mnt/vm-secrets/ssh/id_ed25519 /var/lib/gitsync/ssh/
-          chmod 600 /var/lib/gitsync/ssh/id_ed25519
+          cp /mnt/vm-secrets/ssh/id_ed25519 /var/lib/git/ssh/
+          chmod 600 /var/lib/git/ssh/id_ed25519
         fi
         if [ -f "/mnt/vm-secrets/ssh/id_ed25519.pub" ]; then
-          cp /mnt/vm-secrets/ssh/id_ed25519.pub /var/lib/gitsync/ssh/
-          chmod 644 /var/lib/gitsync/ssh/id_ed25519.pub
+          cp /mnt/vm-secrets/ssh/id_ed25519.pub /var/lib/git/ssh/
+          chmod 644 /var/lib/git/ssh/id_ed25519.pub
         fi
 
-        cat > /var/lib/gitsync/ssh/config << 'SSHEOF'
+        cat > /var/lib/git/ssh/config << 'SSHEOF'
         Host github.com
           User git
           IdentityFile ~/.ssh/id_ed25519
           StrictHostKeyChecking accept-new
         SSHEOF
-        chmod 600 /var/lib/gitsync/ssh/config
-        chown -R gitsync:users /var/lib/gitsync/ssh
+        chmod 600 /var/lib/git/ssh/config
+        chown -R git:users /var/lib/git/ssh
       '';
     };
 
-    systemd.services.gitsync-vsock = {
+    systemd.services.git-vsock = {
       description = "Git VM command server (vsock 14512)";
       wantedBy = ["multi-user.target"];
       # network-online.target so a git command never races DHCP.
       wants = ["network-online.target"];
-      after = ["network-online.target" "gitsync-setup.service"];
+      after = ["network-online.target" "git-setup.service"];
       serviceConfig = {
         Type = "simple";
         Restart = "always";
         RestartSec = 5;
-        User = "gitsync";
+        User = "git";
         Group = "users";
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectSystem = "strict";
-        ReadWritePaths = ["-/mnt/repos" "/home/gitsync" "/var/lib/gitsync"];
+        ReadWritePaths = ["-/mnt/repos" "/home/git" "/var/lib/git"];
         InaccessiblePaths = ["-/mnt/vm-secrets"];
         ProtectKernelTunables = true;
         ProtectKernelModules = true;
@@ -368,7 +368,7 @@ in {
       };
     };
 
-    systemd.services.gitsync-status = {
+    systemd.services.git-status = {
       description = "Git VM status server (vsock 14513)";
       wantedBy = ["multi-user.target"];
       # The host's readiness poll treats an answer here as "safe to send a git command":
@@ -379,7 +379,7 @@ in {
         Type = "simple";
         Restart = "always";
         RestartSec = 5;
-        User = "gitsync";
+        User = "git";
         Group = "users";
         NoNewPrivileges = true;
         PrivateTmp = true;

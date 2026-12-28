@@ -14,7 +14,7 @@ let
     if [[ -f "$VM_REGISTRY" ]]; then
       VALID_TYPES=$(${pkgs.jq}/bin/jq -r 'to_entries[] | select(.value.hasDisplay) | .key' "$VM_REGISTRY" 2>/dev/null | tr '\n' ' ')
     else
-      VALID_TYPES="browsing pentest dev comms lurking"
+      VALID_TYPES="surf pentest dev comms tor"
     fi
   '';
 

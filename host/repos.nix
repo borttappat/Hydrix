@@ -1,7 +1,7 @@
 # Host side of hydrix.repos (options: shared/repos-options.nix).
 #
 # The host holds every clone and makes every commit, but no GitHub credential: the git VM
-# (gitsync) is the only machine that talks to GitHub, in every boot mode. `shard git ensure`
+# (git) is the only machine that talks to GitHub, in every boot mode. `shard git ensure`
 # (/etc/hydrix/ensure-repos) asks
 # it to clone (`shard git clone <name>`, the agent's CLONE) each entry with clone = true
 # whose path is empty; existing clones are never pulled or overwritten, only given the
@@ -20,7 +20,7 @@
   cfg = config.hydrix.repos;
   username = config.hydrix.username;
   vms = config.hydrix.microvmHost.vms;
-  gitVm = config.hydrix.microvmHost.vmNames.gitsync;
+  gitVm = config.hydrix.microvmHost.vmNames.git;
   cloned = lib.filterAttrs (_: e: e.clone && e.push) cfg.entries;
   # The remote `shard git ensure` sets on a clone without one (sshUrl: the git VM pushes over SSH).
   remotes = lib.filterAttrs (_: u: u != null) (lib.mapAttrs (_: e:

@@ -20,16 +20,16 @@ in {
     ../usb-passthrough.nix
     # Password database service (opt-in, the vault VM sets hydrix.vault.agent.enable)
     ./vault-agent.nix
-    # Git VM: push/pull hydrix.repos entries for the host (opt-in, infra/gitsync)
-    ./gitsync-agent.nix
-    # Files relay VM: encrypted inter-VM transfer relay (opt-in, infra/files)
-    ./files-relay.nix
-    # Hostsync inbox VM: host-side file inbox (opt-in, infra/hostsync)
-    ./hostsync-agent.nix
-    # USB sandbox VM: ephemeral USB storage isolation (opt-in, infra/usb-sandbox)
-    ./usb-sandbox.nix
-    # Per-VM files transfer agent (opt-in on infra VMs via meta.filesAgent or agent modules)
-    ../../dev/files-agent.nix
+    # Git VM: push/pull hydrix.repos entries for the host (opt-in, infra/git)
+    ./git-agent.nix
+    # Transfer relay VM: encrypted inter-VM transfer relay (opt-in, infra/transfer)
+    ./transfer-relay.nix
+    # Inbox VM: host-side file inbox (opt-in, infra/inbox)
+    ./inbox-agent.nix
+    # USB VM: ephemeral USB storage isolation (opt-in, infra/usb)
+    ./usb.nix
+    # Per-VM transfer agent (opt-in on infra VMs via meta.transferAgent or agent modules)
+    ../../dev/transfer-agent.nix
     # The store share (a tier store with storeTier in meta.nix)
     ../store.nix
   ];
@@ -40,7 +40,7 @@ in {
 
     microvm = {
       hypervisor = "qemu";
-      # Verified working (gitsync) after fixing the qemu.serialConsole
+      # Verified working (git) after fixing the qemu.serialConsole
       # collision below.
       qemu.machine = "microvm";
       vcpu = lib.mkOptionDefault 1;

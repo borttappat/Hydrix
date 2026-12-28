@@ -1,17 +1,17 @@
-# Lurking VM identity — read by flake.nix at eval time
+# Tor VM identity — read by flake.nix at eval time
 # All values here flow into vmRegistry → /etc/hydrix/vm-registry.json
 {
   vsockCid  = 106;
-  bridge    = "br-lurking";
-  tapId     = "mv-lurking";
-  routerTap = "mv-router-lurk";  # ≤15 chars (Linux iface limit)
+  bridge    = "br-tor";
+  tapId     = "mv-tor";
+  routerTap = "mv-router-tor";  # ≤15 chars (Linux iface limit)
   subnet    = "192.168.106";     # /24 prefix — matches CID last octet
   workspace   = 6;
-  label       = "LURKING";
+  label       = "TOR";
   # audio = true;          # host audio over vsock:14505 (speakers, microphone); off unless set
-  storeTier = "profile";   # runs from the profile store tier, built by builder-profile
+  storeTier = "profile";   # runs from the profile store tier, built by supply-profile
   focusBorder = "red";
-  filesAccess = false;   # privacy: no files VM interface on this bridge; true to allow transfers
+  transferAccess = false;   # privacy: no transfer VM interface on this bridge; true to allow transfers
 
   mem  = 2304;             # ceiling, MB - balloon reclaims idle memory
   vcpu = 4;                # ceiling - generous headroom, balloons down properly when idle

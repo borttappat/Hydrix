@@ -1,51 +1,51 @@
-# Hostsync Infra VM Agent (hydrix.hostsync.agent)
+# Inbox Infra VM Agent (hydrix.inbox.agent)
 #
-# Receives encrypted file transfers through the files VM and decrypts them into
+# Receives encrypted file transfers through the transfer VM and decrypts them into
 # a virtiofs-shared host inbox (~/vm-inbox on the host -> /mnt/host-inbox in VM).
-# Imported by microvm-infra-base.nix; inactive unless hydrix.hostsync.agent.enable = true.
+# Imported by microvm-infra-base.nix; inactive unless hydrix.inbox.agent.enable = true.
 {
   config,
   lib,
   ...
 }: let
-  cfg = config.hydrix.hostsync.agent;
+  cfg = config.hydrix.inbox.agent;
   meta = cfg.meta;
   hostUsername = config.hydrix.username;
 in {
-  options.hydrix.hostsync.agent = {
-    enable = lib.mkEnableOption "Hydrix hostsync secure host file inbox VM";
+  options.hydrix.inbox.agent = {
+    enable = lib.mkEnableOption "Hydrix inbox secure host file inbox VM";
 
     meta = lib.mkOption {
       type = lib.types.attrs;
       default = {};
-      description = "Metadata attrset from infra/hostsync/meta.nix (vsockCid, tapId, tapMac, subnet).";
+      description = "Metadata attrset from infra/inbox/meta.nix (vsockCid, tapId, tapMac, subnet).";
     };
 
     hostDir = lib.mkOption {
       type = lib.types.str;
       default = "/home/${hostUsername}/vm-inbox";
       defaultText = lib.literalExpression ''"/home/''${config.hydrix.username}/vm-inbox"'';
-      description = "Host directory shared into the hostsync VM via virtiofs.";
+      description = "Host directory shared into the inbox VM via virtiofs.";
     };
 
     mountPoint = lib.mkOption {
       type = lib.types.str;
       default = "/mnt/host-inbox";
-      description = "Mount point for the host inbox inside the hostsync VM.";
+      description = "Mount point for the host inbox inside the inbox VM.";
     };
 
     memory = lib.mkOption {
       type = lib.types.int;
       default = 256;
-      description = "Memory allocation in MB for the hostsync VM.";
+      description = "Memory allocation in MB for the inbox VM.";
     };
   };
 
   config = lib.mkIf cfg.enable {
-    hydrix.files.agent = {
+    hydrix.transfer.agent = {
       enable = lib.mkDefault true;
       root = cfg.mountPoint;
-      user = "hostsync";
+      user = "inbox";
       openFirewall = false;
     };
     hydrix.networking.vmSubnet = meta.subnet;
@@ -76,17 +76,17 @@ in {
 
     systemd.network = {
       enable = true;
-      networks."10-hostsync" = {
+      networks."10-inbox" = {
         matchConfig.MACAddress = meta.tapMac;
         address = ["${meta.subnet}.${toString meta.vsockCid}/24"];
         linkConfig.RequiredForOnline = "no";
       };
     };
 
-    # Only the files VM (.2 on this bridge) may reach port 8888.
+    # Only the transfer VM (.2 on this bridge) may reach port 8888.
     networking.nftables = {
       enable = true;
-      tables."hostsync" = {
+      tables."inbox" = {
         family = "inet";
         content = ''
           chain input {
@@ -104,13 +104,13 @@ in {
       };
     };
 
-    users.users.hostsync = {
+    users.users.inbox = {
       uid = config.hydrix.microvm.hostOwner.uid;
       isNormalUser = true;
       extraGroups = [];
-      password = "hostsync";
-      home = "/home/hostsync";
+      password = "inbox";
+      home = "/home/inbox";
     };
-    services.getty.autologinUser = lib.mkDefault "hostsync";
+    services.getty.autologinUser = lib.mkDefault "inbox";
   };
 }

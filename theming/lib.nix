@@ -54,7 +54,7 @@ let
       base08 = "cc241d"; base09 = "d65d0e"; base0A = "d79921"; base0B = "98971a";
       base0C = "689d6a"; base0D = "458588"; base0E = "b16286"; base0F = "9d0006";
     };
-    browsing = {
+    surf = {
       base00 = "0d1a0d"; base01 = "1a2a1a"; base02 = "2a3a2a"; base03 = "3a4a3a";
       base04 = "b0c0b0"; base05 = "d0e0d0"; base06 = "e0f0e0"; base07 = "f0fff0";
       base08 = "cc241d"; base09 = "d65d0e"; base0A = "d79921"; base0B = "98971a";

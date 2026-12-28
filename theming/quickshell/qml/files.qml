@@ -6,7 +6,7 @@ import Quickshell.Io
 // Floating keyboard-driven File & PDF Browser (Mod+O).
 // Instant live search directly inside QuickShell (full pywal theme, no TUI):
 //   - VM tab: lists relative paths under the active workspace VM's $HOME via
-//     vm-files-agent (vsock:14506 LIST, filenames only) and opens selections
+//     vm-transfer-agent (vsock:14506 LIST, filenames only) and opens selections
 //     directly inside the VM via `shard run hydrix-file-open` (PDFs/docs in
 //     zathura, text in floating $EDITOR, images/media in imv/mpv).
 //   - Host tab: live search across host $HOME with identical opening & shortcuts.

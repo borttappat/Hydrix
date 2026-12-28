@@ -1,17 +1,17 @@
-# USB Sandbox Infra VM (hydrix.usbSandbox)
+# USB Infra VM (hydrix.usb)
 #
 # Ephemeral VM for safely handling USB storage devices. The host passes whole
-# USB devices in with `usb attach <busid> usb-sandbox`; this VM's kernel does
+# USB devices in with `usb attach <busid> usb`; this VM's kernel does
 # all filesystem parsing and provides the `usb` CLI (mount, umount, rw, flash,
-# BitLocker/LUKS unlock). Files leave only through the files VM.
-# Imported by microvm-infra-base.nix; inactive unless hydrix.usbSandbox.enable = true.
+# BitLocker/LUKS unlock). Files leave only through the transfer VM.
+# Imported by microvm-infra-base.nix; inactive unless hydrix.usb.enable = true.
 {
   config,
   lib,
   pkgs,
   ...
 }: let
-  cfg = config.hydrix.usbSandbox;
+  cfg = config.hydrix.usb;
   meta = cfg.meta;
 
   sandboxUser = "sandbox";
@@ -81,7 +81,7 @@
     [ -f "$img" ] || die "not a regular file: $img"
     case "$img" in
       "${sandboxHome}/shared/"*) ;;
-      *) die "image must be inside ${sandboxHome}/shared/ (transfer it via 'shard files transfer')" ;;
+      *) die "image must be inside ${sandboxHome}/shared/ (transfer it via 'shard transfer')" ;;
     esac
 
     dev=$2
@@ -119,13 +119,13 @@
     echo "Done! Safely detach from the host with: usb detach <busid>"
   '';
 in {
-  options.hydrix.usbSandbox = {
+  options.hydrix.usb = {
     enable = lib.mkEnableOption "Hydrix ephemeral USB storage sandbox VM";
 
     meta = lib.mkOption {
       type = lib.types.attrs;
       default = {};
-      description = "Metadata attrset from infra/usb-sandbox/meta.nix (vsockCid, tapId, tapMac, subnet).";
+      description = "Metadata attrset from infra/usb/meta.nix (vsockCid, tapId, tapMac, subnet).";
     };
 
     memory = lib.mkOption {
@@ -144,7 +144,7 @@ in {
   config = lib.mkIf cfg.enable {
     hydrix.username = lib.mkForce sandboxUser;
     hydrix.networking.vmSubnet = meta.subnet;
-    hydrix.files.agent.enable = lib.mkDefault true;
+    hydrix.transfer.agent.enable = lib.mkDefault true;
 
     microvm = {
       mem = lib.mkDefault cfg.memory;
@@ -163,7 +163,7 @@ in {
 
     systemd.network = {
       enable = true;
-      networks."10-usb-sandbox" = {
+      networks."10-usb" = {
         matchConfig.MACAddress = meta.tapMac;
         address = ["${meta.subnet}.${toString meta.vsockCid}/24"];
         linkConfig.RequiredForOnline = "no";
@@ -220,12 +220,12 @@ in {
     users.motd = lib.mkDefault ''
 
       ╔══════════════════════════════════════════════════════╗
-      ║              USB SANDBOX  -  microvm-usb-sandbox     ║
+      ║              USB  -  microvm-usb     ║
       ╚══════════════════════════════════════════════════════╝
 
       The USB drive appears as /dev/sdX once the host attaches it
-      (usb attach <busid> usb-sandbox). It arrives read-only.
-      Files leave only via the files VM - nothing else has egress.
+      (usb attach <busid> usb). It arrives read-only.
+      Files leave only via the transfer VM - nothing else has egress.
 
       COMMANDS
         usb                         - open every partition on the drive under ~/usb/
@@ -242,10 +242,10 @@ in {
       Mounts are nosuid,nodev,noexec. Accepted filesystems:
         ${toString mountTypes} (also inside BitLocker/LUKS)
 
-      FILE TRANSFER (from host, via the files VM)
-        shard files transfer <src-vm>/<path> usb-sandbox/shared/
+      FILE TRANSFER (from host, via the transfer VM)
+        shard transfer <src-vm>/<path> usb/shared/
           → lands at ~/shared/<name> here; 'cp' it into ~/usb/sdXN/ once the drive is writable
-        shard files transfer usb-sandbox/shared/<path> <dst-vm>/<dest>
+        shard transfer usb/shared/<path> <dst-vm>/<dest>
           → send a file back out the same way
 
       Ctrl+] to detach console (VM keeps running)
@@ -274,7 +274,7 @@ in {
           local disk part name fs label state hint_open="" hint_rw="" hint_close=""
           mapfile -t disks < <(lsblk -dnpo NAME,TYPE -I 8 2>/dev/null | awk '$2 == "disk" { print $1 }')
           if [ ''${#disks[@]} -eq 0 ]; then
-            echo "No USB drive attached. On the host: hydrix usb list, then hydrix usb attach <busid> usb-sandbox"
+            echo "No USB drive attached. On the host: hydrix usb list, then hydrix usb attach <busid> usb"
             return
           fi
           echo "Attached now:"
@@ -321,7 +321,7 @@ in {
           echo "  scan                    detect filesystems on USB drives"
           echo ""
           echo "Mounts are nosuid,nodev,noexec; FAT, exFAT and NTFS files are owned by $(whoami)."
-          echo "File transfer runs on the host: shard files transfer <src-vm>/<path> usb-sandbox/shared/"
+          echo "File transfer runs on the host: shard transfer <src-vm>/<path> usb/shared/"
           echo ""
           status
         }
@@ -358,7 +358,7 @@ in {
           "")
             mapfile -t devs < <(candidates)
             if [ ''${#devs[@]} -eq 0 ]; then
-              echo "No USB drive with a filesystem (attach one from the host: usb attach <busid> usb-sandbox)"
+              echo "No USB drive with a filesystem (attach one from the host: usb attach <busid> usb)"
               exit 1
             fi
             rc=0

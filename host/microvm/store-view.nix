@@ -6,8 +6,8 @@
 # shares that view as its store (hydrix.microvm.hostStoreView, vm/microvm/store.nix).
 #
 # It does nothing for a VM whose store share is something else: the whole host store (the
-# host builder), a tier store view (storeTier in the registry: shard keeps those from the tier
-# store), a store disk (hostroute) or a tier builder's own view (shard builder_view_sync).
+# host supply VM), a tier store view (storeTier in the registry: shard keeps those from the tier
+# store), a store disk (gate) or a tier supply VM's own view (shard supply_view_sync).
 {
   config,
   lib,

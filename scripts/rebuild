@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Hydrix System Rebuild
 #
-# Single boot entry per generation. Host internet is gated by microvm-hostroute:
-#   - Isolated (hostroute stopped): uses microvm-builder only if remote fetches
+# Single boot entry per generation. Host internet is gated by microvm-gate:
+#   - Isolated (gate stopped): uses microvm-supply only if remote fetches
 #     are needed; pure local config edits build offline directly on the host.
-#   - Online (hostroute running, or break-glass recovery): direct nh os switch.
+#   - Online (gate running, or break-glass recovery): direct nh os switch.
 
 set -uo pipefail  # No -e: handle errors explicitly
 
@@ -44,7 +44,7 @@ Options:
   -h, --help               Show this help
 
 Host networking & recovery:
-  hydrix isolate [on|off]     Host isolated (on) or online through microvm-hostroute (off)
+  hydrix isolate [on|off]     Host isolated (on) or online through microvm-gate (off)
   hydrix breakglass update    Update standalone pinned break-glass boot entry
 EOF
     exit 0
@@ -179,11 +179,11 @@ host_is_isolated() {
         ! hydrix-net-online
         return
     fi
-    ! systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null
+    ! systemctl is-active --quiet microvm@microvm-gate.service 2>/dev/null
 }
 
 # Re-attach TAPs and keep br-host IP intact after switch-to-configuration.
-# Never assigns an IP to br-mgmt (hostroute owns br-mgmt egress).
+# Never assigns an IP to br-mgmt (gate owns br-mgmt egress).
 restore_network() {
     log "Restoring network..."
 
@@ -207,19 +207,19 @@ restore_network() {
     fi
 }
 
-do_build_via_builder() {
-    log "Host isolated (hostroute stopped) - building via builder workflow"
-    local builder_args=("builder" "switch")
+do_build_via_supply() {
+    log "Host isolated (gate stopped) - building via supply workflow"
+    local supply_args=("supply" "switch")
 
     if $VERBOSE; then
-        echo "+ shard ${builder_args[*]}"
+        echo "+ shard ${supply_args[*]}"
     fi
 
-    CLICOLOR_FORCE=$COLOR shard "${builder_args[@]}" 2>&1 | filter_activation
+    CLICOLOR_FORCE=$COLOR shard "${supply_args[@]}" 2>&1 | filter_activation
     if [[ ${PIPESTATUS[0]} -eq 0 ]]; then
         return 0
     else
-        err "Builder switch failed"
+        err "Supply switch failed"
         return 1
     fi
 }
@@ -435,7 +435,7 @@ check_bases() {
     local current_rev stale=()
     current_rev=$(git -C "$FLAKE_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
 
-    for t in pentest browsing comms dev lurking; do
+    for t in pentest surf comms dev tor; do
         local img="$base_dir/base-${t}.qcow2"
         local marker="$base_dir/.base-${t}.rev"
         if [[ ! -f "$img" ]]; then
@@ -543,24 +543,24 @@ main() {
 
     if host_is_isolated; then
         if $UPDATE_ALL_FLAKE; then
-            log "Updating all flake inputs through the builder..."
-            shard builder update || exit 1
+            log "Updating all flake inputs through the supply VM..."
+            shard supply update || exit 1
         elif $UPDATE_FLAKE; then
-            log "Updating hydrix flake input through the builder..."
-            shard builder update hydrix || exit 1
+            log "Updating hydrix flake input through the supply VM..."
+            shard supply update hydrix || exit 1
         fi
 
-        # shard builder switch restores the network itself
-        if ! do_build_via_builder; then
+        # shard supply switch restores the network itself
+        if ! do_build_via_supply; then
             exit 1
         fi
 
         post_build
         step "Done in $((SECONDS - started))s (isolated host)"
     else
-        if systemctl is-active --quiet microvm@microvm-builder.service 2>/dev/null; then
-            err "Builder VM is running - host nix-daemon is stopped"
-            err "Stop it first: shard -S builder"
+        if systemctl is-active --quiet microvm@microvm-supply.service 2>/dev/null; then
+            err "Supply VM is running - host nix-daemon is stopped"
+            err "Stop it first: shard -S supply"
             exit 1
         fi
 

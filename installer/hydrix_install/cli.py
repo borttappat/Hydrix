@@ -94,13 +94,13 @@ def _gather_locale(cfg: InstallConfig, log: Logger) -> None:
 
 
 # Optional Hydrix infra VMs (hydrix.infra.<name>.enable), asked on a fresh install. The core
-# VMs (router, router-stable, hostroute, builders) are always there.
+# VMs (router, router-stable, gate, supply VMs) are always there.
 OPTIONAL_INFRA = (
-    ("files", "Files VM: encrypted file transfers between VMs (shard files)"),
-    ("hostsync", "Hostsync VM: files from other VMs land in ~/vm-inbox on the host (needs the files VM)"),
-    ("usb-sandbox", "USB sandbox VM: USB storage is handed to it, never parsed by the host"),
+    ("transfer", "Transfer VM: encrypted file transfers between VMs (shard transfer)"),
+    ("inbox", "Inbox VM: files from other VMs land in ~/vm-inbox on the host (needs the transfer VM)"),
+    ("usb", "USB VM: USB storage is handed to it, never parsed by the host"),
     ("vault", "Vault VM: offline KeePassXC password database (vault, Mod+P)"),
-    ("gitsync", "Git VM: pushes and pulls your repos with a GitHub key the host never holds"),
+    ("git", "Git VM: pushes and pulls your repos with a GitHub key the host never holds"),
 )
 
 
@@ -109,7 +109,7 @@ def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
     log.info("=== Optional infra VMs (change later in layers/hosts.nix) ===")
     chosen: list[str] = []
     for name, desc in OPTIONAL_INFRA:
-        if name == "hostsync" and "files" not in chosen:
+        if name == "inbox" and "transfer" not in chosen:
             continue
         if prompt_confirm(f"{desc}?", default=True):
             chosen.append(name)
@@ -119,10 +119,10 @@ def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
 # Profile VMs Hydrix suggests, asked on a fresh install. Each picked one is copied into
 # profiles/<name>/ and is yours from then on; new-profile adds more later.
 SUGGESTED_PROFILES = (
-    ("browsing", "Browsing VM: isolated web browsing (workspace 3)"),
+    ("surf", "Surf VM: isolated web surf (workspace 3)"),
     ("comms", "Comms VM: messaging, ephemeral home (workspace 4)"),
     ("dev", "Dev VM: development, can edit this config through a view (workspace 5)"),
-    ("lurking", "Lurking VM: Tor browsing, ephemeral, maximum privacy (workspace 6)"),
+    ("tor", "Tor VM: Tor surf, ephemeral, maximum privacy (workspace 6)"),
     ("pentest", "Pentest VM: security testing toolkit, plus engagement task slots (workspace 2)"),
 )
 
@@ -200,20 +200,20 @@ def _print_final_summary(cfg: InstallConfig, log: Logger) -> None:
     print(f"  Machine ID  : {cfg.serial}")
     print(f"  Disk layout : {cfg.device} ({cfg.layout}, declarative BTRFS)")
     print("")
-    print("  First boot starts isolated (hostroute stopped; router-stable, builder,")
-    print("  hostroute, and standalone break-glass recovery are prebuilt & installed;")
+    print("  First boot starts isolated (gate stopped; router-stable, supply,")
+    print("  gate, and standalone break-glass recovery are prebuilt & installed;")
     print("  flake inputs seeded for offline eval).")
     print("  Enable temporary host internet anytime with: hydrix isolate off  (and: hydrix isolate on)")
     print("  To build the infra-tier router after login:")
-    print("    shard -b builder-infra router && shard -S router-stable && shard -s router")
+    print("    shard -b supply-infra router && shard -S router-stable && shard -s router")
     if cfg.sops_master_pubkey:
         print("")
         print(f"  Sops master pubkey : {cfg.sops_master_pubkey}")
         print("  (Encrypted key committed to secrets/master-age-key.age)")
-    if cfg.gitsync_deploy_pubkey:
+    if cfg.git_deploy_pubkey:
         print("")
         print("  Git VM SSH deploy key (add on GitHub settings/keys or repo deploy keys):")
-        print(f"    {cfg.gitsync_deploy_pubkey}")
+        print(f"    {cfg.git_deploy_pubkey}")
     print("")
 
 

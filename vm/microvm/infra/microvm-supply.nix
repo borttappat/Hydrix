@@ -1,26 +1,26 @@
-# MicroVM Builder Module - Builds packages and populates host's nix store
+# MicroVM Supply Module - Builds packages and populates host's nix store
 #
-# This VM builds for an isolated host (hostroute down, no host internet).
+# This VM builds for an isolated host (gate down, no host internet).
 # It gets internet through the router VM and writes directly to the host's
 # /nix/store via virtiofs, allowing rebuilds without host internet access.
 #
 # Usage:
 #   1. Enable in user's machine config:
-#      hydrix.microvmHost.vms.microvm-builder.enable = true;
+#      hydrix.microvmHost.vms.microvm-supply.enable = true;
 #   2. Rebuild host: hydrix-switch
-#   3. Build the builder VM: shard build microvm-builder
-#   4. Use the builder: builder start && builder build <flake> && builder stop
+#   3. Build the supply VM: shard build microvm-supply
+#   4. Use the supply VM: supply start && supply build <flake> && supply stop
 #
 # Architecture:
-#   - Builder gets R/W virtiofs mounts to /nix/store and /nix/var/nix
-#   - Host nix-daemon MUST be stopped while builder runs (SQLite locking)
-#   - Builder runs its own nix-daemon that writes to host's store
-#   - After builder stops, host restarts its daemon and sees all new packages
+#   - Supply gets R/W virtiofs mounts to /nix/store and /nix/var/nix
+#   - Host nix-daemon MUST be stopped while supply runs (SQLite locking)
+#   - Supply runs its own nix-daemon that writes to host's store
+#   - After supply stops, host restarts its daemon and sees all new packages
 #
 # Security:
-#   - Builder is on isolated br-builder bridge (no direct VM-to-VM access)
+#   - Supply is on isolated br-supply bridge (no direct VM-to-VM access)
 #   - Only communicates with: router (internet) and host (vsock + virtiofs)
-#   - Host controls builder via vsock (ports 14510/14511)
+#   - Host controls supply via vsock (ports 14510/14511)
 #
 {
   config,
@@ -29,17 +29,17 @@
   modulesPath,
   ...
 }: let
-  # Host username for mounting hydrix-config (passed from mkMicrovmBuilder)
-  hostUsername = config.hydrix.builder.hostUsername;
+  # Host username for mounting hydrix-config (passed from mkMicrovmSupply)
+  hostUsername = config.hydrix.supply.hostUsername;
   vmName = config.networking.hostName;
-  tier = config.hydrix.builder.storeTier;
+  tier = config.hydrix.supply.storeTier;
   tierMode = tier != null;
-  # A tier builder's own store: a copy of its closure from the host store (shard
-  # builder_view_sync), never the whole host store.
+  # A tier supply VM's own store: a copy of its closure from the host store (shard
+  # supply_view_sync), never the whole host store.
   ownStoreView = "/var/lib/hydrix/stores/views/${vmName}/nix/store";
 in {
   imports = [
-    # Features, jobs, binary caches (the builder skips shared/core)
+    # Features, jobs, binary caches (the supply VM skips shared/core)
     ../../../shared/nix-settings.nix
     ../../options.nix
     # QEMU Guest profile for virtio modules
@@ -50,8 +50,8 @@ in {
     ../../common/serial-console.nix
   ];
 
-  # Builder-specific options
-  options.hydrix.builder = {
+  # Supply-specific options
+  options.hydrix.supply = {
     hostUsername = lib.mkOption {
       type = lib.types.str;
       description = "Username on the host machine (for mounting ~/hydrix-config)";
@@ -71,31 +71,31 @@ in {
       default = null;
       example = "profile";
       description = ''
-        Build into a tier store instead of the host store. The builder then sees a copy of
-        its own closure from the host store, read-only (shard builder_view_sync, at
-        /var/lib/hydrix/stores/views/<builder>), builds into the host directory
+        Build into a tier store instead of the host store. The supply VM then sees a copy of
+        its own closure from the host store, read-only (shard supply_view_sync, at
+        /var/lib/hydrix/stores/views/<supply>), builds into the host directory
         /var/lib/hydrix/stores/<tier> (a chroot store at /mnt/store) and never needs the
         host nix-daemon stopped. VMs read the tier store through hydrix.microvm.storeSource.
       '';
     };
     tapId = lib.mkOption {
       type = lib.types.str;
-      default = "mv-builder";
-      description = "TAP interface (max 15 chars; mv-build* attaches to br-builder).";
+      default = "mv-supply";
+      description = "TAP interface (max 15 chars; mv-supply* attaches to br-supply).";
     };
     tapMac = lib.mkOption {
       type = lib.types.str;
       default = "02:00:00:02:10:01";
-      description = "MAC address of the TAP interface, unique per builder.";
+      description = "MAC address of the TAP interface, unique per supply.";
     };
   };
 
-  # Builder uses "builder" username by default
+  # Supply uses "supply" username by default
   config = {
-    # Set builder-specific defaults
-    hydrix.username = lib.mkDefault "builder";
+    # Set supply-specific defaults
+    hydrix.username = lib.mkDefault "supply";
     # ===== Basic Identity =====
-    networking.hostName = lib.mkDefault "microvm-builder";
+    networking.hostName = lib.mkDefault "microvm-supply";
     system.stateVersion = "25.05";
     nixpkgs.config.allowUnfree = true;
     nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
@@ -103,7 +103,7 @@ in {
     # ===== MicroVM Configuration =====
     microvm = {
       hypervisor = "qemu";
-      # Verified working on gitsync/router-stable before promoting here.
+      # Verified working on git/router-stable before promoting here.
       qemu.machine = "microvm";
       # microvm.nix's own qemu.serialConsole (default true) unconditionally
       # adds its own "-serial chardev:stdio" on top of the console.sock one
@@ -111,7 +111,7 @@ in {
       # Only ever needed the one console.sock port to begin with.
       qemu.serialConsole = false;
 
-      # High resources for builds - override in infra/builder/default.nix
+      # High resources for builds - override in infra/supply/default.nix
       vcpu = lib.mkDefault 8;
       mem = lib.mkDefault 16384; # 16GB for large builds
 
@@ -119,7 +119,7 @@ in {
       storeDiskType = "none";
 
       # Disable virtiofsd sandbox to allow writes to /nix/store
-      # Builder needs direct R/W access to host's nix store
+      # Supply needs direct R/W access to host's nix store
       virtiofsd.extraArgs = lib.mkDefault ["--sandbox" "none" "--cache" "always" "--thread-pool-size" "16"];
 
       # Headless operation
@@ -130,21 +130,21 @@ in {
         "-display"
         "none"
         # Serial console via unix socket for interactive access
-        # Connect with: shard console microvm-builder
+        # Connect with: shard console microvm-supply
         "-chardev"
         "socket,id=console,path=/var/lib/microvms/${vmName}/console.sock,server=on,wait=off"
         "-serial"
         "chardev:console"
       ];
 
-      # Tier builder: own system from its store view (read-only), overlay upper on tmpfs
+      # Tier supply VM: own system from its store view (read-only), overlay upper on tmpfs
       writableStoreOverlay = lib.mkIf tierMode "/nix/.rw-store";
       # microvm.nix takes only a share from "/nix/store" for the store; the view is not one.
       storeOnDisk = lib.mkIf tierMode (lib.mkForce false);
 
       # ===== Shared Filesystems =====
       # Host store mode: R/W mounts of the host's actual nix store; the host
-      # nix-daemon MUST be stopped while the builder is running.
+      # nix-daemon MUST be stopped while the supply VM is running.
       shares =
         (
           if tierMode
@@ -196,9 +196,9 @@ in {
           ]
         )
         # User's hydrix-config - READ-ONLY for security
-        # Builder can evaluate flakes but cannot modify source code
-        # Uses hostUsername passed from mkMicrovmBuilder
-        # A tier builder gets neither: the host evaluates and exports the derivations, so
+        # Supply can evaluate flakes but cannot modify source code
+        # Uses hostUsername passed from mkMicrovmSupply
+        # A tier supply VM gets neither: the host evaluates and exports the derivations, so
         # the config never reaches a tier store (BUILDDRV below).
         ++ lib.optionals (!tierMode) ([
             {
@@ -216,18 +216,18 @@ in {
             proto = "virtiofs";
             readOnly = true;
           })
-          config.hydrix.builder.localInputs);
+          config.hydrix.supply.localInputs);
 
       # ===== EXCEPTION: intentional persistent volume =====
       # Everything else about this VM is ephemeral (tmpfs root; host /nix/store
       # and /nix/var/nix are mounted directly, not copied - nothing built here
       # needs its own cache since it's already the host's actual store). This
       # eval-cache volume is kept persistent on purpose: pure performance
-      # (avoids 2+ min cold eval per builder start), zero secrets/security
+      # (avoids 2+ min cold eval per supply start), zero secrets/security
       # sensitivity.
       volumes = [
         {
-          image = "builder-cache.img";
+          image = "supply-cache.img";
           mountPoint = "/root/.cache/nix";
           size = 8192; # 8GB for eval cache + narinfo cache
           fsType = "ext4";
@@ -239,22 +239,22 @@ in {
       interfaces = [
         {
           type = "tap";
-          id = config.hydrix.builder.tapId;
-          mac = config.hydrix.builder.tapMac;
+          id = config.hydrix.supply.tapId;
+          mac = config.hydrix.supply.tapMac;
         }
       ];
 
       # ===== Vsock for host communication =====
-      # lib.mkDefault: user can override via infra/builder/default.nix
+      # lib.mkDefault: user can override via infra/supply/default.nix
       vsock.cid = lib.mkDefault 210;
     };
 
     # ===== Nix Configuration =====
-    # Builder runs its own nix-daemon that writes to host's store
+    # Supply runs its own nix-daemon that writes to host's store
     nix = {
       enable = true;
       settings = {
-        # root only: the build service runs as root; the console user (builder)
+        # root only: the build service runs as root; the console user (supply)
         # can build but cannot pass options such as --option sandbox false.
         trusted-users = lib.mkDefault ["root"];
         auto-optimise-store = lib.mkDefault false; # Host manages optimization
@@ -278,7 +278,7 @@ in {
         # cache.nixos.org keeps requiring its signature.
         extra-substituters = lib.optional tierMode "file:///mnt/cache-host?trusted=1";
       };
-      # Don't run GC in builder - host manages GC
+      # Don't run GC in supply - host manages GC
       gc.automatic = lib.mkDefault false;
     };
 
@@ -308,13 +308,13 @@ in {
       options = ["mode=0755"];
     };
 
-    # Tier builder: the overlay's lower is its store view (see storeOnDisk above).
+    # Tier supply VM: the overlay's lower is its store view (see storeOnDisk above).
     fileSystems."/nix/.ro-store" = lib.mkIf tierMode {neededForBoot = true;};
     fileSystems."/nix/store" = lib.mkIf tierMode {overlay.lowerdir = lib.mkForce ["/nix/.ro-store"];};
 
     # ===== Writable Nix Store =====
     # By default NixOS remounts /nix/store as read-only for security
-    # Builder needs write access to populate host's store
+    # Supply needs write access to populate host's store
     boot.nixStoreMountOpts = lib.mkIf (!tierMode) ["rw" "relatime"];
 
     # ===== Kernel Configuration =====
@@ -346,7 +346,7 @@ in {
     ];
 
     # ===== Networking =====
-    # Simple DHCP - gets IP from router via br-builder
+    # Simple DHCP - gets IP from router via br-supply
     # network-online.target waits for a DHCP lease (microvm.nix's optimize turns this off);
     # the vsock servers order after it. 30s keeps it under the host's readiness timeout.
     systemd.network.wait-online = {
@@ -357,20 +357,20 @@ in {
       useDHCP = true;
       enableIPv6 = false;
       networkmanager.enable = false;
-      firewall.enable = false; # Builder doesn't need firewall
+      firewall.enable = false; # Supply doesn't need firewall
     };
 
     # ===== Services =====
     services.openssh.enable = lib.mkDefault false; # No SSH - vsock only
     services.qemuGuest.enable = lib.mkDefault true;
-    services.getty.autologinUser = lib.mkDefault "builder";
+    services.getty.autologinUser = lib.mkDefault "supply";
     services.haveged.enable = lib.mkDefault true;
 
     # ===== User Configuration =====
-    users.users.builder = {
+    users.users.supply = {
       isNormalUser = true;
       extraGroups = ["wheel"];
-      password = "builder"; # Simple password for console access
+      password = "supply"; # Simple password for console access
     };
     security.sudo.wheelNeedsPassword = false;
 
@@ -387,22 +387,22 @@ in {
 
     # ===== Git Configuration =====
     # Trust the mounted repos despite different ownership (virtiofs UID mapping)
-    # mkIf on the whole entry: on .text alone, a tier builder would get an empty gitconfig entry.
+    # mkIf on the whole entry: on .text alone, a tier supply VM would get an empty gitconfig entry.
     environment.etc."gitconfig" = lib.mkIf (!tierMode) {
       text = ''
         [safe]
           directory = /mnt/hydrix
-        ${lib.concatMapStrings (path: "  directory = ${path}\n") config.hydrix.builder.localInputs}'';
+        ${lib.concatMapStrings (path: "  directory = ${path}\n") config.hydrix.supply.localInputs}'';
     };
 
     # ===== Read-Only Mounts for Security =====
-    # Builder can evaluate flakes but cannot modify source code
+    # Supply can evaluate flakes but cannot modify source code
     fileSystems."/mnt/hydrix" = lib.mkIf (!tierMode) {options = lib.mkAfter ["ro"];};
 
     # ===== Vsock Build Server =====
     # Listens on port 14510 for build commands from host
-    systemd.services.builder-vsock = {
-      description = "Builder vsock server for host commands";
+    systemd.services.supply-vsock = {
+      description = "Supply vsock server for host commands";
       wantedBy = ["multi-user.target"];
       # Nix checks for network once per run and disables downloads without it, so the
       # build server (and the PING gate below) only start once DHCP has an address.
@@ -412,7 +412,7 @@ in {
       serviceConfig = {
         Type = "simple";
         ExecStart = let
-          buildServer = pkgs.writeShellScript "builder-vsock-server" ''
+          buildServer = pkgs.writeShellScript "supply-vsock-server" ''
             # Build server - receives commands from host via vsock
             # -t600: wait up to 600s for handler output after client closes write direction
             # Without this, default -t0.5 kills the handler 0.5s after client sends EOF
@@ -423,7 +423,7 @@ in {
           # Nix writes each progress event on its own, and a burst of them (thousands of
           # build log lines) as tiny vsock packets made the host's read fail with ENOBUFS.
           # The handler's output leaves in chunks: every 100 ms, or at 64 KiB.
-          coalesce = pkgs.writeScript "builder-output-coalesce" ''
+          coalesce = pkgs.writeScript "supply-output-coalesce" ''
             #!${pkgs.python3}/bin/python3
             import os
             import select
@@ -453,10 +453,10 @@ in {
                     last = now
             flush()
           '';
-          coalescedHandler = pkgs.writeShellScript "builder-vsock-handler-coalesced" ''
+          coalescedHandler = pkgs.writeShellScript "supply-vsock-handler-coalesced" ''
             ${buildHandler} | ${coalesce}
           '';
-          buildHandler = pkgs.writeShellScript "builder-vsock-handler" ''
+          buildHandler = pkgs.writeShellScript "supply-vsock-handler" ''
             # Ensure PATH includes required tools (socat EXEC has minimal environment)
             export PATH="${pkgs.coreutils}/bin:${pkgs.glibc.bin}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin:$PATH"
 
@@ -468,15 +468,15 @@ in {
                 ${
               if tierMode
               then ''
-                # The host evaluates for a tier builder: this VM has no flake to evaluate.
-                echo "ERROR a tier builder builds exported derivations only: BUILDDRV <name> <drv>"
+                # The host evaluates for a tier supply VM: this VM has no flake to evaluate.
+                echo "ERROR a tier supply VM builds exported derivations only: BUILDDRV <name> <drv>"
               ''
               else ''
                 # BUILD <flake attr>, optionally followed by a line
                 # "ENV [time=YYYY-MM-DD_HH:MM] [tag=<tag>]": the host's HYDRIX_BUILD_TIME/TAG
                 # (host/specialisations.nix reads them with builtins.getEnv), so the toplevel
                 # built here is the one the host switches to. A second line keeps the first one
-                # valid for builders that predate it; they never read it.
+                # valid for supply VMs that predate it; they never read it.
                 flake="$rest"
                 opts=""
                 if read -r -t 2 kw envopts && [[ "$kw" == "ENV" ]]; then
@@ -523,7 +523,7 @@ in {
 
               ${lib.optionalString (!tierMode) ''
               FETCHDRV)
-                # FETCHDRV <drv>: the host evaluated <drv> and builds it itself once this builder
+                # FETCHDRV <drv>: the host evaluated <drv> and builds it itself once this supply
                 # stops, so this VM only does what needs network. A dry run splits the closure
                 # into paths to fetch (substitutes) and derivations to build; of those only the
                 # fixed-output ones (source fetches, with whatever they need) are built here.
@@ -606,7 +606,7 @@ in {
                 ;;
 
               GC)
-                # Garbage collection in the tier store. Its roots are this builder's out-links
+                # Garbage collection in the tier store. Its roots are this supply's out-links
                 # and the host's generation roots (gcroots/hydrix/<vm>-gen<N>, shard -g), so
                 # only builds no generation holds go. VM views are hardlinks: they keep theirs.
                 echo "OK collecting garbage in the tier store"
@@ -723,8 +723,8 @@ in {
     # ===== Vsock Status Server =====
     # Listens on port 14511 for status queries. The host's readiness gate (PING), so it
     # waits for the network like the build server.
-    systemd.services.builder-status = {
-      description = "Builder status server";
+    systemd.services.supply-status = {
+      description = "Supply status server";
       wantedBy = ["multi-user.target"];
       after = ["network-online.target"];
       wants = ["network-online.target"];
@@ -732,12 +732,12 @@ in {
       serviceConfig = {
         Type = "simple";
         ExecStart = let
-          statusServer = pkgs.writeShellScript "builder-status-server" ''
+          statusServer = pkgs.writeShellScript "supply-status-server" ''
             while true; do
               ${pkgs.socat}/bin/socat VSOCK-LISTEN:14511,reuseaddr,fork EXEC:"${statusHandler}"
             done
           '';
-          statusHandler = pkgs.writeShellScript "builder-status-handler" ''
+          statusHandler = pkgs.writeShellScript "supply-status-handler" ''
             read -r cmd
 
             case "$cmd" in
@@ -774,7 +774,7 @@ in {
     ];
 
     # ===== Locale =====
-    # Inherited from shared/common.nix passed via mkMicrovmBuilder modules argument
+    # Inherited from shared/common.nix passed via mkMicrovmSupply modules argument
     # (ensures timezone and keymap match the host for interactive shell access)
 
     # ===== MOTD =====
@@ -782,7 +782,7 @@ in {
       if tierMode
       then ''
 
-        HYDRIX BUILDER: ${lib.toUpper tier} TIER
+        HYDRIX SUPPLY: ${lib.toUpper tier} TIER
         Builds the ${tier} store tier (/var/lib/hydrix/stores/${tier} on the host, /mnt/store
         here) for the VMs on it. The host store stays read-only to it; the host keeps running.
 
@@ -791,17 +791,17 @@ in {
       ''
       else ''
 
-        HYDRIX BUILDER
+        HYDRIX SUPPLY
         Builds and fetches into the host's /nix/store (read-write). The host nix-daemon is
         stopped while it runs.
 
-        From the host:  shard builder build|fetch|switch|update|status|stop
+        From the host:  shard supply build|fetch|switch|update|status|stop
 
       '';
 
     # ===== Startup Banner =====
-    systemd.services.builder-banner = {
-      description = "Display builder status";
+    systemd.services.supply-banner = {
+      description = "Display supply status";
       wantedBy = ["multi-user.target"];
       after = ["network.target"];
       serviceConfig = {
@@ -810,7 +810,7 @@ in {
       };
       script = ''
         echo ""
-        echo "Builder VM started"
+        echo "Supply VM started"
         echo "  vsock CID: ${toString config.microvm.vsock.cid}"
         echo "  Build port: 14510"
         echo "  Status port: 14511"

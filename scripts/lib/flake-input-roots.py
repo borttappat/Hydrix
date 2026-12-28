@@ -13,8 +13,8 @@ usage: flake-input-roots.py [--store-root <dir>] <nix bin dir> <flake.lock> <roo
 --list-fetch prints, one per line, the profile pins an isolated host cannot evaluate yet: their
 source is not in the store, or (a pinned flake) one of its own locked inputs is not.
 "flake=<ref>" is a pinned flake (fetched with every input of its lock), "tree=<ref>" any other
-source. Only github sources with a full rev are listed (the builder fetches nothing else);
-others go to stderr as a warning. shard builder update hands the list to the builder (FETCH).
+source. Only github sources with a full rev are listed (the supply VM fetches nothing else);
+others go to stderr as a warning. shard supply update hands the list to the supply VM (FETCH).
 
 The roots directory then holds exactly one link per fetched input of this lock file;
 links for inputs the lock no longer has are removed, so their old sources become
@@ -49,7 +49,7 @@ ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"\s*;')
 
 
 def fetch_ref(body, nar, is_flake):
-    """A github flake reference the builder can fetch with this narHash, or None."""
+    """A github flake reference the supply VM can fetch with this narHash, or None."""
     if is_flake:
         base = urllib.parse.urlsplit(body)
         base = f"{base.scheme}:{base.path}" if base.scheme else ""

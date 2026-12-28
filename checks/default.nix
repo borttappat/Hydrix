@@ -144,8 +144,8 @@
     box = ["base" "common" "hosts"];
     microvm-web-box = ["base" "common" "guests"];
     microvm-router-box = ["base"];
-    microvm-builder = ["base"];
-    microvm-hostroute = ["base"];
+    microvm-supply = ["base"];
+    microvm-gate = ["base"];
     breakglass-box = ["base"];
   };
   layersOf = s:
@@ -195,7 +195,7 @@ in {
     else
       evalCheck "template" [
         templateHost
-        template.nixosConfigurations."microvm-browsing-${serial}"
+        template.nixosConfigurations."microvm-surf-${serial}"
         template.nixosConfigurations."microvm-router-${serial}"
       ];
 

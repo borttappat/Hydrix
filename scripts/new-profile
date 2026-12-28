@@ -258,7 +258,7 @@ echo ""
 # The host creates the bridge; the router serves the new subnet and the files
 # VM gets a TAP on the bridge, both only after a build and a restart.
 INFRA=(router)
-[[ "$(nix_attr "$PROFILE_DIR/meta.nix" filesAccess)" == "false" ]] || INFRA+=(files)
+[[ "$(nix_attr "$PROFILE_DIR/meta.nix" transferAccess)" == "false" ]] || INFRA+=(transfer)
 
 printf "Rebuild host now? Y/n: "
 read -r do_rebuild

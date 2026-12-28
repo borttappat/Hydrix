@@ -1,15 +1,15 @@
-# Filesharing Relay Infra VM (hydrix.files.relay)
+# Filesharing Relay Infra VM (hydrix.transfer.relay)
 #
 # Streams ciphertext from the source VM's port 8888 straight to the destination's:
 # holds no key and stores nothing (tmpfs root, no volumes).
-# Imported by microvm-infra-base.nix; inactive unless hydrix.files.relay.enable = true.
+# Imported by microvm-infra-base.nix; inactive unless hydrix.transfer.relay.enable = true.
 {
   config,
   lib,
   pkgs,
   ...
 }: let
-  cfg = config.hydrix.files.relay;
+  cfg = config.hydrix.transfer.relay;
   meta = cfg.meta;
 
   abbrev = n: builtins.substring 0 4 n;
@@ -23,7 +23,7 @@
         builtins.filter (
           n:
             builtins.pathExists (cfg.profilesDir + "/${n}/meta.nix")
-            && (import (cfg.profilesDir + "/${n}/meta.nix")).filesAccess or true
+            && (import (cfg.profilesDir + "/${n}/meta.nix")).transferAccess or true
         )
         profileNames;
     in
@@ -33,7 +33,7 @@
             cidN = lib.fixedWidthString 2 "0" (toString (pmeta.vsockCid - 100));
           in
             lib.nameValuePair name {
-              tap = "mv-files-${abbrev name}";
+              tap = "mv-xfer-${abbrev name}";
               mac = "02:00:00:02:${cidN}:01";
               subnet = pmeta.subnet;
             }
@@ -42,7 +42,7 @@
 
   taskIfaceMap = builtins.listToAttrs (map (t:
     lib.nameValuePair t.name {
-      tap = "mv-files-${t.name}";
+      tap = "mv-xfer-${t.name}";
       mac = "02:00:00:02:${toString (t.vsockCid - 100)}:01";
       inherit (t) subnet;
     })
@@ -60,9 +60,9 @@
 
   xfer = config.hydrix.microvm.xfer;
 
-  filesAgentScript = pkgs.writeShellScript "microvm-files-agent" ''
+  transferAgentScript = pkgs.writeShellScript "microvm-transfer-agent" ''
     set -euo pipefail
-    X() { ${xfer} --state /run/microvm-files-agent "$@"; }
+    X() { ${xfer} --state /run/microvm-transfer-agent "$@"; }
     read -r CMD A1 A2 _ || exit 0
 
     case "$CMD" in
@@ -70,7 +70,7 @@
         X relay --src="$A1:8888" --dst="$A2:8888"
         ;;
       ABORT)
-        X abort --root /run/microvm-files-agent
+        X abort --root /run/microvm-transfer-agent
         ;;
       PING)
         echo "PONG"
@@ -86,13 +86,13 @@
     esac
   '';
 in {
-  options.hydrix.files.relay = {
-    enable = lib.mkEnableOption "Hydrix encrypted inter-VM files relay agent (vsock:14505)";
+  options.hydrix.transfer.relay = {
+    enable = lib.mkEnableOption "Hydrix encrypted inter-VM transfer relay agent (vsock:14505)";
 
     meta = lib.mkOption {
       type = lib.types.attrs;
       default = {};
-      description = "Metadata attrset from infra/files/meta.nix (vsockCid, tapId, tapMac, subnet).";
+      description = "Metadata attrset from infra/transfer/meta.nix (vsockCid, tapId, tapMac, subnet).";
     };
 
     profilesDir = lib.mkOption {
@@ -126,13 +126,13 @@ in {
         };
       });
       default = {};
-      description = "Additional infra VM bridge interfaces participating in file transfer (e.g. usb-sandbox, hostsync).";
+      description = "Additional infra VM bridge interfaces participating in file transfer (e.g. usb, inbox).";
     };
 
     memory = lib.mkOption {
       type = lib.types.int;
       default = 512;
-      description = "Memory allocation in MB for the files relay VM.";
+      description = "Memory allocation in MB for the transfer relay VM.";
     };
   };
 
@@ -160,14 +160,14 @@ in {
       enable = true;
       networks =
         {
-          "10-files-home" = {
+          "10-transfer-home" = {
             matchConfig.MACAddress = meta.tapMac;
             address = ["${meta.subnet}.10/24"];
             linkConfig.RequiredForOnline = "no";
           };
         }
         // lib.mapAttrs' (name: i:
-          lib.nameValuePair "20-files-${name}" {
+          lib.nameValuePair "20-transfer-${name}" {
             matchConfig.MACAddress = i.mac;
             address = ["${i.subnet}.2/24"];
             linkConfig.RequiredForOnline = "no";
@@ -179,7 +179,7 @@ in {
 
     networking.nftables = {
       enable = true;
-      tables."files-vm" = {
+      tables."transfer-vm" = {
         family = "inet";
         content = ''
           chain input {
@@ -196,17 +196,17 @@ in {
       };
     };
 
-    systemd.services.microvm-files-agent = {
-      description = "Files VM vsock agent (port 14505)";
+    systemd.services.microvm-transfer-agent = {
+      description = "Transfer VM vsock agent (port 14505)";
       wantedBy = ["multi-user.target"];
       after = ["local-fs.target"];
       serviceConfig = {
         Type = "simple";
         Restart = "always";
         RestartSec = "1s";
-        User = "files";
+        User = "transfer";
         Group = "users";
-        RuntimeDirectory = "microvm-files-agent";
+        RuntimeDirectory = "microvm-transfer-agent";
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectSystem = "strict";
@@ -216,7 +216,7 @@ in {
         CapabilityBoundingSet = "";
         RestrictAddressFamilies = ["AF_INET" "AF_VSOCK" "AF_UNIX"];
         SystemCallFilter = ["@system-service" "~@privileged"];
-        ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14505,reuseaddr,fork EXEC:${filesAgentScript}";
+        ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:14505,reuseaddr,fork EXEC:${transferAgentScript}";
       };
     };
 
@@ -225,12 +225,12 @@ in {
       htop
     ];
 
-    users.users.files = {
+    users.users.transfer = {
       isNormalUser = true;
       extraGroups = [];
-      password = "files";
-      home = "/home/files";
+      password = "transfer";
+      home = "/home/transfer";
     };
-    services.getty.autologinUser = lib.mkDefault "files";
+    services.getty.autologinUser = lib.mkDefault "transfer";
   };
 }

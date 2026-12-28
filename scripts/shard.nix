@@ -38,9 +38,9 @@
       #   shard list                 List all declared microVMs
       #
       # Examples:
-      #   shard -bs browsing         Build then start, one VM
-      #   shard -bs browsing lurking Build both, then start both (flag-major order)
-      #   shard build browsing       Word form, equivalent to -b
+      #   shard -bs surf         Build then start, one VM
+      #   shard -bs surf tor Build both, then start both (flag-major order)
+      #   shard build surf       Word form, equivalent to -b
       #
       # Shebang and set -euo pipefail are provided by writeShellApplication's
       # generated preamble (scripts/shard.nix), not repeated here.
@@ -90,10 +90,10 @@
       SWITCH_PORT=$(load_port switch 14504)
       DISPLAY_MODE_PORT=$(load_port displayMode 14509)
       WAYPIPE_LAUNCH_PORT=$(load_port waypipeLaunch 14508)
-      readonly BUILDER_NAME="microvm-builder"
-      BUILDER_BUILD_PORT=$(load_port builderBuild 14510)
-      BUILDER_STATUS_PORT=$(load_port builderStatus 14511)
-      readonly GITSYNC_NAME="microvm-gitsync"
+      readonly SUPPLY_NAME="microvm-supply"
+      SUPPLY_BUILD_PORT=$(load_port supplyBuild 14510)
+      SUPPLY_STATUS_PORT=$(load_port supplyStatus 14511)
+      readonly GIT_NAME="microvm-git"
 
       # Router VM names, read from host-config.json so per-machine names work.
       # Falls back to the default names for fresh installs / pre-activation.
@@ -197,7 +197,7 @@
           if status_active; then echo "--category=hydrix-log"; else echo "--category=hydrix-host"; fi
       }
 
-      # A VM's display label from the registry (BROWSING), else its name.
+      # A VM's display label from the registry (SURF), else its name.
       # shellcheck disable=SC2329 # called from cmd_start/cmd_restart, dispatched by name
       vm_label() {
           local label
@@ -206,14 +206,14 @@
           label="''${label:-''${1#microvm-}}"
           echo "''${label^^}"
       }
-      GITSYNC_GIT_PORT=$(load_port gitsyncGit 14512)
-      # Reserved for parity with the documented vsock port table (gitsync-status);
+      GIT_PORT=$(load_port git 14512)
+      # Reserved for parity with the documented vsock port table (git-status);
       # not queried directly by this script.
-      GITSYNC_STATUS_PORT=$(load_port gitsyncStatus 14513)
-      readonly SWITCH_PORT DISPLAY_MODE_PORT WAYPIPE_LAUNCH_PORT BUILDER_BUILD_PORT \
-          BUILDER_STATUS_PORT ROUTER_NAME STABLE_ROUTER_NAME GITSYNC_GIT_PORT
+      GIT_STATUS_PORT=$(load_port gitStatus 14513)
+      readonly SWITCH_PORT DISPLAY_MODE_PORT WAYPIPE_LAUNCH_PORT SUPPLY_BUILD_PORT \
+          SUPPLY_STATUS_PORT ROUTER_NAME STABLE_ROUTER_NAME GIT_PORT
       # shellcheck disable=SC2034
-      readonly GITSYNC_STATUS_PORT
+      readonly GIT_STATUS_PORT
 
       # Colors (disabled when piped or NO_COLOR is set, matching rebuild/nh). rebuild pipes
       # shard through its activation filter and sets CLICOLOR_FORCE so the colors stay.
@@ -257,18 +257,18 @@
       # nh-style stage header: building, comparing, activating, done. The blank line before
       # it is the only separation between stages, so callers print none of their own.
       step() { echo ""; echo -e "''${GREEN}''${BOLD}>''${NC} ''${BOLD}$*''${NC}"; }
-      # Builder start/stop bookkeeping: shown when the builder is run by hand, a detail
-      # inside a builder workflow (with_builder_lock), where the build is the point.
-      log_builder() { if [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then log_detail "$@"; else log "$@"; fi; }
+      # Supply start/stop bookkeeping: shown when the supply VM is run by hand, a detail
+      # inside a supply VM workflow (with_supply_lock), where the build is the point.
+      log_supply() { if [[ -n "''${_HYDRIX_SUPPLY_LOCK:-}" ]]; then log_detail "$@"; else log "$@"; fi; }
       log_detail() { [[ "$SHARD_VERBOSE" == 1 ]] && log "$@"; return 0; }
 
-      # Return 0 when the host has no internet egress (microvm-hostroute stopped
+      # Return 0 when the host has no internet egress (microvm-gate stopped
       # and not booted into standalone break-glass recovery).
       host_is_isolated() {
           if [[ -f /etc/HYDRIX_MODE ]] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE 2>/dev/null; then
               return 1
           fi
-          ! systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null
+          ! systemctl is-active --quiet microvm@microvm-gate.service 2>/dev/null
       }
 
       # Registry file: generated at activation from infra/*/meta.nix and profiles/*/meta.nix
@@ -279,7 +279,7 @@
       # host's modules link them here, so shard needs no config of its own.
       LIBEXEC=/etc/hydrix/libexec
 
-      # Resolve a registry key (e.g. "browsing", "pentest-task1") to its real
+      # Resolve a registry key (e.g. "surf", "pentest-task1") to its real
       # per-machine vmName from vm-registry.json. Falls back to "microvm-<key>"
       # for pre-activation/fresh-install cases where the registry doesn't exist yet.
       registry_vm_name() {
@@ -324,10 +324,10 @@
 
       # Infra VM CIDs, resolved from registry (infra/*/meta.nix in hydrix-config).
       # Fallback to reserved defaults for pre-activation / fresh installs.
-      BUILDER_CID=$(get_cid "$BUILDER_NAME" 2>/dev/null || true); BUILDER_CID="''${BUILDER_CID:-210}"
-      # Host toplevel the builder reported (cmd_builder_build), switched to by cmd_builder_switch.
+      SUPPLY_CID=$(get_cid "$SUPPLY_NAME" 2>/dev/null || true); SUPPLY_CID="''${SUPPLY_CID:-210}"
+      # Host toplevel the supply VM reported (cmd_supply_build), switched to by cmd_supply_switch.
       HOST_TOPLEVEL=""
-      GITSYNC_CID=$(get_cid "$GITSYNC_NAME" 2>/dev/null || true); GITSYNC_CID="''${GITSYNC_CID:-211}"
+      GIT_CID=$(get_cid "$GIT_NAME" 2>/dev/null || true); GIT_CID="''${GIT_CID:-211}"
 
       # Get static IP for a VM (subnet.<own CID>, matches hydrix.microvm.staticIp's
       # default derivation in microvm-profile-base.nix). Using the VM's own CID as the
@@ -340,7 +340,7 @@
           if [[ -f "$VM_REGISTRY" ]]; then
               local key
               # Try vmName field match first (handles per-machine suffixed names, e.g.
-              # "microvm-browsing-<serial>"); falls back to treating the stripped name
+              # "microvm-surf-<serial>"); falls back to treating the stripped name
               # as the registry key directly (unsuffixed infra VMs, pre-registry VMs).
               key=$(jq -r --arg v "$vm_name" \
                   'to_entries[] | select(.value.vmName == $v) | .key' \
@@ -384,10 +384,10 @@
           return 1
       }
 
-      # Check if VM is the builder
-      is_builder() {
+      # Check if VM is the supply VM
+      is_supply() {
           local vm_name="$1"
-          [[ "$vm_name" == "$BUILDER_NAME" || "$vm_name" == "microbuild" ]]
+          [[ "$vm_name" == "$SUPPLY_NAME" || "$vm_name" == "microbuild" ]]
       }
 
       # Check if host nix-daemon is running
@@ -395,29 +395,29 @@
           systemctl is-active --quiet nix-daemon.service 2>/dev/null
       }
 
-      # Set while this run holds the host store for the host builder (its nix-daemon stopped,
+      # Set while this run holds the host store for the host supply VM (its nix-daemon stopped,
       # the store read-write). A run that ends on an error or a signal (Ctrl+C) with it set
-      # stops the builder from the EXIT trap, which puts both back. A successful
-      # `shard builder start` leaves the builder running.
-      HOST_BUILDER_OWNED=0
-      builder_restore_host() {
+      # stops the supply VM from the EXIT trap, which puts both back. A successful
+      # `shard supply start` leaves the supply VM running.
+      HOST_SUPPLY_OWNED=0
+      supply_restore_host() {
           local rc="$1"
-          [[ $HOST_BUILDER_OWNED -eq 1 && $rc -ne 0 ]] || return 0
+          [[ $HOST_SUPPLY_OWNED -eq 1 && $rc -ne 0 ]] || return 0
           trap "" INT TERM HUP
-          log_warn "Ended early: stopping ''${BUILDER_NAME} and restoring the host nix-daemon"
-          cmd_stop "$BUILDER_NAME" || true
+          log_warn "Ended early: stopping ''${SUPPLY_NAME} and restoring the host nix-daemon"
+          cmd_stop "$SUPPLY_NAME" || true
       }
 
-      # Wait for gitsync vsock to be ready
+      # Wait for git vsock to be ready
       # Pings the git port (14512) directly - the same port the real command runs
       # on. Polling the separate status port (14513) instead used to let the host
       # proceed the instant that unrelated service came up, sometimes racing ahead
-      # of gitsync-vsock itself and hitting "connection reset by peer".
-      wait_for_gitsync() {
+      # of git-vsock itself and hitting "connection reset by peer".
+      wait_for_git() {
           local timeout="''${1:-60}"
           local elapsed=0
 
-          while ! echo "PING" | timeout 2 vsock-cmd "''${GITSYNC_CID}" "''${GITSYNC_GIT_PORT}" 2>/dev/null | grep -q "PONG"; do
+          while ! echo "PING" | timeout 2 vsock-cmd "''${GIT_CID}" "''${GIT_PORT}" 2>/dev/null | grep -q "PONG"; do
               sleep 1
               elapsed=$((elapsed + 1))
               if [[ $elapsed -ge $timeout ]]; then
@@ -427,13 +427,13 @@
           return 0
       }
 
-      # Wait for builder vsock to be ready (default: the host builder; a tier builder by CID)
-      wait_for_builder() {
+      # Wait for supply vsock to be ready (default: the host supply VM; a tier supply VM by CID)
+      wait_for_supply() {
           local timeout="''${1:-60}"
-          local cid="''${2:-$BUILDER_CID}"
+          local cid="''${2:-$SUPPLY_CID}"
           local elapsed=0
 
-          while ! echo "PING" | timeout 2 vsock-cmd "$cid" "''${BUILDER_STATUS_PORT}" 2>/dev/null | grep -q "PONG"; do
+          while ! echo "PING" | timeout 2 vsock-cmd "$cid" "''${SUPPLY_STATUS_PORT}" 2>/dev/null | grep -q "PONG"; do
               sleep 1
               elapsed=$((elapsed + 1))
               if [[ $elapsed -ge $timeout ]]; then
@@ -443,7 +443,7 @@
           return 0
       }
 
-      # Store tiers (hydrix.builder.storeTier): a VM whose registry entry has storeTier runs
+      # Store tiers (hydrix.supply.storeTier): a VM whose registry entry has storeTier runs
       # from /var/lib/hydrix/stores/<tier>, written only by the VM whose buildsTier matches.
       # The host never reads a tier store; it only checks that a built path exists there.
       readonly TIER_STORES="/var/lib/hydrix/stores"
@@ -461,11 +461,11 @@
 
       vm_store_tier() { registry_field "$1" storeTier; }
 
-      # Wrapped in with_builder_lock: the sessions that use or need the host store.
-      cmd_builder_build() { with_builder_lock _cmd_builder_build "$@"; }
-      cmd_builder_fetch() { with_builder_lock _cmd_builder_fetch "$@"; }
-      cmd_builder_update() { with_builder_lock _cmd_builder_update "$@"; }
-      cmd_tier_build() { with_builder_lock _cmd_tier_build "$@"; }
+      # Wrapped in with_supply_lock: the sessions that use or need the host store.
+      cmd_supply_build() { with_supply_lock _cmd_supply_build "$@"; }
+      cmd_supply_fetch() { with_supply_lock _cmd_supply_fetch "$@"; }
+      cmd_supply_update() { with_supply_lock _cmd_supply_update "$@"; }
+      cmd_tier_build() { with_supply_lock _cmd_tier_build "$@"; }
 
       # What the host builds for a VM: its runner, or for a tier VM the runner plus the
       # kernel outputs (system.build.tierHost, microvm-profile-base.nix).
@@ -477,72 +477,72 @@
           fi
       }
 
-      tier_builder() {
+      tier_supply() {
           [[ -f "$VM_REGISTRY" ]] || return 0
           jq -r --arg t "$1" 'to_entries[] | select(.value.buildsTier == $t) | .value.vmName' \
               "$VM_REGISTRY" 2>/dev/null | head -1
       }
 
-      # One builder session at a time. While microvm-builder runs the host nix-daemon is
+      # One supply session at a time. While microvm-supply runs the host nix-daemon is
       # stopped, so a second build, fetch or update, or a tier build (it evaluates on the
       # host), must not share it or stop it under the first: it waits here and says for
       # what. Held while the outermost locked command runs; nested calls and child shards
       # reuse it. Released with flock -u, so background processes started meanwhile (which
       # inherit the descriptor) never keep it.
-      BUILDER_LOCK_FILE="''${XDG_RUNTIME_DIR:-/tmp}/hydrix-builder.lock"
-      builder_lock_owner() {
-          LC_ALL=C tr -d '\000-\037\177' < "''${BUILDER_LOCK_FILE}.owner" 2>/dev/null || true
+      SUPPLY_LOCK_FILE="''${XDG_RUNTIME_DIR:-/tmp}/hydrix-supply.lock"
+      supply_lock_owner() {
+          LC_ALL=C tr -d '\000-\037\177' < "''${SUPPLY_LOCK_FILE}.owner" 2>/dev/null || true
       }
-      builder_lock() {
+      supply_lock() {
           local owner t0
-          exec {BUILDER_LOCK_FD}>>"$BUILDER_LOCK_FILE"
-          if ! flock -n "$BUILDER_LOCK_FD"; then
-              owner=$(builder_lock_owner)
-              log_warn "Waiting for the builder: ''${BOLD}''${owner:-another shard command}''${NC} is using it (Ctrl+C cancels)"
+          exec {SUPPLY_LOCK_FD}>>"$SUPPLY_LOCK_FILE"
+          if ! flock -n "$SUPPLY_LOCK_FD"; then
+              owner=$(supply_lock_owner)
+              log_warn "Waiting for the supply VM: ''${BOLD}''${owner:-another shard command}''${NC} is using it (Ctrl+C cancels)"
               t0=$(timer_start)
-              flock "$BUILDER_LOCK_FD" || { log_error "Could not wait for the builder"; return 1; }
-              log "Builder free after $(timer_end "$t0")s, continuing"
+              flock "$SUPPLY_LOCK_FD" || { log_error "Could not wait for the supply VM"; return 1; }
+              log "Supply free after $(timer_end "$t0")s, continuing"
           fi
           printf "'%s' (pid %s, since %s)\n" "''${SHARD_CMDLINE:-shard}" "$$" "$(date +%H:%M)" \
-              > "''${BUILDER_LOCK_FILE}.owner"
-          export _HYDRIX_BUILDER_LOCK=$$
+              > "''${SUPPLY_LOCK_FILE}.owner"
+          export _HYDRIX_SUPPLY_LOCK=$$
       }
-      builder_unlock() {
-          [[ "''${_HYDRIX_BUILDER_LOCK:-}" == "$$" && -n "''${BUILDER_LOCK_FD:-}" ]] || return 0
-          flock -u "$BUILDER_LOCK_FD" 2>/dev/null || true
-          exec {BUILDER_LOCK_FD}>&-
-          unset _HYDRIX_BUILDER_LOCK BUILDER_LOCK_FD
+      supply_unlock() {
+          [[ "''${_HYDRIX_SUPPLY_LOCK:-}" == "$$" && -n "''${SUPPLY_LOCK_FD:-}" ]] || return 0
+          flock -u "$SUPPLY_LOCK_FD" 2>/dev/null || true
+          exec {SUPPLY_LOCK_FD}>&-
+          unset _HYDRIX_SUPPLY_LOCK SUPPLY_LOCK_FD
       }
-      with_builder_lock() {
-          if [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then
+      with_supply_lock() {
+          if [[ -n "''${_HYDRIX_SUPPLY_LOCK:-}" ]]; then
               "$@"
               return
           fi
-          builder_lock || return 1
+          supply_lock || return 1
           local rc=0
           "$@" || rc=$?
-          builder_unlock
+          supply_unlock
           return $rc
       }
-      # True while another shard holds the builder (never waits).
-      builder_lock_busy() {
-          [[ -n "''${_HYDRIX_BUILDER_LOCK:-}" ]] && return 1
+      # True while another shard holds the supply VM (never waits).
+      supply_lock_busy() {
+          [[ -n "''${_HYDRIX_SUPPLY_LOCK:-}" ]] && return 1
           local fd rc=1
-          exec {fd}>>"$BUILDER_LOCK_FILE"
+          exec {fd}>>"$SUPPLY_LOCK_FILE"
           flock -n "$fd" || rc=0
           exec {fd}>&-
           return $rc
       }
 
       # Send a build request ("BUILD <flake attr>", or "BUILDDRV <name> <drv>" to a tier
-      # builder) to a builder VM and render its progress with nom, as nh does;
-      # fails unless the builder ends with DONE. The builder streams Nix internal-json, which
+      # supply) to a supply VM and render its progress with nom, as nh does;
+      # fails unless the supply VM ends with DONE. The supply VM streams Nix internal-json, which
       # is untrusted: nix-log-sanitize strips control characters from it before nom or the
-      # log see it. nom reads each .drv from the host store: the host builder writes them
+      # log see it. nom reads each .drv from the host store: the host supply VM writes them
       # there, and for a tier build cache_export_tier has instantiated the same graph on the
       # host. Every request gets its own log (the newest 10 are kept), last-build.log links
-      # the newest, and BUILDER_LAST_LOG names this one for the caller. Replay: nom --json < <log>
-      builder_send_build() {
+      # the newest, and SUPPLY_LAST_LOG names this one for the caller. Replay: nom --json < <log>
+      supply_send_build() {
           local cid="$1" request="$2" rc=0 sp sock_rc=0 interrupted=0 outer_int
           local state="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix"
           local build_log raw err
@@ -552,22 +552,22 @@
           err="''${build_log%.log}.socat"
           : > "$raw"
           ln -sfn "$build_log" "$state/last-build.log"
-          BUILDER_LAST_LOG="$build_log"
+          SUPPLY_LAST_LOG="$build_log"
           find "$state/builds" -name 'build-*.log' -printf '%T@ %p\n' | sort -rn | tail -n +11 \
               | cut -d' ' -f2- | xargs -r rm -f
           # The connection drains into a file at full speed, never straight into the display.
           # In internal-json mode Nix sends bursts of small progress events once builds start;
           # piped into the display, back-pressure dropped the vsock connection (host socat
-          # exit 1, the builder's write: Broken pipe). The display follows the file instead.
-          # shut-none: the end of our input must not reach the builder. Its listener runs
+          # exit 1, the supply VM's write: Broken pipe). The display follows the file instead.
+          # shut-none: the end of our input must not reach the supply VM. Its listener runs
           # with -t600, which would kill the build 600s after it saw that EOF. -T: an hour
           # without output still ends a hung build.
           { echo "$request"; sleep 1; } \
-              | socat -t86400 -T3600 - "VSOCK-CONNECT:''${cid}:''${BUILDER_BUILD_PORT},shut-none" \
+              | socat -t86400 -T3600 - "VSOCK-CONNECT:''${cid}:''${SUPPLY_BUILD_PORT},shut-none" \
                   > "$raw" 2> "$err" &
           sp=$!
           # Ctrl+C ends the display; this also ends the connection, so the build fails cleanly
-          # and the caller still stops its builder.
+          # and the caller still stops its supply.
           outer_int=$(trap -p INT)
           trap 'kill "$sp" 2>/dev/null; interrupted=1' INT
           # tee -p keeps writing the log if nom exits, so the display cannot end the build.
@@ -587,10 +587,10 @@
               rc=1
           elif ! grep -q "^DONE" "$build_log"; then
               rc=1
-              if [[ "$cid" == "$BUILDER_CID" ]] && ! is_running "$BUILDER_NAME"; then
-                  log_error "''${BUILDER_NAME} stopped before it answered (stopped by another command, or it crashed)"
+              if [[ "$cid" == "$SUPPLY_CID" ]] && ! is_running "$SUPPLY_NAME"; then
+                  log_error "''${SUPPLY_NAME} stopped before it answered (stopped by another command, or it crashed)"
               else
-                  log_error "The builder closed the connection without a result (socat exit ''${sock_rc})"
+                  log_error "The supply VM closed the connection without a result (socat exit ''${sock_rc})"
               fi
               # Its last plain lines (not Nix progress events) usually say why.
               grep -v '^@nix ' "$build_log" | tail -n 5 | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/  /'
@@ -605,26 +605,26 @@
 
       # Build a tier VM. The host builds what it owns first (runner and kernel, tierHost),
       # exports what the tier system shares with the host store to the host cache, then the
-      # tier builder builds the system from that cache. current moves only at the end, so a
+      # tier supply VM builds the system from that cache. current moves only at the end, so a
       # failed step leaves the VM on its previous build.
       _cmd_tier_build() {
           local vm_name="$1" tier="$2"
-          local builder
-          builder=$(tier_builder "$tier")
-          if [[ -z "$builder" ]]; then
-              log_error "No builder owns store tier ''${tier} (buildsTier in an infra meta.nix)"
+          local supply
+          supply=$(tier_supply "$tier")
+          if [[ -z "$supply" ]]; then
+              log_error "No supply owns store tier ''${tier} (buildsTier in an infra meta.nix)"
               return 1
           fi
-          if [[ ! -e "/var/lib/microvms/''${builder}/current" ]]; then
-              log_error "''${builder} is not built yet: shard -b ''${builder}"
+          if [[ ! -e "/var/lib/microvms/''${supply}/current" ]]; then
+              log_error "''${supply} is not built yet: shard -b ''${supply}"
               return 1
           fi
 
-          # The host evaluates: impossible while the host builder holds the store (its
-          # nix-daemon is stopped then). A builder session in progress is waited for
-          # (with_builder_lock).
-          if is_running "$BUILDER_NAME"; then
-              log_error "''${BUILDER_NAME} is running and holds the host store: shard builder stop, then build again"
+          # The host evaluates: impossible while the host supply VM holds the store (its
+          # nix-daemon is stopped then). A supply VM session in progress is waited for
+          # (with_supply_lock).
+          if is_running "$SUPPLY_NAME"; then
+              log_error "''${SUPPLY_NAME} is running and holds the host store: shard supply stop, then build again"
               return 1
           fi
 
@@ -634,7 +634,7 @@
           # One host evaluation gives all three paths: the host part (tierHost: runner and
           # kernel), the tier system and its recipe. tierSystem links the system and its
           # closure registration (microvm-profile-base.nix); it is built (never substituted)
-          # after its whole closure is in the tier store. The host evaluates: the tier builder
+          # after its whole closure is in the tier store. The host evaluates: the tier supply VM
           # never sees the flake, only the exported recipes.
           local attr="nixosConfigurations.''${vm_name}.config.system.build.tierSystem"
           local host_part tier_system drv paths
@@ -655,31 +655,31 @@
                   rm -f "$eval_err"
                   log_error "flake.lock no longer matches flake.nix for input ''${BOLD}''${stale_input}''${NC}"
                   if host_is_isolated; then
-                      log "Lock it through the builder, then build again: shard builder update ''${stale_input}"
+                      log "Lock it through the supply VM, then build again: shard supply update ''${stale_input}"
                   else
                       log "Lock it, then build again: nix flake update ''${stale_input}"
                   fi
                   return 1
               fi
               # When the host is isolated, evaluation can need a source the host never fetched (a
-              # pin added since the last shard builder update, or one without a narHash):
-              # the host builder fetches it, then this build runs once more.
+              # pin added since the last shard supply update, or one without a narHash):
+              # the host supply VM fetches it, then this build runs once more.
               if host_is_isolated && [[ -z "''${_HYDRIX_FETCH_RETRIED:-}" ]] \
                  && grep -qE 'unable to download|Could not resolve host' "$eval_err"; then
                   rm -f "$eval_err"
                   log_warn "Evaluating ''${vm_name} needs a source this offline host does not have"
                   local answer=y
                   if [[ -t 0 ]]; then
-                      read -r -p "Fetch it through ''${BUILDER_NAME} and build again? [Y/n] " answer || answer=n
+                      read -r -p "Fetch it through ''${SUPPLY_NAME} and build again? [Y/n] " answer || answer=n
                   else
                       answer=n
                   fi
                   if [[ ! "$answer" =~ ^[Nn] ]]; then
-                      cmd_builder_fetch "$vm_name" || return 1
+                      cmd_supply_fetch "$vm_name" || return 1
                       _HYDRIX_FETCH_RETRIED=1 cmd_tier_build "$vm_name" "$tier"
                       return
                   fi
-                  log "Fetch it, then build again: shard builder fetch $(vm_short_name "$vm_name")"
+                  log "Fetch it, then build again: shard supply fetch $(vm_short_name "$vm_name")"
                   return 1
               fi
               rm -f "$eval_err"
@@ -690,7 +690,7 @@
           read -r host_part tier_system drv <<< "$paths"
 
           # The runner changes only with the kernel, initrd or QEMU settings: when this exact
-          # host part is already in the host store, the host builder is not started at all.
+          # host part is already in the host store, the host supply VM is not started at all.
           log_detail "''${BOLD}[1/4]''${NC} Host part of ''${vm_name}: runner and kernel"
           if nix path-info "$host_part" &>/dev/null; then
               log_detail "Unchanged, already built: ''${host_part}"
@@ -714,24 +714,29 @@
               log_detail "''${BOLD}[2/4]''${NC} Exporting what the host already has to the host cache"
               cache_export_tier "$vm_name" "$drv" || return 1
 
-              log_detail "''${BOLD}[3/4]''${NC} Building the system in the ''${tier} store (''${builder})"
+              log_detail "''${BOLD}[3/4]''${NC} Building the system in the ''${tier} store (''${supply})"
               local cid started=0 rc=0 step
               step=$(timer_start)
-              cid=$(get_cid "$builder")
-              if ! is_running "$builder"; then
-                  cmd_start "$builder" || return 1
+              cid=$(get_cid "$supply")
+              if ! is_running "$supply"; then
+                  cmd_start "$supply" || return 1
                   started=1
               fi
-              log_detail "Waiting for ''${builder}..."
-              if ! wait_for_builder 90 "$cid"; then
-                  log_error "Timeout waiting for ''${builder}"
+              log_detail "Waiting for ''${supply}..."
+              if ! wait_for_supply 90 "$cid"; then
+                  log_error "Timeout waiting for ''${supply}"
                   rc=1
               else
-                  builder_send_build "$cid" "BUILDDRV ''${vm_name} ''${drv}" || rc=1
+                  supply_send_build "$cid" "BUILDDRV ''${vm_name} ''${drv}" || rc=1
               fi
-              [[ $started -eq 1 ]] && { cmd_stop "$builder" || true; }
+              [[ $started -eq 1 ]] && { cmd_stop "$supply" || true; }
               if [[ $rc -ne 0 ]]; then
                   log_error "Tier build failed; ''${vm_name} keeps its previous build"
+                  # A tier supply VM is offline: what the host store lacks (often the build
+                  # toolchain after a host GC) has to come through the host supply VM first.
+                  if host_is_isolated; then
+                      log "If it could not download something: shard supply fetch ''${drv}, then build again"
+                  fi
                   return 1
               fi
               if [[ ! -d "$tier_path" || -L "$tier_path" ]]; then
@@ -767,18 +772,18 @@
           build_apply_hint "$vm_name"
       }
 
-      # Copy store paths and their closures into the host cache. Unsigned: tier builders read
-      # it read-only and trusted (?trusted=1, microvm-builder.nix); only host root writes it.
+      # Copy store paths and their closures into the host cache. Unsigned: tier supply VMs read
+      # it read-only and trusted (?trusted=1, microvm-supply.nix); only host root writes it.
       # --derivation first: copy .drv files with their recipe closures instead of outputs.
       host_cache_copy() {
           local copy_mode=()
           [[ "''${1:-}" == --derivation ]] && { copy_mode=(--derivation); shift; }
-          if is_running "$BUILDER_NAME"; then
-              log_error "Stop ''${BUILDER_NAME} first (it holds the host store)"
+          if is_running "$SUPPLY_NAME"; then
+              log_error "Stop ''${SUPPLY_NAME} first (it holds the host store)"
               return 1
           fi
           # A reader's Nix creates these when it opens the cache and drops the cache when it
-          # can't: the tier builders mount it read-only.
+          # can't: the tier supply VMs mount it read-only.
           sudo install -d -m 755 "''${HOST_CACHE}"/{nar,realisations,log}
           printf '%s\n' "$@" \
               | sudo xargs -r nix copy "''${copy_mode[@]}" --to "file://''${HOST_CACHE}?compression=zstd"
@@ -789,7 +794,7 @@
       # host has every output a derivation is needed for, those outputs (with their closures)
       # are exported and the walk stops there; otherwise it continues into that derivation's
       # inputs. Nothing outside the VM's own graph reaches the cache.
-      # The recipes go too (the .drv closure, with the sources they reference): the tier builder
+      # The recipes go too (the .drv closure, with the sources they reference): the tier supply VM
       # builds from them and never evaluates the flake (BUILDDRV).
       cache_export_tier() {
           local vm_name="$1" drv="''${2:-}" paths=()
@@ -814,7 +819,7 @@
           log_detail "Exported $((after - before)) new paths in $(timer_end "$step")s (cache: $(sudo du -sh "$HOST_CACHE" | cut -f1))"
       }
 
-      # Host binary cache, exported for tier builders (unsigned, read trusted and read-only).
+      # Host binary cache, exported for tier supply VMs (unsigned, read trusted and read-only).
       # Only the host writes it; caches flow down, the host never substitutes from a tier.
       cmd_cache() {
           local sub="''${1:-help}"
@@ -890,7 +895,7 @@
       # Build microVM
       cmd_build() {
           local vm_name="$1"
-          # The outermost call's start (dynamic scope: the builder flow calls back in)
+          # The outermost call's start (dynamic scope: the supply VM flow calls back in)
           local build_t0="''${build_t0:-$(timer_start)}"
           engagement_prompt "$vm_name" || return 1
           # A VM built before generations existed keeps its current build as generation 1
@@ -899,13 +904,13 @@
           # Auto-provision the LUKS-encrypted home volume before building, if this VM
           # declares hydrix.microvm.encryption.enable and doesn't have one yet. Runs
           # first, before the isolated-host reroute below, since it's a pure host-side
-          # operation unrelated to what's built inside the builder VM. This also means
-          # it's already a no-op by the time cmd_builder_build's own
-          # _HYDRIX_BUILDER_FLOW=1 host-registration call reaches this same function
+          # operation unrelated to what's built inside the supply VM. This also means
+          # it's already a no-op by the time cmd_supply_build's own
+          # _HYDRIX_SUPPLY_FLOW=1 host-registration call reaches this same function
           # (the file will already exist from this first pass).
           # The `|| echo "false"` fallback makes this a no-op for VM types that don't
-          # declare hydrix.microvm.encryption at all (router/builder/infra VMs built
-          # via mkMicrovmRouter/mkMicrovmBuilder/mkInfraVm don't import
+          # declare hydrix.microvm.encryption at all (router/supply/infra VMs built
+          # via mkMicrovmRouter/mkMicrovmSupply/mkInfraVm don't import
           # microvm-profile-options.nix).
           local luks_path="/var/lib/microvms/''${vm_name}/home.luks"
           if [[ ! -f "$luks_path" ]]; then
@@ -929,21 +934,21 @@
               return
           fi
 
-          # Host isolated: route through builder VM (skip if already inside builder flow).
-          # The builder too: its existing build runs and builds the new one, since the host
+          # Host isolated: route through supply VM (skip if already inside supply flow).
+          # The supply VM too: its existing build runs and builds the new one, since the host
           # cannot fetch whatever a garbage collection took (sources, build tools). Only its
           # very first build (no current yet) builds on the host.
-          if [[ "''${_HYDRIX_BUILDER_FLOW:-}" != "1" ]] && \
+          if [[ "''${_HYDRIX_SUPPLY_FLOW:-}" != "1" ]] && \
              host_is_isolated && \
-             { ! is_builder "$vm_name" || [[ -e "/var/lib/microvms/''${vm_name}/current" ]]; }; then
-              log_detail "Host isolated, routing build through builder VM"
-              cmd_builder_build "$vm_name"
+             { ! is_supply "$vm_name" || [[ -e "/var/lib/microvms/''${vm_name}/current" ]]; }; then
+              log_detail "Host isolated, routing build through supply VM"
+              cmd_supply_build "$vm_name"
               return
           fi
 
-          # Builder VM: need host nix-daemon running to build the VM image
-          # (different from when builder is RUNNING, when we need it stopped)
-          if is_builder "$vm_name" && ! host_daemon_running; then
+          # Supply VM: need host nix-daemon running to build the VM image
+          # (different from when supply is RUNNING, when we need it stopped)
+          if is_supply "$vm_name" && ! host_daemon_running; then
               log "Starting host nix-daemon (needed to build VM image)..."
               # Remount store read-only first if it's still rw
               restore_store_ro || true
@@ -1011,7 +1016,7 @@
       }
 
       # Start microVM
-      # Return /nix/store to read-only after the builder had it read-write.
+      # Return /nix/store to read-only after the supply VM had it read-write.
       # Retries while virtiofsd releases it, then checks the result: a store
       # left writable must never pass silently.
       restore_store_ro() {
@@ -1067,9 +1072,9 @@
           return 0
       }
 
-      # A tier builder writes its tier store through a virtiofsd running as host root; the
+      # A tier supply VM writes its tier store through a virtiofsd running as host root; the
       # stores must be mounted nosuid,nodev first (hydrix-tier-stores-nosuid.service), or a
-      # builder could leave a working setuid file or device node on the host.
+      # supply could leave a working setuid file or device node on the host.
       check_tier_stores() {
           local vm_name="$1" opts
           [[ -n "$(registry_field "$vm_name" buildsTier)" ]] || return 0
@@ -1091,7 +1096,7 @@
       tier_view_sync() {
           local vm_name="$1" mode="$2" ts="''${3:-}" tier root reg out
           if [[ -n "$(registry_field "$vm_name" buildsTier)" ]]; then
-              builder_view_sync "$vm_name" "$mode"
+              supply_view_sync "$vm_name" "$mode"
               return
           fi
           tier=$(vm_store_tier "$vm_name")
@@ -1122,11 +1127,11 @@
           log "Store view: $(printf '%s' "$out" | LC_ALL=C tr -d '\000-\010\013-\037\177')"
       }
 
-      # A tier builder's own store share (microvm-builder.nix): a copy of its runner's closure
+      # A tier supply VM's own store share (microvm-supply.nix): a copy of its runner's closure
       # from the host store, so it never sees the rest of the host store. Copied, not linked:
       # hard links cannot leave the /nix/store mount (on btrfs the copies are reflinks).
-      # Root reads the closure: the host nix-daemon may be stopped for the host builder.
-      builder_view_sync() {
+      # Root reads the closure: the host nix-daemon may be stopped for the host supply VM.
+      supply_view_sync() {
           local vm_name="$1" mode="$2" runner closure list out rc=0
           runner=$(readlink -f "/var/lib/microvms/''${vm_name}/current" 2>/dev/null || true)
           if [[ ! "$runner" =~ ^/nix/store/[a-z0-9]{32}- ]]; then
@@ -1151,7 +1156,7 @@
       }
 
       # The launcher reads a VM's .desktop entries from its system, which is not in the host
-      # store for a tier VM; tier-apps reads them from the tier store, which a tier builder
+      # store for a tier VM; tier-apps reads them from the tier store, which a tier supply VM
       # writes, so it resolves every link inside it and checks each name and command.
       tier_write_apps() {
           local vm_name="$1" tier="$2" tier_system="$3" apps
@@ -1353,7 +1358,7 @@
           return 0
       }
 
-      # Infra VMs (headless, builders) keep their last good generation, the newest one that
+      # Infra VMs (headless, supply VMs) keep their last good generation, the newest one that
       # booted and answered (vm-switch STATUS), immutable: chattr +i on its record and on a
       # directory holding its GC root in the host store and, for a tier VM, in its tier
       # store (chattr does not apply to symlinks). Neither shard nor rm -rf removes it until
@@ -1412,7 +1417,7 @@
       # After an infra VM started: protect the generation it runs once it answers.
       gen_mark_good() {
           local vm_name="$1" n _
-          is_headless "$vm_name" || is_builder "$vm_name" || return 0
+          is_headless "$vm_name" || is_supply "$vm_name" || return 0
           gen_adopt "$vm_name"
           for _ in $(seq 1 30); do
               [[ -n "$(vm_live_system "$vm_name")" ]] && break
@@ -1424,7 +1429,7 @@
           return 0
       }
 
-      # The registry key (browsing, pentest-task1, builder...) for a VM name, for examples
+      # The registry key (surf, pentest-task1, supply...) for a VM name, for examples
       vm_short_name() {
           local k
           k=$(jq -r --arg v "$1" 'to_entries[] | select(.value.vmName == $v) | .key' "$VM_REGISTRY" 2>/dev/null | head -1)
@@ -1656,11 +1661,11 @@
       }
 
       # Free what purged generations held: the host store, then the tier store through its
-      # builder (the host never collects a tier store itself).
+      # supply (the host never collects a tier store itself).
       gen_collect() {
           local tier="''${1:-}" out
-          if is_running "$BUILDER_NAME"; then
-              log_warn "''${BUILDER_NAME} holds the host store: host garbage collection skipped"
+          if is_running "$SUPPLY_NAME"; then
+              log_warn "''${SUPPLY_NAME} holds the host store: host garbage collection skipped"
           else
               root_flake_inputs
               log "Collecting garbage in the host store..."
@@ -1675,25 +1680,25 @@
       }
 
       gen_collect_tier() {
-          local tier="$1" builder cid started=0 rc=0
-          builder=$(tier_builder "$tier")
-          if [[ -z "$builder" || ! -e "/var/lib/microvms/''${builder}/current" ]]; then
-              log_warn "No built builder for the ''${tier} tier: its store was not collected"
+          local tier="$1" supply cid started=0 rc=0
+          supply=$(tier_supply "$tier")
+          if [[ -z "$supply" || ! -e "/var/lib/microvms/''${supply}/current" ]]; then
+              log_warn "No built supply for the ''${tier} tier: its store was not collected"
               return 0
           fi
-          log "Collecting garbage in the ''${tier} store (''${builder})..."
-          cid=$(get_cid "$builder")
-          if ! is_running "$builder"; then
-              cmd_start "$builder" || return 1
+          log "Collecting garbage in the ''${tier} store (''${supply})..."
+          cid=$(get_cid "$supply")
+          if ! is_running "$supply"; then
+              cmd_start "$supply" || return 1
               started=1
           fi
-          if ! wait_for_builder 90 "$cid"; then
-              log_error "Timeout waiting for ''${builder}"
+          if ! wait_for_supply 90 "$cid"; then
+              log_error "Timeout waiting for ''${supply}"
               rc=1
           else
-              builder_send_build "$cid" "GC" || rc=1
+              supply_send_build "$cid" "GC" || rc=1
           fi
-          [[ $started -eq 1 ]] && { cmd_stop "$builder" || true; }
+          [[ $started -eq 1 ]] && { cmd_stop "$supply" || true; }
           return $rc
       }
 
@@ -1822,7 +1827,7 @@
           fi
 
           # Leftover roots: generation roots whose generation is gone (also of deleted VMs),
-          # and a tier builder's own out-link per VM, which can hold a build no generation
+          # and a tier supply VM's own out-link per VM, which can hold a build no generation
           # keeps (after a switch back). The current generation's root keeps the current build.
           for c in /nix/var/nix/gcroots/microvm/gen-*; do
               [[ -L "$c" ]] || continue
@@ -2031,15 +2036,15 @@
               return 1
           fi
 
-          # Builder VM: stop host nix-daemon and remount store as read-write
-          if is_builder "$vm_name"; then
-              HOST_BUILDER_OWNED=1
+          # Supply VM: stop host nix-daemon and remount store as read-write
+          if is_supply "$vm_name"; then
+              HOST_SUPPLY_OWNED=1
               if host_daemon_running; then
-                  log_builder "Stopping host nix-daemon (required for builder)..."
+                  log_supply "Stopping host nix-daemon (required for supply)..."
                   sudo systemctl stop nix-daemon.service nix-daemon.socket
               fi
-              # Remount /nix/store as read-write for builder to write to
-              log_builder "Remounting /nix/store as read-write..."
+              # Remount /nix/store as read-write for supply to write to
+              log_supply "Remounting /nix/store as read-write..."
               sudo mount -o remount,rw,bind /nix/store
           fi
 
@@ -2061,22 +2066,22 @@
           log_time "Service started in ''${BOLD}''${boot_time}s''${NC}"
           if is_headless "$vm_name"; then vm_status "''${label} VM STARTED" "$vm_name"; fi
 
-          # Headless VMs (router, builder) - different ready check
+          # Headless VMs (router, supply) - different ready check
           if is_headless "$vm_name"; then
-              if is_builder "$vm_name"; then
-                  log_builder "Waiting for builder vsock..."
-                  if ! wait_for_builder 60; then
-                      log_error "Timeout waiting for builder"
+              if is_supply "$vm_name"; then
+                  log_supply "Waiting for supply vsock..."
+                  if ! wait_for_supply 60; then
+                      log_error "Timeout waiting for supply"
                       log "Check logs with: shard logs ''${vm_name}"
                       return 1
                   fi
                   local total_time
                   total_time=$(timer_end "$start")
-                  log_success "Builder ready in ''${BOLD}''${total_time}s''${NC}"
-                  if [[ -z "''${_HYDRIX_BUILDER_LOCK:-}" ]]; then
+                  log_success "Supply ready in ''${BOLD}''${total_time}s''${NC}"
+                  if [[ -z "''${_HYDRIX_SUPPLY_LOCK:-}" ]]; then
                       echo ""
-                      echo -e "  ''${DIM}Build:''${NC} shard builder build <flake>"
-                      echo -e "  ''${DIM}Status:''${NC} shard builder status"
+                      echo -e "  ''${DIM}Build:''${NC} shard supply build <flake>"
+                      echo -e "  ''${DIM}Status:''${NC} shard supply status"
                       echo -e "  ''${DIM}Shell:''${NC} shard console ''${vm_name}"
                   fi
                   gen_mark_good "$vm_name"
@@ -2230,15 +2235,15 @@
           local vm_name="$1"
 
           if ! is_running "$vm_name"; then
-              # Builder special case: restore store and restart nix-daemon if needed
-              if is_builder "$vm_name" && ! host_daemon_running; then
-                  log "Builder not running, but restoring host state..."
+              # Supply special case: restore store and restart nix-daemon if needed
+              if is_supply "$vm_name" && ! host_daemon_running; then
+                  log "Supply not running, but restoring host state..."
                   # Check if store is still rw and remount ro
                   log "Remounting /nix/store as read-only..."
                   restore_store_ro || true
                   log "Restarting host nix-daemon..."
                   sudo systemctl start nix-daemon.socket
-                  HOST_BUILDER_OWNED=0
+                  HOST_SUPPLY_OWNED=0
                   log_success "Host state restored"
               else
                   log_error "''${vm_name} is not running"
@@ -2298,15 +2303,15 @@
               fi
           fi
 
-          # Builder VM: remount store read-only and restart host nix-daemon
-          if is_builder "$vm_name"; then
-              log_builder "Remounting /nix/store as read-only..."
+          # Supply VM: remount store read-only and restart host nix-daemon
+          if is_supply "$vm_name"; then
+              log_supply "Remounting /nix/store as read-only..."
               # Wait a moment for virtiofsd to release the mount
               sleep 1
               restore_store_ro || true
-              log_builder "Restarting host nix-daemon..."
+              log_supply "Restarting host nix-daemon..."
               sudo systemctl start nix-daemon.socket
-              HOST_BUILDER_OWNED=0
+              HOST_SUPPLY_OWNED=0
               log_success "Host nix-daemon restarted"
           fi
       }
@@ -2316,9 +2321,9 @@
           local vm_name="$1"
           engagement_prompt "$vm_name" || return 1
 
-          # The host builder needs cmd_start/cmd_stop: they stop the host nix-daemon and
+          # The host supply VM needs cmd_start/cmd_stop: they stop the host nix-daemon and
           # remount the store read-write around it. A plain service restart skipped both.
-          if is_builder "$vm_name"; then
+          if is_supply "$vm_name"; then
               if is_running "$vm_name"; then
                   cmd_stop "$vm_name" || return 1
               fi
@@ -2369,7 +2374,7 @@
           is_headless "$vm_name" || console_follow_start "$vm_name"
           sudo systemctl start "microvm@''${vm_name}.service"
 
-          # Headless VMs (router, builder) - no display forwarding
+          # Headless VMs (router, supply) - no display forwarding
           if is_headless "$vm_name"; then
               vm_status "''${label} VM STARTED" "$vm_name"
               local total_time
@@ -2601,7 +2606,7 @@
           sudo journalctl -u "microvm@''${vm_name}.service" -f --no-pager
       }
 
-      # Attach to console (for headless VMs like router, builder)
+      # Attach to console (for headless VMs like router, supply)
       cmd_console() {
           local vm_name="$1"
 
@@ -2632,18 +2637,18 @@
           TERM=linux sudo socat -,rawer,escape=0x1d "UNIX-CONNECT:''${console_sock}"
       }
 
-      # Builder: check status
-      cmd_builder_status() {
-          echo -e "''${BOLD}Builder Status''${NC}"
+      # Supply: check status
+      cmd_supply_status() {
+          echo -e "''${BOLD}Supply Status''${NC}"
           echo ""
 
-          if is_running "$BUILDER_NAME"; then
+          if is_running "$SUPPLY_NAME"; then
               echo -e "VM Status: ''${GREEN}running''${NC}"
 
-              # Query builder status
+              # Query supply status
               local status
-              status=$(vsock_query "$BUILDER_CID" "$BUILDER_STATUS_PORT" "STATUS" 5 8 2>/dev/null || echo "unreachable")
-              echo "Builder: $status"
+              status=$(vsock_query "$SUPPLY_CID" "$SUPPLY_STATUS_PORT" "STATUS" 5 8 2>/dev/null || echo "unreachable")
+              echo "Supply: $status"
           else
               echo -e "VM Status: ''${DIM}stopped''${NC}"
           fi
@@ -2652,12 +2657,12 @@
           if host_daemon_running; then
               echo -e "Host nix-daemon: ''${GREEN}running''${NC}"
           else
-              echo -e "Host nix-daemon: ''${YELLOW}stopped''${NC} (normal when builder is active)"
+              echo -e "Host nix-daemon: ''${YELLOW}stopped''${NC} (normal when supply is active)"
           fi
 
           if host_is_isolated; then
               echo ""
-              echo -e "Host: ''${YELLOW}isolated''${NC} (hostroute down) - the builder fetches through the router VM"
+              echo -e "Host: ''${YELLOW}isolated''${NC} (gate down) - the supply VM fetches through the router VM"
           fi
       }
 
@@ -3259,7 +3264,7 @@
           # Tier VM: its system and closure registration are in the tier store, which the VM
           # already sees through its store share (tierSystem links both, microvm-profile-base.nix).
           # The registration is copied as is, never parsed here: it was written by the tier's
-          # builder and goes only to that tier's VM. The link targets are checked, and no
+          # supply and goes only to that tier's VM. The link targets are checked, and no
           # directory on the way may be a symlink: root copies the file, so a link could point
           # it at a host file.
           local tier reg_src=""
@@ -3546,8 +3551,8 @@
           return 1
       }
 
-      # Resolve builder target to flake path
-      # Uses fixed mount point for builder VM
+      # Resolve supply target to flake path
+      # Uses fixed mount point for supply VM
       # Resolve a short target name (VM registry key, engagement name, infra
       # alias, or an already-full microvm-* name) to its real per-machine VM name.
       # Used by every host-side command, word or flag form alike.
@@ -3571,17 +3576,17 @@
               router-stable|stable-router|stable)
                   echo "$STABLE_ROUTER_NAME"
                   ;;
-              builder)
-                  echo "microvm-builder"
+              supply)
+                  echo "microvm-supply"
                   ;;
-              hostroute)
-                  echo "microvm-hostroute"
+              gate)
+                  echo "microvm-gate"
                   ;;
-              gitsync)
-                  echo "microvm-gitsync"
+              git)
+                  echo "microvm-git"
                   ;;
-              files)
-                  echo "microvm-files"
+              transfer)
+                  echo "microvm-transfer"
                   ;;
               vault)
                   echo "microvm-vault"
@@ -3620,21 +3625,21 @@
           esac
       }
 
-      # Resolve a target to a full builder-VM flake attribute path (declaredRunner
+      # Resolve a target to a full supply-VM flake attribute path (declaredRunner
       # for VMs, system.build.toplevel for the host). Delegates VM-name resolution
       # to resolve_vm_name, so pentest engagement names and every registry key
       # work here too, not just the handful of infra names once hardcoded in this
       # function separately.
-      resolve_builder_flake_attr() {
+      resolve_supply_flake_attr() {
           local target="$1"
-          # Inside builder VM, hydrix-config is mounted read-only at /mnt/hydrix
-          local builder_flake="/mnt/hydrix"
+          # Inside supply VM, hydrix-config is mounted read-only at /mnt/hydrix
+          local supply_flake="/mnt/hydrix"
 
           case "$target" in
               host)
                   local host_config
                   host_config=$(detect_host_config) || return 1
-                  echo "''${builder_flake}#nixosConfigurations.''${host_config}.config.system.build.toplevel"
+                  echo "''${supply_flake}#nixosConfigurations.''${host_config}.config.system.build.toplevel"
                   ;;
               .#*|*#*)
                   # Flake path - pass through as-is
@@ -3643,17 +3648,17 @@
               *)
                   local vm_name
                   vm_name=$(resolve_vm_name "$target")
-                  echo "''${builder_flake}#nixosConfigurations.''${vm_name}.$(vm_build_attr "$vm_name")"
+                  echo "''${supply_flake}#nixosConfigurations.''${vm_name}.$(vm_build_attr "$vm_name")"
                   ;;
           esac
       }
 
       # Return 0 if building host_drv offline would require fetching any FOD or
-      # substitutable upstream package (meaning microvm-builder must wake up).
+      # substitutable upstream package (meaning microvm-supply must wake up).
       # Return 1 when every missing derivation is pure local NixOS/HM assembly
       # (no FODs, no upstream packages), so the host can build directly offline
-      # without stopping nix-daemon or booting microvm-builder (~20-30s saved).
-      host_drv_needs_builder() {
+      # without stopping nix-daemon or booting microvm-supply (~20-30s saved).
+      host_drv_needs_supply() {
           local drv="$1"
           local dry_out
           dry_out=$(nix build "''${drv}^*" --offline --dry-run 2>&1) || return 0
@@ -3692,7 +3697,7 @@
       PYEOF
       }
 
-      # After a host build on its own; shard builder switch applies it right away.
+      # After a host build on its own; shard supply switch applies it right away.
       host_apply_hint() {
           [[ -n "''${_switch_step:-}" ]] && return 0
           echo ""
@@ -3700,11 +3705,11 @@
           echo "  rebuild"
       }
 
-      # Builder: full workflow (start -> build all targets in VM -> stop -> host builds)
+      # Supply: full workflow (start -> build all targets in VM -> stop -> host builds)
       # Accepts multiple targets - eval cache stays warm across builds in one session:
-      #   shard builder build browsing pentest dev
-      _cmd_builder_build() {
-          [[ $# -eq 0 ]] && { log_error "Usage: shard builder build <target> [target...]"; return 1; }
+      #   shard supply build surf pentest dev
+      _cmd_supply_build() {
+          [[ $# -eq 0 ]] && { log_error "Usage: shard supply build <target> [target...]"; return 1; }
           local targets=("$@")
 
           local total_start
@@ -3713,7 +3718,7 @@
           # Step 0: evaluate the host here, while host nix-daemon still runs.
           # Pure eval unless HYDRIX_BUILD_TAG is set so Nix's eval cache works.
           local host_drv=""
-          if [[ " ''${targets[*]} " == *" host "* ]] && ! is_running "$BUILDER_NAME"; then
+          if [[ " ''${targets[*]} " == *" host "* ]] && ! is_running "$SUPPLY_NAME"; then
               local eval_offline=() eval_impure=() eval_start
               host_is_isolated && eval_offline=(--offline)
               [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && eval_impure=(--impure)
@@ -3725,16 +3730,16 @@
                   log_time "Host evaluated in ''${BOLD}$(timer_end "$eval_start")s''${NC}"
               else
                   host_drv=""
-                  log_warn "Host evaluation failed, the builder evaluates the flake instead"
+                  log_warn "Host evaluation failed, the supply VM evaluates the flake instead"
               fi
           fi
 
           # Fast path: single host target with all upstream packages already cached locally.
-          # Build offline directly on the host without stopping nix-daemon or booting builder.
+          # Build offline directly on the host without stopping nix-daemon or booting supply.
           if [[ ''${#targets[@]} -eq 1 && "''${targets[0]}" == "host" && -n "$host_drv" ]] \
-             && ! is_running "$BUILDER_NAME" \
-             && ! host_drv_needs_builder "$host_drv"; then
-              log "All upstream inputs cached locally - skipping builder VM"
+             && ! is_running "$SUPPLY_NAME" \
+             && ! host_drv_needs_supply "$host_drv"; then
+              log "All upstream inputs cached locally - skipping supply VM"
               local host_start out_file
               host_start=$(timer_start)
               out_file=$(mktemp)
@@ -3750,75 +3755,81 @@
                   fi
               else
                   rm -f "$out_file"
-                  log_warn "Local offline build needed remote inputs - falling back to builder VM"
+                  log_warn "Local offline build needed remote inputs - falling back to supply VM"
               fi
           fi
 
-          # Step 1: Start builder if not running
-          if ! is_running "$BUILDER_NAME"; then
-              log_detail "Starting builder..."
-              cmd_start "$BUILDER_NAME" || return 1
+          # Step 1: Start supply if not running
+          if ! is_running "$SUPPLY_NAME"; then
+              log_detail "Starting supply..."
+              cmd_start "$SUPPLY_NAME" || return 1
           else
-              log_detail "Builder already running"
+              # Running can still mean booting (started elsewhere, or restarted by systemd)
+              log_detail "Supply already running"
+              if ! wait_for_supply 120; then
+                  log_error "Timeout waiting for supply"
+                  log "Check logs with: shard logs ''${SUPPLY_NAME}"
+                  return 1
+              fi
           fi
 
-          # Step 2: Build all targets in one builder session
+          # Step 2: Build all targets in one supply session
           # Eval cache is warm after the first build - subsequent targets skip the 2+ min eval
           local failed_targets=() host_local=false
           HOST_TOPLEVEL=""
           for target in "''${targets[@]}"; do
               local flake_target request
-              flake_target=$(resolve_builder_flake_attr "$target")
+              flake_target=$(resolve_supply_flake_attr "$target")
               request="BUILD $flake_target"
               # Within shard -b the VM's header is already out (build_t0 is cmd_build's)
               if [[ -n "''${build_t0:-}" || -n "''${_switch_step:-}" ]]; then
-                  log_detail "Building ''${target} in ''${BUILDER_NAME}..."
+                  log_detail "Building ''${target} in ''${SUPPLY_NAME}..."
               else
                   step "Building ''${target}"
               fi
 
               # The host toplevel carries rebuild's build time and tag (GRUB entries): when the
-              # builder evaluates it, it gets them on the ENV line (microvm-builder.nix), so its
+              # supply evaluates it, it gets them on the ENV line (microvm-supply.nix), so its
               # toplevel is final either way. Every request carries the line, empty when there
-              # is nothing to pass, so the builder never waits for it.
+              # is nothing to pass, so the supply VM never waits for it.
               local env_line="ENV"
               if [[ "$target" == "host" && -n "$host_drv" ]]; then
-                  # Evaluated above, with the time and tag already in it. The builder only
+                  # Evaluated above, with the time and tag already in it. The supply VM only
                   # fetches what the build needs (FETCHDRV); the host builds it in step 4, after
-                  # the builder stops: its sandbox setup is several times faster than the
-                  # builder's over virtiofs (hydrix-config investigations/builder-drv-overhead).
-                  if builder_send_build "$BUILDER_CID" "FETCHDRV ''${host_drv}"; then
+                  # the supply VM stops: its sandbox setup is several times faster than the
+                  # supply's over virtiofs (hydrix-config investigations/builder-drv-overhead).
+                  if supply_send_build "$SUPPLY_CID" "FETCHDRV ''${host_drv}"; then
                       host_local=true
                       continue
                   fi
-                  # A builder without FETCHDRV, or a failed fetch: it builds everything instead.
-                  log_warn "Fetching for the host failed, the builder builds the host instead"
+                  # A supply VM without FETCHDRV, or a failed fetch: it builds everything instead.
+                  log_warn "Fetching for the host failed, the supply VM builds the host instead"
                   request="BUILD ''${host_drv}^*"
               elif [[ "$target" == "host" ]]; then
                   [[ -n "''${HYDRIX_BUILD_TAG:-}" ]] && env_line+=" tag=''${HYDRIX_BUILD_TAG}"
               fi
               request+=$'\n'"$env_line"
 
-              if ! builder_send_build "$BUILDER_CID" "$request"; then
+              if ! supply_send_build "$SUPPLY_CID" "$request"; then
                   log_error "Build failed: ''${BOLD}''${target}''${NC}"
                   failed_targets+=("$target")
               elif [[ "$target" == "host" ]]; then
-                  # Builder output is untrusted: take only a plain toplevel path from it.
+                  # Supply output is untrusted: take only a plain toplevel path from it.
                   HOST_TOPLEVEL=$(grep -m 1 -oE '^DONE /nix/store/[0-9a-z]{32}-nixos-system-[A-Za-z0-9._+-]+$' \
-                      "$BUILDER_LAST_LOG" | cut -d' ' -f2)
+                      "$SUPPLY_LAST_LOG" | cut -d' ' -f2)
               fi
           done
 
-          # Step 3: Stop builder (restores host nix-daemon and read-only store)
-          log_detail "Stopping builder..."
-          cmd_stop "$BUILDER_NAME" || return 1
+          # Step 3: Stop supply (restores host nix-daemon and read-only store)
+          log_detail "Stopping supply..."
+          cmd_stop "$SUPPLY_NAME" || return 1
 
           # Step 4: Host-side registration for each successful target
           # Store is already populated - these complete in seconds
           log_detail "Registering builds on host..."
           local host_failed=false
           for target in "''${targets[@]}"; do
-              # Skip targets that failed in builder
+              # Skip targets that failed in supply
               local skip=false
               for f in "''${failed_targets[@]}"; do [[ "$f" == "$target" ]] && skip=true && break; done
               $skip && continue
@@ -3828,7 +3839,7 @@
                   local host_start
                   host_start=$(timer_start)
                   if $host_local; then
-                      # The builder fetched everything this needs: build it here, offline when
+                      # The supply VM fetched everything this needs: build it here, offline when
                       # isolated so a path it missed fails immediately.
                       log "Building host..."
                       local out_file offline=()
@@ -3838,7 +3849,7 @@
                           --log-format internal-json -v 2>&1 > "$out_file" | nom --json
                       if [[ ''${PIPESTATUS[0]} -ne 0 ]]; then
                           rm -f "$out_file"
-                          log_error "Host build failed (a path missing offline: shard builder fetch host)"
+                          log_error "Host build failed (a path missing offline: shard supply fetch host)"
                           host_failed=true
                           continue
                       fi
@@ -3867,10 +3878,10 @@
                   local vm_name
                   vm_name=$(resolve_vm_name "$target")
                   if [[ -n "$vm_name" ]]; then
-                      _HYDRIX_BUILDER_FLOW=1 build_t0="''${build_t0:-$total_start}" cmd_build "$vm_name" || { log_error "Host registration failed: ''${target}"; host_failed=true; }
+                      _HYDRIX_SUPPLY_FLOW=1 build_t0="''${build_t0:-$total_start}" cmd_build "$vm_name" || { log_error "Host registration failed: ''${target}"; host_failed=true; }
                   else
                       local flake_target_check
-                      flake_target_check=$(resolve_builder_flake_attr "$target")
+                      flake_target_check=$(resolve_supply_flake_attr "$target")
                       if nix path-info "$flake_target_check" &>/dev/null; then
                           log_success "Path verified: ''${target}"
                       else
@@ -3887,7 +3898,7 @@
           if [[ ''${#failed_targets[@]} -gt 0 ]] || $host_failed; then
               echo ""
               log_error "Completed with errors in ''${BOLD}''${total_time}s''${NC}"
-              [[ ''${#failed_targets[@]} -gt 0 ]] && log_error "Builder failures: ''${failed_targets[*]}"
+              [[ ''${#failed_targets[@]} -gt 0 ]] && log_error "Supply failures: ''${failed_targets[*]}"
               return 1
           fi
 
@@ -3900,42 +3911,42 @@
           log_success "Build complete: ''${BOLD}''${label}''${NC} in ''${BOLD}''${total_time}s''${NC}"
       }
 
-      # Builder: fetch a target's sources and dependencies into the host store (the builder
-      # builds it, the host does not). Stops the builder again if this started it: while it
+      # Supply: fetch a target's sources and dependencies into the host store (the supply VM
+      # builds it, the host does not). Stops the supply VM again if this started it: while it
       # runs the host nix-daemon is down, so nothing on the host can evaluate. For several
-      # fetches in a row, shard builder start first; a builder already running stays up.
-      _cmd_builder_fetch() {
+      # fetches in a row, shard supply start first; a supply VM already running stays up.
+      _cmd_supply_fetch() {
           local target="$1" started=0 rc=0
-          [[ -z "$target" ]] && { log_error "Usage: shard builder fetch <target|/nix/store/...drv>"; return 1; }
+          [[ -z "$target" ]] && { log_error "Usage: shard supply fetch <target|/nix/store/...drv>"; return 1; }
 
-          # A derivation the host evaluated (hydrix font try): the builder fetches its
+          # A derivation the host evaluated (hydrix font try): the supply VM fetches its
           # substitutes and sources only (FETCHDRV), the host builds the rest.
           local flake_target request
           if [[ "$target" =~ ^/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+\.drv$ ]]; then
               request="FETCHDRV $target"
               log "Target: ''${BOLD}''${target}''${NC}"
           else
-              flake_target=$(resolve_builder_flake_attr "$target")
+              flake_target=$(resolve_supply_flake_attr "$target")
               request="BUILD $flake_target"
               log "Target: ''${BOLD}''${target}''${NC} → ''${flake_target}"
           fi
 
-          if ! is_running "$BUILDER_NAME"; then
-              log "Starting builder..."
-              cmd_start "$BUILDER_NAME" || return 1
+          if ! is_running "$SUPPLY_NAME"; then
+              log "Starting supply..."
+              cmd_start "$SUPPLY_NAME" || return 1
               started=1
           else
-              log "Builder already running"
+              log "Supply already running"
           fi
 
-          log "Fetching in builder VM..."
-          builder_send_build "$BUILDER_CID" "$request" || rc=1
+          log "Fetching in supply VM..."
+          supply_send_build "$SUPPLY_CID" "$request" || rc=1
 
           echo ""
           if [[ $started -eq 1 ]]; then
-              cmd_stop "$BUILDER_NAME" || true
+              cmd_stop "$SUPPLY_NAME" || true
           else
-              log "Builder still running (it was before this fetch): shard builder stop when done"
+              log "Supply still running (it was before this fetch): shard supply stop when done"
           fi
           if [[ $rc -ne 0 ]]; then
               log_error "Fetch failed"
@@ -3944,13 +3955,13 @@
           log_success "Fetch complete: ''${target}"
       }
 
-      # Builder: update flake inputs without host network (isolated host). The builder locks the
+      # Supply: update flake inputs without host network (isolated host). The supply VM locks the
       # flake anew, puts the lock file in the store it shares with the host and sends its
       # path; the host checks it and writes flake.lock. The fetched sources are already in the
-      # host store, so the next evaluation works offline. Usage: builder update
+      # host store, so the next evaluation works offline. Usage: supply update
       # [--output-lock-file <file>] [input ...]; with --output-lock-file the lock goes to <file>
       # and flake.lock stays as it is (`hydrix update` previews it).
-      _cmd_builder_update() {
+      _cmd_supply_update() {
           local started=0 rc=0 lock n changes out=""
           if [[ "''${1:-}" == --output-lock-file ]]; then
               out="''${2:?--output-lock-file needs a path}"
@@ -3961,34 +3972,34 @@
           done
           # Sources profiles fetch during evaluation (getFlake/fetchTree pins with a narHash):
           # no lock lists them, and without them the offline host cannot evaluate those
-          # profiles. Listed now, while the host nix-daemon still runs (the builder stops it).
+          # profiles. Listed now, while the host nix-daemon still runs (the supply VM stops it).
           local unchanged=0 pins=()
           mapfile -t pins < <(python3 ${./lib/flake-input-roots.py} --list-fetch \
               "${pkgs.nix}/bin" "''${FLAKE_DIR}/flake.lock" 2> >(sed 's/^/  /' >&2))
-          if is_running "$BUILDER_NAME"; then
-              log "Builder already running"
+          if is_running "$SUPPLY_NAME"; then
+              log "Supply already running"
           else
-              cmd_start "$BUILDER_NAME" || return 1
+              cmd_start "$SUPPLY_NAME" || return 1
               started=1
           fi
-          if ! wait_for_builder 90 "$BUILDER_CID"; then
-              log_error "Timeout waiting for ''${BUILDER_NAME}"
+          if ! wait_for_supply 90 "$SUPPLY_CID"; then
+              log_error "Timeout waiting for ''${SUPPLY_NAME}"
               rc=1
           else
-              log "Updating ''${BOLD}''${*:-every input}''${NC} in ''${BUILDER_NAME}..."
-              builder_send_build "$BUILDER_CID" "UPDATE $*" || rc=1
+              log "Updating ''${BOLD}''${*:-every input}''${NC} in ''${SUPPLY_NAME}..."
+              supply_send_build "$SUPPLY_CID" "UPDATE $*" || rc=1
               # Read the reply now: the fetch below gets a log of its own.
-              lock=$(grep -m1 '^LOCK ' "$BUILDER_LAST_LOG" | cut -d' ' -f2 || true)
-              grep -q '^UNCHANGED' "$BUILDER_LAST_LOG" && unchanged=1
+              lock=$(grep -m1 '^LOCK ' "$SUPPLY_LAST_LOG" | cut -d' ' -f2 || true)
+              grep -q '^UNCHANGED' "$SUPPLY_LAST_LOG" && unchanged=1
               if [[ $rc -eq 0 ]]; then
                   if [[ ''${#pins[@]} -gt 0 ]]; then
                       log "Fetching ''${#pins[@]} pinned source(s) that profiles use during evaluation..."
-                      builder_send_build "$BUILDER_CID" "FETCH ''${pins[*]}" \
+                      supply_send_build "$SUPPLY_CID" "FETCH ''${pins[*]}" \
                           || log_warn "Some pinned sources were not fetched; a build that needs one offers to fetch it"
                   fi
               fi
           fi
-          [[ $started -eq 1 ]] && { cmd_stop "$BUILDER_NAME" || rc=1; }
+          [[ $started -eq 1 ]] && { cmd_stop "$SUPPLY_NAME" || rc=1; }
           [[ $rc -eq 0 ]] || { log_error "Flake update failed; flake.lock unchanged"; return 1; }
 
           if [[ -z "$lock" ]]; then
@@ -3998,17 +4009,17 @@
                   root_flake_inputs
                   return 0
               fi
-              log_error "The builder sent no lock file"
+              log_error "The supply VM sent no lock file"
               return 1
           fi
           # Untrusted reply: a store path of the expected name, holding a flake lock
           if [[ ! "$lock" =~ ^/nix/store/[0-9a-z]{32}-flake\.lock$ || ! -f "$lock" || -L "$lock" ]]; then
-              log_error "The builder sent no usable lock file path"
+              log_error "The supply VM sent no usable lock file path"
               return 1
           fi
           if ! jq -e '(.version == 7) and (.root | type == "string") and (.nodes | type == "object")
                       and (.nodes[.root] | type == "object")' "$lock" >/dev/null 2>&1; then
-              log_error "The builder's lock file is not a flake lock; flake.lock unchanged"
+              log_error "The supply VM's lock file is not a flake lock; flake.lock unchanged"
               return 1
           fi
           if [[ -n "$out" ]]; then
@@ -4035,32 +4046,32 @@
           return 0
       }
 
-      # Builder: start alias
-      cmd_builder_start() {
-          cmd_start "$BUILDER_NAME"
+      # Supply: start alias
+      cmd_supply_start() {
+          cmd_start "$SUPPLY_NAME"
       }
 
-      # Builder: stop alias
-      cmd_builder_stop() {
-          if builder_lock_busy; then
-              log_error "''${BUILDER_NAME} is in use by ''${BOLD}$(builder_lock_owner)''${NC}; it stops itself when that ends"
+      # Supply: stop alias
+      cmd_supply_stop() {
+          if supply_lock_busy; then
+              log_error "''${SUPPLY_NAME} is in use by ''${BOLD}$(supply_lock_owner)''${NC}; it stops itself when that ends"
               return 1
           fi
-          cmd_stop "$BUILDER_NAME"
+          cmd_stop "$SUPPLY_NAME"
       }
 
-      # Builder: switch (build + apply host configuration)
-      # Usage: shard builder switch [custom-specialisation]
-      cmd_builder_switch() {
+      # Supply: switch (build + apply host configuration)
+      # Usage: shard supply switch [custom-specialisation]
+      cmd_supply_switch() {
           local target_spec="''${1:-}"
 
           local total_start
           total_start=$(timer_start)
 
-          # Step 1: Build via builder workflow (or local cache fast path)
+          # Step 1: Build via supply workflow (or local cache fast path)
           step "Building host configuration"
           local _switch_step=1
-          if ! cmd_builder_build host; then
+          if ! cmd_supply_build host; then
               log_error "Build failed, not switching"
               return 1
           fi
@@ -4092,70 +4103,70 @@
           fi
       }
 
-      # Builder: shell (console) alias
-      cmd_builder_shell() {
-          cmd_console "$BUILDER_NAME"
+      # Supply: shell (console) alias
+      cmd_supply_shell() {
+          cmd_console "$SUPPLY_NAME"
       }
 
-      # Builder: help
-      cmd_builder_help() {
+      # Supply: help
+      cmd_supply_help() {
           cat <<EOF | ${help}
-      Usage: shard builder <command> [target]
+      Usage: shard supply <command> [target]
 
-      Streamlined builds for an isolated host: the builder VM fetches and builds, the host store
+      Streamlined builds for an isolated host: the supply VM fetches and builds, the host store
       gets the results.
 
       Commands:
         build <target>...    full workflow: start, build in the VM, stop, build on the host
         switch [spec]        build and apply the host config (optional specialisation)
-        fetch <target>       prefetch deps in the builder (no stop, no host build); a
+        fetch <target>       prefetch deps in the supply VM (no stop, no host build); a
                              /nix/store/...drv: its substitutes and sources only
-        update [input...]    update flake inputs through the builder (no host network
+        update [input...]    update flake inputs through the supply VM (no host network
                              needed); writes flake.lock after checking it
             --output-lock-file <file>  write <file> instead
-        start                start the builder VM (stops the host nix-daemon)
-        stop                 stop the builder VM (restarts the host nix-daemon)
-        status               builder and nix-daemon status
-        shell                attach to the builder console
+        start                start the supply VM (stops the host nix-daemon)
+        stop                 stop the supply VM (restarts the host nix-daemon)
+        status               supply and nix-daemon status
+        shell                attach to the supply VM console
 
       Targets:
-        browsing, pentest, dev, comms, lurking, router, hostroute, builder
+        surf, pentest, dev, comms, tor, router, gate, supply
                              microvm-<name>
         host                 the host system (nixos-rebuild)
         micro*               a microVM name as is
         .#path               a raw flake path, passed through
 
       Examples:
-        shard builder build browsing pentest dev
+        shard supply build surf pentest dev
                              several VMs in one session (eval cache warm after the first)
-        shard builder build host
+        shard supply build host
                              the host config
-        shard builder switch
-                             build and apply the host config (skips the builder VM when
+        shard supply switch
+                             build and apply the host config (skips the supply VM when
                              everything is cached)
-        shard builder fetch pentest
-                             prefetch only; then shard builder stop
+        shard supply fetch pentest
+                             prefetch only; then shard supply stop
       EOF
       }
 
-      # Builder: dispatcher
-      cmd_builder() {
+      # Supply: dispatcher
+      cmd_supply() {
           local subcmd="''${1:-help}"
           shift 2>/dev/null || true
 
           case "$subcmd" in
-              build)   cmd_builder_build "$@" ;;
-              switch)  cmd_builder_switch "$@" ;;
-              fetch)   cmd_builder_fetch "$@" ;;
-              update)  cmd_builder_update "$@" ;;
-              start)   cmd_builder_start ;;
-              stop)    cmd_builder_stop ;;
-              status)  cmd_builder_status ;;
-              shell)   cmd_builder_shell ;;
-              help|-h|--help)  cmd_builder_help ;;
+              build)   cmd_supply_build "$@" ;;
+              switch)  cmd_supply_switch "$@" ;;
+              fetch)   cmd_supply_fetch "$@" ;;
+              update)  cmd_supply_update "$@" ;;
+              start)   cmd_supply_start ;;
+              stop)    cmd_supply_stop ;;
+              status)  cmd_supply_status ;;
+              shell)   cmd_supply_shell ;;
+              help|-h|--help)  cmd_supply_help ;;
               *)
-                  log_error "Unknown builder command: $subcmd"
-                  cmd_builder_help
+                  log_error "Unknown supply command: $subcmd"
+                  cmd_supply_help
                   return 1
                   ;;
           esac
@@ -4349,7 +4360,7 @@
               return 1
           fi
           case "$name" in
-              list|ls|start|end|purge|help|task[0-9]*|micro*|router*|builder|gitsync|files|vault|host)
+              list|ls|start|end|purge|help|task[0-9]*|micro*|router*|supply|git|transfer|vault|host)
                   log_error "$name is a reserved word, pick another engagement name"
                   return 1
                   ;;
@@ -4620,7 +4631,7 @@
           echo -e "''${BOLD}Router''${NC}"
           echo "  ''${ROUTER_NAME}: $(systemctl is-active "microvm@''${ROUTER_NAME}" 2>/dev/null || true)"
           echo "  ''${STABLE_ROUTER_NAME}: $(systemctl is-active "microvm@''${STABLE_ROUTER_NAME}" 2>/dev/null || true)"
-          echo "  microvm-hostroute: $(systemctl is-active microvm@microvm-hostroute 2>/dev/null || true)"
+          echo "  microvm-gate: $(systemctl is-active microvm@microvm-gate 2>/dev/null || true)"
           echo ""
           echo -e "''${BOLD}Bridges''${NC}"
           ip -br link show type bridge 2>/dev/null | awk '{printf "  %-14s %s\n", $1, $2}'
@@ -4706,7 +4717,7 @@
       Usage: shard router <command>
 
       Commands:
-        status                   router, hostroute and bridges
+        status                   router, gate and bridges
         vpn [status]             each network's route: its VPN tunnel, direct, blocked
         vpn <network> on|off     route a network through its VPN tunnel, or direct
         wifi [status]            the network the router is on, and the ones it knows
@@ -4768,7 +4779,7 @@
 
       # ===== Network Restoration =====
       # Re-attach TAPs to bridges after switch-to-configuration.
-      # Never adds an IP to br-mgmt (hostroute owns br-mgmt egress).
+      # Never adds an IP to br-mgmt (gate owns br-mgmt egress).
       restore_network() {
           log "Restoring network..."
 
@@ -4799,20 +4810,20 @@
       # ===== Git-Sync Commands =====
 
       # Git-sync: send command via vsock and display output
-      gitsync_vsock_cmd() {
+      git_vsock_cmd() {
           local cmd="$1"
 
           # Track if we started the VM so we can stop it when done
           local we_started=false
-          if ! is_running "$GITSYNC_NAME"; then
+          if ! is_running "$GIT_NAME"; then
               log "Starting git-sync VM..."
-              cmd_start "$GITSYNC_NAME" || return 1
+              cmd_start "$GIT_NAME" || return 1
               we_started=true
           fi
 
-          if ! wait_for_gitsync 60; then
+          if ! wait_for_git 60; then
               log_error "Timeout waiting for git-sync VM to be ready"
-              [[ "$we_started" == "true" ]] && cmd_stop "$GITSYNC_NAME" 2>/dev/null || true
+              [[ "$we_started" == "true" ]] && cmd_stop "$GIT_NAME" 2>/dev/null || true
               return 1
           fi
 
@@ -4831,7 +4842,7 @@
                   local attempt max_attempts=5 retry_delay=15
                   for ((attempt = 1; attempt <= max_attempts; attempt++)); do
                       rc=0
-                      output=$(vsock_query "$GITSYNC_CID" "$GITSYNC_GIT_PORT" "$cmd" 60 "$total_timeout" 2>&1) || rc=$?
+                      output=$(vsock_query "$GIT_CID" "$GIT_PORT" "$cmd" 60 "$total_timeout" 2>&1) || rc=$?
                       echo "$output" | grep -q "^ERROR" && rc=1
                       [[ $rc -eq 0 ]] && break
                       # Refusals (undeclared, not empty, not shared) will not fix themselves.
@@ -4843,7 +4854,7 @@
                   done
                   ;;
               *)
-                  output=$(vsock_query "$GITSYNC_CID" "$GITSYNC_GIT_PORT" "$cmd" 60 120 2>&1) || rc=$?
+                  output=$(vsock_query "$GIT_CID" "$GIT_PORT" "$cmd" 60 120 2>&1) || rc=$?
                   echo "$output" | grep -q "^ERROR" && rc=1
                   ;;
           esac
@@ -4867,7 +4878,7 @@
 
           if [[ "$we_started" == "true" ]]; then
               log "Stopping git-sync VM..."
-              cmd_stop "$GITSYNC_NAME" 2>/dev/null || true
+              cmd_stop "$GIT_NAME" 2>/dev/null || true
           fi
 
           return $rc
@@ -4876,7 +4887,7 @@
       cmd_git_clone() {
           local repo="''${1:-}"
           [[ -z "$repo" ]] && { log_error "Usage: shard git clone <repo>"; return 1; }
-          gitsync_vsock_cmd "CLONE $repo"
+          git_vsock_cmd "CLONE $repo"
       }
 
       cmd_git_push() {
@@ -4888,7 +4899,7 @@
           local repo="''${1:-}"
           local branch="''${2:-}"
           [[ -z "$repo" || $# -gt 2 ]] && { log_error "Usage: shard git push [--force] <repo> [branch]"; return 1; }
-          gitsync_vsock_cmd "PUSH $repo''${branch:+ $branch}"
+          git_vsock_cmd "PUSH $repo''${branch:+ $branch}"
       }
 
       # Force push, for history rewrites only. The git VM fetches and reports what the push
@@ -4901,15 +4912,15 @@
           [[ -t 0 ]] || { log_error "A force push asks for confirmation: run it from a terminal"; return 1; }
 
           local we_started=false rc=0
-          if ! is_running "$GITSYNC_NAME"; then
+          if ! is_running "$GIT_NAME"; then
               log "Starting git-sync VM..."
-              cmd_start "$GITSYNC_NAME" || return 1
+              cmd_start "$GIT_NAME" || return 1
               we_started=true
           fi
           _git_force() {
               local out remote local_sha drop answer
-              wait_for_gitsync 60 || { log_error "Timeout waiting for git-sync VM to be ready"; return 1; }
-              out=$(vsock_query "$GITSYNC_CID" "$GITSYNC_GIT_PORT" \
+              wait_for_git 60 || { log_error "Timeout waiting for git-sync VM to be ready"; return 1; }
+              out=$(vsock_query "$GIT_CID" "$GIT_PORT" \
                   "FORCECHECK $repo''${branch:+ $branch}" 60 300 2>&1) || true
               if ! grep -q '^DONE' <<<"$out"; then
                   grep -v '^OK' <<<"$out" | sed 's/^/  /' >&2
@@ -4921,7 +4932,7 @@
               local_sha=$(sed -n 's/^LOCAL \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | head -1)
               drop=$(sed -n 's/^DROP \([0-9]*\)$/\1/p' <<<"$out" | head -1)
               [[ -n "$branch" && -n "$remote" && -n "$local_sha" && -n "$drop" ]] \
-                  || { log_error "Unexpected answer from ''${GITSYNC_NAME}: nothing was pushed"; return 1; }
+                  || { log_error "Unexpected answer from ''${GIT_NAME}: nothing was pushed"; return 1; }
 
               if [[ "$remote" == "$local_sha" ]]; then
                   log_success "origin/''${branch} already is ''${local_sha:0:12}: nothing to push"
@@ -4944,12 +4955,12 @@
               echo ""
               read -r -p "Type ''${repo} to force-push, anything else cancels: " answer || answer=""
               [[ "$answer" == "$repo" ]] || { log "Cancelled: nothing was pushed"; return 1; }
-              gitsync_vsock_cmd "FORCEPUSH $repo $branch $remote"
+              git_vsock_cmd "FORCEPUSH $repo $branch $remote"
           }
           _git_force || rc=$?
-          if [[ "$we_started" == "true" ]] && is_running "$GITSYNC_NAME"; then
+          if [[ "$we_started" == "true" ]] && is_running "$GIT_NAME"; then
               log "Stopping git-sync VM..."
-              cmd_stop "$GITSYNC_NAME" 2>/dev/null || true
+              cmd_stop "$GIT_NAME" 2>/dev/null || true
           fi
           return $rc
       }
@@ -4957,35 +4968,35 @@
       cmd_git_pull() {
           local repo="''${1:-}"
           [[ -z "$repo" ]] && { log_error "Usage: shard git pull <repo>"; return 1; }
-          gitsync_vsock_cmd "PULL $repo"
+          git_vsock_cmd "PULL $repo"
       }
 
       cmd_git_fetch() {
           local repo="''${1:-}"
           [[ -z "$repo" ]] && { log_error "Usage: shard git fetch <repo>"; return 1; }
-          gitsync_vsock_cmd "FETCH $repo"
+          git_vsock_cmd "FETCH $repo"
       }
 
       cmd_git_status() {
           local repo="''${1:-}"
           [[ -z "$repo" ]] && { log_error "Usage: shard git status <repo>"; return 1; }
-          gitsync_vsock_cmd "STATUS $repo"
+          git_vsock_cmd "STATUS $repo"
       }
 
       cmd_git_repos() {
-          gitsync_vsock_cmd "REPOS"
+          git_vsock_cmd "REPOS"
       }
 
       cmd_git_auth() {
           # Open console for interactive gh auth login
-          if ! is_running "$GITSYNC_NAME"; then
+          if ! is_running "$GIT_NAME"; then
               log "Starting git-sync VM..."
-              cmd_start "$GITSYNC_NAME" || return 1
+              cmd_start "$GIT_NAME" || return 1
           fi
           log "Attaching to git-sync console for gh auth login..."
           log "Run: ''${BOLD}gh auth login''${NC}"
           log "Press Ctrl+] to detach from console"
-          cmd_console "$GITSYNC_NAME"
+          cmd_console "$GIT_NAME"
       }
 
       cmd_git_help() {
@@ -5008,7 +5019,7 @@
         status <repo>         git status and recent commits
         repos                 the available repos
         ensure                clone every declared repo whose host directory is empty
-        auth                  console for gh auth login (only with hydrix.gitsync.gh.enable)
+        auth                  console for gh auth login (only with hydrix.git.gh.enable)
 
       Examples:
         shard git status hydrix-config
@@ -5053,22 +5064,22 @@
       }
 
       # ============================================================================
-      # Files: encrypted inter-VM file transfer via microvm-files
+      # Transfer: encrypted inter-VM file transfer via microvm-transfer
       # ============================================================================
       #
-      # Data streams source VM :8888 -> files VM (relay) -> destination VM :8888
+      # Data streams source VM :8888 -> transfer VM (relay) -> destination VM :8888
       # as age(zstd(tar)), with nothing written to disk on the way. Per transfer
       # the host makes an age identity (post-quantum ML-KEM-768 + X25519 when its age
       # has them, else X25519): the source only gets the public
-      # recipient, the destination gets the identity over vsock, the files VM
+      # recipient, the destination gets the identity over vsock, the transfer VM
       # gets no key at all. The destination extracts into staging and only moves
       # the result into place after the host has compared the ciphertext SHA-256
-      # reported by the source, the files VM and the destination.
+      # reported by the source, the transfer VM and the destination.
       # Protocol and checks: Hydrix vm/dev/xfer.py.
 
-      FILES_VM_NAME="microvm-files"
-      FILES_VM_CID=$(get_cid "$FILES_VM_NAME" 2>/dev/null || true); FILES_VM_CID="''${FILES_VM_CID:-212}"
-      FILES_VSOCK_PORT=14505
+      TRANSFER_VM_NAME="microvm-transfer"
+      TRANSFER_VM_CID=$(get_cid "$TRANSFER_VM_NAME" 2>/dev/null || true); TRANSFER_VM_CID="''${TRANSFER_VM_CID:-212}"
+      TRANSFER_VSOCK_PORT=14505
       VM_AGENT_PORT=14506
 
       # Send a command to a VM via vsock, return the response.
@@ -5087,11 +5098,11 @@
               | LC_ALL=C tr -d '\000-\010\013-\037\177'
       }
 
-      # Send a command to files VM via vsock 14505: <msg> [connect_timeout] [total_timeout]
-      files_vm_send() {
+      # Send a command to transfer VM via vsock 14505: <msg> [connect_timeout] [total_timeout]
+      transfer_vm_send() {
           local msg="$1"
           shift
-          vsock_query "$FILES_VM_CID" "$FILES_VSOCK_PORT" "$msg" "$@"
+          vsock_query "$TRANSFER_VM_CID" "$TRANSFER_VSOCK_PORT" "$msg" "$@"
       }
 
       # Look up vsock CID for a given VM name.
@@ -5108,120 +5119,120 @@
           echo "$cid"
       }
 
-      FILES_TMP=""
-      FILES_STOP_VM=false
-      FILES_BG_PIDS=()
-      FILES_ABORT=()
-      FILES_LAST_PID=""
+      TRANSFER_TMP=""
+      TRANSFER_STOP_VM=false
+      TRANSFER_BG_PIDS=()
+      TRANSFER_ABORT=()
+      TRANSFER_LAST_PID=""
 
-      # One `shard files` operation at a time: every VM listens on the same port.
-      files_lock() {
-          local lock="''${XDG_RUNTIME_DIR:-/tmp}/hydrix-files.lock"
-          exec {FILES_LOCK_FD}>"$lock"
-          flock -n "$FILES_LOCK_FD" || { log_error "Another shard files operation is running"; exit 1; }
+      # One `shard transfer` operation at a time: every VM listens on the same port.
+      transfer_lock() {
+          local lock="''${XDG_RUNTIME_DIR:-/tmp}/hydrix-transfer.lock"
+          exec {TRANSFER_LOCK_FD}>"$lock"
+          flock -n "$TRANSFER_LOCK_FD" || { log_error "Another shard transfer is running"; exit 1; }
       }
 
       # EXIT trap: stop local helpers, ABORT every VM side (kills its helper and
-      # removes staged data; a no-op after a commit), stop a files VM we started.
-      files_cleanup() {
+      # removes staged data; a no-op after a commit), stop a transfer VM we started.
+      transfer_cleanup() {
           local pid ep
-          for pid in "''${FILES_BG_PIDS[@]}"; do
+          for pid in "''${TRANSFER_BG_PIDS[@]}"; do
               kill "$pid" 2>/dev/null || true
           done
-          for ep in "''${FILES_ABORT[@]}"; do
+          for ep in "''${TRANSFER_ABORT[@]}"; do
               vsock_query "''${ep% *}" "''${ep#* }" "ABORT" 3 10 >/dev/null 2>&1 || true
           done
-          [[ -n "$FILES_TMP" ]] && rm -rf "$FILES_TMP"
-          if $FILES_STOP_VM; then
-              log "Stopping ''${FILES_VM_NAME}..."
-              systemctl stop "microvm@''${FILES_VM_NAME}.service" 2>/dev/null || true
+          [[ -n "$TRANSFER_TMP" ]] && rm -rf "$TRANSFER_TMP"
+          if $TRANSFER_STOP_VM; then
+              log "Stopping ''${TRANSFER_VM_NAME}..."
+              systemctl stop "microvm@''${TRANSFER_VM_NAME}.service" 2>/dev/null || true
           fi
           backup_notices
       }
 
-      files_begin() {
-          files_lock
-          FILES_TMP=$(mktemp -d -t shard-files.XXXXXX)
-          trap files_cleanup EXIT
+      transfer_begin() {
+          transfer_lock
+          TRANSFER_TMP=$(mktemp -d -t shard-transfer.XXXXXX)
+          trap transfer_cleanup EXIT
           trap 'exit 130' INT TERM
       }
 
-      # The files VM only runs for a transfer: start it if needed, stop it on
+      # The transfer VM only runs for a transfer: start it if needed, stop it on
       # exit either way (it has no volumes, so a stop also wipes it).
-      files_vm_up() {
-          FILES_STOP_VM=true
-          if ! systemctl is-active --quiet "microvm@''${FILES_VM_NAME}.service" 2>/dev/null; then
-              log "Starting ''${FILES_VM_NAME}..."
-              systemctl start "microvm@''${FILES_VM_NAME}.service" || {
-                  log_error "Failed to start ''${FILES_VM_NAME}"
+      transfer_vm_up() {
+          TRANSFER_STOP_VM=true
+          if ! systemctl is-active --quiet "microvm@''${TRANSFER_VM_NAME}.service" 2>/dev/null; then
+              log "Starting ''${TRANSFER_VM_NAME}..."
+              systemctl start "microvm@''${TRANSFER_VM_NAME}.service" || {
+                  log_error "Failed to start ''${TRANSFER_VM_NAME}"
                   exit 1
               }
           fi
           local deadline=$(( $(date +%s) + 30 ))
-          until files_vm_send "PING" 3 5 2>/dev/null | grep -q "PONG"; do
+          until transfer_vm_send "PING" 3 5 2>/dev/null | grep -q "PONG"; do
               if (( $(date +%s) >= deadline )); then
-                  log_error "Timeout waiting for ''${FILES_VM_NAME} vsock agent"
+                  log_error "Timeout waiting for ''${TRANSFER_VM_NAME} vsock agent"
                   exit 1
               fi
               sleep 1
           done
       }
 
-      files_b64() { printf '%s' "$1" | base64 -w0; }
-      files_human() { numfmt --to=iec --suffix=B "''${1:-0}"; }
+      transfer_b64() { printf '%s' "$1" | base64 -w0; }
+      transfer_human() { numfmt --to=iec --suffix=B "''${1:-0}"; }
 
-      # Run a vsock command in the background, raw reply into <out>. Sets FILES_LAST_PID.
-      files_bg() {
+      # Run a vsock command in the background, raw reply into <out>. Sets TRANSFER_LAST_PID.
+      transfer_bg() {
           local out="$1" cid="$2" port="$3" msg="$4"
           printf '%s\n' "$msg" | vsock-cmd "$cid" "$port" 10 >"$out" 2>/dev/null &
-          FILES_LAST_PID=$!
-          FILES_BG_PIDS+=("$FILES_LAST_PID")
+          TRANSFER_LAST_PID=$!
+          TRANSFER_BG_PIDS+=("$TRANSFER_LAST_PID")
       }
 
       # Reply lines are untrusted: control characters are stripped before use.
-      files_reply() { LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" 2>/dev/null || true; }
-      files_result() { files_reply "$1" | grep -E '^(OK|ERROR)' | tail -1 || true; }
-      files_field() { grep -o "$2=[^ ]*" <<<"$1" | head -1 | cut -d= -f2 || true; }
-      files_warnings() {
+      transfer_reply() { LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" 2>/dev/null || true; }
+      transfer_result() { transfer_reply "$1" | grep -E '^(OK|ERROR)' | tail -1 || true; }
+      transfer_field() { grep -o "$2=[^ ]*" <<<"$1" | head -1 | cut -d= -f2 || true; }
+      transfer_warnings() {
           local line
-          files_reply "$2" | grep '^WARN: ' | while IFS= read -r line; do
+          transfer_reply "$2" | grep '^WARN: ' | while IFS= read -r line; do
               log_warn "$1: ''${line#WARN: }"
           done || true
       }
 
       # Wait until a background command reports LISTENING; prints that line.
-      files_wait_listening() {
+      transfer_wait_listening() {
           local out="$1" pid="$2" vm="$3" role="$4" line
           local deadline=$(( $(date +%s) + 30 ))
           while (( $(date +%s) < deadline )); do
-              line=$(files_reply "$out" | grep -E '^(LISTENING|ERROR)' | head -1 || true)
+              line=$(transfer_reply "$out" | grep -E '^(LISTENING|ERROR)' | head -1 || true)
               if [[ "$line" == LISTENING* ]]; then
                   echo "$line"
                   return 0
               fi
               if [[ "$line" == ERROR* ]]; then
-                  files_report "$vm" "$role" "$line" "$out"
+                  transfer_report "$vm" "$role" "$line" "$out"
                   return 1
               fi
               if ! kill -0 "$pid" 2>/dev/null; then
-                  files_report "$vm" "$role" "no reply from its files agent (vsock ''${VM_AGENT_PORT})" "$out"
+                  transfer_report "$vm" "$role" "no reply from its transfer agent (vsock ''${VM_AGENT_PORT})" "$out"
                   return 1
               fi
               sleep 0.2
           done
-          files_report "$vm" "$role" "files agent did not report LISTENING within 30s" "$out"
+          transfer_report "$vm" "$role" "transfer agent did not report LISTENING within 30s" "$out"
           return 1
       }
 
       # Wait for a background command; on a terminal, show the PROGRESS it reports.
-      files_wait_progress() {
+      transfer_wait_progress() {
           local out="$1" pid="$2" bytes elapsed start=$SECONDS
           while kill -0 "$pid" 2>/dev/null; do
               if [[ -t 2 ]]; then
-                  bytes=$(files_reply "$out" | grep '^PROGRESS ' | tail -1 | cut -d' ' -f2 || true)
+                  bytes=$(transfer_reply "$out" | grep '^PROGRESS ' | tail -1 | cut -d' ' -f2 || true)
                   elapsed=$(( SECONDS - start ))
                   if [[ -n "$bytes" ]] && (( elapsed > 0 )); then
-                      printf '\r   %s streamed, %s/s ' "$(files_human "$bytes")" "$(files_human $(( bytes / elapsed )))" >&2
+                      printf '\r   %s streamed, %s/s ' "$(transfer_human "$bytes")" "$(transfer_human $(( bytes / elapsed )))" >&2
                   fi
               fi
               sleep 1
@@ -5230,46 +5241,46 @@
           wait "$pid" 2>/dev/null || true
       }
 
-      # Split "<vm>/<path>" into FILES_VM and FILES_PATH (no trailing slashes).
-      files_split() {
-          FILES_VM="''${1%%/*}"
-          FILES_PATH=""
-          [[ "$1" == */* ]] && FILES_PATH="''${1#*/}"
-          while [[ "$FILES_PATH" == */ ]]; do FILES_PATH="''${FILES_PATH%/}"; done
-          FILES_VM="$(resolve_vm_name "$FILES_VM")"
+      # Split "<vm>/<path>" into TRANSFER_VM and TRANSFER_PATH (no trailing slashes).
+      transfer_split() {
+          TRANSFER_VM="''${1%%/*}"
+          TRANSFER_PATH=""
+          [[ "$1" == */* ]] && TRANSFER_PATH="''${1#*/}"
+          while [[ "$TRANSFER_PATH" == */ ]]; do TRANSFER_PATH="''${TRANSFER_PATH%/}"; done
+          TRANSFER_VM="$(resolve_vm_name "$TRANSFER_VM")"
       }
 
       # Fresh age identity for one operation, held only in this shell. age-keygen makes a
       # post-quantum hybrid (ML-KEM-768 + X25519) from age 1.4 on; -pq asks for one on 1.3.
       # An older age has no -pq and makes X25519. The VM agents accept both.
-      files_keypair() {
-          FILES_SECRET=$({ age-keygen -pq 2>/dev/null || age-keygen 2>/dev/null; } \
+      transfer_keypair() {
+          TRANSFER_SECRET=$({ age-keygen -pq 2>/dev/null || age-keygen 2>/dev/null; } \
               | grep '^AGE-SECRET-KEY-' || true)
-          [[ -n "$FILES_SECRET" ]] || { log_error "age-keygen failed (host age: $(age --version 2>&1 | head -1))"; exit 1; }
-          FILES_RECIPIENT=$(printf '%s\n' "$FILES_SECRET" | age-keygen -y)
-          if [[ "$FILES_SECRET" == AGE-SECRET-KEY-PQ-* ]]; then
-              FILES_KEY_KIND="post-quantum ML-KEM-768 + X25519"
+          [[ -n "$TRANSFER_SECRET" ]] || { log_error "age-keygen failed (host age: $(age --version 2>&1 | head -1))"; exit 1; }
+          TRANSFER_RECIPIENT=$(printf '%s\n' "$TRANSFER_SECRET" | age-keygen -y)
+          if [[ "$TRANSFER_SECRET" == AGE-SECRET-KEY-PQ-* ]]; then
+              TRANSFER_KEY_KIND="post-quantum ML-KEM-768 + X25519"
           else
-              FILES_KEY_KIND="X25519, not post-quantum (host age $(age --version 2>&1 | head -1))"
+              TRANSFER_KEY_KIND="X25519, not post-quantum (host age $(age --version 2>&1 | head -1))"
           fi
-          FILES_ID=$(openssl rand -hex 8)
+          TRANSFER_ID=$(openssl rand -hex 8)
       }
 
       # One failed side of a transfer: which VM, its role and request, the agent's last
       # lines, and what to do about the errors that have a known cause.
-      files_report() {
+      transfer_report() {
           local vm="$1" role="$2" res="$3" out="''${4:-}" short
           short=$(vm_short_name "$vm")
           log_error "''${vm} (''${role}): ''${res:-no reply}"
           if [[ -n "$out" ]]; then
-              files_reply "$out" | grep -vE '^(PROGRESS|LISTENING)' | grep -vxF -- "$res" \
+              transfer_reply "$out" | grep -vE '^(PROGRESS|LISTENING)' | grep -vxF -- "$res" \
                   | tail -n 5 | sed 's/^/   /' >&2 || true
           fi
           # stderr: callers run this inside $(...), which keeps only their stdout. Agents
           # before post-quantum keys answer "missing or invalid identity" or "invalid recipient".
           case "$res" in
               *"transfer key not accepted"*|*"invalid identity"*|*"invalid recipient"*)
-                  log "  ''${short}'s files agent does not take this host's transfer keys (''${FILES_KEY_KIND:-unknown}): rebuild it, shard -bR ''${short}" ;;
+                  log "  ''${short}'s transfer agent does not take this host's transfer keys (''${TRANSFER_KEY_KIND:-unknown}): rebuild it, shard -bR ''${short}" ;;
               *"destination exists"*)
                   log "  Nothing is overwritten: pick another destination directory, or move the existing one away inside ''${short}" ;;
               *"source not found"*|*"source is a symlink"*)
@@ -5280,16 +5291,16 @@
       }
 
       # Compare the free space a receiver reported with the source size.
-      files_check_space() {
+      transfer_check_space() {
           local size="$1" free="$2" vm="$3"
           if [[ -n "$size" && -n "$free" ]] && (( size > free )); then
-              log_error "Not enough space on ''${vm}: $(files_human "$size") to receive, $(files_human "$free") free"
+              log_error "Not enough space on ''${vm}: $(transfer_human "$size") to receive, $(transfer_human "$free") free"
               exit 1
           fi
       }
 
       # All ciphertext hashes must agree; prints the source hash.
-      files_verify() {
+      transfer_verify() {
           local src_hash="$1" h
           [[ "$src_hash" =~ ^[0-9a-f]{64}$ ]] || { log_error "Source reported no checksum"; exit 1; }
           shift
@@ -5302,11 +5313,11 @@
           echo "$src_hash"
       }
 
-      # Files: transfer <src-vm>/<path> <dest-vm>/<dest-path>
-      cmd_files_transfer() {
+      # Transfer: transfer <src-vm>/<path> <dest-vm>/<dest-path>
+      cmd_transfer_run() {
           local src_vm src_path dst_vm dst_path name
-          files_split "$1"; src_vm="$FILES_VM"; src_path="$FILES_PATH"
-          files_split "$2"; dst_vm="$FILES_VM"; dst_path="$FILES_PATH"
+          transfer_split "$1"; src_vm="$TRANSFER_VM"; src_path="$TRANSFER_PATH"
+          transfer_split "$2"; dst_vm="$TRANSFER_VM"; dst_path="$TRANSFER_PATH"
           name="''${src_path##*/}"
           [[ -n "$src_path" ]] || { log_error "Name a path inside the source VM: <vm>/<path>"; exit 1; }
           [[ "$src_vm" != "$dst_vm" ]] || { log_error "Source and destination are the same VM"; exit 1; }
@@ -5331,106 +5342,96 @@
               exit 1
           fi
 
-          files_begin
-          files_vm_up
-          FILES_ABORT=("$dst_cid $VM_AGENT_PORT" "$src_cid $VM_AGENT_PORT" "$FILES_VM_CID $FILES_VSOCK_PORT")
-          files_keypair
+          transfer_begin
+          transfer_vm_up
+          TRANSFER_ABORT=("$dst_cid $VM_AGENT_PORT" "$src_cid $VM_AGENT_PORT" "$TRANSFER_VM_CID $TRANSFER_VSOCK_PORT")
+          transfer_keypair
 
-          local dst_out="$FILES_TMP/dst" src_out="$FILES_TMP/src" relay_out="$FILES_TMP/relay"
+          local dst_out="$TRANSFER_TMP/dst" src_out="$TRANSFER_TMP/src" relay_out="$TRANSFER_TMP/relay"
           local dst_pid src_pid relay_pid dst_ready src_ready size
 
           # The destination gets the identity on a second line, never in a command field.
-          files_bg "$dst_out" "$dst_cid" "$VM_AGENT_PORT" \
-              "RECV $FILES_ID $(files_b64 "$name") $(files_b64 "$dst_path")"$'\n'"$FILES_SECRET"
-          dst_pid=$FILES_LAST_PID
-          FILES_SECRET=""
-          dst_ready=$(files_wait_listening "$dst_out" "$dst_pid" "$dst_vm" "destination, RECV into ''${dst_path:-home}") || exit 1
+          transfer_bg "$dst_out" "$dst_cid" "$VM_AGENT_PORT" \
+              "RECV $TRANSFER_ID $(transfer_b64 "$name") $(transfer_b64 "$dst_path")"$'\n'"$TRANSFER_SECRET"
+          dst_pid=$TRANSFER_LAST_PID
+          TRANSFER_SECRET=""
+          dst_ready=$(transfer_wait_listening "$dst_out" "$dst_pid" "$dst_vm" "destination, RECV into ''${dst_path:-home}") || exit 1
 
-          files_bg "$src_out" "$src_cid" "$VM_AGENT_PORT" "SEND $FILES_RECIPIENT $(files_b64 "$src_path")"
-          src_pid=$FILES_LAST_PID
-          src_ready=$(files_wait_listening "$src_out" "$src_pid" "$src_vm" "source, SEND ''${src_path}") || exit 1
-          size=$(files_field "$src_ready" SIZE)
-          files_check_space "$size" "$(files_field "$dst_ready" FREE)" "$dst_vm"
+          transfer_bg "$src_out" "$src_cid" "$VM_AGENT_PORT" "SEND $TRANSFER_RECIPIENT $(transfer_b64 "$src_path")"
+          src_pid=$TRANSFER_LAST_PID
+          src_ready=$(transfer_wait_listening "$src_out" "$src_pid" "$src_vm" "source, SEND ''${src_path}") || exit 1
+          size=$(transfer_field "$src_ready" SIZE)
+          transfer_check_space "$size" "$(transfer_field "$dst_ready" FREE)" "$dst_vm"
 
-          log "Streaming $(files_human "$size") through ''${FILES_VM_NAME} (age, ''${FILES_KEY_KIND})..."
-          files_bg "$relay_out" "$FILES_VM_CID" "$FILES_VSOCK_PORT" "RELAY $src_ip $dst_ip"
-          relay_pid=$FILES_LAST_PID
-          files_wait_progress "$relay_out" "$relay_pid"
+          log "Streaming $(transfer_human "$size") through ''${TRANSFER_VM_NAME} (age, ''${TRANSFER_KEY_KIND})..."
+          transfer_bg "$relay_out" "$TRANSFER_VM_CID" "$TRANSFER_VSOCK_PORT" "RELAY $src_ip $dst_ip"
+          relay_pid=$TRANSFER_LAST_PID
+          transfer_wait_progress "$relay_out" "$relay_pid"
 
           local relay_res src_res dst_res hash
-          relay_res=$(files_result "$relay_out")
-          [[ "$relay_res" == OK* ]] || { files_report "''${FILES_VM_NAME}" "relay" "$relay_res" "$relay_out"; exit 1; }
+          relay_res=$(transfer_result "$relay_out")
+          [[ "$relay_res" == OK* ]] || { transfer_report "''${TRANSFER_VM_NAME}" "relay" "$relay_res" "$relay_out"; exit 1; }
           wait "$src_pid" 2>/dev/null || true
-          src_res=$(files_result "$src_out")
-          [[ "$src_res" == OK* ]] || { files_report "$src_vm" "source, SEND ''${src_path}" "$src_res" "$src_out"; exit 1; }
+          src_res=$(transfer_result "$src_out")
+          [[ "$src_res" == OK* ]] || { transfer_report "$src_vm" "source, SEND ''${src_path}" "$src_res" "$src_out"; exit 1; }
           wait "$dst_pid" 2>/dev/null || true
-          dst_res=$(files_result "$dst_out")
-          files_warnings "$dst_vm" "$dst_out"
-          [[ "$dst_res" == OK* ]] || { files_report "$dst_vm" "destination, RECV into ''${dst_path:-home}" "$dst_res" "$dst_out"; exit 1; }
+          dst_res=$(transfer_result "$dst_out")
+          transfer_warnings "$dst_vm" "$dst_out"
+          [[ "$dst_res" == OK* ]] || { transfer_report "$dst_vm" "destination, RECV into ''${dst_path:-home}" "$dst_res" "$dst_out"; exit 1; }
 
-          hash=$(files_verify "$(files_field "$src_res" SHA256)" \
-              "$(files_field "$relay_res" SHA256)" "$(files_field "$dst_res" SHA256)") || exit 1
-          log "Checksum verified on all three VMs: ''${hash:0:16}... ($(files_human "$(files_field "$dst_res" BYTES)") ciphertext)"
+          hash=$(transfer_verify "$(transfer_field "$src_res" SHA256)" \
+              "$(transfer_field "$relay_res" SHA256)" "$(transfer_field "$dst_res" SHA256)") || exit 1
+          log "Checksum verified on all three VMs: ''${hash:0:16}... ($(transfer_human "$(transfer_field "$dst_res" BYTES)") ciphertext)"
 
           local commit
-          commit=$(vsock_query "$dst_cid" "$VM_AGENT_PORT" "COMMIT $FILES_ID $hash" 10 120)
+          commit=$(vsock_query "$dst_cid" "$VM_AGENT_PORT" "COMMIT $TRANSFER_ID $hash" 10 120)
           [[ "$commit" == OK ]] || { log_error "''${dst_vm}: commit failed: ''${commit:-no reply}"; exit 1; }
 
           local skipped
-          skipped=$(files_field "$dst_res" SKIPPED)
+          skipped=$(transfer_field "$dst_res" SKIPPED)
           [[ "''${skipped:-0}" == 0 ]] || log_warn "''${skipped} link(s) or special file(s) were not transferred"
           log_success "Transfer complete: ''${dst_vm}:''${dst_path}''${dst_path:+/}''${name}"
       }
 
-      # Files: help
-      cmd_files_help() {
+      # Transfer: help
+      cmd_transfer_help() {
           cat <<EOF | ${help}
-      Usage: shard files <command> [args]
+      Usage: shard transfer <src-vm>/<path> <dest-vm>/<dest-dir>
 
-      Encrypted file transfer between VMs.
-
-      Commands:
-        transfer <src-vm>/<path> <dest-vm>/<dest-dir>
-                      copy a file or directory into <dest-dir> (relative to the destination's
-                      home; empty = home). The source stays untouched, and an existing
-                      <dest-dir>/<name> is never overwritten. The files VM runs only for the
-                      transfer and is stopped (and so wiped) when it ends, even if it was
-                      already running.
+      Encrypted file transfer between VMs: copies a file or directory into <dest-dir>
+      (relative to the destination's home; empty = home). The source stays untouched, and an
+      existing <dest-dir>/<name> is never overwritten. The transfer VM runs only for the
+      transfer and is stopped (and so wiped) when it ends, even if it was already running.
 
       Security:
         - Streamed as age(zstd(tar)): post-quantum ML-KEM-768 + X25519 key exchange (X25519
           alone with an age before 1.3), ChaCha20-Poly1305, every 64 KiB chunk and the end
           of the stream authenticated
         - Fresh age identity per operation, made on the host: the source gets only the public
-          recipient, the receiver gets the identity over vsock, the files VM never holds a key
-        - Ciphertext only on bridge networks; nothing stored in transit, the files VM keeps no
+          recipient, the receiver gets the identity over vsock, the transfer VM never holds a key
+        - Ciphertext only on bridge networks; nothing stored in transit, the transfer VM keeps no
           data and has no disk
         - The receiver extracts into staging (regular files and dirs only) and moves it into
-          place only after the source, files VM and receiver report the same ciphertext SHA-256
+          place only after the source, transfer VM and receiver report the same ciphertext SHA-256
         - Any failure or Ctrl-C aborts every side and drops staged data
 
       Examples:
-        shard files transfer pentest/projects/google/artifacts comms/pentest/google
-        shard files transfer browsing/Downloads/report.pdf hostsync/
+        shard transfer pentest/projects/google/artifacts comms/pentest/google
+        shard transfer surf/Downloads/report.pdf inbox/
       EOF
       }
 
-      # Files: dispatcher
-      cmd_files() {
-          local subcmd="''${1:-help}"
-          shift 2>/dev/null || true
-
-          case "$subcmd" in
-              transfer) [[ $# -lt 2 ]] && { log_error "Usage: shard files transfer <src-vm>/<path> <dest-vm>/<path>"; exit 1; }
-                        cmd_files_transfer "$@" ;;
-              help|-h|--help) cmd_files_help ;;
+      # Transfer: dispatcher
+      cmd_transfer() {
+          case "''${1:-help}" in
+              help|-h|--help) cmd_transfer_help ;;
               *)
-                  log_error "Unknown files command: $subcmd"
-                  cmd_files_help
-                  return 1
+                  [[ $# -lt 2 ]] && { log_error "Usage: shard transfer <src-vm>/<path> <dest-vm>/<dest-dir>"; exit 1; }
+                  cmd_transfer_run "$@"
                   ;;
           esac
       }
+
 
       # Usage
       usage() {
@@ -5467,13 +5468,13 @@
         list                     every declared microVM
 
       Subsystems:
-        builder <cmd>            builds for an isolated host (shard builder help)
+        supply <cmd>            builds for an isolated host (shard supply help)
         git <cmd>                git through the git-sync VM (shard git help)
-        files <cmd>              encrypted file transfer between VMs (shard files help)
+        transfer <src> <dst>     encrypted file transfer between VMs (shard transfer help)
         pentest <cmd>            engagements in task slots, and LAN access (shard pentest help)
         router <cmd>             VPN routing per network, WiFi connections, status
                                  (shard router help)
-        cache <cmd>              host cache for tier builders: export, clear, status
+        cache <cmd>              host cache for tier supply VMs: export, clear, status
 
       Storage:
         encrypt-setup <name>     set up a LUKS-encrypted home volume (once, VM stopped); shard
@@ -5489,26 +5490,26 @@
         -t, test <name>          full workflow test with timing
 
       VMs:
-        browsing, pentest, dev, comms, lurking, ...
+        surf, pentest, dev, comms, tor, ...
                                  profile VMs, by their short name (resolves to
                                  microvm-<name>-<machine>; never use the full name)
         task1 .. taskN           task slots, or the engagement bound to one (shard pentest)
-        router, router-stable, hostroute, builder, gitsync, files, ...
-                                 infra VMs (hostroute: hydrix isolate on stops it)
+        router, router-stable, gate, supply, git, transfer, ...
+                                 infra VMs (gate: hydrix isolate on stops it)
 
       Examples:
-        shard -bs browsing       build, then start
-        shard -bs browsing lurking
+        shard -bs surf       build, then start
+        shard -bs surf tor
                                  build both, then start both (flag-major)
-        shard -sb browsing lurking
+        shard -sb surf tor
                                  start both, then build both
-        shard app browsing firefox
+        shard app surf firefox
                                  an app from a running VM
-        shard -r browsing        build and live switch, no restart
-        shard -bR browsing       build and restart (kernel or initrd changes)
-        shard switch-status browsing
+        shard -r surf        build and live switch, no restart
+        shard -bR surf       build and restart (kernel or initrd changes)
+        shard switch-status surf
                                  what is running against what is built
-        shard backup create browsing before-update
+        shard backup create surf before-update
                                  a backup of a stopped VM (restore: shard backup restore)
         shard -p dev             purge, then shard -b dev starts fresh
         shard start pentest      an encrypted VM: asks for the passphrase (stop locks it)
@@ -5542,7 +5543,7 @@
           esac
       }
 
-      # Parse a flag-form invocation (e.g. "-bs browsing lurking") into a
+      # Parse a flag-form invocation (e.g. "-bs surf tor") into a
       # flag-major, mixed-token-order-preserving dispatch: each flag runs across
       # every listed VM before moving to the next flag. Flags may be one combined
       # token (-bs) or several separate tokens (-b -s); order is preserved across
@@ -5663,7 +5664,7 @@
       main() {
           SHARD_CMDLINE="shard $*"
           BACKUP_NOTICE_FILE=$(mktemp -t shard-backup-notice.XXXXXX)
-          trap 'builder_restore_host $?; builder_unlock; backup_notices' EXIT
+          trap 'supply_restore_host $?; supply_unlock; backup_notices' EXIT
           # A signal exits, so the EXIT trap runs (bash skips it when a signal kills it)
           trap 'exit 130' INT TERM HUP
 
@@ -5774,8 +5775,8 @@
                   vm="$(resolve_vm_name "$1")"
                   cmd_console "$vm"
                   ;;
-              builder)
-                  cmd_builder "$@"
+              supply)
+                  cmd_supply "$@"
                   ;;
               pentest|task)
                   cmd_pentest "$@"
@@ -5786,8 +5787,8 @@
               git)
                   cmd_git "$@"
                   ;;
-              files)
-                  cmd_files "$@"
+              transfer)
+                  cmd_transfer "$@"
                   ;;
               cache)
                   cmd_cache "$@"
@@ -5941,9 +5942,9 @@
     complete -c shard -n __shard_use_subcommand -a status -d 'Show VM status'
     complete -c shard -n __shard_use_subcommand -a list -d 'List all declared microVMs'
     complete -c shard -n __shard_use_subcommand -a logs -d 'Follow VM logs'
-    complete -c shard -n __shard_use_subcommand -a builder -d 'Isolated-host build workflow'
-    complete -c shard -n __shard_use_subcommand -a git -d 'Git ops via gitsync VM'
-    complete -c shard -n __shard_use_subcommand -a files -d 'Encrypted inter-VM file transfer'
+    complete -c shard -n __shard_use_subcommand -a supply VM -d 'Isolated-host build workflow'
+    complete -c shard -n __shard_use_subcommand -a git -d 'Git ops via git VM'
+    complete -c shard -n __shard_use_subcommand -a transfer -d 'Encrypted inter-VM file transfer'
     complete -c shard -n __shard_use_subcommand -a pentest -d 'Bind engagements to task slots'
     complete -c shard -n __shard_use_subcommand -a task -d 'Alias for pentest'
     complete -c shard -n __shard_use_subcommand -a router -d 'Router VM: VPN, WiFi, status'
@@ -5962,9 +5963,9 @@
         complete -c shard -n "__shard_word_at 2 $p" -f -a "list lan end purge start help"
         complete -c shard -n "__shard_word_at 2 $p" -f -a "(jq -r 'keys[] | capture(\"(?<t>task[0-9]+)\$\").t' /etc/hydrix/vm-registry.json 2>/dev/null | sort -u)" -d 'Task slot'
     end
-    complete -c shard -n "__shard_word_at 2 builder" -f -a "build switch fetch update start stop status shell help"
+    complete -c shard -n "__shard_word_at 2 supply" -f -a "build switch fetch update start stop status shell help"
     complete -c shard -n "__shard_word_at 2 git" -f -a "clone push pull fetch status repos ensure auth help"
-    complete -c shard -n "__shard_word_at 2 files" -f -a "transfer help"
+    complete -c shard -n "__shard_word_at 2 transfer" -f -a "help"
     complete -c shard -n __shard_use_subcommand -a test -d 'Full workflow smoke test'
     complete -c shard -n __shard_use_subcommand -a purge -d 'Delete all persistent data'
     complete -c shard -n __shard_use_subcommand -a gc -d 'Clean up orphaned VM directories'

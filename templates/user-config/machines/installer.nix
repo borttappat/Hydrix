@@ -9,7 +9,7 @@
 # All hydrix.graphical.* options listed there with lib.mkDefault values.
 #
 # Single boot entry per generation:
-#   hydrix isolate [on|off]     Host isolated (on) or online via microvm-hostroute (off)
+#   hydrix isolate [on|off]     Host isolated (on) or online via microvm-gate (off)
 #   rebuild                     Rebuild this host entry
 #   hydrix breakglass update    Update standalone pinned break-glass recovery entry
 
@@ -65,7 +65,7 @@
     #   hostColor     = "color3";  # DEFAULT: "color3" - first stop for host windows
     #   gradientAngle = 45;        # DEFAULT: 45 (degrees)
     #   dynamicColorMap = {        # replaces the whole default map, list every VM
-    #     pentest = "color1"; browsing = "color2"; comms = "color5"; dev = "color6"; lurking = "color7";
+    #     pentest = "color1"; surf = "color2"; comms = "color5"; dev = "color6"; tor = "color7";
     #   };
     # };
 
@@ -148,7 +148,7 @@
     #                                     ideally a deploy key per repo, added on GitHub)
     #   4. Set githubSecretsFile below and rebuild
     #
-    # The GitHub key goes to the git VM (microvm-gitsync) only, automatically
+    # The GitHub key goes to the git VM (microvm-git) only, automatically
     # (hydrix.secrets.github.vms). The host commits, the git VM pushes, other VMs edit repos
     # through views without a credential (hydrix.repos in layers/hosts.nix, vms.<vm>.repos below). Listing
     # "github" in a VM's own secrets is a build error.
@@ -172,7 +172,7 @@
     # ─────────────────────────────────────────────────────────────────────
     # NETWORKING (optional)
     # ─────────────────────────────────────────────────────────────────────
-    # Built-in bridges (br-mgmt, br-pentest, br-browse, etc.) are created
+    # Built-in bridges (br-mgmt, br-pentest, br-surf, etc.) are created
     # automatically. Use extraNetworks to add custom bridges beyond the
     # built-in set. Each entry creates a host bridge, TAP attachment rules,
     # and a DHCP subnet in the router VM.
@@ -188,7 +188,7 @@
       enable = true;
       vmNames.router       = "microvm-router-@SERIAL@";
       vmNames.routerStable = "microvm-router-stable-@SERIAL@";
-      # Per-VM settings for this machine, by VM name (router, dev, pentest, gitsync, vault,
+      # Per-VM settings for this machine, by VM name (router, dev, pentest, git, vault,
       # ...): each name resolves to this machine's VM. Settings every machine shares live in
       # layers/hosts.nix; a plain assignment here overrides them.
       #
@@ -211,12 +211,12 @@
       sudoPasswordDefault = "@VM_SUDO_HASH@";
       byName = {
         router = { autostart = true; };
-        # Optional infra VMs (files, gitsync, hostsync, usb-sandbox, vault) are turned on in
+        # Optional infra VMs (files, git, inbox, usb, vault) are turned on in
         # layers/hosts.nix; hydrix.infra.<name>.enable = false; in this file keeps one off on
         # this machine.
         # dev.coupled = true;              # e.g. keep the dev VM built with the host
         # pentest.sudoPassword = "$y$...";  # its own sudo password (mkpasswd -m yescrypt)
-        # lurking.sudoPassword = "followHost";
+        # tor.sudoPassword = "followHost";
       };
 
       # ─── Per-machine VM overrides ─────────────────────────────────────
@@ -224,7 +224,7 @@
       # that profile on other machines in the same flake.
       # Use cases: virtiofsd tuning for lower-spec machines, webcam passthrough, USB passthrough.
       #
-      # profileOverrides.browsing = { lib, ... }: {
+      # profileOverrides.surf = { lib, ... }: {
       #   microvm.virtiofsd.threadPoolSize = lib.mkForce 1;  # Cap idle threads on low-spec machines
       # };
       # profileOverrides.comms = { ... }: {
@@ -236,14 +236,14 @@
     };
 
     # ─────────────────────────────────────────────────────────────────────
-    # BUILDER (isolated-host nix builds via microvm-builder)
+    # SUPPLY (isolated-host nix builds via microvm-supply)
     # ─────────────────────────────────────────────────────────────────────
-    builder.enable = true;
+    supply.enable = true;
 
     # ─────────────────────────────────────────────────────────────────────
-    # GIT-SYNC (isolated-host git push/pull via microvm-gitsync)
+    # GIT-SYNC (isolated-host git push/pull via microvm-git)
     # ─────────────────────────────────────────────────────────────────────
-    gitsync.enable = true;
+    git.enable = true;
 
     # ─────────────────────────────────────────────────────────────────────
     # GRAPHICAL
@@ -368,12 +368,12 @@
   # hydrix.vmElastic.hostPressure.lowPct = 10;          # start shrinking below 10% available
   # hydrix.vmElastic.hostPressure.highPct = 20;         # give memory back above 20%
   # Override any single field for just this machine with a plain assignment:
-  # hydrix.vmElastic.vms.lurking.shrinkMemory = true;  # balloon just this VM
-  # hydrix.vmElastic.vms.lurking.memFloorMb = 2048;    # absolute floor, no windows open (shrinkMemory)
-  # hydrix.vmElastic.vms.lurking.memLowFloorMb = 3072; # resting point, window open but idle (shrinkMemory)
-  # hydrix.vmElastic.vms.lurking.cpuFloorPct = 20;     # true CPU floor once RAM has settled
-  # hydrix.vmElastic.vms.lurking.cpuLowFloorPct = 60;  # CPU floor while RAM is still deflating
-  # hydrix.vmElastic.vms.lurking.enable = false;       # opt this VM out of elastic management entirely
+  # hydrix.vmElastic.vms.tor.shrinkMemory = true;  # balloon just this VM
+  # hydrix.vmElastic.vms.tor.memFloorMb = 2048;    # absolute floor, no windows open (shrinkMemory)
+  # hydrix.vmElastic.vms.tor.memLowFloorMb = 3072; # resting point, window open but idle (shrinkMemory)
+  # hydrix.vmElastic.vms.tor.cpuFloorPct = 20;     # true CPU floor once RAM has settled
+  # hydrix.vmElastic.vms.tor.cpuLowFloorPct = 60;  # CPU floor while RAM is still deflating
+  # hydrix.vmElastic.vms.tor.enable = false;       # opt this VM out of elastic management entirely
 
   # Passwords (DOCUMENTATION.md "Passwords"): "vm" = KeePassXC in the offline vault VM
   # (hydrix.infra.vault.enable in layers/hosts.nix), "host" = keepassxc-cli on the host, "none" = bring your own.

@@ -253,7 +253,7 @@
         fi
         last=""
         while :; do
-          if systemctl is-active --quiet microvm@microvm-hostroute.service; then
+          if systemctl is-active --quiet microvm@microvm-gate.service; then
             state=online
           else
             state=offline

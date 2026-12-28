@@ -405,7 +405,7 @@ in {
   #
   # Flow: VM app → /run/user/1000/pulse/host-native → vsock:2:14505 → host PipeWire
   #
-  # Disabled when hydrix.microvm.audio.enable = false (e.g. pentest, lurking).
+  # Disabled when hydrix.microvm.audio.enable = false (e.g. pentest, tor).
   # mkMerge: always suppress auto-start by default; only
   # define the actual service when audio is enabled.
   systemd.services.pulse-vsock = lib.mkMerge [

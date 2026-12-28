@@ -448,7 +448,7 @@
     '';
   };
 
-  # Query vm-files-agent (vsock:14506 LIST) without SHUT_WR half-close so socat
+  # Query vm-transfer-agent (vsock:14506 LIST) without SHUT_WR half-close so socat
   # on the VM side never tears down the connection before `find` finishes.
   filesListCmd = pkgs.writeScriptBin "hydrix-qs-files-list" ''
     #!${pkgs.python3}/bin/python3
@@ -478,9 +478,9 @@
         sys.stdout.write(clean)
         sys.stdout.flush()
     except TimeoutError:
-        sys.stdout.write("ERROR: vm-files-agent timed out\n")
+        sys.stdout.write("ERROR: vm-transfer-agent timed out\n")
     except OSError as exc:
-        sys.stdout.write(f"ERROR: vm-files-agent unreachable ({exc.strerror or exc})\n")
+        sys.stdout.write(f"ERROR: vm-transfer-agent unreachable ({exc.strerror or exc})\n")
     finally:
         sock.close()
   '';

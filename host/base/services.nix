@@ -71,15 +71,15 @@ in {
   services.tailscale.enable = lib.mkIf cfg.services.tailscale.enable true;
 
   # Tailscale caches its DNS upstream on route changes; wait for the host bridge's
-  # own address service too, not just resolvconf. When hostroute gates host internet,
+  # own address service too, not just resolvconf. When gate gates host internet,
   # keep tailscaled off at boot so it never churns offline or hijacks /etc/resolv.conf
   # while isolated (start manually with `sudo systemctl start tailscaled` after `hydrix isolate off`).
   systemd.services.tailscaled = lib.mkIf cfg.services.tailscale.enable ({
     after = ["resolvconf.service" "network-addresses-${cfg.networking.hostBridge}.service"];
     restartTriggers = [(toString config.networking.nameservers)];
-  } // lib.optionalAttrs (cfg.isHost && cfg.hostroute.enable && cfg.router.type != "none") {
+  } // lib.optionalAttrs (cfg.isHost && cfg.gate.enable && cfg.router.type != "none") {
     wantedBy = lib.mkForce [];
-    partOf = ["microvm@microvm-hostroute.service"];
+    partOf = ["microvm@microvm-gate.service"];
   });
 
   # The ordering above only guards the moment of activation. Tailscale's DNS
@@ -88,7 +88,7 @@ in {
   # later network flap (not just a rebuild), it caches an empty upstream and
   # SERVFAILs everything outside the tailnet until something restarts it.
   # This watchdog checks real resolution only while both tailscaled AND host
-  # internet (hostroute) are actually running.
+  # internet (gate) are actually running.
   systemd.timers.tailscaled-dns-watchdog = lib.mkIf cfg.services.tailscale.enable {
     description = "Check tailscaled DNS forwarding and restart on failure";
     wantedBy = ["timers.target"];
@@ -104,8 +104,8 @@ in {
     path = [pkgs.getent pkgs.systemd];
     script = ''
       systemctl is-active --quiet tailscaled.service 2>/dev/null || exit 0
-      ${lib.optionalString (cfg.isHost && cfg.hostroute.enable && cfg.router.type != "none") ''
-        systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null || exit 0
+      ${lib.optionalString (cfg.isHost && cfg.gate.enable && cfg.router.type != "none") ''
+        systemctl is-active --quiet microvm@microvm-gate.service 2>/dev/null || exit 0
       ''}
       if ! getent hosts google.com >/dev/null 2>&1; then
         echo "DNS resolution failing, restarting tailscaled to recompute upstream"

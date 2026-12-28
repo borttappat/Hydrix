@@ -7,13 +7,13 @@
   ...
 }: {
   # Optional Hydrix infra VMs, all off unless turned on here (the router, router-stable,
-  # hostroute and the builders are always there). Settings for one of them go in
+  # gate and the supply VMs are always there). Settings for one of them go in
   # infra/<name>/default.nix.
   hydrix.infra = {
-    # files.enable = lib.mkDefault true;        # encrypted transfers between VMs (shard files)
-    # gitsync.enable = lib.mkDefault true;      # git push/pull with the GitHub key (shard git)
-    # hostsync.enable = lib.mkDefault true;     # files VM -> ~/vm-inbox on the host (needs files)
-    # usb-sandbox.enable = lib.mkDefault true;  # USB storage goes here, never to the host
+    # transfer.enable = lib.mkDefault true;        # encrypted transfers between VMs (shard transfer)
+    # git.enable = lib.mkDefault true;      # git push/pull with the GitHub key (shard git)
+    # inbox.enable = lib.mkDefault true;     # transfer VM -> ~/vm-inbox on the host (needs transfer)
+    # usb.enable = lib.mkDefault true;  # USB storage goes here, never to the host
     # vault.enable = lib.mkDefault true;        # offline KeePassXC (hydrix.passwords.backend = "vm")
   };
   # With the vault VM: frontends `hydrix vault` and `vault-pick` (Mod+P) open the database there.

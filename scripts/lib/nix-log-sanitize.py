@@ -1,6 +1,6 @@
-"""Make a builder VM's log stream safe to render on the host terminal.
+"""Make a supply VM's log stream safe to render on the host terminal.
 
-Builder output is untrusted. Lines are `@nix {json}` (Nix internal-json, for nom) or
+Supply output is untrusted. Lines are `@nix {json}` (Nix internal-json, for nom) or
 plain protocol lines (OK/DONE/ERROR). JSON escapes such as \\u001b would reach the
 terminal decoded. Nix colours its own messages, so colour codes (SGR: ESC [ digits and
 semicolons, then m) are kept; every other escape sequence is removed whole, then any

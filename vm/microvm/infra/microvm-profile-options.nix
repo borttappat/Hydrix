@@ -138,7 +138,7 @@
 
     bridge = lib.mkOption {
       type = lib.types.str;
-      default = "br-browse";
+      default = "br-surf";
       description = "Network bridge to attach TAP interface to";
     };
 
@@ -276,7 +276,7 @@
     };
 
     # Static IP for this VM on its primary bridge (null = DHCP)
-    # Used by the files VM to know where to reach each VM for file transfers.
+    # Used by the transfer VM to know where to reach each VM for file transfers.
     staticIp = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;

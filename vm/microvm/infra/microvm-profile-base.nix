@@ -80,7 +80,7 @@ in {
     ../../dev/hydrix-package.nix
 
     # Files transfer agent (vsock 14506) for host-orchestrated encrypted file ops
-    ../../dev/files-agent.nix
+    ../../dev/transfer-agent.nix
 
     # Live NixOS switch via vsock:14504 (shard switch)
     ./vm-switch.nix
@@ -109,8 +109,8 @@ in {
 
     # MicroVMs get full graphical theming by default (opt-out with graphical.enable = false)
     hydrix.graphical.enable = lib.mkDefault true;
-    # Profile VMs run the per-VM files transfer agent by default
-    hydrix.files.agent.enable = lib.mkDefault true;
+    # Profile VMs run the per-VM transfer agent by default
+    hydrix.transfer.agent.enable = lib.mkDefault true;
 
     # ===== sudo password (Part B, vm/common/users-vm.nix) =====
     # Login is autologin; sudo needs the user's password, first match wins:

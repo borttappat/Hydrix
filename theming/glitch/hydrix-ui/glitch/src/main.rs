@@ -1052,7 +1052,7 @@ fn vm_workspace(registry: &PathBuf, key: &str) -> Option<i64> {
     reg[key]["workspace"].as_i64()
 }
 
-/// "3 BROWSING" and its registry key for a VM's workspace, the plain name
+/// "3 SURF" and its registry key for a VM's workspace, the plain name
 /// otherwise. Several VMs can share one (task slots follow their profile): a
 /// graphical one wins, then the shortest registry key, which is the base profile.
 fn workspace_text(registry: &PathBuf, name: &str) -> (String, Option<String>) {

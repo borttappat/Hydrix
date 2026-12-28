@@ -279,18 +279,18 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
             if save_user_password_secret(config_dir, cfg.serial, cfg.user_password_hash, cfg.sops_master_pubkey, unlocked_key, log):
                 wired_pw = True
 
-        # Offer dedicated SSH deploy key for microvm-gitsync (a fresh install only if the git VM was chosen)
-        wants_git_vm = cfg.mode != "fresh" or "gitsync" in cfg.infra_vms
+        # Offer dedicated SSH deploy key for microvm-git (a fresh install only if the git VM was chosen)
+        wants_git_vm = cfg.mode != "fresh" or "git" in cfg.infra_vms
         if wants_git_vm:
             print("")
-            log.info("A dedicated SSH deploy key lets microvm-gitsync push/pull while the host is isolated.")
-        if wants_git_vm and prompt_confirm("Generate an SSH deploy key for gitsync now?", default=True):
+            log.info("A dedicated SSH deploy key lets microvm-git push/pull while the host is isolated.")
+        if wants_git_vm and prompt_confirm("Generate an SSH deploy key for git now?", default=True):
             fd_k, key_tmp = tempfile.mkstemp(prefix="hydrix-deploy-key-")
             os.close(fd_k)
             Path(key_tmp).unlink(missing_ok=True)
             try:
                 kg = subprocess.run(
-                    ["ssh-keygen", "-t", "ed25519", "-f", key_tmp, "-N", "", "-C", f"hydrix-gitsync-{cfg.serial}", "-q"],
+                    ["ssh-keygen", "-t", "ed25519", "-f", key_tmp, "-N", "", "-C", f"hydrix-git-{cfg.serial}", "-q"],
                     check=False,
                 )
                 if kg.returncode == 0:
@@ -299,7 +299,7 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
                     indented = "\n".join(f"    {line}" for line in priv.splitlines())
                     plain_gh = f'id_ed25519: |\n{indented}\nid_ed25519_pub: "{pub_key}"\n'
                     if _encrypt_yaml(plain_gh, cfg.sops_master_pubkey, secrets_dir / "github.yaml", log):
-                        cfg.gitsync_deploy_pubkey = pub_key
+                        cfg.git_deploy_pubkey = pub_key
                         wired_gh = True
                         log.ok("SSH deploy key encrypted to secrets/github.yaml")
             finally:

@@ -1,6 +1,6 @@
-# Lurking Profile Packages
+# Tor Profile Packages
 #
-# Tor-focused browsing toolkit for darknet access.
+# Tor-focused surf toolkit for darknet access.
 # Minimal footprint, maximum privacy.
 # Core VM packages come from Hydrix (hydrix.packages.defaults) and layers/guests.nix.
 #

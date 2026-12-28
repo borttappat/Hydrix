@@ -454,7 +454,7 @@
 
     # ── VM discovery ──────────────────────────────────────────────────────────
     # Lists all running microvms that have hasDisplay != false in the registry.
-    # Infra VMs (router, builder, gitsync, etc.) have hasDisplay: false and are excluded.
+    # Infra VMs (router, supply, git, etc.) have hasDisplay: false and are excluded.
 
     get_running_display_vms() {
         ${pkgs.systemd}/bin/systemctl list-units --type=service --state=running --no-legend 2>/dev/null \

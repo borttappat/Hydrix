@@ -7,7 +7,7 @@
 # None is on PATH: shard reaches them through /etc/hydrix/libexec.
 #
 # Usage:
-#   shard display browsing               # (re)connect a VM's tunnel
+#   shard display surf               # (re)connect a VM's tunnel
 #   shard run alacritty                 # launch in VM assigned to current workspace
 #   shard run firefox https://foo.com   # same with args
 #
@@ -174,7 +174,7 @@
 
     if [[ -z "$VM" ]]; then
       echo "Usage: waypipe-connect <vm-name>" >&2
-      echo "Example: waypipe-connect microvm-browsing" >&2
+      echo "Example: waypipe-connect microvm-surf" >&2
       exit 1
     fi
 
@@ -191,7 +191,7 @@
       exit 1
     fi
 
-    # Registry key (browsing, pentest-task1, ...): the VM's identity towards Hyprland.
+    # Registry key (surf, pentest-task1, ...): the VM's identity towards Hyprland.
     KEY=$(${pkgs.jq}/bin/jq -r --arg v "$VM" \
       'to_entries[] | select(.value.vmName == $v) | .key' "${VM_REGISTRY}" | head -1)
 
@@ -733,7 +733,7 @@
   #   vm-push-display-mode              # push waypipe mode
   #   vm-push-display-mode stop         # stop all display services in VMs
   #   vm-push-display-mode waypipe      # force waypipe mode
-  #   vm-push-display-mode browsing     # push mode to one VM
+  #   vm-push-display-mode surf     # push mode to one VM
   #
   vmPushDisplayMode = pkgs.writeShellScriptBin "vm-push-display-mode" ''
     set -euo pipefail

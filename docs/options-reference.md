@@ -217,7 +217,7 @@ Also available per-VM in each profile's `default.nix`.
 | | |
 |---|---|
 | Type | `listOf str` |
-| Default | `["br-host" "br-mgmt" "br-pentest" "br-comms" "br-browse" "br-dev" "br-builder" "br-lurking" "br-files"]` |
+| Default | `["br-host" "br-mgmt" "br-pentest" "br-comms" "br-surf" "br-dev" "br-supply" "br-tor" "br-transfer"]` |
 | Template | — (auto-managed) |
 
 Network bridges created on the host. The framework creates these automatically.
@@ -232,7 +232,7 @@ Do not remove entries that have active VMs.
 | Default | `"br-host"` |
 | Template | — |
 
-Dedicated host-only bridge shared exclusively between the host and `microvm-hostroute` (never attached to the router VM).
+Dedicated host-only bridge shared exclusively between the host and `microvm-gate` (never attached to the router VM).
 
 ---
 
@@ -254,18 +254,18 @@ Host static IPv4 address on `br-host`. The host holds no IP on `br-mgmt` or any 
 | Default | `"192.168.99.253"` |
 | Template | — |
 
-`microvm-hostroute`'s host-facing IP on `br-host` (`mv-hostrt-in`). Used as the host's default gateway and DNS server; unreachable while `microvm-hostroute` is stopped.
+`microvm-gate`'s host-facing IP on `br-host` (`mv-gate-in`). Used as the host's default gateway and DNS server; unreachable while `microvm-gate` is stopped.
 
 ---
 
-#### `hydrix.networking.hostrouteUpstreamIp`
+#### `hydrix.networking.gateUpstreamIp`
 | | |
 |---|---|
 | Type | `str` |
 | Default | `"192.168.100.2"` |
 | Template | — |
 
-`microvm-hostroute`'s router-facing IP on `br-mgmt` (`mv-hostrt-out`), masquerading host traffic toward `routerIp`.
+`microvm-gate`'s router-facing IP on `br-mgmt` (`mv-gate-out`), masquerading host traffic toward `routerIp`.
 
 ---
 
@@ -276,7 +276,7 @@ Host static IPv4 address on `br-host`. The host holds no IP on `br-mgmt` or any 
 | Default | `"192.168.100.1"` |
 | Template | — |
 
-Management subnet prefix anchor (`192.168.100.*`) used to derive the `br-mgmt` subnet for `router` and `hostroute`. The host itself does not assign this IP to `br-mgmt`.
+Management subnet prefix anchor (`192.168.100.*`) used to derive the `br-mgmt` subnet for `router` and `gate`. The host itself does not assign this IP to `br-mgmt`.
 
 ---
 
@@ -287,7 +287,7 @@ Management subnet prefix anchor (`192.168.100.*`) used to derive the `br-mgmt` s
 | Default | `"192.168.100.253"` |
 | Template | — |
 
-Router VM's IP on the management bridge (`br-mgmt`). Used as `microvm-hostroute`'s upstream gateway and DNS target.
+Router VM's IP on the management bridge (`br-mgmt`). Used as `microvm-gate`'s upstream gateway and DNS target.
 
 ---
 
@@ -855,7 +855,7 @@ Enable microVM host support (TAP interfaces, udev rules, systemd units, etc.).
 | Default | `false` |
 | Template | — |
 
-During first install, build only infrastructure VMs (router, builder) and skip profile VMs. Useful when profile VMs are not yet configured.
+During first install, build only infrastructure VMs (router, supply) and skip profile VMs. Useful when profile VMs are not yet configured.
 
 ---
 
@@ -875,7 +875,7 @@ List of microVM names to auto-enable with defaults. Populated automatically by t
 |---|---|
 | Type | `attrsOf submodule` |
 | Default | `{}` |
-| Template | ✓ explicit entries for router, hostsync, vault |
+| Template | ✓ explicit entries for router, inbox, vault |
 
 Per-VM configuration: `{ enable, autostart, secrets }`.
 - `enable`: whether the VM is declared (default `true` for knownVms)
@@ -932,7 +932,7 @@ Use cases:
 ```nix
 # machines/<serial>.nix
 hydrix.microvmHost.profileOverrides = {
-  browsing = { lib, ... }: {
+  surf = { lib, ... }: {
     microvm.virtiofsd.threadPoolSize = lib.mkForce 1;
   };
   comms = { ... }: {
@@ -950,14 +950,14 @@ Multiple modules for the same profile (e.g. from a helper module and the machine
 
 ### Host Network Gate, Boot & Break-Glass
 
-#### `hydrix.hostroute.enable`
+#### `hydrix.gate.enable`
 | | |
 |---|---|
 | Type | `bool` |
 | Default | `true` (when `hydrix.microvmHost.enable`) |
 | Template | — (auto-managed) |
 
-Enable the rootless `microvm-hostroute` host network gate (`br-host` ↔ `br-mgmt`, controlled via `hostnet on|off|toggle|status`).
+Enable the rootless `microvm-gate` host network gate (`br-host` ↔ `br-mgmt`, controlled via `hostnet on|off|toggle|status`).
 
 ---
 
@@ -994,41 +994,41 @@ Additional packages to include inside the standalone `breakglass-<machine>` reco
 
 ---
 
-### Builder / Git-Sync
+### Supply / Git-Sync
 
-#### `hydrix.builder.enable`
+#### `hydrix.supply.enable`
 | | |
 |---|---|
 | Type | `bool` |
 | Default | `false` |
-| Template | ✓ `builder.enable = true` |
+| Template | ✓ `supply.enable = true` |
 
-Enable isolated-host nix builds via `microvm-builder` (fetches missing upstream packages over the router VM; automatically skipped by `rebuild` when all upstream inputs are already cached locally).
+Enable isolated-host nix builds via `microvm-supply` (fetches missing upstream packages over the router VM; automatically skipped by `rebuild` when all upstream inputs are already cached locally).
 
 ---
 
-#### `hydrix.builder.localInputs`
+#### `hydrix.supply.localInputs`
 | | |
 |---|---|
 | Type | `listOf str` |
 | Default | `[]` |
-| Template | ✓ commented example in `infra/builder/default.nix` |
+| Template | ✓ commented example in `infra/supply/default.nix` |
 
 Absolute host paths of local flake inputs (`path:` or `git+file:`), shared read-only
-into the builder at the same path, so `hydrix.url = "path:/home/<user>/Hydrix"`
-resolves inside the builder exactly as on the host. Every listed path must exist on the
-host, or the builder's virtiofsd fails to start.
+into the supply VM at the same path, so `hydrix.url = "path:/home/<user>/Hydrix"`
+resolves inside the supply VM exactly as on the host. Every listed path must exist on the
+host, or the supply VM's virtiofsd fails to start.
 
 ---
 
-#### `hydrix.gitsync.enable`
+#### `hydrix.git.enable`
 | | |
 |---|---|
 | Type | `bool` |
 | Default | `false` |
-| Template | ✓ `gitsync.enable = true` |
+| Template | ✓ `git.enable = true` |
 
-Enable isolated-host git push/pull via `microvm-gitsync`.
+Enable isolated-host git push/pull via `microvm-git`.
 
 ---
 
@@ -1070,7 +1070,7 @@ These options are available inside microVM configurations.
 | | |
 |---|---|
 | Type | `str` |
-| Default | same as `storeName` (e.g. `"microvm-lurking"`) |
+| Default | same as `storeName` (e.g. `"microvm-tor"`) |
 | Template | ✓ commented in each profile's `default.nix` |
 
 Hostname visible inside the VM — shown at the shell prompt, in logs, etc. Safe to override in `profiles/<name>/default.nix` with a plain assignment:
@@ -1087,13 +1087,13 @@ hydrix.vm.hostname = "minilurk";
 | | |
 |---|---|
 | Type | `str` |
-| Default | nixosConfiguration key (e.g. `"microvm-lurking"`) |
+| Default | nixosConfiguration key (e.g. `"microvm-tor"`) |
 | Template | — (set by framework via `lib.mkForce` — do not override) |
 
 Structural identifier for this VM. Used for:
 - Host-side storage paths (`/var/lib/microvms/<storeName>/`)
 - Systemd service name (`microvm@<storeName>`)
-- Waypipe window title prefix (`[lurking] …`)
+- Waypipe window title prefix (`[tor] …`)
 - TAP interface default (`mv-<storeName>`)
 
 Must stay in sync with the nixosConfiguration attribute name. Set automatically by the flake.
@@ -1109,7 +1109,7 @@ Must stay in sync with the nixosConfiguration attribute name. Set automatically 
 | Default | `null` |
 | Template | — (set by framework, not user-configurable) |
 
-VM type identifier (e.g. `"browsing"`, `"pentest"`). Read-only at runtime.
+VM type identifier (e.g. `"surf"`, `"pentest"`). Read-only at runtime.
 
 ---
 
@@ -1120,9 +1120,9 @@ VM type identifier (e.g. `"browsing"`, `"pentest"`). Read-only at runtime.
 |---|---|
 | Type | `bool` |
 | Default | `false` |
-| Template | ✓ (lurking profile) |
+| Template | ✓ (tor profile) |
 
-Enable Tor traffic routing and hardening. Required for the lurking profile.
+Enable Tor traffic routing and hardening. Required for the tor profile.
 
 ---
 
@@ -1222,7 +1222,7 @@ VM vsock Context ID. Must be unique per VM. Convention: matches subnet last octe
 | | |
 |---|---|
 | Type | `str` |
-| Default | `"br-browse"` |
+| Default | `"br-surf"` |
 | Template | ✓ set via `meta.nix` |
 
 Network bridge for this VM (e.g. `"br-pentest"`, `"br-dev"`).
@@ -1245,7 +1245,7 @@ TAP interface name (max 15 chars). Convention: `mv-<bridge-suffix>` (e.g. `mv-pe
 |---|---|
 | Type | `bool` |
 | Default | `true` |
-| Template | ✓ set per-profile (`false` for pentest, lurking) |
+| Template | ✓ set per-profile (`false` for pentest, tor) |
 
 Enable audio: PipeWire/WirePlumber/rtkit in the guest plus PulseAudio-over-vsock
 forwarding to host PipeWire in waypipe mode. Disabling turns off the guest audio
@@ -1258,7 +1258,7 @@ daemons entirely, not just the forwarding. Disable for privacy-sensitive VMs.
 |---|---|
 | Type | `bool` |
 | Default | `false` |
-| Template | ✓ set per-profile (`true` for browsing/comms/dev/pentest) |
+| Template | ✓ set per-profile (`true` for surf/comms/dev/pentest) |
 
 Forward VM desktop notifications (`org.freedesktop.Notifications`) to the host over
 vsock instead of rendering them locally. The VM has no notification daemon otherwise,
@@ -1276,7 +1276,7 @@ for the full architecture and a known Firefox-specific limitation.
 | Template | ✓ set per-profile |
 
 Enable persistent home volume. When false, home is ephemeral (reset on restart).
-Use `false` for privacy-sensitive VMs (comms, lurking).
+Use `false` for privacy-sensitive VMs (comms, tor).
 
 ---
 

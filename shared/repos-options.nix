@@ -1,8 +1,8 @@
 # Declarative git repos: one declaration per repo, shared by the host and the git VM.
 #
 # The host holds every clone and makes every commit, with no GitHub credential. The git VM
-# (gitsync) holds the key and clones, pushes and pulls the entries with push = true
-# (vm/microvm/infra/gitsync-agent.nix; shard git ensure in host/repos.nix asks it to clone).
+# (git) holds the key and clones, pushes and pulls the entries with push = true
+# (vm/microvm/infra/git-agent.nix; shard git ensure in host/repos.nix asks it to clone).
 # Other VMs see a repo only through microvmHost.byName.<vm>.repos (or vms.<vm>.repos): a
 # host-side view of the working tree, "rw" (readOnlyPaths read-only, so they can edit files
 # but never commit) or "ro" (read-only as a whole).

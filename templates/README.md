@@ -38,7 +38,7 @@ What follows is for working on the template in Hydrix.
 
 On a fresh install it also creates empty `custom/` and `secrets/`, copies Hydrix's wallpapers
 into `wallpapers/`, and writes `secrets/` itself (sops master key, `.sops.yaml`, WiFi and
-password hash, an optional gitsync deploy key); nothing in `secrets/` comes from here.
+password hash, an optional git deploy key); nothing in `secrets/` comes from here.
 `machines/installer*.nix` are generators, never copied as they are.
 
 ## Placeholders
@@ -68,7 +68,7 @@ templates/user-config/              -> ~/hydrix-config/
 │   ├── installer.nix               generator for machines/<serial>.nix
 │   └── installer-hardware.nix      generator for the hydrix.hardware/disko block
 ├── profiles/                       suggested profile VMs, only the picked ones copied:
-│   └── <name>/                     browsing, comms, dev, lurking, pentest; meta.nix (identity,
+│   └── <name>/                     surf, comms, dev, tor, pentest; meta.nix (identity,
 │                                   read by mkFlake), default.nix, packages.nix
 ├── tasks/default.nix               task slots on the pentest profile (copied with pentest)
 ├── vpn/mullvad.nix                 Mullvad networks (confs live in secrets/mullvad.yaml)
@@ -76,7 +76,7 @@ templates/user-config/              -> ~/hydrix-config/
 ```
 
 Hydrix builds the infra VMs itself (`vm/microvm/infra/builtin.nix`): core ones always,
-optional ones (files, gitsync, hostsync, usb-sandbox, vault) when `layers/hosts.nix` turns
+optional ones (transfer, git, inbox, usb, vault) when `layers/hosts.nix` turns
 them on. An `infra/<name>/` directory only adds settings; one with its own `meta.nix` under a
 new name is a custom infra VM. Every directory is optional to `mkFlake`
 (DOCUMENTATION.md, "`hydrix.lib.mkFlake`").

@@ -1,6 +1,6 @@
-# Browsing Profile Packages
+# Surf Profile Packages
 #
-# Minimal package set for web browsing and general leisure.
+# Minimal package set for web surf and general leisure.
 # Browser (firefox) is provided by the Hydrix graphical module.
 # Core VM packages come from Hydrix (hydrix.packages.defaults) and layers/guests.nix.
 #

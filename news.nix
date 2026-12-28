@@ -1407,4 +1407,29 @@
       the VM (shard -bR lurking) and check with tor-status.
     '';
   }
+  {
+    id = "2026-12-28-vm-names";
+    date = "2026-12-28";
+    level = "action";
+    title = "VMs renamed: one word each, the same everywhere";
+    body = ''
+      browsing -> surf, lurking -> tor, builder -> supply (builder-infra, builder-profile
+      -> supply-infra, supply-profile), files -> transfer, gitsync -> git,
+      hostroute -> gate, hostsync -> inbox, usb-sandbox -> usb. The word is
+      the same for the VM, its short name, hydrix.infra.<name>,
+      hydrix.microvmHost.byName.<name>, hydrix.<name>.* options, br-<name>,
+      units and state. Commands: shard supply ... (was shard builder),
+      shard transfer <src> <dst> (was shard files transfer), hydrix usb
+      attach <busid> usb. hydrix.usbSandbox is hydrix.usb, filesAccess in
+      meta.nix is transferAccess, hydrix.lib.mkMicrovmBuilder and
+      mkMicrovmHostroute are mkMicrovmSupply and mkMicrovmGate. No aliases:
+      an old name stops the build. In your config: rename profiles/browsing,
+      profiles/lurking and infra/builder, every old name in hydrix.infra, byName, autostarts,
+      allowedAccessTo and the Mullvad networks list, and the sops keys
+      browsing and lurking in secrets/mullvad.yaml. Stop the renamed VMs, rebuild with the
+      host online (hydrix isolate off): the rebuild moves their state
+      (/var/lib/microvms, generations, store views, backups) to the new names.
+      Then shard -b the router and the renamed VMs.
+    '';
+  }
 ]

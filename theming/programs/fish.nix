@@ -125,15 +125,15 @@ in {
             bind -M default \cr fzf-history-widget
 
             ${lib.optionalString isHost ''
-              # Isolation-aware git wrapper: routes push/pull/fetch through gitsync VM
-              # whenever host internet is offline (hostroute stopped).
+              # Isolation-aware git wrapper: routes push/pull/fetch through git VM
+              # whenever host internet is offline (gate stopped).
               function git --wraps git
                 if contains -- $argv[1] push pull fetch
                   if not command -q hydrix-net-online; or not hydrix-net-online
                     set -l toplevel (command git rev-parse --show-toplevel 2>/dev/null)
                     if test -n "$toplevel"
                       set -l repo_name (basename $toplevel)
-                      echo -e "\033[33m::\033[0m Host isolated (hostroute stopped) - routing through git-sync VM."
+                      echo -e "\033[33m::\033[0m Host isolated (gate stopped) - routing through git-sync VM."
                       read -P "Use git-sync VM for $argv[1] $repo_name? [Y/n] " confirm
                       if test -z "$confirm" -o "$confirm" = Y -o "$confirm" = y
                         shard git $argv[1] $repo_name

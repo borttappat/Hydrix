@@ -1,6 +1,6 @@
-# Browsing Profile - User Customizations
+# Surf Profile - User Customizations
 #
-# This is layered ON TOP of Hydrix's base browsing profile.
+# This is layered ON TOP of Hydrix's base surf profile.
 # Hydrix base provides: waypipe forwarding, sound, graphical stack
 # This profile adds: packages, colorscheme, styling preferences
 #
@@ -19,9 +19,9 @@
   # VM IDENTITY & COLORS
   # =========================================================================
 
-  # Custom hostname (default: browsing-vm)
+  # Custom hostname (default: surf-vm)
   # Safe to change at any time: volumes, MAC, and LUKS key off storeName, not hostname.
-  # hydrix.vm.hostname = "my-browsing";
+  # hydrix.vm.hostname = "my-surf";
 
   # Colorscheme for this VM (default: the host\'s; see colorschemes/):
   # hydrix.colorscheme = "hydrix";
@@ -40,7 +40,7 @@
   ];
 
   # MicroVM resources (must match CID in host scripts)
-  # On lower-spec machines, or for single-tasked VMs like browsing, you can cap
+  # On lower-spec machines, or for single-tasked VMs like surf, you can cap
   # the virtiofsd thread pool to reduce idle host threads (default = host CPU count):
   # microvm.virtiofsd.threadPoolSize = lib.mkForce 1;
   hydrix.microvm = {
@@ -60,10 +60,10 @@
   # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
   # and its conf is in secrets/mullvad.yaml. At runtime, from the host:
   #
-  #   shard router vpn browsing off   # direct, bypassing the tunnel
-  #   shard router vpn browsing on    # back through wg-browsing
+  #   shard router vpn surf off   # direct, bypassing the tunnel
+  #   shard router vpn surf on    # back through wg-surf
   #
-  # and in the router console (shard -c router): vpn-assign browsing blocked (kill switch).
+  # and in the router console (shard -c router): vpn-assign surf blocked (kill switch).
 
   # =========================================================================
   # EXTRA PACKAGES

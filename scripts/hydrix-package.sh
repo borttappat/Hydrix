@@ -30,7 +30,7 @@ if [[ -f "$VM_REGISTRY" ]]; then
         [[ -d "$PROFILES_DIR/$k" ]] && echo "$k"
     done)
 else
-    VM_TYPES=("browsing" "pentest" "dev" "comms" "lurking")
+    VM_TYPES=("surf" "pentest" "dev" "comms" "tor")
 fi
 readonly VM_TYPES
 
@@ -326,7 +326,7 @@ cmd_pull() {
     local info
     info=$(query_vm "$cid" "info $pkg_name")
     local vm_type
-    vm_type=$(echo "$info" | jq -r '.type // "browsing"' 2>/dev/null)
+    vm_type=$(echo "$info" | jq -r '.type // "surf"' 2>/dev/null)
 
     # If no targets specified, use the VM's type
     if [[ ${#targets[@]} -eq 0 ]]; then
@@ -515,8 +515,8 @@ In the VM:
 
 Then on the host:
   hydrix package list
-  hydrix package pull repo --target browsing
-  shard -r browsing
+  hydrix package pull repo --target surf
+  shard -r surf
 EOF
 }
 

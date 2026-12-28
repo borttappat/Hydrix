@@ -7,11 +7,11 @@
 #
 # Usage:
 #   rebuild                    # Rebuild host (auto-detects machine by serial)
-#   hydrix isolate [on|off]    # Host isolated (on) or online via microvm-hostroute (off)
+#   hydrix isolate [on|off]    # Host isolated (on) or online via microvm-gate (off)
 #   hydrix breakglass update   # Update standalone pinned break-glass boot entry
-#   shard -b browsing          # Build a profile VM
+#   shard -b surf          # Build a profile VM
 #
-# All VM/infra/task discovery, registry, store-tier, router, and builder wiring
+# All VM/infra/task discovery, registry, store-tier, router, and supply wiring
 # lives in Hydrix (`hydrix.lib.mkFlake`) so `nix flake update hydrix` upgrades
 # framework plumbing automatically without touching this file.
 {

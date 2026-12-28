@@ -1,8 +1,8 @@
-# MicroVM Hostroute Module - Rootless, ephemeral host-to-router gateway
+# MicroVM Gate Module - Rootless, ephemeral host-to-router gateway
 #
 # Sits as an isolated Layer-3 middle layer between the host (br-host) and the
 # router VM (br-mgmt):
-#   Host (192.168.99.1) <-- br-host --> hostroute-vm (192.168.99.253 / 192.168.100.2)
+#   Host (192.168.99.1) <-- br-host --> gate-vm (192.168.99.253 / 192.168.100.2)
 #                       <-- br-mgmt --> router-vm / router-stable (192.168.100.253)
 #
 # Security properties:
@@ -27,25 +27,25 @@
   vmName = config.networking.hostName;
 
   hostBridgeIp = netCfg.hostBridgeIp; # 192.168.99.1 (host)
-  hostGatewayIp = netCfg.hostGatewayIp; # 192.168.99.253 (hostroute downstream)
-  upstreamIp = netCfg.hostrouteUpstreamIp; # 192.168.100.2 (hostroute upstream)
+  hostGatewayIp = netCfg.hostGatewayIp; # 192.168.99.253 (gate downstream)
+  upstreamIp = netCfg.gateUpstreamIp; # 192.168.100.2 (gate upstream)
   routerIp = netCfg.routerIp; # 192.168.100.253 (router/router-stable)
   switchPort = netCfg.vsockPorts.switch;
 
-  inTap = "mv-hostrt-in";
-  outTap = "mv-hostrt-out";
+  inTap = "mv-gate-in";
+  outTap = "mv-gate-out";
   inMac = "02:00:00:02:da:01";
   outMac = "02:00:00:02:da:02";
 
-  # Tiny read-only vsock status responder so `shard -s hostroute` detects boot
+  # Tiny read-only vsock status responder so `shard -s gate` detects boot
   # readiness in ~2s and protects the known-good generation without needing root
   # or a live-switch daemon inside the VM.
-  statusResponder = pkgs.writeShellScript "hostroute-status-reply" ''
+  statusResponder = pkgs.writeShellScript "gate-status-reply" ''
     read -r -t 2 cmd || exit 0
     case "$cmd" in
       STATUS)
         cur=$(${pkgs.coreutils}/bin/readlink -f /run/current-system 2>/dev/null || true)
-        printf 'CURRENT %s\nBOOTED %s\nPROFILE hostroute\n' "$cur" "$cur"
+        printf 'CURRENT %s\nBOOTED %s\nPROFILE gate\n' "$cur" "$cur"
         ;;
       *)
         printf 'ERR read-only\n'
@@ -59,7 +59,7 @@ in {
   ];
 
   config = {
-    networking.hostName = lib.mkDefault "microvm-hostroute";
+    networking.hostName = lib.mkDefault "microvm-gate";
     system.stateVersion = lib.mkDefault "25.05";
     nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 
@@ -151,7 +151,7 @@ in {
       firewall.enable = false; # Handled directly by strict nftables table below
       nftables = {
         enable = true;
-        tables.hostroute = {
+        tables.gate = {
           family = "inet";
           content = ''
             chain prerouting {
@@ -170,7 +170,7 @@ in {
               iifname "${inTap}" ip saddr ${hostBridgeIp} ip protocol icmp limit rate 10/second accept
             }
 
-            # hostroute originates nothing: only replies (pings from the host) and
+            # gate originates nothing: only replies (pings from the host) and
             # ICMP errors for forwarded traffic, both tracked by conntrack
             chain output {
               type filter hook output priority filter; policy drop;
@@ -256,8 +256,8 @@ in {
     };
 
     # Unprivileged, zero-capability read-only vsock STATUS responder
-    systemd.services.hostroute-status = {
-      description = "Unprivileged read-only vsock status responder for hostroute";
+    systemd.services.gate-status = {
+      description = "Unprivileged read-only vsock status responder for gate";
       wantedBy = ["multi-user.target"];
       after = ["nftables.service" "systemd-networkd.service"];
       serviceConfig = {

@@ -16,7 +16,7 @@ Discl **AI** mer - **AI** was used in setting this project up, do not use unless
 
 The installer produces a working system on the Intel laptops it has been tested on; AMD hardware is still untested (testers needed).
 
-Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hydrix isolate off` starts a rootless, ephemeral middle-layer firewall VM (`microvm-hostroute`) between a host-only bridge and the router's management bridge, and `hydrix isolate on` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile browsing, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
+Hydrix is an options-driven NixOS framework that splits a laptop into MicroVMs, Qubes-style. The WiFi card is passed to a router VM over VFIO, and the host builds a **single NixOS boot entry per generation** that boots isolated by default (no L2/L3 path to the router). When temporary host internet is needed, `hydrix isolate off` starts a rootless, ephemeral middle-layer firewall VM (`microvm-gate`) between a host-only bridge and the router's management bridge, and `hydrix isolate on` tears it down in ~1 second without switching generations. Emergency recovery lives in a standalone, minimal TTY entry (`hydrix breakglass`) built once and never rebuilt during normal `rebuild` runs. Meanwhile surf, development, pentesting, nix builds and git pushes each run in their own VM: VM networks cannot reach each other, the host or the LAN, and each can leave through its own fail-closed Mullvad tunnel. VM apps appear as ordinary Hyprland windows through waypipe over vsock, labelled and confined by the host (per-VM clipboard groups, no screen capture, no input injection). Profile and infra VMs run from dedicated store tiers and see only their own closure.
 
 Hydrix is not Qubes. There is no Xen: VMs run under KVM on a NixOS host that also runs the compositor, so the host stays the single point of trust. Expect to read through the code and tune it to your own threat model. The heavy lifting is done by [microvm.nix](https://github.com/microvm-nix/microvm.nix), huge shoutout to Astro.
 
@@ -36,10 +36,10 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - [ ] **AMD hardware**: VFIO passthrough untested on AMD
 - [x] **LUKS encryption for profile VMs**: verified working for pentest and comms; `hydrix.microvmHost.byName.<name>.encryption = true` works for any profile, task slots set `hydrix.microvm.encryption.enable` directly. The first `shard -b` creates the container at the VM's own `homeSize`. `shard -p` deletes it; `shard -s` then fails fast and points at `shard -b <name>` to provision a new one.
 - [x] **Encrypted VM launch from the menu**: `mod+d` on a stopped encrypted VM detects the LUKS volume and asks for the passphrase through the launcher (masked), unlocking before the VM starts. No terminal needed.
-- [x] **Builder build progress**: builds in the builder and the tier builders stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` while isolated, `shard builder build X`); errors show without attaching to the builder, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
+- [x] **Supply build progress**: builds in the supply VM and the tier supply VMs stream Nix's own progress to the host, rendered by nom as on a local build (`shard -b X` while isolated, `shard supply build X`); errors show without attaching to the supply VM, and the last log replays with `nom --json < ~/.local/state/hydrix/last-build.log`.
 - [x] **Legacy bash installers retired**: `install-hydrix.sh` and `setup-hydrix.sh` are replaced by the Nix-packaged `hydrix-install` CLI (`nix run github:borttappat/Hydrix#install`), supporting both remote `nixos-anywhere` deployments and local live-ISO installs on declarative BTRFS + disko.
-- [ ] **Installer and the git VM**: the host needs no GitHub credential (the gitsync VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `shard git ensure` is not tested end to end. Git identity is declarative: Hydrix (`hydrix.gitIdentity`) sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
-- [x] **Infra VM ephemerality**: router/router-stable/files/gitsync/hostsync/usb-sandbox/vault now wipe state on every restart, matching the lurking-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
+- [ ] **Installer and the git VM**: the host needs no GitHub credential (the git VM pushes and pulls, see Declarative Repositories below). The installer offers a dedicated deploy key for it in `secrets/github.yaml`, but still also offers `gh auth login` for the initial clone; the full path from a fresh install to `shard git ensure` is not tested end to end. Git identity is declarative: Hydrix (`hydrix.gitIdentity`) sets `~/hydrix-config`'s local `user.name`/`user.email` from the machine name on every home-manager activation.
+- [x] **Infra VM ephemerality**: router/router-stable/transfer/git/inbox/usb/vault now wipe state on every restart, matching the tor-profile pattern; `shard purge` is no longer required after WiFi credential changes. See [DOCUMENTATION.md § Infra VM Persistence Model](DOCUMENTATION.md#infra-vm-persistence-model).
 - [x] **Clipboard isolation**: handled by the `hypr-clip-guard` Hyprland plugin - hooks all Wayland clipboard protocols to enforce per-VM isolation, grouping VM clients by their host-side waypipe process. VM windows also cannot fullscreen, maximize, focus themselves or grab host keybinds.
 
 **Polish / lower priority**
@@ -55,8 +55,8 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 ## Features
 
 
-- **MicroVM compartmentalization** - profile VMs (browsing, pentest, dev, comms, lurking) and infrastructure VMs (router, hostroute, builder, gitsync, files, vault, usb-sandbox, hostsync)
-- **WiFi VFIO passthrough & rootless host network gate (`hostroute`)** - host boots isolated with a single NixOS boot entry per generation and zero L3 presence on `br-mgmt` or any VM bridge; `hydrix isolate off|on` starts/stops a rootless, zero-`virtiofsd`, kernel-`nftables`-only middle-layer VM (`microvm-hostroute`, CID 218) between `br-host` and `br-mgmt`
+- **MicroVM compartmentalization** - profile VMs (surf, pentest, dev, comms, tor) and infrastructure VMs (router, gate, supply, git, transfer, vault, usb, inbox)
+- **WiFi VFIO passthrough & rootless host network gate (`gate`)** - host boots isolated with a single NixOS boot entry per generation and zero L3 presence on `br-mgmt` or any VM bridge; `hydrix isolate off|on` starts/stops a rootless, zero-`virtiofsd`, kernel-`nftables`-only middle-layer VM (`microvm-gate`, CID 218) between `br-host` and `br-mgmt`
 - **Standalone break-glass recovery (`hydrix breakglass`)** - minimal TTY-only recovery system (`git`, `vim`, `helix`, `tmux`, `zellij`, `NetworkManager`, `sops`, disk/LUKS tools, direct WiFi, unblocked USB) built once and pinned in `current`/`prev` boot slots, never rebuilt by regular `rebuild`, with `nixpkgs` drift detection
 - **hydrix wifi** - manage WiFi networks encrypted in `secrets/wifi.yaml` via the router VM over vsock; supports normal mode (add/pull/list/remove via router NM) and break-glass mode (capture current host connection)
 
@@ -65,18 +65,18 @@ Things being actively worked on or not yet verified. Checked off once resolved a
 - **Per-VM Mullvad VPN, fail-closed** - each VM network can exit through a different Mullvad server; a network whose tunnel is down, never connected, or explicitly blocked has no route out at all, and its DNS goes through the same tunnel (never the uplink)
 - **Network isolation by default** - VM networks cannot reach each other, the host, or the physical LAN the router is connected to; source addresses are pinned per network (anti-spoofing) and the host never routes. `shard pentest lan` grants a network LAN access or forwards an uplink port to a VM at runtime, scoped exceptions (`allowedAccessTo`, `lanControl.forwards`) are declared in config
 
-- **Encrypted inter-VM file transfer** - files VM with per-bridge TAP access and vsock passphrase delivery; profiles opt out with `filesAccess = false`
+- **Encrypted inter-VM file transfer** - transfer VM with per-bridge TAP access and vsock passphrase delivery; profiles opt out with `transferAccess = false`
 - **Standalone libvirt VMs** (Windows etc.) - attached to router-served bridges (`hydrix.libvirt.defaultBridge`), so they get the same DHCP, isolation and VPN options as microVMs. `hydrix libvirt windows` creates a Windows 11 VM ready for the SPICE guest tools (virtio-win CD attached), `hydrix libvirt tune <vm>` brings any VM to the same display and USB defaults, and `hydrix.libvirt.console.chromeless` gives their windows no menus or decoration
 
-- **Builder VM & fast local rebuilds** - builds host and VM closures while the host stays isolated, fetching via the router VM and updating flake inputs (`shard builder update`, `rebuild -u`). `rebuild` evaluates purely (enabling Nix's flake eval cache) and skips booting the builder VM completely whenever all upstream packages are already cached in `/nix/store`
-- **Store tiers** - profile VMs and task slots run from the profile store (built by `builder-profile`), the infra VMs (router, files, gitsync, hostsync, usb-sandbox, vault) from the infra store (built by `builder-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier builders only their own, and the host keeps only what it runs itself. The host builder, `router-stable`, and self-contained `hostroute` (`storeOnDisk = true` squashfs, zero `virtiofsd`) stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
-- **VM generations** - every build is a generation, printed nh-style with a package diff against the previous one; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest. Infra VM generations (including `router-stable` and `hostroute`) that boot and pass `vm-switch` are automatically protected (`chattr +i`)
+- **Supply VM & fast local rebuilds** - builds host and VM closures while the host stays isolated, fetching via the router VM and updating flake inputs (`shard supply update`, `rebuild -u`). `rebuild` evaluates purely (enabling Nix's flake eval cache) and skips booting the supply VM completely whenever all upstream packages are already cached in `/nix/store`
+- **Store tiers** - profile VMs and task slots run from the profile store (built by `supply-profile`), the infra VMs (router, transfer, git, inbox, usb, vault) from the infra store (built by `supply-infra`), never from the host's store; each VM sees only its own closure (a per-VM view), the tier supply VMs only their own, and the host keeps only what it runs itself. The host supply VM, `router-stable`, and self-contained `gate` (`storeOnDisk = true` squashfs, zero `virtiofsd`) stay on the host store; the router falls back to `router-stable` at boot when it has no build or does not start. See [DOCUMENTATION.md § Store Tiers](DOCUMENTATION.md#store-tiers)
+- **VM generations** - every build is a generation, printed nh-style with a package diff against the previous one; `shard -g` lists, switches (live when possible, otherwise booted once), purges and garbage-collects them across the host and tier stores, while every start boots the newest. Infra VM generations (including `router-stable` and `gate`) that boot and pass `vm-switch` are automatically protected (`chattr +i`)
 - **Per-VM store cache** - what a persistent VM fetches with `nix shell`/`run`/`develop` stays cached until `shard -p`; ephemeral VMs start from an empty store layer; profile VMs reserve GC space and auto-free thresholds on their store overlay so `nix-store --gc` stays self-service inside the VM
-- **Gitsync VM and declarative repos** - every repo is declared once (`hydrix.repos`); the host holds every clone and makes every commit with no GitHub credential, and the gitsync VM, the only holder of the GitHub key, clones, pushes and pulls them (`shard git push <repo>`) while the host stays isolated
+- **Git VM and declarative repos** - every repo is declared once (`hydrix.repos`); the host holds every clone and makes every commit with no GitHub credential, and the git VM, the only holder of the GitHub key, clones, pushes and pulls them (`shard git push <repo>`) while the host stays isolated
 - **Repo views for VMs** - `hydrix.microvmHost.byName.<vm>.repos = { <repo> = "rw" | "ro"; }` shares a host working tree into a VM, with `.git` and `secrets` (or the whole repo) read-only, enforced on the host side so nothing in the VM can commit, plant hooks or touch keys. This is how a dedicated VM can edit the config repos while the host reviews, builds and commits
-- **Hostsync VM** - secure file inbox from VMs to host
+- **Inbox VM** - secure file inbox from VMs to host
 - **Passwords** - KeePassXC in an offline vault VM (or on the host, or none: `hydrix.passwords.backend`), QuickShell vault popup (`hydrix-qs-vault`) or floating fzf TUI (`vault-pick`) on `Mod+P`, vsock-only access, optional sops-delivered key file on top of the master password
-- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `hydrix usb attach <busid> <vm>`, arrives read-only, and the USB sandbox VM handles untrusted ones: `usb` there opens every partition, BitLocker and LUKS included (password or recovery key), with no route to root beyond a checked mount helper. `hydrix usb host on` allows a trusted stick on the host until reboot
+- **USB storage the host never parses** - `usb_storage`/`uas` are blocked on the host (initrd included); a stick only reaches a VM through an explicit `hydrix usb attach <busid> <vm>`, arrives read-only, and the USB VM handles untrusted ones: `usb` there opens every partition, BitLocker and LUKS included (password or recovery key), with no route to root beyond a checked mount helper. `hydrix usb host on` allows a trusted stick on the host until reboot
 - **Backups** - `shard backup create|list|restore|delete <vm>` copies a stopped VM's persistent volumes (instant reflinks on btrfs)
 - **sudo with a password in VMs** - profile and task VMs keep autologin but `sudo` asks for a password: per VM, the profile's own hash, or the host user's (`followHost`), delivered at start outside the Nix store
 
@@ -105,14 +105,14 @@ Each NixOS generation produces **one host boot entry** (no `lockdown`/`administr
 
 | State | Host Internet | Network Path | Use Case |
 |-------|---------------|--------------|----------|
-| **Isolated** (default at boot) | None | `br-host` dead end (`hostroute` stopped); no IP on `br-mgmt` | Daily secure use; builds run offline locally or via `microvm-builder` |
-| **Online** (`hydrix isolate off`) | Via `hostroute -> router` | `br-host` → rootless `microvm-hostroute` (CID 218) → `br-mgmt` → router | Temporary host internet (Tailscale, gaming, host browser); `hydrix isolate on` isolates again in ~1s |
+| **Isolated** (default at boot) | None | `br-host` dead end (`gate` stopped); no IP on `br-mgmt` | Daily secure use; builds run offline locally or via `microvm-supply` |
+| **Online** (`hydrix isolate off`) | Via `gate -> router` | `br-host` → rootless `microvm-gate` (CID 218) → `br-mgmt` → router | Temporary host internet (Tailscale, gaming, host browser); `hydrix isolate on` isolates again in ~1s |
 | **Break-Glass** (standalone boot entry) | Direct WiFi, no VMs | Host `NetworkManager` (VFIO disabled, USB storage unblocked) | Minimal TTY recovery (`hydrix breakglass`), built once and pinned in `current`/`prev` slots |
 
 ```bash
 hydrix isolate status   # Show ISOLATED vs ONLINE
-hydrix isolate off      # Start rootless microvm-hostroute (prompts y/N)
-hydrix isolate on       # Stop microvm-hostroute (VMs unaffected; stops tailscaled)
+hydrix isolate off      # Start rootless microvm-gate (prompts y/N)
+hydrix isolate on       # Stop microvm-gate (VMs unaffected; stops tailscaled)
 
 hydrix breakglass status   # Show installed break-glass slots
 hydrix breakglass update   # Build/update standalone break-glass recovery entry
@@ -138,7 +138,7 @@ fresh config holds only the layer files, the machines and the profiles you picke
 
 ## Getting Started
 
-Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt isolated-host VMs (`router-stable`, `builder`, `hostroute`), an installed standalone break-glass recovery entry (`hydrix breakglass`), and seeded offline flake inputs.
+Every Hydrix installation uses the Nix-packaged `hydrix-install` CLI (`nixos-anywhere` + `disko`), producing a declarative BTRFS + LUKS (or plain BTRFS) system with prebuilt isolated-host VMs (`router-stable`, `supply`, `gate`), an installed standalone break-glass recovery entry (`hydrix breakglass`), and seeded offline flake inputs.
 
 ### Remote install over SSH (recommended: works on any Linux or NixOS target)
 
@@ -169,12 +169,12 @@ nix --extra-experimental-features "nix-command flakes" run github:borttappat/Hyd
 After first boot, start profile VMs on demand (the display tunnel starts automatically):
 
 ```bash
-shard -s browsing
-shard -bs browsing pentest dev comms lurking
+shard -s surf
+shard -bs surf pentest dev comms tor
 ```
 
 Clone your declared repos through the git VM (needs `secrets/github.yaml`
-and `shard -b gitsync`; works while the host is isolated):
+and `shard -b git`; works while the host is isolated):
 
 ```bash
 shard git ensure
@@ -183,8 +183,8 @@ shard git ensure
 ### Router-only (no desktop, hand-written flake)
 
 Hydrix doesn't require the full Hyprland desktop stack. An existing NixOS machine can
-import it for just the isolated-host network gate (`hostroute`) and a VFIO-isolated router VM, calling
-`hydrix.lib.mkHost`/`hydrix.lib.mkMicrovmRouter`/`hydrix.lib.mkMicrovmHostroute` directly instead of going through
+import it for just the isolated-host network gate (`gate`) and a VFIO-isolated router VM, calling
+`hydrix.lib.mkHost`/`hydrix.lib.mkMicrovmRouter`/`hydrix.lib.mkMicrovmGate` directly instead of going through
 `hydrix-install`:
 
 ```nix
@@ -205,22 +205,22 @@ device to `vfio-pci`, the other tells the router VM which PCI slot to take); the
 derived from each other.
 
 With no profile VMs declared and `hydrix.graphical.enable = false`, the host builds with
-zero graphical packages. Three profile VMs (`browsing`, `comms`, `lurking`) ship with
+zero graphical packages. Three profile VMs (`surf`, `comms`, `tor`) ship with
 real default CID/bridge/subnet/workspace metadata baked into the framework
 (`hydrix.microvm.defaultProfiles`): declare one with nothing but a profile name and
 hostname and it's buildable and reachable through the router with no
 `profiles/<name>/meta.nix`-equivalent required:
 
 ```nix
-"microvm-browsing" = hydrix.lib.mkMicroVM {
-  profile = "browsing";
-  hostname = "microvm-browsing";
+"microvm-surf" = hydrix.lib.mkMicroVM {
+  profile = "surf";
+  hostname = "microvm-surf";
 };
 ```
 
 (`dev` and `pentest` are not zero-config defaults; `pentest` especially is meant to be
 individually tweaked per engagement; write your own profile for either.) Each is usable from a plain terminal with no window manager at all:
-`shard app <name> <cmd>` (e.g. `shard app microvm-browsing firefox`) launches an app
+`shard app <name> <cmd>` (e.g. `shard app microvm-surf firefox`) launches an app
 inside it and forwards its window via waypipe to *any* running Wayland compositor; it
 has no Hyprland dependency. `shard console router` (and the other infra VMs) gives a
 serial-console login with no compositor; a profile VM's console is output only.
@@ -254,10 +254,10 @@ See [DOCUMENTATION.md § Secrets Management](DOCUMENTATION.md#secrets-management
 Profile VMs each have a directory in `hydrix-config/profiles/` with three files:
 
 ```
-profiles/browsing/
+profiles/surf/
 ├── meta.nix       # CID, bridge, subnet, workspace, label, focusBorder,
 │                  # mem/vcpu ceilings + elastic CPU/RAM floor values,
-│                  # storeTier = "profile" (built by builder-profile)
+│                  # storeTier = "profile" (built by supply-profile)
 ├── default.nix    # NixOS config: colorscheme, extra packages, hosts
 │                  # (mem/vcpu/floors are inherited from meta.nix, not set here)
 └── packages/
@@ -275,17 +275,17 @@ Built-in profiles and their defaults:
 | VM | CID | WS | Bridge | Persistence |
 |----|-----|----|--------|-------------|
 | pentest | 102 | 2 | br-pentest | persistent, optionally LUKS-encrypted |
-| browsing | 103 | 3 | br-browse | 10GB home |
+| surf | 103 | 3 | br-surf | 10GB home |
 | comms | 104 | 4 | br-comms | persistent |
 | dev | 105 | 5 | br-dev | 50GB + 20GB docker |
-| lurking | 106 | 6 | br-lurking | ephemeral |
+| tor | 106 | 6 | br-tor | ephemeral |
 
 Each profile is actually built as its own per-machine nixosConfiguration
 (`microvm-<profile>-<serial>`, the same pattern the router already uses), but you never
 need to know or type that: `shard <cmd> <profile>` always resolves to the current
 machine's real VM name via `/etc/hydrix/vm-registry.json`. The router and router-stable are
 per-machine the same way (`microvm-router-<serial>`), since each machine passes through its
-own WiFi card. The other infra VMs (builder, files, gitsync, hostsync, usb-sandbox, vault)
+own WiFi card. The other infra VMs (supply, transfer, git, inbox, usb, vault)
 keep one shared name across every machine, since they hold no persistent state to differentiate.
 See [DOCUMENTATION.md § VM Naming and Machine Identity](DOCUMENTATION.md#vm-naming-and-machine-identity).
 
@@ -294,7 +294,7 @@ Custom profiles start at CID 107+. Scaffold one with:
 ```bash
 hydrix profile new myvm  # auto-assigns next free CID and workspace
 rebuild                  # creates bridge, updates tap wiring and vm-registry.json
-shard -bR router files   # pick up the new bridge (router + files VM)
+shard -bR router transfer   # pick up the new bridge (router + transfer VM)
 shard -bs myvm
 ```
 
@@ -303,75 +303,75 @@ shard -bs myvm
 ## Building and Rebuilding VMs
 
 Every lifecycle command below works as either a word or a same-letter flag;
-flags combine and run in the order given, e.g. `shard -bs browsing` builds
+flags combine and run in the order given, e.g. `shard -bs surf` builds
 then starts.
 
 Build a VM image (evaluates config, writes runner to nix store)
 ```bash
-shard -b browsing
+shard -b surf
 ```
 
 Start a VM (polls readiness, then connects display tunnel)
 ```bash
-shard -s browsing
+shard -s surf
 ```
 
 Stop a VM
 ```bash
-shard -S browsing
+shard -S surf
 ```
 
 Restart (required for kernel, initrd, or runner changes)
 ```bash
-shard -R browsing
+shard -R surf
 ```
 
 Build and live switch (applies config changes without restart - no kernel/runner changes)
 ```bash
-shard -r browsing
+shard -r surf
 ```
 
 Check running vs built state
 ```bash
-shard -W browsing
+shard -W surf
 ```
 
 Operate on multiple VMs at once
 ```bash
-shard -r browsing pentest dev
-shard -S files pentest browsing router builder gitsync
-shard -b files pentest browsing
+shard -r surf pentest dev
+shard -S files pentest surf router supply git
+shard -b transfer pentest surf
 ```
 
-While the host is isolated (`hostroute` stopped), `rebuild` and `shard` automatically route fetches through the builder VM (and skip booting the builder entirely when all host dependencies are already cached):
+While the host is isolated (`gate` stopped), `rebuild` and `shard` automatically route fetches through the supply VM (and skip booting the supply VM entirely when all host dependencies are already cached):
 
 ```bash
-shard builder build browsing    # fetches deps via router VM, writes to host store
-shard builder switch            # build + switch host config
-shard builder update            # update flake inputs (rebuild -u does this while isolated)
+shard supply build surf    # fetches deps via router VM, writes to host store
+shard supply switch            # build + switch host config
+shard supply update            # update flake inputs (rebuild -u does this while isolated)
 ```
 
 A profile VM on the profile store tier (`storeTier = "profile"`) is built the same way,
-`shard -b browsing`: the host builds the runner, exports what it already has to its cache, and
-`builder-profile` builds the system into the tier store. Build `builder-profile` once first
-(`shard -b builder-profile`; a fresh install does this on first boot). Infra VMs with
-`storeTier = "infra"` work the same way through `builder-infra` (`shard -b builder-infra`
+`shard -b surf`: the host builds the runner, exports what it already has to its cache, and
+`supply-profile` builds the system into the tier store. Build `supply-profile` once first
+(`shard -b supply-profile`; a fresh install does this on first boot). Infra VMs with
+`storeTier = "infra"` work the same way through `supply-infra` (`shard -b supply-infra`
 once, then `shard -bR vault`); until its first tier build, a VM keeps booting its old
 host-store build.
 
 Generations, rollback and cleanup:
 
 ```bash
-shard -g list browsing          # default (boots next) and running generation
-shard -g switch browsing prev   # run the previous one until the next start
+shard -g list surf          # default (boots next) and running generation
+shard -g switch surf prev   # run the previous one until the next start
 shard -g gc                     # keep only default and running, collect host and tier stores
 ```
 
 Backups (VM stopped):
 
 ```bash
-shard backup create browsing before-update
-shard backup restore browsing before-update
+shard backup create surf before-update
+shard backup restore surf before-update
 ```
 
 ---
@@ -438,7 +438,7 @@ VM: app -> waypipe server --vsock-->  host: waypipe client -> hydrix-secctx -> H
 - **Launching**: `Super+Return` (or `shard run <cmd>`) on a VM's workspace sends the
   command to the VM over vsock 14508; `shard -a <vm> <cmd>` does the same from a terminal.
 - **The host decides identity and rights, never the VM**: the host client sets the window
-  title prefix (`[browsing] ...`, which routes the window to its workspace and picks its
+  title prefix (`[surf] ...`, which routes the window to its workspace and picks its
   border and clipboard group), accepts only that VM's CID (patched waypipe), and connects
   through a Wayland security context (`hydrix-secctx`), so neither the VM's apps nor waypipe
   itself get screencopy, background clipboard access, virtual input or layer-shell. The
@@ -542,7 +542,7 @@ Hydrix glues together a lot of smaller community projects. Aside from NixOS, Hyp
 - [microvm.nix](https://github.com/microvm-nix/microvm.nix) (Astro) - runs every MicroVM in Hydrix
 - [sops-nix](https://github.com/Mic92/sops-nix), [nix-index-database](https://github.com/Mic92/nix-index-database), and [envfs](https://github.com/Mic92/envfs) (Mic92)
 - [disko](https://github.com/nix-community/disko) and [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) - declarative disk layouts and remote kexec installs
-- [nh](https://github.com/nix-community/nh) and [nix-output-monitor](https://github.com/maralorn/nix-output-monitor) - readable rebuilds, diffs, and streamed builder output
+- [nh](https://github.com/nix-community/nh) and [nix-output-monitor](https://github.com/maralorn/nix-output-monitor) - readable rebuilds, diffs, and streamed supply output
 - [age](https://github.com/FiloSottile/age) and [age-plugin-fido2-hmac](https://github.com/olastor/age-plugin-fido2-hmac) - secrets encryption and FIDO2 key support
 - [burpsuite-nix](https://github.com/Red-Flake/burpsuite-nix) - declarative BurpSuite packaging and CA setup in the pentest profile
 

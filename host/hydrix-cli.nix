@@ -79,7 +79,7 @@
       Config:
         diff [target] [options]   hydrix.* options your config sets, against the value
                                   each would have without that file
-            target                host (default), a VM (browsing, router, ...) or a
+            target                host (default), a VM (surf, router, ...) or a
                                   nixosConfigurations name
             -r, --redundant       only settings equal to that value (safe to delete)
             -f, --file <path>     only settings from files under <path> (modules/fish.nix)
@@ -207,7 +207,7 @@
           "\n\(length) settings, \(map(select(.status == "redundant")) | length) redundant (= : equal to the value without them, safe to delete)"' <<<"$data"
       }
 
-      # As rebuild: without host network (hostroute down), inputs are locked by the builder.
+      # As rebuild: without host network (gate down), inputs are locked by the supply VM.
       isolated() {
         if [ -f /etc/HYDRIX_MODE ] && grep -q '^MODE=breakglass$' /etc/HYDRIX_MODE; then
           return 1
@@ -216,7 +216,7 @@
           if hydrix-net-online; then return 1; fi
           return 0
         fi
-        if systemctl is-active --quiet microvm@microvm-hostroute.service 2>/dev/null; then
+        if systemctl is-active --quiet microvm@microvm-gate.service 2>/dev/null; then
           return 1
         fi
       }
@@ -251,7 +251,7 @@
         local what="''${inputs[*]:-every input}"
 
         # A path input (a local Hydrix checkout) locks without network, so only remote ones
-        # need the builder on an isolated host.
+        # need the supply VM on an isolated host.
         local remote=1
         if [ ''${#inputs[@]} -gt 0 ]; then
           remote=0
@@ -268,8 +268,8 @@
           quiet nix flake update "''${inputs[@]}" --offline --flake "$dir" \
             --output-lock-file "$tmp/flake.lock"
         elif [ ''${#offline[@]} -gt 0 ]; then
-          echo "Locking $what through the builder (host isolated)..." >&2
-          shard builder update --output-lock-file "$tmp/flake.lock" "''${inputs[@]}" >&2
+          echo "Locking $what through the supply VM (host isolated)..." >&2
+          shard supply update --output-lock-file "$tmp/flake.lock" "''${inputs[@]}" >&2
         else
           echo "Locking $what..." >&2
           quiet nix flake update "''${inputs[@]}" --flake "$dir" \

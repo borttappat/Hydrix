@@ -15,8 +15,8 @@
   notifyForward = false;  # true: forward VM notifications to host popups (vsock:14518)
   # packageSource = true;  # hydrix package: build software here and stage it for the host (needs persistence)
   # audio = true;          # host audio over vsock:14505 (speakers, microphone); off unless set
-  storeTier = "profile";   # runs from the profile store tier, built by builder-profile (remove: host store)
-  # filesAccess = false;  # keep the files VM off this bridge (no transfers in/out);
+  storeTier = "profile";   # runs from the profile store tier, built by supply-profile (remove: host store)
+  # transferAccess = false;  # keep the transfer VM off this bridge (no transfers in/out);
   #                        # the router then is the only way in (see allowedAccessTo)
   # usbPassthrough = true;           # accept USB devices (hydrix usb attach <busid> __NAME__)
   # usbDevices = [ "vvvv:pppp" ];    # attached at start and on replug (implies usbPassthrough)

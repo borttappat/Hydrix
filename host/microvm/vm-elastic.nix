@@ -1,5 +1,5 @@
 # Elastic CPU/RAM policy for microVMs: fluid resource scaling instead of a
-# fixed hard allocation. Proven on lurking + comms in hydrix-config before
+# fixed hard allocation. Proven on tor + comms in hydrix-config before
 # promotion here - see hydrix-config's per-machine config for real-world
 # per-VM values (memFloorMb/memLowFloorMb/cpuFloorPct/cpuLowFloorPct all
 # need empirical tuning per profile, there's no universal default).
@@ -178,7 +178,7 @@
       # memHeadroomHighMb. The floors are guesses; real need differs per VM
       # and session. Stepping past it dropped MemAvailable under
       # memAvailableMinMb, which sends the VM back to its ceiling: config
-      # (about 2.2GB in use) hit 405MB available at 2874MB, browsing 295MB at
+      # (about 2.2GB in use) hit 405MB available at 2874MB, surf 295MB at
       # 4.1GB, one full 8GB sawtooth a minute. mem_settled says no step is
       # left, for the CPU floor below.
       step_down() {
@@ -331,7 +331,7 @@
         # Only while MemAvailable is short too: every step down makes the
         # guest drop page cache to fill the balloon, so kswapd shows up as
         # top on a guest with gigabytes available. Treating that as distress
-        # snapped browsing back to its ceiling after every step (8192 ->
+        # snapped surf back to its ceiling after every step (8192 ->
         # 6962 -> 5980 -> 8192 with 3GB used, 4.3GB available).
         case "$top" in
           kswapd*)
@@ -496,7 +496,7 @@
 
       unitName = lib.mkOption {
         type = lib.types.str;
-        description = "Full microvm instance name, e.g. microvm-lurking-<serial> (matches /var/lib/microvms/<name> and microvm@<name>.service).";
+        description = "Full microvm instance name, e.g. microvm-tor-<serial> (matches /var/lib/microvms/<name> and microvm@<name>.service).";
       };
       cid = lib.mkOption {
         type = lib.types.int;
@@ -504,7 +504,7 @@
       };
       titlePrefix = lib.mkOption {
         type = lib.types.str;
-        description = "waypipe --title-prefix for this VM (e.g. \"[lurking]\"), used to tell a real forwarded window apart from unrelated host windows sharing the same workspace.";
+        description = "waypipe --title-prefix for this VM (e.g. \"[tor]\"), used to tell a real forwarded window apart from unrelated host windows sharing the same workspace.";
       };
       workspace = lib.mkOption {
         type = lib.types.int;

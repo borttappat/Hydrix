@@ -38,7 +38,7 @@ def _vm_flake_attr(config_dir: Path, serial: str, vm_name: str, env: dict[str, s
 
 
 def query_firstboot_plan(config_dir: Path, serial: str, log: Logger) -> tuple[list[str], list[str], list[str]]:
-    """Query (critical_vms, optional_firstboot_vms, builder_local_inputs) from the flake."""
+    """Query (critical_vms, optional_firstboot_vms, supply_local_inputs) from the flake."""
     env = nix_env()
     router_stable = f"microvm-router-stable-{serial}"
     rs_res = subprocess.run(
@@ -48,7 +48,7 @@ def query_firstboot_plan(config_dir: Path, serial: str, log: Logger) -> tuple[li
     if rs_res.returncode == 0 and rs_res.stdout.strip():
         router_stable = rs_res.stdout.strip()
 
-    critical = [router_stable, "microvm-builder"]
+    critical = [router_stable, "microvm-supply"]
 
     fb_res = subprocess.run(
         [
@@ -68,11 +68,11 @@ def query_firstboot_plan(config_dir: Path, serial: str, log: Logger) -> tuple[li
     else:
         log.warn("Could not evaluate firstbootVms; building critical VMs only")
 
-    # Query microvm-builder's hydrix.builder.localInputs so virtiofsd mountpoints exist on /mnt
+    # Query microvm-supply's hydrix.supply.localInputs so virtiofsd mountpoints exist on /mnt
     local_inputs: list[str] = []
     for ref in (
-        f"path:{config_dir}#nixosConfigurations.microvm-builder.config.hydrix.builder.localInputs",
-        f"path:{config_dir}#nixosConfigurations.{serial}.config.hydrix.vmConfigs.microvm-builder.config.hydrix.builder.localInputs",
+        f"path:{config_dir}#nixosConfigurations.microvm-supply.config.hydrix.supply.localInputs",
+        f"path:{config_dir}#nixosConfigurations.{serial}.config.hydrix.vmConfigs.microvm-supply.config.hydrix.supply.localInputs",
     ):
         li_res = subprocess.run(["nix", "eval", "--json", ref], env=env, capture_output=True, text=True, check=False)
         if li_res.returncode == 0:
@@ -87,8 +87,8 @@ def query_firstboot_plan(config_dir: Path, serial: str, log: Logger) -> tuple[li
     return critical, optional, local_inputs
 
 
-def ensure_builder_local_inputs(target: Target, local_inputs: list[str], username: str, log: Logger) -> None:
-    """Create any declared hydrix.builder.localInputs directories under /mnt so virtiofsd starts cleanly."""
+def ensure_supply_local_inputs(target: Target, local_inputs: list[str], username: str, log: Logger) -> None:
+    """Create any declared hydrix.supply.localInputs directories under /mnt so virtiofsd starts cleanly."""
     if not local_inputs:
         return
     uid = target.run(f"nixos-enter --root /mnt -c 'id -u {shlex.quote(username)}' 2>/dev/null || echo 1000", check=False).stdout.strip() or "1000"
@@ -96,7 +96,7 @@ def ensure_builder_local_inputs(target: Target, local_inputs: list[str], usernam
     for p in local_inputs:
         mnt_p = f"/mnt{p}"
         target.run(f"mkdir -p {shlex.quote(mnt_p)} && chown {uid}:{gid} {shlex.quote(mnt_p)}", check=False)
-        log.info(f"Ensured builder localInputs dir on target: {mnt_p}")
+        log.info(f"Ensured supply localInputs dir on target: {mnt_p}")
 
 
 def _link_vm_on_target(target: Target, vm_name: str, store_path: str, log: Logger) -> None:
@@ -169,7 +169,7 @@ def prebuild_firstboot_vms(target: Target, build_config_dir: Path, cfg: InstallC
     """Build firstbootVms sequentially, copy to /mnt (if remote), and link + GC-root under /mnt/var/lib/microvms."""
     log.info("=== Pre-building First-Boot MicroVMs (Offline Isolated-Host Readiness) ===")
     critical, optional, local_inputs = query_firstboot_plan(build_config_dir, cfg.serial, log)
-    ensure_builder_local_inputs(target, local_inputs, cfg.username, log)
+    ensure_supply_local_inputs(target, local_inputs, cfg.username, log)
 
     env = nix_env()
     all_vms = [(vm, True) for vm in critical] + [(vm, False) for vm in optional]
@@ -422,4 +422,4 @@ def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logge
         target.run(" && ".join(cmds), check=False)
         log.ok(f"Seeded & GC-rooted {len(pairs)} flake input(s) on target for offline host evaluation")
     else:
-        log.warn("Could not copy all flake inputs to /mnt/nix/store; run `shard builder fetch host` after boot if needed")
+        log.warn("Could not copy all flake inputs to /mnt/nix/store; run `shard supply fetch host` after boot if needed")

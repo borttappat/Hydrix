@@ -208,7 +208,7 @@ class InstallConfig:
     user_password: str = ""
     user_password_hash: str = ""
     sops_master_pubkey: str = ""
-    gitsync_deploy_pubkey: str = ""
+    git_deploy_pubkey: str = ""
 
     # Build throttling & remote options
     cpu_throttle: str = "normal"  # normal | reduced | minimal

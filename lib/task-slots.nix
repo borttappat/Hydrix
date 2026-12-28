@@ -1,5 +1,5 @@
 # Expands a hydrix-config's tasks/default.nix into one attrset per slot, so every consumer
-# (mkFlake, the files relay) agrees on CIDs, bridges and subnets.
+# (mkFlake, the transfer relay) agrees on CIDs, bridges and subnets.
 #
 # The 9-slot cap is structural: the host assigns TAPs to bridges by the glob mv-<network>*,
 # so mv-task1* would also claim mv-task10, and mv-router-task10 exceeds the 15-char
