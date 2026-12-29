@@ -5637,8 +5637,8 @@
                   vm="$(resolve_vm_name "$v")"
                   case "$f" in
                       b) step "Building $(vm_short_name "$vm")"; cmd_build "$vm" ;;
-                      s) log "Starting ''${BOLD}''${vm}''${NC}..."; cmd_start "$vm"; echo "" ;;
-                      S) log "Stopping ''${BOLD}''${vm}''${NC}..."; cmd_stop "$vm"; echo "" ;;
+                      s) cmd_start "$vm"; echo "" ;;
+                      S) cmd_stop "$vm"; echo "" ;;
                       r)
                           step "Rebuilding $(vm_short_name "$vm") (build + live switch)"
                           _HYDRIX_APPLYING=1 cmd_build "$vm" || continue
@@ -5653,7 +5653,7 @@
                       c) cmd_console "$vm" ;;
                       i) cmd_status "$vm" ;;
                       l) cmd_logs "$vm" ;;
-                      p) log "Purging ''${BOLD}''${vm}''${NC}..."; cmd_purge "$vm" "$force"; echo "" ;;
+                      p) cmd_purge "$vm" "$force"; echo "" ;;
                       t) cmd_test "$vm" ;;
                   esac
               done
