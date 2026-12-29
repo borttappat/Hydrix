@@ -81,14 +81,18 @@
   usePciPassthrough = wanMode == "pci-passthrough" || (wanMode == "auto" && wifiPciAddress != "");
   useEthernetWan = wanMode == "macvtap" || (wanMode == "auto" && wifiPciAddress == "");
 
-  # Mullvad VPN active when enabled and at least one network listed. Only the
-  # names are in Nix; the confs arrive as secrets (hydrix-mullvad-from-sops).
-  hasMullvad = vpnCfg.mullvad.enable && vpnCfg.mullvad.networks != [];
-  mullvadBridges = lib.genAttrs vpnCfg.mullvad.networks (_: true);
+  # Exit nodes: the confs arrive as secrets (hydrix-mullvad-from-sops), any number of
+  # them; only the boot routes (network -> node) are in Nix. networks is the old short
+  # form of assign.<network> = "<network>". A route for an unknown network is dropped.
+  hasMullvad = vpnCfg.mullvad.enable;
+  bootRoutes =
+    lib.filterAttrs (n: _: lib.any (x: x.name == n) allNetworks)
+    (lib.genAttrs vpnCfg.mullvad.networks (n: n) // vpnCfg.mullvad.assign);
+  mullvadBridges = bootRoutes;
 
   # Named derivations so the boot-assign service can reference them in path
   vpnAssign = pkgs.writeShellScriptBin "vpn-assign" (''
-      export PATH=${lib.makeBinPath (with pkgs; [iproute2 nftables wireguard-tools gawk gnugrep gnused coreutils])}:$PATH
+      export PATH=${lib.makeBinPath (with pkgs; [iproute2 nftables wireguard-tools gawk gnugrep gnused coreutils curl iputils])}:$PATH
     ''
     + builtins.readFile ../../../scripts/vpn-assign.sh);
   vpnStatus = pkgs.writeShellScriptBin "vpn-status" (builtins.readFile ../../../scripts/vpn-status.sh);
@@ -651,6 +655,10 @@ in {
         # Resolver that tunnelled/blocked networks' DNS is DNATed to (vpn-assign)
         "hydrix-router/vpn-dns".text = vpnCfg.mullvad.dns;
 
+        # Boot routes (network:node) for vpn-assign: `<network> on` returns to them
+        "hydrix-router/vpn-defaults".text =
+          lib.concatStrings (lib.mapAttrsToList (network: node: "${network}:${node}\n") bootRoutes);
+
         # Static interface name map - generated at build time from known TAP names.
         # Consumed by dnsmasq-config; no runtime detection needed since names are
         # fixed by systemd.network.links above. Variable names match what
@@ -667,15 +675,15 @@ in {
       }
     ];
 
-    # ===== Mullvad WireGuard confs from sops =====
+    # ===== Exit-node WireGuard confs from sops =====
     # The confs hold private keys, so they never enter the Nix store (every
-    # shareStore VM can read it). The host decrypts secrets/mullvad.yaml and
-    # shares /mnt/vm-secrets/mullvad/wg-<network>.conf; this runs each through
-    # hydrix.router.vpn.mullvad.processScript into /etc/wireguard (tmpfs root).
-    # A missing conf leaves its tunnel down, and vpn-boot-assign keeps that
-    # network blocked.
+    # shareStore VM can read it). The host decrypts secrets/exit-nodes.yaml and
+    # shares /mnt/vm-secrets/exit-nodes/wg-<node>.conf, one per node; this runs
+    # each through hydrix.router.vpn.mullvad.processScript into /etc/wireguard
+    # (tmpfs root). Nothing connects here: vpn-assign brings a node up while a
+    # network is routed through it. A missing conf keeps that network blocked.
     systemd.services.hydrix-mullvad-from-sops = lib.mkIf hasMullvad {
-      description = "Install Mullvad WireGuard confs from sops secrets";
+      description = "Install exit-node WireGuard confs from sops secrets";
       wantedBy = ["multi-user.target"];
       before = ["vpn-boot-assign.service"];
       after = ["local-fs.target" "systemd-tmpfiles-setup.service"];
@@ -689,22 +697,27 @@ in {
       script = let
         filter = pkgs.writeShellScript "mullvad-process-conf" vpnCfg.mullvad.processScript;
       in ''
-        SRC=/mnt/vm-secrets/mullvad
+        SRC=/mnt/vm-secrets/exit-nodes
         mkdir -p /etc/wireguard
-        for NETWORK in ${lib.escapeShellArgs vpnCfg.mullvad.networks}; do
-          conf="$SRC/wg-$NETWORK.conf"
-          if [ ! -s "$conf" ]; then
-            echo "No conf for $NETWORK in $SRC, its tunnel stays down"
+        found=0
+        for conf in "$SRC"/wg-*.conf; do
+          [ -s "$conf" ] || continue
+          NODE=$(basename "$conf" .conf)
+          NODE=''${NODE#wg-}
+          if ! [[ "$NODE" =~ ^[a-z0-9][a-z0-9-]{0,11}$ ]]; then
+            echo "Skipped $conf: not a valid node name"
             continue
           fi
-          if NETWORK="$NETWORK" ${filter} < "$conf" > "/etc/wireguard/wg-$NETWORK.conf.tmp"; then
-            mv "/etc/wireguard/wg-$NETWORK.conf.tmp" "/etc/wireguard/wg-$NETWORK.conf"
-            echo "Installed wg-$NETWORK.conf"
+          if NODE="$NODE" NETWORK="$NODE" ${filter} < "$conf" > "/etc/wireguard/wg-$NODE.conf.tmp"; then
+            mv "/etc/wireguard/wg-$NODE.conf.tmp" "/etc/wireguard/wg-$NODE.conf"
+            echo "Installed wg-$NODE.conf"
+            found=$((found + 1))
           else
-            rm -f "/etc/wireguard/wg-$NETWORK.conf.tmp"
-            echo "processScript failed for $NETWORK, its tunnel stays down"
+            rm -f "/etc/wireguard/wg-$NODE.conf.tmp"
+            echo "processScript failed for $NODE, it stays down"
           fi
         done
+        echo "$found exit node(s) installed"
       '';
     };
 
@@ -950,11 +963,12 @@ in {
       '';
     };
 
-    # ===== Mullvad Boot-Assign Service =====
-    # Connects configured tunnels and routes bridges at startup.
-    # Generated from vpn.mullvad.bridges - no hardcoded network names.
+    # ===== Exit-node boot routes =====
+    # Routes each network in bootRoutes through its node (vpn-assign connects
+    # the node first). A node that is missing or fails to connect leaves its
+    # network blocked, never direct. Every other network goes direct.
     systemd.services.vpn-boot-assign = lib.mkIf hasMullvad {
-      description = "Apply Mullvad VPN bridge assignments";
+      description = "Apply exit-node boot routes";
       after = ["network-online.target" "router-firewall.service" "hydrix-mullvad-from-sops.service"];
       wants = ["network-online.target" "hydrix-mullvad-from-sops.service"];
       wantedBy = ["multi-user.target"];
@@ -964,27 +978,16 @@ in {
         RemainAfterExit = true;
       };
       script =
-        # Connect each configured tunnel. A tunnel that fails to connect leaves
-        # its network blocked, never direct: its traffic must not leave
-        # outside the tunnel. If the interface already exists (service
-        # restarted after partial run),
-        # skip wg-quick and re-apply routing from whatever state the tunnel is in.
-        lib.concatMapStrings (bridge: ''
-          echo "Connecting wg-${bridge}..."
-          if ip link show wg-${bridge} &>/dev/null; then
-            echo "wg-${bridge} already up, re-applying routing"
-            vpn-assign ${bridge} wg-${bridge}
-          elif wg-quick up wg-${bridge}; then
-            vpn-assign ${bridge} wg-${bridge}
-          else
-            echo "Warning: wg-${bridge} failed to connect, ${bridge} stays blocked"
-            vpn-assign ${bridge} blocked
-          fi
-        '') (lib.attrNames mullvadBridges)
-        # All other known networks go direct
+        lib.concatStrings (lib.mapAttrsToList (network: node: ''
+            if ! vpn-assign ${network} wg-${node}; then
+              echo "Warning: exit node ${node} is missing or did not connect, ${network} stays blocked"
+              vpn-assign ${network} blocked
+            fi
+          '')
+          bootRoutes)
         + lib.concatMapStrings (
           n:
-            lib.optionalString (!lib.hasAttr n.name mullvadBridges) ''
+            lib.optionalString (!lib.hasAttr n.name bootRoutes) ''
               vpn-assign ${n.name} direct
             ''
         )

@@ -1,52 +1,42 @@
-# Mullvad VPN Configuration
+# Exit nodes (Mullvad or any WireGuard provider)
 #
-# Each profile VM can route through a different Mullvad exit node.
-# The router VM manages all WireGuard tunnels and per-network routing.
-#
-# Only the network names live here. The .conf files hold private keys, so they
-# never enter the Nix store (every VM sharing the host store could read them):
-# they live in secrets/mullvad.yaml (sops), one key per network, the conf text
-# as its value, delivered to the router at boot.
+# The router holds a pool of WireGuard exit nodes and routes each VM network
+# through any of them, fail closed. Only the boot routes live here: the confs
+# hold private keys, so they never enter the Nix store (every VM sharing the
+# host store could read it). They live in secrets/exit-nodes.yaml (sops), one
+# key per node, and reach the router at boot.
 #
 # SETUP:
-#   1. Log into https://mullvad.net -> Account -> WireGuard configuration
-#   2. Select a country/city/server -> download one .conf per network
-#   3. Put the confs in secrets/mullvad.yaml:
-#        sops secrets/mullvad.yaml
-#          surf: |
-#            # Server: se-got-wg-001
-#            [Interface]
-#            PrivateKey = ...
-#      (hydrix secrets migrate mullvad does this from conf files and a bridges map, then
-#      delete the plaintext confs)
-#   4. List the networks below and set enable = true
+#   1. https://mullvad.net -> Account -> WireGuard configuration: download a
+#      conf per server you want, into $XDG_RUNTIME_DIR (RAM), not the repo
+#   2. hydrix vpn import $XDG_RUNTIME_DIR/confs
+#        (se-sto-wg-001.conf becomes node se-sto-001; offers to shred the files)
+#   3. hydrix vpn list
+#   4. Boot routes below, and enable = true
 #   5. In machines/<serial>.nix:
-#        hydrix.secrets.mullvadSecretsFile = ../secrets/mullvad.yaml;
-#        and "mullvad" in hydrix.microvmHost.byName.router.secrets
-#   6. rebuild, then shard -bR router
+#        hydrix.secrets.exitNodesFile = ../secrets/exit-nodes.yaml;
+#        and "exit-nodes" in hydrix.microvmHost.byName.router.secrets
+#   6. git add secrets/exit-nodes.yaml, rebuild, then shard -bR router
 #
-# Each network can use a DIFFERENT exit node (different country/server per VM).
+# Live, no rebuild (until the router restarts):
+#   shard router vpn                       # every network's route, the nodes
+#   shard router vpn surf se-sto-001       # surf through that node
+#   shard router vpn surf on               # back to its boot route
+#   shard router vpn surf direct           # bypass the VPN
+#   shard router vpn surf blocked          # kill switch
+#   shard router vpn test se-sto-001       # handshake and exit address only
+#
+# A node is up only while a network uses it. Networks without a boot route go
+# direct; a boot route whose node is missing or fails keeps its network blocked.
 # Table = off, IPv6 and DNS lines are stripped on the router at boot
-# (hydrix.router.vpn.mullvad.processScript in infra/router/). A "# Server:"
-# line names the exit node in the exit-nodes widget.
-#
-# RUNTIME MANAGEMENT (from router console, no rebuild needed):
-#   vpn-assign status                       # Show all network assignments
-#   vpn-assign surf direct              # Bypass VPN for surf VM
-#   vpn-assign surf wg-surf         # Re-enable VPN for surf VM
-#   vpn-assign surf blocked             # Kill switch
-# Runtime assignments last until the router restarts; networks below are the boot default.
-#   vpn-assign list-mullvad                 # List configured exit nodes
-#
-# Valid network names match your profile names: surf, pentest, comms, dev, tor
-# Networks not listed go direct (no VPN, no kill switch). A listed network whose
-# conf is missing stays blocked.
+# (hydrix.router.vpn.mullvad.processScript in infra/router/). A "# Server:" line
+# names the node in the exit-nodes widget.
 {
   enable = false;
 
-  networks = [
-    # "surf"
-    # "pentest"
-    # "comms"
-  ];
+  # network (your profile names: surf, pentest, comms, dev, tor) -> node
+  assign = {
+    # surf = "se-sto-001";
+    # pentest = "ch-zrh-001";
+  };
 }

@@ -101,12 +101,12 @@
     # clock.fromRouter.enable = false;  # DEFAULT: true with the microvm router
     # clock.floor.enable = false;       # DEFAULT: true
 
-      # ─── Mullvad VPN (optional) ────────────────────────────────────────
-      # 1. mullvad.net -> Account -> WireGuard config -> select server -> download .conf
-      # 2. sops secrets/mullvad.yaml: one key per network, the conf text as its value
+      # ─── VPN exit nodes (optional) ─────────────────────────────────────
+      # 1. mullvad.net -> Account -> WireGuard config: download confs into $XDG_RUNTIME_DIR
+      # 2. hydrix vpn import <dir>: secrets/exit-nodes.yaml, one key per node
       #    (never the Nix store: the confs hold private keys)
-      # 3. vpn/mullvad.nix: enable = true; networks = [ ... ];
-      #    secrets.mullvadSecretsFile = ../secrets/mullvad.yaml; and "mullvad" in byName.router.secrets
+      # 3. vpn/mullvad.nix: enable = true; assign = { surf = "<node>"; };
+      #    secrets.exitNodesFile = ../secrets/exit-nodes.yaml; and "exit-nodes" in byName.router.secrets
       # 4. rebuild, then shard -bR router
 
     # ─────────────────────────────────────────────────────────────────────
@@ -241,7 +241,7 @@
     supply.enable = true;
 
     # ─────────────────────────────────────────────────────────────────────
-    # GIT-SYNC (isolated-host git push/pull via microvm-git)
+    # GIT VM (isolated-host git push/pull via microvm-git)
     # ─────────────────────────────────────────────────────────────────────
     git.enable = true;
 

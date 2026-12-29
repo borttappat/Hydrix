@@ -4,8 +4,8 @@
 # hydrix.router.vpn.mullvad.bridges used to map each network to a conf file,
 # which put every WireGuard PrivateKey into /nix/store, readable by every VM
 # that shares the host store. This one-time migration reads that map from
-# vpn/mullvad.nix and writes secrets/mullvad.yaml (sops-encrypted), one key per
-# network with the conf text as its value. A "# Server: <file name>" line is
+# vpn/mullvad.nix and writes secrets/exit-nodes.yaml (sops-encrypted), one exit
+# node per network, named after it, with the conf text as its value. A "# Server: <file name>" line is
 # added to each conf that lacks one, as the old processConfig did, so the
 # exit-nodes widget keeps its labels.
 #
@@ -26,10 +26,10 @@ fi
 
 MULLVAD_NIX=$(realpath "${1:-$CONFIG_DIR/vpn/mullvad.nix}")
 SECRETS_DIR="$CONFIG_DIR/secrets"
-OUT="$SECRETS_DIR/mullvad.yaml"
+OUT="$SECRETS_DIR/exit-nodes.yaml"
 
 if [[ -f "$OUT" ]]; then
-  echo "Error: $OUT already exists. Edit it with: sops $OUT" >&2
+  echo "Error: $OUT already exists. Add nodes with: hydrix vpn import <dir>" >&2
   exit 1
 fi
 if [[ ! -f "$MULLVAD_NIX" ]]; then
@@ -86,7 +86,7 @@ sops --config "$SECRETS_DIR/.sops.yaml" --encrypt --input-type yaml --output-typ
 NETS=$(python3 -c 'import json,sys; print(" ".join(f"\"{n}\"" for n in sorted(json.loads(sys.argv[1]))))' "$MAP")
 
 echo ""
-echo "Created: $OUT ($COUNT network(s))"
+echo "Created: $OUT ($COUNT exit node(s), named after their networks)"
 echo ""
 echo "Next steps:"
 echo "  1. In $MULLVAD_NIX replace bridges = { ... }; with:"
@@ -97,9 +97,9 @@ echo "       hydrix.router.vpn.mullvad.processScript = ''"
 echo "         sed -e '/^\\[Interface\\]/a Table = off' -e '/^Address/s/,.*\$//' -e '/^DNS/d'"
 echo "       '';"
 echo "  3. In your machine config:"
-echo "       hydrix.secrets.mullvadSecretsFile = ../secrets/mullvad.yaml;"
-echo "       and add \"mullvad\" to the router's secrets (byName.router.secrets)"
-echo "  4. git -C $CONFIG_DIR add secrets/mullvad.yaml"
-echo "  5. rebuild, then shard -bR router; check with: vpn-assign list-mullvad (in the router)"
+echo "       hydrix.secrets.exitNodesFile = ../secrets/exit-nodes.yaml;"
+echo "       and add \"exit-nodes\" to the router's secrets (byName.router.secrets)"
+echo "  4. git -C $CONFIG_DIR add secrets/exit-nodes.yaml"
+echo "  5. rebuild, then shard -bR router; check with: hydrix vpn list, shard router vpn"
 echo "  6. Delete the plaintext confs, rotate the keys at mullvad.net (the old ones were"
 echo "     readable from /nix/store), then garbage-collect the old store paths."

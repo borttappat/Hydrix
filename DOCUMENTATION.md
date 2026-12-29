@@ -1209,7 +1209,7 @@ Settings an existing system often has that conflict with Hydrix:
 ├── profiles/<name>/          # profile VMs: meta.nix (identity), default.nix, packages
 ├── infra/                    # settings on top of Hydrix's infra VMs (router, supply, vault)
 ├── tasks/default.nix         # task slots
-├── vpn/mullvad.nix           # Mullvad networks (confs in secrets/mullvad.yaml)
+├── vpn/mullvad.nix           # Exit-node boot routes (confs in secrets/exit-nodes.yaml)
 ├── fonts/, colorschemes/, quickshell/, wallpapers/
 ├── templates/profiles/_template/   # what hydrix profile new copies
 ├── custom/                   # your own modules (empty)
@@ -1552,14 +1552,10 @@ shard rebuild comms
     # WiFi networks are not declared here: they live in secrets/wifi.yaml,
     # managed with hydrix wifi (see "WiFi Credential Management" below).
 
-    # Mullvad VPN integration
+    # VPN exit nodes: boot routes only, the confs are in secrets/exit-nodes.yaml
     vpn.mullvad = {
       enable = true;
-      privateKey = "";               # WireGuard private key
-      address = "";                  # Assigned VPN address (e.g., 10.65.x.x/32)
-      exitNodes = {
-        se-sto = { server = "se-sto-wg-001.relays.mullvad.net"; publicKey = "..."; };
-      };
+      assign.surf = "se-sto-001";
     };
 
     # Libvirt router options (when type = "libvirt")
@@ -3633,7 +3629,7 @@ hydrix.microvmHost.byName.myprofile = { autostart = false; };
 
 3. If the profile needs a Mullvad VPN tunnel, add to `machines/<serial>.nix` (or `modules/graphical.nix`):
 ```nix
-hydrix.router.vpn.mullvad.networks = [ "myprofile" ];   # conf as key myprofile in secrets/mullvad.yaml
+hydrix.router.vpn.mullvad.assign.myprofile = "<node>";   # a node from hydrix vpn list
 ```
 
 4. Rebuild in order - router and transfer VM have their TAP interfaces baked into the QEMU runner at build time, so they need a full restart to pick up the new bridge:
@@ -4492,108 +4488,117 @@ toolchain) to the store.
 
 ## Mullvad VPN
 
-Each VM bridge can route through a separate Mullvad WireGuard exit node. The router VM manages all tunnels \- VMs themselves have no VPN configuration.
+The router holds a pool of WireGuard exit nodes (Mullvad, or any WireGuard provider) and routes
+each VM network through any of them, fail closed. VMs themselves have no VPN configuration.
 
 ### Setup
 
 The conf files hold WireGuard private keys, so they never enter the Nix store (every VM
-that shares the host store could read them). Only the network names are Nix config; the
-confs live in `secrets/mullvad.yaml` (sops), are decrypted on the host and reach the router
-through its secrets share, like WiFi credentials.
+that shares the host store could read them). They live in `secrets/exit-nodes.yaml` (sops),
+one key per exit node, are decrypted on the host and reach the router through its secrets
+share, like WiFi credentials. Only the boot routes are Nix config.
 
-1. **Download .conf files**  - mullvad.net -> Account -> WireGuard configuration -> select server -> download. One file per VM that needs VPN.
-   Multiple VMs can share the same Mullvad key pair \- just download separate .conf files pointing to different (or the same) servers.
+1. **Download .conf files**: mullvad.net -> Account -> WireGuard configuration -> select
+   servers -> download, into `$XDG_RUNTIME_DIR` (RAM), not the repo or `~/Downloads`.
 
-2. **Put them in `secrets/mullvad.yaml`**, one key per network, the conf text as its value:
+2. **Import them**:
    ```bash
-   sops ~/hydrix-config/secrets/mullvad.yaml
+   hydrix vpn import $XDG_RUNTIME_DIR/confs
+   hydrix vpn list
    ```
-   ```yaml
-   surf: |
-     # Server: se-got-wg-001
-     [Interface]
-     PrivateKey = ...
-   ```
-   The `# Server:` line names the exit node in the exit-nodes widget. `hydrix secrets migrate mullvad`
-   builds the file from conf files mapped in an old `bridges = { ... };` block (adding the
-   `# Server:` line from each file name). Delete the plaintext confs afterwards.
+   Each conf becomes a node named after its file (`se-sto-wg-001.conf` -> `se-sto-001`: at
+   most 12 characters of `[a-z0-9-]`, so `wg-<node>` fits an interface name; it asks when
+   no name fits). Import checks each conf, adds a `# Server: <file name>` line (the exit-nodes
+   widget shows it), writes it with `sops set --value-stdin` (never argv or a plaintext file)
+   and offers to shred the downloads. `hydrix vpn add <name> [file]` adds one node, or reads
+   a pasted conf; `remove` and `rename` edit the pool. `list` never prints a key: nodes with
+   the same key letter share a Mullvad device key, so revoking that key takes all of them down.
 
-3. **List the networks in `vpn/mullvad.nix`**:
+3. **Boot routes in `vpn/mullvad.nix`** (network -> node):
    ```nix
    {
      enable = true;
-     networks = [ "surf" "pentest" "comms" ];
+     assign = {
+       surf = "se-sto-001";
+       dev = "se-sto-001";       # several networks may share a node
+       pentest = "ch-zrh-001";
+     };
    }
    ```
-   Networks not listed go direct (no VPN, no kill switch). A listed network whose conf is
-   missing stays blocked.
+   Networks without a boot route go direct (no VPN, no kill switch). A boot route whose node
+   is missing or fails to connect keeps its network blocked. The older form
+   `networks = [ "surf" ];` still works: it means `assign.surf = "surf"`, a node named after
+   the network.
 
 4. **Wire into machine config** (`machines/<serial>.nix`):
    ```nix
    router.vpn.mullvad = import ../vpn/mullvad.nix;
-   secrets.mullvadSecretsFile = ../secrets/mullvad.yaml;
-   microvmHost.byName.router.secrets = [ "wifi" "mullvad" ];
+   secrets.exitNodesFile = ../secrets/exit-nodes.yaml;
+   microvmHost.byName.router.secrets = [ "wifi" "exit-nodes" ];
    ```
    The flake also auto-includes `vpn/mullvad.nix` in the router build if it exists.
 
-5. **Rebuild**: `rebuild`, then `shard -bR router`.
+5. **Rebuild**: `git add secrets/exit-nodes.yaml`, `rebuild`, then `shard -bR router`. A new
+   node later needs `rebuild` (the host re-decrypts) and `shard -R router`, no router build.
 
-At boot, `hydrix-mullvad-from-sops` on the router runs each conf through
+At boot, `hydrix-mullvad-from-sops` on the router runs every delivered conf through
 `hydrix.router.vpn.mullvad.processScript` (a shell filter, conf on stdin, result on stdout,
-the network in `$NETWORK`; the default adds `Table = off` and strips IPv6 and DNS) into `/etc/wireguard/wg-<network>.conf` on the router's tmpfs root.
+the node in `$NODE`; the default adds `Table = off` and strips IPv6 and DNS) into
+`/etc/wireguard/wg-<node>.conf` on the router's tmpfs root. Nothing connects yet.
+
+Configs from before the pool: `git mv secrets/mullvad.yaml secrets/exit-nodes.yaml` (its keys,
+the network names, become node names), then `exitNodesFile` and `"exit-nodes"` as above. The
+old `mullvadSecretsFile` and secret name `"mullvad"` keep working for a release, with a warning.
 
 ### How It Works
 
-At router boot, `vpn-boot-assign` brings up a `wg-<network>` WireGuard interface for each entry in `networks` and routes that network's traffic through it. Networks not listed go direct. The router uses policy routing (one table per subnet, table ID = CID) so each bridge is fully isolated, a surf VM and a pentest VM can exit through different countries simultaneously.
+At router boot, `vpn-boot-assign` routes each network in `assign` through its node's
+`wg-<node>` interface. A node's tunnel is up only while a network uses it: routing a network
+to a node connects it, and every routing change takes down the tunnels no network uses any
+more. The router uses policy routing (one table per subnet, table ID = CID) so each bridge is
+fully isolated: a surf VM and a pentest VM can exit through different countries simultaneously.
 
 **Fail closed.** `vpn-policy-init` installs every network's table before any interface comes up, each ending in an `unreachable` default. A network only reaches the WAN when its table says so:
 
 | Assignment | Table contents | Result |
 |------------|----------------|--------|
-| `wg-<name>` | `default dev wg-<name>` | Traffic through the tunnel |
+| `wg-<node>` | `default dev wg-<node>` | Traffic through the tunnel |
 | tunnel down or deleted | only the `unreachable` fallback | Blocked, never direct |
 | `blocked` | only the `unreachable` fallback | Blocked |
 | `direct` | `throw default` | Handed to the main table, follows the router's current WAN route (survives WiFi roaming) |
 
-Mullvad networks stay blocked from boot until their tunnel is up, and a tunnel that fails to connect at boot leaves its network blocked. Traffic *to* a router LAN always uses the main table, so router replies and allowed inter-VM traffic never enter a tunnel table.
+Networks with a boot route stay blocked from boot until their tunnel is up, and a tunnel that fails to connect at boot leaves its network blocked. Traffic *to* a router LAN always uses the main table, so router replies and allowed inter-VM traffic never enter a tunnel table.
 
 **DNS follows the traffic.** VMs use the router (`.253`) as their resolver. For tunnelled and blocked networks the router DNATs those queries to the in-tunnel resolver (`hydrix.router.vpn.mullvad.dns`, default Mullvad's `10.64.0.1`), so lookups leave through the same tunnel as the traffic, or not at all while blocked. Direct networks use the router's own resolver. `vpn-assign` keeps this redirect in step with every reassignment.
 
-The `Table = off`, IPv6 and DNS changes the router needs are made on the router at boot by `processScript` (see Setup), so downloaded `.conf` files go into `secrets/mullvad.yaml` unchanged.
-
-New profiles are handled automatically: add the network to `networks`, its conf to `secrets/mullvad.yaml`, then `rebuild` and `shard -bR router`.
+The `Table = off`, IPv6 and DNS changes the router needs are made on the router at boot by `processScript` (see Setup), so downloaded `.conf` files are imported unchanged.
 
 ### Runtime Management
 
-From the host, `shard router vpn` shows every network's route and switches a network's tunnel
-on or off (router-stats-server, vsock 14506):
+From the host, `shard router vpn` shows every network's route and the nodes, and reroutes a
+network live (router-stats-server, vsock 14506). No rebuild required:
 
 ```bash
-shard router vpn                            # every network: wg-<network>, direct or blocked
-shard router vpn surf off               # surf goes out directly
-shard router vpn surf on                # back through wg-surf
+shard router vpn                        # every network's route; nodes, up/down, handshake
+shard router vpn surf ch-zrh-001        # surf through another node, now
+shard router vpn surf on                # back to its boot route
+shard router vpn surf off               # surf goes out directly (also: direct)
+shard router vpn surf blocked           # kill switch: no traffic
+shard router vpn test ch-zrh-001        # handshake and exit address, nothing routed through it
 ```
 
-The full set is `vpn-assign` on the router console (`shard -c router`). No rebuild required.
+`test` brings the node up in a network namespace of its own on the router, asks
+am.i.mullvad.net for the exit address through it, and tears it down. The same commands exist
+as `vpn-assign` on the router console (`shard -c router`, `vpn-assign help`), plus
+`<tunnel> connect|disconnect`.
 
-```bash
-vpn-status                                  # Show all bridge assignments and tunnel state
-vpn-assign surf off                     # Bypass VPN for surf VM (direct)
-vpn-assign surf on                      # Re-enable VPN (wg-surf)
-vpn-assign surf blocked                 # Kill switch: no traffic
-vpn-assign dev wg-surf                  # dev exits through surf's tunnel
-vpn-assign wg-pentest disconnect            # Tear down tunnel (pentest blocked)
-vpn-assign wg-pentest connect               # Bring tunnel back up and reroute
-vpn-assign list-mullvad                     # List configured exit nodes
-```
-
-Assignments are runtime state and last until the router restarts. Each boot starts from `networks` again: listed networks through their own tunnel, every other network direct.
+Assignments are runtime state and last until the router restarts. Each boot starts from `assign` again: those networks through their nodes, every other network direct.
 
 ### Adding a New VM to VPN
 
-1. Download a `.conf` file for the new VM and add it as key `myvm` in `secrets/mullvad.yaml` (`sops secrets/mullvad.yaml`), then delete the download
-2. Add `"myvm"` to `networks` in `vpn/mullvad.nix`
-3. Rebuild the router: `shard build router && shard restart router`
+1. `hydrix vpn import` a conf for it (or pick an existing node: `hydrix vpn list`)
+2. Add `myvm = "<node>";` to `assign` in `vpn/mullvad.nix`
+3. `rebuild`, then `shard -bR router`
 
 ### Secondary / Corp VPN Coexistence Hooks
 
@@ -5644,7 +5649,7 @@ The script scans existing profiles for the next free CID (starts at 107), prompt
 
 1. Declare in `machines/<serial>.nix` (optional, only for non-default settings): `hydrix.microvmHost.byName.myprofile = { autostart = false; };`
 2. Customise `profiles/myprofile/default.nix`: colorscheme, RAM/vCPUs, packages
-3. Add VPN if needed: `"myprofile"` in `hydrix.router.vpn.mullvad.networks`, its conf as key `myprofile` in `secrets/mullvad.yaml`
+3. Add VPN if needed: `myprofile = "<node>";` in `hydrix.router.vpn.mullvad.assign` (nodes: `hydrix vpn list`)
 4. Rebuild in order (router and transfer VM have TAPs baked into their QEMU runner):
 ```bash
 rebuild                       # creates bridge, updates tapLookupScript + vm-registry
@@ -5885,16 +5890,18 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 
 ### VPN
 
-On the host: `shard router vpn [status]` and `shard router vpn <network> on\|off`. The rest runs on
-the router console (`shard -c router`):
+On the host: `hydrix vpn list|import|add|remove|rename` (the exit-node pool,
+`secrets/exit-nodes.yaml`), `shard router vpn [status]`, `shard router vpn <network>
+<node>|on|off|direct|blocked` and `shard router vpn test <node>`. The same routing runs on the
+router console (`shard -c router`):
 
 | Command | Purpose |
 |---------|---------|
-| `vpn-assign <bridge> on\|off` | Enable or bypass the bridge's Mullvad tunnel |
-| `vpn-assign <bridge> <wg-bridge\|direct\|blocked>` | Route bridge through a tunnel, direct, or kill switch |
+| `vpn-assign <network> <node>` | Route a network through an exit node (connects it) |
+| `vpn-assign <network> on\|off\|direct\|blocked` | Boot route, direct, or kill switch |
 | `vpn-assign <tunnel> connect\|disconnect` | Bring a WireGuard tunnel up or tear it down |
+| `vpn-assign list` / `test <node>` | Exit nodes; test one without routing through it |
 | `vpn-assign help` | All commands and examples |
-| `vpn-assign list-mullvad` | List configured exit nodes |
 | `vpn-status` | Show all bridge assignments and tunnel state |
 
 See [Mullvad VPN](#mullvad-vpn) for full setup instructions.

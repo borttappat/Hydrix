@@ -107,14 +107,16 @@ in {
           };
         };
       })
-      (lib.mkIf (cfg.mullvadSecretsFile != null) {
-        mullvad = lib.mkDefault {
-          file = cfg.mullvadSecretsFile;
-          vmDir = "mullvad";
-          keys = lib.genAttrs config.hydrix.router.vpn.mullvad.networks (n: {
-            outFile = "wg-${n}.conf";
-            mode = "0600";
-          });
+      (lib.mkIf (cfg.exitNodesFile != null) {
+        exit-nodes = lib.mkDefault {
+          file = cfg.exitNodesFile;
+          vmDir = "exit-nodes";
+          split = {
+            prefix = "wg-";
+            suffix = ".conf";
+            # wg-<node> must fit a 15-character interface name
+            pattern = "[a-z0-9][a-z0-9-]{0,11}";
+          };
         };
       })
     ];
@@ -152,7 +154,28 @@ in {
             fi
 
             ${
-              if wholeFile
+              if fileCfg.split != null
+              then ''
+                # Split mode: one file per top-level key. The plaintext only passes
+                # through pipes (a here-string can land in a temp file).
+                find "$OUT" -mindepth 1 -delete
+                umask 077
+                if JSON=$(SOPS_AGE_KEY_FILE="$AGE_KEY" \
+                   ${pkgs.sops}/bin/sops --decrypt --output-type json "${fileCfg.file}" 2>/dev/null); then
+                  printf '%s' "$JSON" | ${pkgs.jq}/bin/jq -r 'keys[]' | while IFS= read -r key; do
+                    if [[ ! "$key" =~ ^(${fileCfg.split.pattern})$ ]]; then
+                      echo "Warning: skipped ${name} key '$key' (must match ${fileCfg.split.pattern})"
+                      continue
+                    fi
+                    printf '%s' "$JSON" | ${pkgs.jq}/bin/jq -j --arg k "$key" '.[$k] | strings' \
+                      > "$OUT/${fileCfg.split.prefix}$key${fileCfg.split.suffix}"
+                  done
+                  unset JSON
+                else
+                  echo "Warning: could not decrypt ${name} secrets"
+                fi
+              ''
+              else if wholeFile
               then ''
                 # Whole-file mode: decrypt entire sops file as-is
                 if SOPS_AGE_KEY_FILE="$AGE_KEY" \

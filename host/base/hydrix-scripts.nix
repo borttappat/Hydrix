@@ -75,6 +75,18 @@
     exec ${sopsSetup}/bin/hydrix-sops-setup "$@"
   '';
 
+  # hydrix vpn: the exit-node pool in secrets/exit-nodes.yaml. The boot routes come
+  # along so remove can refuse a node one of them uses.
+  vpnPool = mkHydrixScript "hydrix-vpn" "hydrix-vpn.sh";
+  vpn = let
+    m = config.hydrix.router.vpn.mullvad;
+  in
+    pkgs.writeShellScript "hydrix-vpn-cmd" ''
+      export PATH=${lib.makeBinPath (with pkgs; [sops jq socat util-linux gawk gnugrep coreutils])}:$PATH
+      export HYDRIX_VPN_BOOT_ROUTES=${lib.escapeShellArg (builtins.toJSON (lib.genAttrs m.networks (n: n) // m.assign))}
+      exec ${vpnPool}/bin/hydrix-vpn "$@"
+    '';
+
   # hydrix profile new: scaffold a profile from templates/profiles/_template.
   newProfile = mkHydrixScript "new-profile" "new-profile";
   profile = pkgs.writeShellScript "hydrix-profile" ''
@@ -111,6 +123,24 @@ in {
         complete -c hydrix -n '__hydrix_at 1 wifi' -a pull -d 'Save router connections to wifi.yaml'
         complete -c hydrix -n '__hydrix_at 1 wifi' -a list -d 'Networks in wifi.yaml'
         complete -c hydrix -n '__hydrix_at 1 wifi' -a remove -d 'SSID: from wifi.yaml and the router'
+      '';
+    };
+
+    hydrix.cli.commands.vpn = {
+      run = "${vpn}";
+      description = "WireGuard exit nodes saved in hydrix-config";
+      usage = ''
+        vpn [list|import|add|remove|rename]
+                                  the exit-node pool (secrets/exit-nodes.yaml): import a
+                                  directory of confs, list them; route a VM through one with
+                                  shard router vpn <vm> <node>
+      '';
+      completion = ''
+        complete -c hydrix -n '__hydrix_at 1 vpn' -a list -d 'Nodes, servers, shared keys, use'
+        complete -c hydrix -n '__hydrix_at 1 vpn' -a import -d 'DIR or FILES: add every conf'
+        complete -c hydrix -n '__hydrix_at 1 vpn' -a add -d 'NAME [FILE]: one node, or paste it'
+        complete -c hydrix -n '__hydrix_at 1 vpn' -a remove -d 'NAME: drop a node'
+        complete -c hydrix -n '__hydrix_at 1 vpn' -a rename -d 'OLD NEW: rename a node'
       '';
     };
 

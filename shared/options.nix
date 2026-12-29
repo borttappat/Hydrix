@@ -27,6 +27,10 @@
   colorschemeExists = name:
     builtins.pathExists (resolveColorscheme name);
 in {
+  imports = [
+    (lib.mkRenamedOptionModule ["hydrix" "secrets" "mullvadSecretsFile"] ["hydrix" "secrets" "exitNodesFile"])
+  ];
+
   options.hydrix = {
     # `hydrix package`: package software in a VM, review and pull it on the host.
     package = {
@@ -620,6 +624,31 @@ in {
               type = lib.types.str;
               description = "Subdirectory name under /run/hydrix-secrets/<vm>/ for this secret type.";
             };
+            split = lib.mkOption {
+              type = lib.types.nullOr (lib.types.submodule {
+                options = {
+                  prefix = lib.mkOption {
+                    type = lib.types.str;
+                    default = "";
+                  };
+                  suffix = lib.mkOption {
+                    type = lib.types.str;
+                    default = "";
+                  };
+                  pattern = lib.mkOption {
+                    type = lib.types.str;
+                    default = "[a-z0-9-]+";
+                    description = "Extended regex a key must match in full; other keys are skipped with a warning.";
+                  };
+                };
+              });
+              default = null;
+              description = ''
+                Split mode (keys = {}): every top-level key of the decrypted file becomes its own
+                file, <prefix><key><suffix>, holding the key's value. Keys are read at runtime, so
+                adding one needs no Nix change. Files of removed keys are deleted.
+              '';
+            };
           };
         });
         default = {};
@@ -645,15 +674,18 @@ in {
         '';
       };
 
-      mullvadSecretsFile = lib.mkOption {
+      exitNodesFile = lib.mkOption {
         type = lib.types.nullOr lib.types.path;
         default = null;
         description = ''
-          Path to the encrypted mullvad.yaml file in your hydrix-config repo: one key per
-          network in hydrix.router.vpn.mullvad.networks, the WireGuard conf text as its value.
-          Set this in your machine config: hydrix.secrets.mullvadSecretsFile = ../secrets/mullvad.yaml;
-          and add "mullvad" to the router's secrets. hydrix secrets migrate mullvad creates it from
-          conf files.
+          Path to the encrypted exit-nodes.yaml in your hydrix-config repo: the WireGuard exit
+          node pool, one key per node (its name, [a-z0-9-], at most 12 characters) with the
+          conf text as its value. hydrix vpn import, add, remove and rename edit it; the router
+          gets every node as /mnt/vm-secrets/exit-nodes/wg-<node>.conf and brings a node up
+          while a network is routed through it (hydrix.router.vpn.mullvad.assign, or
+          shard router vpn <network> <node>). Set it in your machine config:
+          hydrix.secrets.exitNodesFile = ../secrets/exit-nodes.yaml; and add "exit-nodes" to
+          the router's secrets (hydrix.microvmHost.byName.router.secrets).
         '';
       };
 

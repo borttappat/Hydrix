@@ -4644,22 +4644,73 @@
           fi
       }
 
-      cmd_router_vpn() {
-          local net="''${1:-status}" action="''${2:-}" resp
-          if [[ "$net" == status ]]; then
-              resp=$(router_ask "$ROUTER_STATS_PORT" 5 VPN)
-              jq -e 'type == "object"' <<<"$resp" >/dev/null 2>&1 || { router_unreachable; return 1; }
-              echo -e "''${BOLD}Network routing''${NC} (wg-<network>: its VPN tunnel; direct: the uplink; blocked)"
-              jq -r 'to_entries | sort_by(.key)[] | "  \(.key)\t\(.value)"' <<<"$resp" | column -t -s $'\t'
+      router_vpn_nodes() {
+          local nodes
+          nodes=$(router_ask "$ROUTER_STATS_PORT" 5 NODES)
+          jq -e 'type == "array"' <<<"$nodes" >/dev/null 2>&1 || return 0
+          echo ""
+          if [[ "$(jq length <<<"$nodes")" -eq 0 ]]; then
+              echo -e "''${BOLD}Exit nodes''${NC}: none (add them with hydrix vpn import)"
               return 0
           fi
-          if [[ ! "$net" =~ ^[a-z0-9][a-z0-9-]*$ || ( "$action" != on && "$action" != off ) ]]; then
-              log_error "Usage: shard router vpn [status | <network> on|off]"
+          echo -e "''${BOLD}Exit nodes''${NC} (up only while a network uses them)"
+          jq -r '.[] | [
+                  "  \(.node)",
+                  (if .server == "" then "-" else .server end),
+                  .endpoint,
+                  (if .up then (if .handshake >= 0 then "up, handshake \(.handshake)s ago" else "up, no handshake" end) else "down" end),
+                  (.networks | join(" "))
+              ] | @tsv' <<<"$nodes" | column -t -s $'\t'
+      }
+
+      cmd_router_vpn_test() {
+          local node="''${1:-}" resp i
+          node="''${node#wg-}"
+          if [[ ! "$node" =~ ^[a-z0-9][a-z0-9-]{0,11}$ ]]; then
+              log_error "Usage: shard router vpn test <node>"
               return 1
           fi
-          resp=$(router_ask "$ROUTER_STATS_PORT" 20 VPNSET "$net $action")
+          resp=$(router_ask "$ROUTER_STATS_PORT" 5 VPNTEST "start $node")
+          jq -e '.ok' <<<"$resp" >/dev/null 2>&1 || { [[ -n "$resp" ]] || { router_unreachable; return 1; }; log_error "$(jq -r '.error // "the router refused"' <<<"$resp" 2>/dev/null)"; return 1; }
+          log "Testing ''${BOLD}$node''${NC} on the router (nothing is routed through it)..."
+          for i in $(seq 1 30); do
+              sleep 1
+              resp=$(router_ask "$ROUTER_STATS_PORT" 5 VPNTEST "result $node")
+              jq -e '.done' <<<"$resp" >/dev/null 2>&1 && break
+          done
+          if ! jq -e '.done' <<<"$resp" >/dev/null 2>&1; then
+              log_error "No result from the router after 30s"
+              return 1
+          fi
           if jq -e '.ok' <<<"$resp" >/dev/null 2>&1; then
-              log_success "VPN ''${action} for ''${net}: $(jq -r --arg n "$net" '.vpn[$n] // "?"' <<<"$resp")"
+              log_success "$node works"
+          else
+              log_error "$node: $(jq -r '.error' <<<"$resp")"
+          fi
+          jq -r '.exit // empty | "  exit address  \(.ip // "?")\n  location      \(.city // "?"), \(.country // "?")\n  Mullvad exit  \(if .mullvad_exit_ip then "yes" else "no" end)"' <<<"$resp" 2>/dev/null || true
+          jq -e '.ok' <<<"$resp" >/dev/null 2>&1
+      }
+
+      cmd_router_vpn() {
+          local net="''${1:-status}" action="''${2:-}" resp
+          case "$net" in
+              status)
+                  resp=$(router_ask "$ROUTER_STATS_PORT" 5 VPN)
+                  jq -e 'type == "object"' <<<"$resp" >/dev/null 2>&1 || { router_unreachable; return 1; }
+                  echo -e "''${BOLD}Network routing''${NC} (wg-<node>: through an exit node; direct: the uplink; blocked)"
+                  jq -r 'to_entries | sort_by(.key)[] | "  \(.key)\t\(.value)"' <<<"$resp" | column -t -s $'\t'
+                  router_vpn_nodes
+                  return 0
+                  ;;
+              test) cmd_router_vpn_test "$action"; return ;;
+          esac
+          if [[ ! "$net" =~ ^[a-z0-9][a-z0-9-]*$ || ! "$action" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+              log_error "Usage: shard router vpn [status | <network> <node>|on|off|direct|blocked | test <node>]"
+              return 1
+          fi
+          resp=$(router_ask "$ROUTER_STATS_PORT" 30 VPNSET "$net $action")
+          if jq -e '.ok' <<<"$resp" >/dev/null 2>&1; then
+              log_success "''${net}: $(jq -r --arg n "$net" '.vpn[$n] // "?"' <<<"$resp")"
           else
               [[ -n "$resp" ]] || { router_unreachable; return 1; }
               log_error "$(jq -r '.error // "the router refused"' <<<"$resp" 2>/dev/null || echo "the router refused")"
@@ -4718,14 +4769,19 @@
 
       Commands:
         status                   router, gate and bridges
-        vpn [status]             each network's route: its VPN tunnel, direct, blocked
-        vpn <network> on|off     route a network through its VPN tunnel, or direct
+        vpn [status]             each network's route and the exit nodes the router has
+        vpn <network> <node>     route a network through an exit node, live, fail closed
+        vpn <network> on|off     back to its boot route (hydrix.router.vpn.mullvad.assign),
+                                 or direct; also direct, blocked
+        vpn test <node>          handshake and exit address of a node, nothing routed
+                                 through it
         wifi [status]            the network the router is on, and the ones it knows
         wifi connect <ssid>      connect (asks for the password), until it restarts
         wifi forget <ssid>       drop a network from the router
         lan ...                  the same as shard pentest lan (uplink LAN access)
 
-      Saving networks into hydrix-config (secrets/wifi.yaml) is hydrix wifi.
+      Saving networks into hydrix-config (secrets/wifi.yaml) is hydrix wifi; adding exit nodes
+      (secrets/exit-nodes.yaml) is hydrix vpn.
       EOF
       }
 
@@ -4807,22 +4863,22 @@
           fi
       }
 
-      # ===== Git-Sync Commands =====
+      # ===== Git VM Commands =====
 
-      # Git-sync: send command via vsock and display output
+      # Git VM: send command via vsock and display output
       git_vsock_cmd() {
           local cmd="$1"
 
           # Track if we started the VM so we can stop it when done
           local we_started=false
           if ! is_running "$GIT_NAME"; then
-              log "Starting git-sync VM..."
+              log "Starting git VM..."
               cmd_start "$GIT_NAME" || return 1
               we_started=true
           fi
 
           if ! wait_for_git 60; then
-              log_error "Timeout waiting for git-sync VM to be ready"
+              log_error "Timeout waiting for git VM to be ready"
               [[ "$we_started" == "true" ]] && cmd_stop "$GIT_NAME" 2>/dev/null || true
               return 1
           fi
@@ -4877,7 +4933,7 @@
           done <<< "$output"
 
           if [[ "$we_started" == "true" ]]; then
-              log "Stopping git-sync VM..."
+              log "Stopping git VM..."
               cmd_stop "$GIT_NAME" 2>/dev/null || true
           fi
 
@@ -4913,13 +4969,13 @@
 
           local we_started=false rc=0
           if ! is_running "$GIT_NAME"; then
-              log "Starting git-sync VM..."
+              log "Starting git VM..."
               cmd_start "$GIT_NAME" || return 1
               we_started=true
           fi
           _git_force() {
               local out remote local_sha drop answer
-              wait_for_git 60 || { log_error "Timeout waiting for git-sync VM to be ready"; return 1; }
+              wait_for_git 60 || { log_error "Timeout waiting for git VM to be ready"; return 1; }
               out=$(vsock_query "$GIT_CID" "$GIT_PORT" \
                   "FORCECHECK $repo''${branch:+ $branch}" 60 300 2>&1) || true
               if ! grep -q '^DONE' <<<"$out"; then
@@ -4959,7 +5015,7 @@
           }
           _git_force || rc=$?
           if [[ "$we_started" == "true" ]] && is_running "$GIT_NAME"; then
-              log "Stopping git-sync VM..."
+              log "Stopping git VM..."
               cmd_stop "$GIT_NAME" 2>/dev/null || true
           fi
           return $rc
@@ -4990,10 +5046,10 @@
       cmd_git_auth() {
           # Open console for interactive gh auth login
           if ! is_running "$GIT_NAME"; then
-              log "Starting git-sync VM..."
+              log "Starting git VM..."
               cmd_start "$GIT_NAME" || return 1
           fi
-          log "Attaching to git-sync console for gh auth login..."
+          log "Attaching to git VM console for gh auth login..."
           log "Run: ''${BOLD}gh auth login''${NC}"
           log "Press Ctrl+] to detach from console"
           cmd_console "$GIT_NAME"
@@ -5003,7 +5059,7 @@
           cat <<EOF | ${help}
       Usage: shard git <command> [repo]
 
-      Git through the git-sync VM, which works on an isolated host. The host makes every commit;
+      Git through the git VM, which works on an isolated host. The host makes every commit;
       the git VM pushes with the SSH key from secrets/github.yaml (hydrix.secrets.githubSecretsFile).
 
       Commands:
@@ -5469,7 +5525,7 @@
 
       Subsystems:
         supply <cmd>            builds for an isolated host (shard supply help)
-        git <cmd>                git through the git-sync VM (shard git help)
+        git <cmd>                git through the git VM (shard git help)
         transfer <src> <dst>     encrypted file transfer between VMs (shard transfer help)
         pentest <cmd>            engagements in task slots, and LAN access (shard pentest help)
         router <cmd>             VPN routing per network, WiFi connections, status
@@ -5950,8 +6006,8 @@
     complete -c shard -n __shard_use_subcommand -a router -d 'Router VM: VPN, WiFi, status'
     complete -c shard -n __shard_use_subcommand -f
     complete -c shard -n "__shard_word_at 2 router" -f -a "status vpn wifi lan help"
-    complete -c shard -n "__shard_word_at 3 router vpn" -f -a "status (jq -r 'keys[]' /etc/hydrix/vm-registry.json 2>/dev/null)"
-    complete -c shard -n "__shard_word_at 4 router vpn" -f -a "on off"
+    complete -c shard -n "__shard_word_at 3 router vpn" -f -a "status test (jq -r 'keys[]' /etc/hydrix/vm-registry.json 2>/dev/null)"
+    complete -c shard -n "__shard_word_at 4 router vpn" -f -a "on off direct blocked"
     complete -c shard -n "__shard_word_at 3 router wifi" -f -a "status connect forget"
     for p in pentest task router
         complete -c shard -n "__shard_word_at 3 $p lan" -f -a "status enable disable forward"

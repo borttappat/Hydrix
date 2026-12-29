@@ -52,7 +52,11 @@
     lib.mapAttrs (name: v:
       v
       // {
-        secrets = lib.unique ((v.secrets or [])
+        # "mullvad" is the old name of the exit-node pool secret.
+        secrets = lib.unique (map (s:
+            if s == "mullvad"
+            then "exit-nodes"
+            else s) (v.secrets or [])
           ++ lib.optional (builtins.elem name githubVms) "github"
           ++ lib.optional (builtins.elem name vaultKeyVms) "vault");
       })
@@ -362,17 +366,23 @@ in {
       ];
     })
 
-    # Mullvad confs reach the router only as a secret (hydrix.router.vpn.mullvad.networks).
+    # Exit-node confs reach the router only as a secret (hydrix.secrets.exitNodesFile).
     (let
       mullvad = config.hydrix.router.vpn.mullvad;
-      routerSecrets = cfg.vms.${routerVmName}.secrets or [];
+      assigned = lib.unique (lib.attrNames mullvad.assign ++ mullvad.networks);
+      routerSecrets = allVms.${routerVmName}.secrets or [];
+      oldName = lib.attrNames (lib.filterAttrs (_: v: lib.elem "mullvad" (v.secrets or [])) cfg.vms);
     in
-      lib.mkIf (cfg.enable && mullvad.enable && mullvad.networks != []) {
+      lib.mkIf cfg.enable {
         warnings =
-          lib.optional (!(secretsCfg.enable && secretsCfg.mullvadSecretsFile != null))
-          "hydrix.router.vpn.mullvad.networks is set without hydrix.secrets.mullvadSecretsFile: the router gets no WireGuard confs and ${lib.concatStringsSep ", " mullvad.networks} stay blocked."
-          ++ lib.optional (!(lib.elem "mullvad" routerSecrets))
-          "hydrix.router.vpn.mullvad.networks is set but the router's secrets lack \"mullvad\" (hydrix.microvmHost.byName.router.secrets): ${lib.concatStringsSep ", " mullvad.networks} stay blocked.";
+          lib.optional (oldName != [])
+          "hydrix.microvmHost.byName.<vm>.secrets: \"mullvad\" is now \"exit-nodes\" (${lib.concatStringsSep ", " oldName}); rename it, the old name stops working in a later release."
+          ++ lib.optionals (mullvad.enable && assigned != []) (
+            lib.optional (!(secretsCfg.enable && secretsCfg.exitNodesFile != null))
+            "hydrix.router.vpn.mullvad routes ${lib.concatStringsSep ", " assigned} through exit nodes, but hydrix.secrets.exitNodesFile is not set: the router gets no WireGuard confs and they stay blocked."
+            ++ lib.optional (!(lib.elem "exit-nodes" routerSecrets))
+            "hydrix.router.vpn.mullvad routes ${lib.concatStringsSep ", " assigned} through exit nodes, but the router's secrets lack \"exit-nodes\" (hydrix.microvmHost.byName.router.secrets): they stay blocked."
+          );
       })
 
     # Always available - fallback mode and fresh installs need these to manage VMs

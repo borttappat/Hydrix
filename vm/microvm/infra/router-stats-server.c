@@ -30,8 +30,16 @@
  *   ALL             -> {"wifi":<wifi>,"net":<net>,"wg":<wg>,"vpn":<vpn>,"corp":<corp>}
  *   VPN             -> {"<network>":"<wg-iface|direct|blocked>",...} from
  *                      vpn-assign's state dir
- *   VPNSET\n<network> <on|off> -> vpn-assign <network> on|off, then
- *                      {"ok":bool,"vpn":<vpn>} (also accepts legacy <on|off> <network>)
+ *   VPNSET\n<network> <target> -> vpn-assign <network> <target>, target one of on (its
+ *                      boot node), off, direct, blocked or an exit node (<node> or
+ *                      wg-<node>), then {"ok":bool,"vpn":<vpn>} (also accepts legacy
+ *                      <on|off> <network>)
+ *   NODES           -> vpn-assign nodes: [{"node","server","endpoint","up","handshake",
+ *                      "networks"}], the exit nodes the router has, never a key
+ *   VPNTEST\nstart <node> -> starts vpn-assign test <node> in the background (it takes
+ *                      seconds; this server answers one request at a time), {"ok":true}
+ *   VPNTEST\nresult <node> -> its result once done ({"done":true,...}), else
+ *                      {"done":false}
  *   CORP            -> {"up":bool,"mode":"split|exit-node","iface":"...","networks":[...]}
  *                      or null when not on a corp router
  *   CORPSET\n<on|off> <network> -> corp-assign <network> on|off, then
@@ -515,6 +523,88 @@ static int run_cmd(char *const argv[]) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+static int valid_network(const char *s);
+
+/* Runs argv and keeps its stdout (stderr discarded) in out, at most outsz - 1 bytes. */
+static int run_capture(char *const argv[], char *out, size_t outsz) {
+    int fds[2];
+    out[0] = 0;
+    if (pipe(fds) < 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        dup2(fds[1], STDOUT_FILENO);
+        if (devnull >= 0) dup2(devnull, STDERR_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(fds[1]);
+    size_t off = 0;
+    ssize_t r;
+    while (off < outsz - 1 && (r = read(fds[0], out + off, outsz - 1 - off)) > 0) off += (size_t)r;
+    out[off] = 0;
+    char sink[512];
+    while (read(fds[0], sink, sizeof(sink)) > 0) {}
+    close(fds[0]);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* Runs argv detached (double fork, so init reaps it), output discarded. */
+static void spawn_detached(char *const argv[]) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        if (fork() == 0) {
+            int devnull = open("/dev/null", O_RDWR);
+            if (devnull >= 0) {
+                dup2(devnull, STDIN_FILENO);
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+            }
+            execvp(argv[0], argv);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (pid > 0) waitpid(pid, NULL, 0);
+}
+
+static void handle_nodes(char *out, size_t outsz) {
+    char *argv[] = {"vpn-assign", "nodes", NULL};
+    if (run_capture(argv, out, outsz) != 0 || out[0] != '[') snprintf(out, outsz, "[]");
+    out[strcspn(out, "\n")] = 0;
+}
+
+#define VPN_TEST_DIR "/run/hydrix-vpn-test"
+
+/* "start <node>" or "result <node>", see the protocol comment at the top. */
+static void handle_vpntest(const char *arg, char *out, size_t outsz) {
+    char verb[16] = "", node[64] = "";
+    if (sscanf(arg, "%15s %63s", verb, node) != 2 || !valid_network(node)
+        || (strcmp(verb, "start") && strcmp(verb, "result"))) {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: VPNTEST\\nstart|result <node>\"}");
+        return;
+    }
+    if (!strcmp(verb, "start")) {
+        char *argv[] = {"vpn-assign", "test", node, NULL};
+        spawn_detached(argv);
+        snprintf(out, outsz, "{\"ok\":true}");
+        return;
+    }
+    char path[128];
+    snprintf(path, sizeof(path), "%s/%s.json", VPN_TEST_DIR, node);
+    read_cache(path, "{\"done\":false}", out, outsz);
+}
+
 static void handle_add(const char *ssid, const char *psk, char *out, size_t outsz) {
     size_t ssid_len = strlen(ssid), psk_len = strlen(psk);
     if (ssid_len == 0 || psk_len == 0) {
@@ -625,23 +715,28 @@ static void read_assignments(char *buf, size_t bufsz) {
     }
 }
 
-/* "<network> <on|off>" (also accepts legacy "<on|off> <network>"): routes the
- * network through its wg-<network> tunnel or straight out the WAN via
- * vpn-assign, then reports every assignment. */
+static int is_on_off(const char *s) {
+    return !strcmp(s, "on") || !strcmp(s, "off");
+}
+
+/* "<network> <target>" (also accepts legacy "<on|off> <network>"): routes the
+ * network through an exit node, its boot node (on), or straight out the WAN
+ * (off, direct), or blocks it, via vpn-assign; then reports every assignment.
+ * vpn-assign checks the names; here they only have to be plain identifiers. */
 static void handle_vpnset(const char *arg, char *out, size_t outsz) {
     char a[64] = "", b[64] = "";
     const char *net = NULL, *action = NULL;
-    if (sscanf(arg, "%63s %63s", a, b) == 2) {
-        if ((!strcmp(b, "on") || !strcmp(b, "off")) && valid_network(a)) {
-            net = a;
-            action = b;
-        } else if ((!strcmp(a, "on") || !strcmp(a, "off")) && valid_network(b)) {
+    if (sscanf(arg, "%63s %63s", a, b) == 2 && valid_network(a) && valid_network(b)) {
+        if (is_on_off(a) && !is_on_off(b)) {
             action = a;
             net = b;
+        } else {
+            net = a;
+            action = b;
         }
     }
     if (!net || !action) {
-        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: VPNSET\\n<network> on|off\"}");
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"usage: VPNSET\\n<network> <on|off|direct|blocked|node>\"}");
         return;
     }
     char *argv[] = {"vpn-assign", (char *)net, (char *)action, NULL};
@@ -780,7 +875,8 @@ static int read_request(int cfd, char lines[3][256]) {
                         up[k] = (char)toupper((unsigned char)lines[0][k]);
                     up[k] = 0;
                     if (!strcmp(up, "ADD") || !strcmp(up, "REMOVE")) need = 3;
-                    else if (!strcmp(up, "WEATHER") || !strcmp(up, "VPNSET") || !strcmp(up, "CORPSET")) need = 2;
+                    else if (!strcmp(up, "WEATHER") || !strcmp(up, "VPNSET") || !strcmp(up, "CORPSET")
+                             || !strcmp(up, "VPNTEST")) need = 2;
                 }
                 if (nlines >= need) goto done;
             } else if (buflen < 255) {
@@ -848,6 +944,12 @@ static void handle_conn(int cfd) {
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "VPNSET")) {
         handle_vpnset(lines[1], out, sizeof(out));
+        send_all(cfd, out, strlen(out));
+    } else if (!strcmp(lines[0], "NODES")) {
+        handle_nodes(out, sizeof(out));
+        send_all(cfd, out, strlen(out));
+    } else if (!strcmp(lines[0], "VPNTEST")) {
+        handle_vpntest(lines[1], out, sizeof(out));
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "CORP")) {
         read_corp(out, sizeof(out));

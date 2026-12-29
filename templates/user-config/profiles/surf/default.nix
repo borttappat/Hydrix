@@ -57,13 +57,13 @@
   # =========================================================================
   # VPN ROUTING
   # =========================================================================
-  # A network exits through Mullvad when its name is in networks in vpn/mullvad.nix
-  # and its conf is in secrets/mullvad.yaml. At runtime, from the host:
+  # A network exits through a VPN exit node when vpn/mullvad.nix gives it a boot route
+  # (assign.surf = "<node>"; nodes: hydrix vpn list). At runtime, from the host:
   #
-  #   shard router vpn surf off   # direct, bypassing the tunnel
-  #   shard router vpn surf on    # back through wg-surf
-  #
-  # and in the router console (shard -c router): vpn-assign surf blocked (kill switch).
+  #   shard router vpn surf <node>   # through another exit node
+  #   shard router vpn surf off      # direct, bypassing the tunnel
+  #   shard router vpn surf on       # back to its boot route
+  #   shard router vpn surf blocked  # kill switch
 
   # =========================================================================
   # EXTRA PACKAGES

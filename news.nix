@@ -1432,4 +1432,25 @@
       Then shard -b the router and the renamed VMs.
     '';
   }
+  {
+    id = "2026-12-29-exit-node-pool";
+    date = "2026-12-29";
+    level = "action";
+    title = "VPN exit nodes are a pool: hydrix vpn, shard router vpn <vm> <node>";
+    body = ''
+      WireGuard confs are now a named pool in secrets/exit-nodes.yaml:
+      hydrix vpn import <dir> adds every conf (se-sto-wg-001.conf becomes
+      node se-sto-001), hydrix vpn list shows them without keys. Route any
+      network through any node live with shard router vpn <vm> <node>
+      (on: back to its boot route, off, direct, blocked); test one with
+      shard router vpn test <node>. A node's tunnel is up only while a
+      network uses it. Boot routes: hydrix.router.vpn.mullvad.assign =
+      { surf = "<node>"; }; networks = [ ... ] keeps working.
+      To move: git mv secrets/mullvad.yaml secrets/exit-nodes.yaml, then
+      hydrix.secrets.exitNodesFile = ../secrets/exit-nodes.yaml; and
+      "exit-nodes" instead of "mullvad" in the router's secrets
+      (mullvadSecretsFile and "mullvad" warn for one release). Then
+      rebuild and shard -bR router.
+    '';
+  }
 ]

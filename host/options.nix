@@ -264,15 +264,28 @@ in {
             default = [];
             example = ["surf" "pentest"];
             description = ''
-              Networks (router network names) that exit through their own Mullvad
-              WireGuard tunnel, wg-<network>. Only the names live in Nix; the conf
-              files hold private keys and come from secrets/mullvad.yaml
-              (hydrix.secrets.mullvadSecretsFile, one key per network, the conf text
-              as its value), decrypted on the host and delivered to the router at
-              boot as /mnt/vm-secrets/mullvad/wg-<network>.conf. Add "mullvad" to the
-              router's secrets (hydrix.microvmHost.byName.router.secrets). A network
-              whose conf is missing stays blocked, never direct. hydrix secrets migrate mullvad
-              creates the file from old store-path confs.
+              Networks that exit through the node named after them at boot: the short form of
+              assign.<network> = "<network>". Kept for configs from before the exit-node pool;
+              assign takes precedence for a network listed in both.
+            '';
+          };
+
+          assign = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.strMatching "[a-z0-9][a-z0-9-]{0,11}");
+            default = {};
+            example = {
+              surf = "se-sto-001";
+              pentest = "ch-zrh-002";
+            };
+            description = ''
+              Boot routes: network (router network name) -> exit node (a key of
+              hydrix.secrets.exitNodesFile, added with hydrix vpn import). At every router boot
+              each listed network goes through its node's tunnel, wg-<node>; a node that is
+              missing or fails to connect leaves its network blocked, never direct. Every other
+              network goes direct. Several networks may share a node. Only nodes in use are up:
+              shard router vpn <network> <node> brings one up live, and a tunnel no network uses
+              any more goes down. Needs "exit-nodes" in the router's secrets
+              (hydrix.microvmHost.byName.router.secrets).
             '';
           };
 
@@ -283,8 +296,8 @@ in {
             '';
             description = ''
               Shell filter run on the router for each delivered conf before it is
-              installed as /etc/wireguard/wg-<network>.conf: the conf on stdin, the
-              result on stdout, the network name in $NETWORK. A "# Server: <name>" line in
+              installed as /etc/wireguard/wg-<node>.conf: the conf on stdin, the
+              result on stdout, the node name in $NODE (and in $NETWORK, its old name). A "# Server: <name>" line in
               the conf names the exit node in the exit-nodes widget.
               Default: Table = off (the router routes per network itself), the IPv4
               address only (the router has no IPv6), no DNS (dnsmasq and the in-tunnel
@@ -604,11 +617,11 @@ in {
     };
 
     # =========================================================================
-    # GIT-SYNC VM
+    # GIT VM
     # =========================================================================
 
     git = {
-      enable = lib.mkEnableOption "Git-sync VM host integration for isolated-host git operations";
+      enable = lib.mkEnableOption "git VM host integration for isolated-host git operations";
     };
 
     # =========================================================================
