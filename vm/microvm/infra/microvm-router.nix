@@ -1108,7 +1108,7 @@ in {
     # REMOVE (unchanged wire protocol, scripts/wifi-sync.sh needs no changes)
     # plus NET/ALL/WG, consolidating what used to be three separate ports
     # (14506/14515/14517) onto this one process, and WEATHER/VPN/VPNSET for
-    # the host eww dashboard. See router-stats-server.c.
+    # the host dashboard. See router-stats-server.c.
     systemd.services.router-stats-server = {
       description = "Router stats vsock server (port 14506)";
       wantedBy = ["multi-user.target"];
@@ -1129,7 +1129,7 @@ in {
       };
     };
 
-    # Weather relay for the host's eww widget, which has no internet of its
+    # Weather relay for the host's weather widget, which has no internet of its
     # own while isolated. router-stats-server's WEATHER command records the
     # host's coordinate list in /run/hydrix-router/weather-request (already validated
     # to digits and ".,- "); this fetches the Open-Meteo forecast for it when it
@@ -1192,25 +1192,50 @@ in {
       script = let
         jq = "${pkgs.jq}/bin/jq";
         nmcli = "${pkgs.networkmanager}/bin/nmcli";
+        # A network NetworkManager's keyfile takes as written: SSID printable, no
+        # backslash or semicolon, no space at an end; PSK 8-64 printable ASCII.
+        storable = pkgs.writeText "wifi-storable.jq" ''
+          .[$i] | (.ssid | type == "string" and length > 0 and utf8bytelength <= 32
+            and (startswith(" ") or endswith(" ") | not)
+            and (explode | all(. != 92 and . != 59 and . >= 32 and . != 127)))
+          and (.psk | type == "string" and length >= 8 and length <= 64
+            and (explode | all(. >= 32 and . <= 126)))
+        '';
+        # The keyfile; the PSK gets GKeyFile escapes (backslash, spaces).
+        keyfile = pkgs.writeText "wifi-keyfile.jq" ''
+          .[$i] | "[connection]\nid=\(.ssid)\nuuid=\($u)\ntype=wifi\nautoconnect=true\nautoconnect-priority=\(.priority // 50)\n\n[wifi]\nmode=infrastructure\nssid=\(.ssid)\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=\(.psk | gsub("\\\\"; "\\\\") | gsub(" "; "\\s"))\n\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=disabled"
+        '';
       in ''
         set -euo pipefail
         WIFI_FILE="/mnt/vm-secrets/wifi/networks.json"
         [ -f "$WIFI_FILE" ] || { echo "No wifi secrets - skipping"; exit 0; }
+        # Each network becomes a root-only keyfile written by jq, loaded with nmcli: the
+        # PSK never sits in a shell variable or an argv (/proc/<pid>/cmdline).
+        DIR=/var/lib/NetworkManager/system-connections
+        mkdir -p "$DIR"
+        umask 077
         count=0
-        while IFS= read -r net; do
-          ssid=$(printf '%s' "$net" | ${jq} -r '.ssid')
-          psk=$(printf '%s' "$net" | ${jq} -r '.psk')
-          prio=$(printf '%s' "$net" | ${jq} -r '.priority // 50')
+        total=$(${jq} 'length' "$WIFI_FILE")
+        for ((i = 0; i < total; i++)); do
+          ssid=$(${jq} -r --argjson i "$i" '.[$i].ssid' "$WIFI_FILE")
+          if [ "$(${jq} --argjson i "$i" -r -f ${storable} "$WIFI_FILE")" != true ]; then
+            echo "  network $i: SSID or PSK this path cannot store - skipped"
+            continue
+          fi
           if ${nmcli} con show "$ssid" &>/dev/null; then
             echo "  $ssid: already configured"
-          else
-            ${nmcli} con add type wifi con-name "$ssid" ssid "$ssid" \
-              wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" \
-              connection.autoconnect yes connection.autoconnect-priority "$prio" \
-              ipv6.method disabled
-            count=$((count+1))
+            continue
           fi
-        done < <(${jq} -c '.[]' "$WIFI_FILE")
+          uuid=$(cat /proc/sys/kernel/random/uuid)
+          file="$DIR/$uuid.nmconnection"
+          if ${jq} -r --argjson i "$i" --arg u "$uuid" -f ${keyfile} "$WIFI_FILE" > "$file" \
+            && ${nmcli} connection load "$file"; then
+            count=$((count+1))
+          else
+            rm -f "$file"
+            echo "  $ssid: could not be added"
+          fi
+        done
         echo "$count network(s) configured from sops secrets"
       '';
     };

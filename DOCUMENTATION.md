@@ -1596,17 +1596,17 @@ hydrix-clock-sync -u hydrix-clock-floor` lists every change.
 
 #### How it works
 
-The router VM's NetworkManager keeps its connections in `/var/lib/NetworkManager/system-connections/`. At boot, `hydrix-wifi-from-sops` adds every network from `secrets/wifi.yaml` there (delivered via virtiofs, never through the Nix store). Networks added at runtime with `nmcli` or `hydrix wifi add` land in the same directory.
+The router VM's NetworkManager keeps its connections in `/var/lib/NetworkManager/system-connections/`. At boot, `hydrix-wifi-from-sops` writes every network from `secrets/wifi.yaml` there as a root-only keyfile (delivered via virtiofs, never through the Nix store; a password is never a command argument). A network whose SSID has a backslash, a semicolon, a control character or a space at either end is skipped; add it with `nmcli` in the router console. Networks added at runtime with `nmcli` or `hydrix wifi add` land in the same directory.
 
 The router reverts to its baseline on every boot: its `/var/lib` is ephemeral (tmpfs root, see [Infra VM Persistence Model](#infra-vm-persistence-model)), so runtime-added networks only last until the next restart unless they are saved to `secrets/wifi.yaml`. `hydrix wifi add`/`pull` do that. `hydrix.router.persistence.enable` keeps `/var/lib/NetworkManager` on a small volume instead; leave it off unless a router must keep state of its own.
 
-`hydrix wifi` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The bar's WiFi pill shows **+N** when the router has N connected networks that are not saved. This is your signal to run `hydrix wifi pull`.
+`hydrix wifi` (POLL command over vsock) diffs the router's connections against `secrets/wifi.yaml`. POLL and ALL carry no passwords, since bars and widgets poll them; only `PSKS` hands out the router's saved passwords, and only `hydrix wifi pull`/`add` ask for it. Passwords move through pipes, never a command's arguments (`/proc/<pid>/cmdline` is readable by every process). The router reports per profile whether it ever connected (NetworkManager's `timestamps` file); profiles left by failed attempts are not counted. The bar's WiFi pill shows **+N** when the router has N connected networks that are not saved. This is your signal to run `hydrix wifi pull`.
 
 #### Commands
 
 ```bash
 hydrix wifi                    # status + pending count (break-glass: wifi-sync captures the connection)
-hydrix wifi add SSID PASSWORD  # Push network to router NM and save to secrets/wifi.yaml
+hydrix wifi add SSID           # Push network to router NM and save to secrets/wifi.yaml (asks for the password)
 hydrix wifi pull               # Save all connected router networks to secrets/wifi.yaml
 hydrix wifi list               # Show saved networks
 hydrix wifi remove SSID        # Remove from secrets/wifi.yaml and from router NM
@@ -2934,7 +2934,7 @@ its panel: history, clear, do not disturb.
   `~/.config/swaync/style.css` and running `swaync-client -rs`.
 - **Look:** corners use `ui.panelRadius` like the other panels, the drop shadow
   comes from `ui.shadow`, the fill uses `ui.opacity.overlay` (or `overlayOverrides.notifications`).
-  Text only (no images or app icons), in the system font at the px equivalent of the eww and
+  Text only (no images or app icons), in the system font at the px equivalent of the dashboard and
   alacritty size (`font.size * 4/3 * relations.notifications`, 14px at 11pt). The
   service runs with `GSK_RENDERER=cairo`: GTK4's default renderer draws text heavier than the
   GTK3 surfaces around it.
@@ -2990,7 +2990,7 @@ QuickShell surface reads live pywal colors (`~/.cache/wal/colors.json`), follows
 | Launcher / dmenu | `launcher.enable` (`true`) | `hydrix launcher [drun\|run\|dmenu]` with glitch open/close bursts, icon/app filtering (`showTerminalApps`, `excludeIds`). Disabling leaves `hydrix.graphical.ui.launcher.menu` to your config. |
 | Notification center | `notifications.enable` (`true`), `notifications.daemon` (`false`) | Floating notification center (`Mod+Shift+N`) backed by `hydrix-glitch`'s `history.jsonl` and mute state. Set `daemon = true` to also replace `hydrix-glitch`'s overlay notifications with QuickShell card popups. |
 | Floating popup suite | `popups.enable` (`true`) | Unified floating overlays: `hydrix-qs-help` (`Mod+I`), `hydrix-qs-bluetooth` (`Mod+Shift+B`), `hydrix-qs-audio` (`Mod+Shift+A`), `hydrix-qs-wallpaper` (`Mod+W`), `hydrix-qs-vault` (`Mod+P`, VM clipboard-group aware), `hydrix-qs-vms` (`Mod+M`, VM control deck), `hydrix-qs-files`, `hydrix-qs-power` (`Mod+Shift+Q`). |
-| Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, WEATHER, plus config blocks from `dashboard.blocks`: a title and a command printing `{ aside, empty, items: [{ label, when, title, text }] }` as JSON, polled every 10 s) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/eww-dashboard.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
+| Desktop dashboard | `dashboard.enable` (`true`) | Left-half desktop dashboard (VMS, EXIT NODES + optional `corp` VPN row, NETWORK, TRAFFIC, CPU, GIT, TODO, WEATHER, plus config blocks from `dashboard.blocks`: a title and a command printing `{ aside, empty, items: [{ label, when, title, text }] }` as JSON, polled every 10 s) with `workspace` pinning (default 1; `null` for every workspace; writes `~/.config/hypr/dashboard-gaps.lua` via `hyprctl eval`) and `dashboard.lockscreen.enable` (`true`) for `hyprlock` VMS/NETWORK blocks. |
 
 ### Customizing the QML
 
@@ -6142,7 +6142,7 @@ pipes Hyprland's output to the journal (`journalctl --user -t hyprland`) and sup
 Hydrix targets Hyprland 0.57+ and renders Lua configuration and IPC exclusively:
 
 - **Hyprland version**: from the system channel (NixOS 26.11 ships 0.57.2; Hydrix needs 0.57+). For a newer one, overlay `hyprland`, `hyprlandPlugins` and `xdg-desktop-portal-hyprland` from a newer nixpkgs: `nixpkgs.overlays = [(final: prev: { inherit (final.unstable) hyprland hyprlandPlugins xdg-desktop-portal-hyprland; })];` Hydrix's plugins (`hy3`, `hypr-clip-guard`, `hyprimate`) build from `pkgs.hyprlandPlugins`, so they follow.
-- **`hydrix.hyprland.config`**: structured config model (`preamble`, `raw`, `settings`, `env`, `monitors`, `curves`, `animations`, `execOnce`, `binds`, `submaps`, `windowRules`, `layerRules`, `plugins`) rendered by `theming/wm/hyprland/render.nix` into `~/.config/hypr/hydrix-generated.lua` and `~/.config/hypr/hyprland.lua`. Runtime fragments (`colors.lua`, `vm-labels.lua`, `monitor-layout.lua`, `eww-dashboard.lua`, `vm-borders.lua`) and IPC (`hyprctl eval` + Lua dispatchers `hl.dsp.*`) speak Lua directly. Activation cleans up any legacy `.conf` files and asserts Hyprland >= 0.57.
+- **`hydrix.hyprland.config`**: structured config model (`preamble`, `raw`, `settings`, `env`, `monitors`, `curves`, `animations`, `execOnce`, `binds`, `submaps`, `windowRules`, `layerRules`, `plugins`) rendered by `theming/wm/hyprland/render.nix` into `~/.config/hypr/hydrix-generated.lua` and `~/.config/hypr/hyprland.lua`. Runtime fragments (`colors.lua`, `vm-labels.lua`, `monitor-layout.lua`, `dashboard-gaps.lua`, `vm-borders.lua`) and IPC (`hyprctl eval` + Lua dispatchers `hl.dsp.*`) speak Lua directly. Activation cleans up any legacy `.conf` files and asserts Hyprland >= 0.57.
 - **`hydrix.glitch.windows.hyprimate.enable`**: GPU window open/close glitch plugin (`theming/wm/hyprland/hyprimate.nix` + `theming/glitch/hyprimate.nix`), replacing the overlay `windows.open` path on Hyprland 0.57+.
 
 Window rules on 0.55+ match the whole title (RE2 FullMatch): a prefix match needs a trailing `.*` (`match.title = "^\\[surf\\].*"`), or it only matches a window titled exactly `[surf]`.

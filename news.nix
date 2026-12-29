@@ -1465,4 +1465,39 @@
       say so and run plain nix.
     '';
   }
+  {
+    id = "2026-12-29-wifi-secrets-off-argv";
+    date = "2026-12-29";
+    level = "action";
+    title = "WiFi passwords leave status replies and command lines; rebuild the router";
+    body = ''
+      The router's POLL/ALL replies, which bars and widgets poll, no longer
+      carry WiFi passwords; hydrix wifi pull/add fetch them with the new
+      PSKS command. The router adds networks as root-only keyfiles, so no
+      password is an nmcli argument. hydrix wifi add SSID asks for the
+      password; the old add SSID PASSWORD still works for now, with a warning
+      (the password lands in your shell history). sync-password and the
+      secrets migrate scripts no longer write plaintext temp files.
+
+      Rebuild and restart the router: shard -bR router. A network whose SSID
+      has a backslash, a semicolon, a control character or a space at either
+      end is skipped at boot; add it with nmcli in the router console. Any
+      password you passed to hydrix wifi add as an argument counts as exposed.
+    '';
+  }
+  {
+    id = "2026-12-29-no-eww-names";
+    date = "2026-12-29";
+    level = "info";
+    title = "The last eww names are gone";
+    body = ''
+      Hydrix has no eww left, and the names now say so: the dashboard's
+      Hyprland gaps fragment is ~/.config/hypr/dashboard-gaps.lua, its weather
+      cache ~/.cache/hydrix/weather-raw.json and the router snapshot
+      /tmp/hydrix-router-all.json; the old files are removed. The
+      overlayOverrides.eww opacity key still works for now, with a warning:
+      use overlayOverrides.quickshell. A local eww module no longer turns the
+      dashboard or hydrix todo off.
+    '';
+  }
 ]

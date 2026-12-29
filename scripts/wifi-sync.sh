@@ -3,7 +3,7 @@
 #
 # Normal mode (router VM reachable via vsock):
 #   wifi-sync              Show status: current SSID, known list, router connections
-#   wifi-sync add SSID PW  Push network to router NM + save to wifi.yaml
+#   wifi-sync add SSID     Push network to router NM + save to wifi.yaml (asks for the password)
 #   wifi-sync pull         Merge all router NM connections into wifi.yaml
 #   wifi-sync list         Show known networks in wifi.yaml
 #   wifi-sync remove SSID  Remove a network from wifi.yaml and from the router
@@ -13,6 +13,9 @@
 #
 # The first save creates secrets/wifi.yaml, encrypted for the recipients in
 # secrets/.sops.yaml. The router receives it through hydrix.secrets.wifiSecretsFile.
+#
+# Passwords only move through pipes and shell variables, never a command's
+# arguments: /proc/<pid>/cmdline is readable by every process on the machine.
 
 set -euo pipefail
 
@@ -63,6 +66,18 @@ r_add() {
     socat -t30 - "VSOCK-CONNECT:${ROUTER_CID}:${ROUTER_PORT}" 2>/dev/null
 }
 
+# The router's saved passwords, [{ssid,psk}]. A router from before PSKS answers
+# with an error object; its POLL reply still carries them.
+r_psks() {
+  local out
+  out=$(echo "PSKS" | timeout 5 socat -t5 - "VSOCK-CONNECT:${ROUTER_CID}:${ROUTER_PORT}" 2>/dev/null || true)
+  if printf '%s' "$out" | jq -e 'type == "array"' > /dev/null 2>&1; then
+    printf '%s' "$out"
+  else
+    r_poll | jq -c '[.connections // [] | .[] | select(.psk) | {ssid, psk}]' 2>/dev/null || echo "[]"
+  fi
+}
+
 r_remove() {
   printf 'REMOVE\n%s\n' "$1" | timeout 10 \
     socat -t10 - "VSOCK-CONNECT:${ROUTER_CID}:${ROUTER_PORT}" 2>/dev/null
@@ -73,8 +88,9 @@ r_remove() {
 # reports "connected" per profile, and a missing field counts as connected.
 poll_pending() {
   local conns="$1" local_nets="$2"
-  echo "$conns" | jq --argjson l "$local_nets" \
-    '[.[] | select(.connected != false) | select(.ssid as $s | $l | all(.[]; .ssid != $s))]'
+  { printf '%s\n' "$conns"; printf '%s\n' "$local_nets"; } | jq -n \
+    'input as $c | input as $l
+     | [$c[] | select(.connected != false) | select(.ssid as $s | $l | all(.[]; .ssid != $s))]'
 }
 
 # Known networks -> JSON [{ssid,psk,priority}], from secrets/wifi.yaml.
@@ -119,19 +135,18 @@ write_nix() {
 }
 
 # Merge one network into JSON array (update psk if SSID exists, append if new)
+# The PSK goes to jq on stdin (as a JSON string), the SSID as an argument.
 merge_one() {
   local json="$1" ssid="$2" psk="$3"
-  local exists
-  exists=$(echo "$json" | jq --arg s "$ssid" 'any(.[]; .ssid == $s)')
-  if [[ "$exists" == "true" ]]; then
-    echo "$json" | jq --arg s "$ssid" --arg p "$psk" \
-      'map(if .ssid == $s then .psk = $p else . end)'
-  else
-    local min_pri
-    min_pri=$(echo "$json" | jq '([.[].priority] | min // 110) - 10')
-    echo "$json" | jq --arg s "$ssid" --arg p "$psk" --argjson pri "$min_pri" \
-      '. + [{"ssid":$s,"psk":$p,"priority":$pri}]'
-  fi
+  { printf '%s\n' "$json"; printf '%s' "$psk" | jq -Rs .; } | jq -n --arg s "$ssid" '
+    input as $l | input as $p
+    | if any($l[]; .ssid == $s) then $l | map(if .ssid == $s then .psk = $p else . end)
+      else $l + [{ssid: $s, psk: $p, priority: (([$l[].priority] | min // 110) - 10)}] end'
+}
+
+# The router's saved password for one SSID, "" when it has none.
+router_psk() {
+  r_psks | jq -r --arg s "$1" '[.[] | select(.ssid == $s) | .psk][0] // ""' 2>/dev/null || true
 }
 
 CMD="${1:-auto}"
@@ -185,8 +200,19 @@ case "$CMD" in
     ;;
 
   add)
-    [[ $# -ge 3 ]] || error "Usage: $ME add SSID PASSWORD"
-    ssid="$2"; pass="$3"
+    [[ $# -ge 2 ]] || error "Usage: $ME add SSID (asks for the password)"
+    ssid="$2"
+    if [[ $# -ge 3 ]]; then
+      pass="$3"
+      warn "The password was an argument: other processes and your shell history saw it."
+      warn "Next time: $ME add SSID (it asks). Treat this password as exposed."
+    elif [[ -t 0 ]]; then
+      read -rsp "Password for $ssid: " pass
+      echo
+    else
+      IFS= read -r pass || pass=""
+    fi
+    [[ -n "$pass" ]] || error "No password given"
     is_admin || error "Router not reachable. In break-glass mode, just run: wifi-sync"
     log "Sending ADD to router: ${BOLD}$ssid${NC}"
     result=$(r_add "$ssid" "$pass")
@@ -196,9 +222,7 @@ case "$CMD" in
     [[ "$connected" == "true" ]] \
       && success "Router connected to '$ssid'" \
       || warn "Profile added; router did not connect (may be out of range)"
-    poll=$(r_poll)
-    psk=$(echo "$poll" | jq -r --arg s "$ssid" \
-      '.connections[] | select(.ssid == $s) | .psk // ""' 2>/dev/null | head -1)
+    psk=$(router_psk "$ssid")
     [[ -z "$psk" ]] && psk="$pass"
     local_nets=$(read_nix)
     merged=$(merge_one "$local_nets" "$ssid" "$psk")
@@ -213,11 +237,13 @@ case "$CMD" in
     pending=$(poll_pending "$(echo "$poll" | jq '.connections // []')" "$local_nets")
     count=$(echo "$pending" | jq 'length' 2>/dev/null || echo 0)
     [[ "$count" -gt 0 ]] || { log "No pending networks on router - all already in $WIFI_YAML."; exit 0; }
+    psks=$(r_psks)
     merged="$local_nets"; added=0; updated=0
     i=0
     while [[ $i -lt $count ]]; do
       ssid=$(echo "$pending" | jq -r ".[$i].ssid")
-      psk=$(echo "$pending"  | jq -r ".[$i].psk // \"\"")
+      psk=$(printf '%s' "$psks" | jq -r --arg s "$ssid" '[.[] | select(.ssid == $s) | .psk][0] // ""')
+      [[ -n "$psk" ]] || { warn "  $ssid: the router has no password for it, skipped"; i=$((i + 1)); continue; }
       exists=$(echo "$merged" | jq --arg s "$ssid" 'any(.[]; .ssid == $s)')
       [[ "$exists" == "true" ]] && updated=$((updated + 1)) || added=$((added + 1))
       merged=$(merge_one "$merged" "$ssid" "$psk")
@@ -268,17 +294,21 @@ case "$CMD" in
 
   count)
     # Optional $2: router status JSON the caller already holds (POLL output,
-    # or ALL output with it under .wifi), which saves two router round trips.
+    # or ALL output with it under .wifi), which saves two router round trips;
+    # "-" reads it from stdin.
     # Known SSIDs are cached in $XDG_RUNTIME_DIR keyed on the source file's
     # mtime, so the sops decrypt only reruns after that file changes. Only
     # SSIDs are cached, never PSKs.
-    if [[ -n "${2:-}" ]]; then
+    if [[ "${2:-}" == - ]]; then
+      poll=$(cat)
+    elif [[ -n "${2:-}" ]]; then
       poll="$2"
     else
       if ! is_admin; then echo 0; exit 0; fi
       poll=$(r_poll)
     fi
-    connections=$(jq -c '(.wifi // .) | .connections // []' <<< "$poll" 2>/dev/null) || connections='[]'
+    connections=$(printf '%s' "$poll" | jq -c '(.wifi // .) | .connections // [] | map(del(.psk))' 2>/dev/null) \
+      || connections='[]'
     src="$WIFI_YAML"
     cache="${XDG_RUNTIME_DIR:-/tmp}/hydrix-wifi-known-ssids"
     stamp="$(stat -c '%Y' "$src" 2>/dev/null || echo none) $src"
@@ -286,8 +316,8 @@ case "$CMD" in
       ( umask 077
         { echo "$stamp"; read_nix | jq -r '.[].ssid'; } > "$cache.tmp" && mv "$cache.tmp" "$cache" )
     fi
-    jq -rn --argjson c "$connections" --rawfile k "$cache" '
-      ($k | split("\n") | .[1:] | map(select(. != ""))) as $known
+    printf '%s' "$connections" | jq -r --rawfile k "$cache" '
+      . as $c | ($k | split("\n") | .[1:] | map(select(. != ""))) as $known
       | [$c[] | select(.connected != false) | select(.ssid as $s | $known | any(.[]; . == $s) | not)] | length'
     ;;
 
@@ -297,12 +327,12 @@ Usage: $ME [command] [args]
 
 Commands:
   (none)            Normal: show status. Break-glass: capture current connection.
-  add SSID PASS     Push to router NM + save credentials (requires router VM)
+  add SSID          Push to router NM + save credentials (asks for the password; requires router VM)
   pull              Merge all router NM connections into credential store (requires router VM)
   list              Show known networks in secrets/wifi.yaml
   remove SSID       Remove a network from credential store
-  count [JSON]      Print number of unsaved router connections (for scripts/widgets);
-                    JSON: router POLL/ALL output the caller already has
+  count [JSON|-]    Print number of unsaved router connections (for scripts/widgets);
+                    JSON: router POLL/ALL output the caller already has, - reads it from stdin
 
 Credentials live in secrets/wifi.yaml (sops). The first save creates it.
 An old modules/wifi.nix network list migrates with: hydrix secrets migrate wifi

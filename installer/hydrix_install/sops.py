@@ -63,27 +63,23 @@ def _wire_secrets_in_machine_nix(
 
 
 def _encrypt_yaml(plain_text: str, recipients: str, out_file: Path, log: Logger) -> bool:
-    fd, tmp_path = tempfile.mkstemp(suffix=".yaml", prefix="hydrix-sops-")
-    os.chmod(tmp_path, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(plain_text)
-        env = os.environ.copy()
-        env["SOPS_AGE_RECIPIENTS"] = recipients
-        res = subprocess.run(
-            ["sops", "--encrypt", "--filename-override", out_file.name, tmp_path],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode != 0:
-            log.warn(f"sops encryption failed for {out_file.name}: {res.stderr.strip()}")
-            return False
-        out_file.write_text(res.stdout, encoding="utf-8")
-        return True
-    finally:
-        shred_file(tmp_path)
+    # The plaintext goes to sops on stdin: never a temp file or an argument.
+    env = os.environ.copy()
+    env["SOPS_AGE_RECIPIENTS"] = recipients
+    res = subprocess.run(
+        ["sops", "--encrypt", "--filename-override", out_file.name,
+         "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin"],
+        input=plain_text,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        log.warn(f"sops encryption failed for {out_file.name}: {res.stderr.strip()}")
+        return False
+    out_file.write_text(res.stdout, encoding="utf-8")
+    return True
 
 
 def save_user_password_secret(

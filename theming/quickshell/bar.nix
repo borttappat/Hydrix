@@ -464,7 +464,7 @@
     name = "hydrix-bar-wifi";
     runtimeInputs = [pkgs.socat pkgs.jq pkgs.coreutils];
     text = ''
-      ROUTER_ALL_CACHE="/tmp/hydrix-eww-router-all.json"
+      ROUTER_ALL_CACHE="/tmp/hydrix-router-all.json"
       poll=""
       if [ -f "$ROUTER_ALL_CACHE" ]; then
         age=$(( $(date +%s) - $(stat -c %Y "$ROUTER_ALL_CACHE" 2>/dev/null || echo 0) ))
@@ -478,7 +478,7 @@
         echo '{"text":"","tooltip":"","unsaved":false}'
         exit 0
       fi
-      pending=$(${wifiCmd} count "$poll" 2>/dev/null || echo 0)
+      pending=$(printf '%s' "$poll" | ${wifiCmd} count - 2>/dev/null || echo 0)
       if [ "$pending" -gt 0 ]; then
         jq -cn --arg t "WIFI +$pending" \
           --arg tt "$pending unsaved network(s) - run: hydrix wifi pull" \

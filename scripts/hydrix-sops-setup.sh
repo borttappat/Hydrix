@@ -384,54 +384,56 @@ sync_password() {
     die "no usable password hash in /etc/shadow for user '$target_user'."
   fi
 
-  local pub pw_file tmp_plain tmp_enc
+  # The hash and the decrypted file stay in memory and pipes: never an argument
+  # (/proc/<pid>/cmdline) or a plaintext temp file.
+  local pub pw_file plain="" tmp_enc
   pub=$(master_pubkey)
   pw_file="$SECRETS_DIR/passwords.yaml"
-  tmp_plain=$(mktemp --suffix=.yaml)
-  tmp_enc=$(mktemp --suffix=.yaml)
-  # shellcheck disable=SC2064
-  trap "shred -u '$tmp_plain' '$tmp_enc' 2>/dev/null || rm -f '$tmp_plain' '$tmp_enc'" EXIT
-
   if [[ -f "$pw_file" ]]; then
-    if ! SOPS_AGE_KEY_FILE="$KEYS_FILE" sops --decrypt "$pw_file" > "$tmp_plain" 2>/dev/null; then
-      sudo SOPS_AGE_KEY_FILE="$MASTER_KEY_DEST" sops --decrypt "$pw_file" > "$tmp_plain" \
+    if ! plain=$(SOPS_AGE_KEY_FILE="$KEYS_FILE" sops --decrypt "$pw_file" 2>/dev/null); then
+      plain=$(sudo SOPS_AGE_KEY_FILE="$MASTER_KEY_DEST" sops --decrypt "$pw_file") \
         || die "could not decrypt existing $pw_file"
     fi
   fi
+  tmp_enc=$(mktemp --suffix=.yaml)
+  # shellcheck disable=SC2064
+  trap "rm -f '$tmp_enc'" EXIT
 
-  # Update or append <serial> and default entries safely (hashes contain $ and /, never sed)
-  python3 - "$tmp_plain" "$serial" "$hash" <<'PY'
+  # Update or append <serial> and default entries safely (hashes contain $ and /, never sed).
+  # stdin: serial NUL hash NUL, then the current file.
+  local merge_py
+  merge_py=$(cat <<'PY'
 import sys
-path, serial, pw_hash = sys.argv[1:4]
+data = sys.stdin.read()
+serial, pw_hash, current = data.split("\0", 2)
 entries = {}
-try:
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or ":" not in line:
-                continue
-            k, v = line.split(":", 1)
-            k = k.strip()
-            v = v.strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
-                v = v[1:-1]
-            entries[k] = v
-except FileNotFoundError:
-    pass
+for line in current.splitlines():
+    line = line.strip()
+    if not line or line.startswith("#") or ":" not in line:
+        continue
+    k, v = line.split(":", 1)
+    k = k.strip()
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        v = v[1:-1]
+    entries[k] = v
 entries[serial] = pw_hash
 entries["default"] = pw_hash
-with open(path, "w") as f:
-    for k in sorted(entries):
-        # Single-quoted YAML scalar: escape any literal ' as ''
-        escaped = entries[k].replace("'", "''")
-        f.write(f"{k}: '{escaped}'\n")
+for k in sorted(entries):
+    # Single-quoted YAML scalar: escape any literal ' as ''
+    escaped = entries[k].replace("'", "''")
+    sys.stdout.write(f"{k}: '{escaped}'\n")
 PY
+)
 
-  if ! (cd "$SECRETS_DIR" && SOPS_AGE_RECIPIENTS="$pub" sops --encrypt --filename-override passwords.yaml "$tmp_plain" > "$tmp_enc"); then
+  if ! { printf '%s\0%s\0' "$serial" "$hash"; printf '%s' "$plain"; } \
+    | python3 -c "$merge_py" \
+    | (cd "$SECRETS_DIR" && SOPS_AGE_RECIPIENTS="$pub" sops --encrypt --filename-override passwords.yaml \
+        --input-type yaml --output-type yaml /dev/stdin) > "$tmp_enc"; then
     die "sops encryption of passwords.yaml failed"
   fi
+  unset plain hash
   mv "$tmp_enc" "$pw_file"
-  shred -u "$tmp_plain" 2>/dev/null || rm -f "$tmp_plain"
   trap - EXIT
 
   git -C "$CONFIG_DIR" add secrets/passwords.yaml 2>/dev/null || true

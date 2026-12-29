@@ -1,11 +1,11 @@
 # theming/quickshell/dashboard.nix: standalone QuickShell desktop dashboard
 # (left-half dashboard, todo CLI, lockscreen VMS/NETWORK blocks, bar-matched
-# per-row update glitches). Requires no eww package or modules/eww.nix import.
+# per-row update glitches).
 #
-# Testing side-by-side (even if modules/eww.nix is also imported):
+# Testing side-by-side:
 #   hydrix.quickshell.dashboard.preview = true;
 #   hydrix preview dashboard            # floating window (g: test glitch, Esc: quit)
-#   hydrix preview dashboard --swap     # live on WS1 (stops eww if running, restores on exit)
+#   hydrix preview dashboard --swap     # live on WS1 (stops the dashboard service, restores on exit)
 #   hydrix preview dashboard --no-glitch
 #   hydrix preview dashboard --live ~/hydrix-config/local/quickshell-dashboard
 #
@@ -15,7 +15,6 @@
   config,
   lib,
   pkgs,
-  options,
   ...
 }: let
   help = import ../../scripts/lib/help.nix {inherit pkgs;};
@@ -53,13 +52,14 @@
   fontSizePx = lib.max 11 fontSize;
 
   blockPad = ui.padding or 8;
+  # overlayOverrides.eww: the old key, read for one release with a warning.
   panelOpacity =
     ui.opacity.overlayOverrides.quickshell
     or ui.opacity.overlayOverrides.eww
     or ui.opacity.overlay;
 
   # Shared router snapshot cache (the bar reads this path too).
-  routerAllCache = "/tmp/hydrix-eww-router-all.json";
+  routerAllCache = "/tmp/hydrix-router-all.json";
   vmStatusCache = "/tmp/hydrix-dash-vm-status.json";
   todoFile = "${config.hydrix.paths.configDir}/todo.txt";
 
@@ -119,19 +119,21 @@
     )
     cfg.weather.locations);
 
-  # ── Standalone data fetchers (zero eww dependency) ─────────────────────────
+  # ── Standalone data fetchers ─────────────────────────
 
   dashRouterStats = pkgs.writeShellApplication {
     name = "hydrix-dash-router-stats";
     runtimeInputs = [pkgs.socat pkgs.jq];
     text = ''
       all=$(printf 'ALL\n' | socat -T3 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      # A router from before PSKS still sends passwords in ALL: never cache or show them.
+      all=$(printf '%s' "$all" | jq -c '(.wifi.connections // empty) |= map(del(.psk))' 2>/dev/null || true)
       if [ -z "$all" ]; then
         echo '{"current":"","connections":[],"pending":0}'
         exit 0
       fi
-      printf '%s' "$all" > "${routerAllCache}.tmp" && mv "${routerAllCache}.tmp" "${routerAllCache}"
-      pending=$(${wifiCmd} count "$all" 2>/dev/null || echo 0)
+      (umask 077 && printf '%s' "$all" > "${routerAllCache}.tmp") && mv "${routerAllCache}.tmp" "${routerAllCache}"
+      pending=$(printf '%s' "$all" | ${wifiCmd} count - 2>/dev/null || echo 0)
       echo "$all" | jq --argjson p "$pending" '.wifi + {"pending": $p, "corp": (.corp // null)}'
     '';
   };
@@ -483,8 +485,9 @@
     runtimeInputs = [pkgs.socat pkgs.jq pkgs.curl pkgs.coreutils];
     bashOptions = ["nounset" "pipefail"];
     text = ''
-      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/hydrix/eww-weather-raw.json"
+      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/hydrix/weather-raw.json"
       mkdir -p "$(dirname "$cache")"
+      rm -f "$(dirname "$cache")/eww-weather-raw.json"
       ttl=900
 
       names=() lats=() lons=()
@@ -798,15 +801,16 @@
   # Its QML: ./modules.nix lists the files, ./qml-dir.nix layers forks over them.
   qmlDir = import ./qml-dir.nix {inherit config lib pkgs;} "dashboard" configJson;
 
-  # Writes ~/.config/hypr/eww-dashboard.lua (loaded by modules/hyprland.nix)
+  # Writes ~/.config/hypr/dashboard-gaps.lua (required by the Hyprland preamble below)
   # and applies the WS1 left gaps_out rule so tiled windows keep to the right half.
   syncGaps = pkgs.writeShellApplication {
     name = "quickshell-dashboard-sync-gaps";
     runtimeInputs = [hyprlandPkg pkgs.jq pkgs.coreutils];
     text = ''
       _ws="${lib.optionalString (cfg.workspace != null) (toString cfg.workspace)}"
-      _hyprconf="$HOME/.config/hypr/eww-dashboard.lua"
+      _hyprconf="$HOME/.config/hypr/dashboard-gaps.lua"
       mkdir -p "$(dirname "$_hyprconf")"
+      rm -f "$HOME/.config/hypr/eww-dashboard.lua" "$HOME/.config/hypr/eww-dashboard.conf"
       : > "$_hyprconf.tmp"
       if [ -n "$_ws" ]; then
         mons=$(hyprctl monitors -j)
@@ -853,7 +857,7 @@
         cat <<'EOF'
       usage: hydrix preview dashboard [--swap] [--no-glitch] [--live DIR]
         (default)    floating preview window (g: test row glitch, Esc/q: quit)
-        --swap       temporarily stop eww/quickshell service, show QuickShell
+        --swap       temporarily stop the dashboard service, show QuickShell
                      live on WS1, and restore the stopped service on exit (Ctrl+C)
         --no-glitch  run with row glitch effects disabled
         --live DIR   load QML from DIR (e.g. ~/hydrix-config/local/quickshell-dashboard)
@@ -887,13 +891,10 @@
       fi
 
       if [ "$swap" = 1 ]; then
-        for svc in quickshell-dashboard.service eww.service; do
-          if systemctl --user is-active --quiet "$svc" 2>/dev/null; then
-            stopped_svc="$svc"
-            systemctl --user stop "$svc"
-            break
-          fi
-        done
+        if systemctl --user is-active --quiet quickshell-dashboard.service 2>/dev/null; then
+          stopped_svc=quickshell-dashboard.service
+          systemctl --user stop "$stopped_svc"
+        fi
       fi
 
       export QT_QPA_PLATFORM=wayland
@@ -948,92 +949,89 @@
       quickshell -p "$qml_path"
     '';
   };
-
-  hasEwwModule = options ? hydrix && options.hydrix ? eww;
 in {
-  config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) (
-    {
-      hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
-          command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
-          inherit x;
-          group = "dashboard";
-          inherit (cfg.lockscreen) fontSize opacity;
-        }) {
-          vms = "-25%";
-          net = "25%";
-        });
+  config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) {
+    hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
+        command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
+        inherit x;
+        group = "dashboard";
+        inherit (cfg.lockscreen) fontSize opacity;
+      }) {
+        vms = "-25%";
+        net = "25%";
+      });
 
-      # Load the workspace gaps rule syncGaps writes, so a config reload keeps it.
-      hydrix.hyprland.config.preamble = lib.mkIf cfg.enable ''
-        pcall(require, "eww-dashboard")
-      '';
+    # Load the workspace gaps rule syncGaps writes, so a config reload keeps it.
+    hydrix.hyprland.config.preamble = lib.mkIf cfg.enable ''
+      pcall(require, "dashboard-gaps")
+    '';
 
-      hydrix.cli.previews = lib.optionalAttrs installed {
-        dashboard = {
-          run = "${previewCmd}/bin/hydrix-qs-dashboard-preview";
-          description = "the QuickShell dashboard in a window, or live on WS1 (--swap)";
-        };
+    hydrix.cli.previews = lib.optionalAttrs installed {
+      dashboard = {
+        run = "${previewCmd}/bin/hydrix-qs-dashboard-preview";
+        description = "the QuickShell dashboard in a window, or live on WS1 (--swap)";
       };
+    };
 
-      hydrix.cli.commands = lib.optionalAttrs (!hasEwwModule) {
-        todo = {
-          run = "${todo}/bin/todo";
-          description = "The todo list";
-          usage = ''
-            todo [ls|show|add|toggle|edit|rm|mv|clear|json]
-                                      the dashboard's todo list (~/hydrix-config/todo.txt);
-                                      an editor without arguments (hydrix todo help)
-          '';
-          completion = ''
-            complete -c hydrix -n '__hydrix_at 1 todo' -a 'ls show add toggle edit rm mv clear json'
-          '';
-        };
+    hydrix.cli.commands = {
+      todo = {
+        run = "${todo}/bin/todo";
+        description = "The todo list";
+        usage = ''
+          todo [ls|show|add|toggle|edit|rm|mv|clear|json]
+                                    the dashboard's todo list (~/hydrix-config/todo.txt);
+                                    an editor without arguments (hydrix todo help)
+        '';
+        completion = ''
+          complete -c hydrix -n '__hydrix_at 1 todo' -a 'ls show add toggle edit rm mv clear json'
+        '';
       };
+    };
 
-      home-manager.users.${username} = {
-        home.packages =
-          [
-            pkgs.quickshell
-            todoPopupCmd
-          ]
-          ++ lib.optionals installed [
-            dashRouterStats
-            dashWgStatus
-            dashVpnToggle
-            dashMvmStatus
-            dashVmUsage
-            dashGcStatus
-            dashNetStats
-            dashGitStatus
-            dashWeather
-            dashBlocks
-            dashTodoListen
-            dashFocusListen
-            dashGraphHistory
-          ]
-          ++ lib.optionals cfg.enable [
-            syncGaps
-            runDaemon
-          ];
+    home-manager.users.${username} = {
+      home.packages =
+        [
+          pkgs.quickshell
+          todoPopupCmd
+        ]
+        ++ lib.optionals installed [
+          dashRouterStats
+          dashWgStatus
+          dashVpnToggle
+          dashMvmStatus
+          dashVmUsage
+          dashGcStatus
+          dashNetStats
+          dashGitStatus
+          dashWeather
+          dashBlocks
+          dashTodoListen
+          dashFocusListen
+          dashGraphHistory
+        ]
+        ++ lib.optionals cfg.enable [
+          syncGaps
+          runDaemon
+        ];
 
-        systemd.user.services.quickshell-dashboard = lib.mkIf cfg.enable {
-          Unit = {
-            Description = "QuickShell desktop dashboard";
-            After = ["hyprland-session.target"];
-            PartOf = ["hyprland-session.target"];
-          };
-          Service = {
-            Type = "simple";
-            ExecStart = "${runDaemon}/bin/quickshell-dashboard";
-            Restart = "on-failure";
-            RestartSec = 2;
-          };
-          Install.WantedBy = ["hyprland-session.target"];
+      systemd.user.services.quickshell-dashboard = lib.mkIf cfg.enable {
+        Unit = {
+          Description = "QuickShell desktop dashboard";
+          After = ["hyprland-session.target"];
+          PartOf = ["hyprland-session.target"];
         };
+        Service = {
+          Type = "simple";
+          ExecStart = "${runDaemon}/bin/quickshell-dashboard";
+          Restart = "on-failure";
+          RestartSec = 2;
+        };
+        Install.WantedBy = ["hyprland-session.target"];
       };
-    }
-    // lib.optionalAttrs hasEwwModule {
-      hydrix.eww.dashboard.enable = lib.mkIf cfg.enable (lib.mkDefault false);
-    }
-  );
+    };
+    warnings = lib.optional (ui.opacity.overlayOverrides ? eww) ''
+      hydrix.graphical.ui.opacity.overlayOverrides.eww is renamed to
+      overlayOverrides.quickshell (the dashboard). The old key still works for now.
+    '';
+  };
 }

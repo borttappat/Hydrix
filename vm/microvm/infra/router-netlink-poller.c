@@ -19,6 +19,7 @@
  *   gcc -O2 -o router-netlink-poller router-netlink-poller.c -lmnl
  */
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,8 @@
 #include "router-netlink.h"
 
 #define WIFI_CACHE "/run/hydrix-router/wifi-sync-status.json"
+/* PSKs apart from the status: POLL/ALL go to bars and widgets, only PSKS hands these out. */
+#define WIFI_PSKS  "/run/hydrix-router/wifi-psks.json"
 #define NM_DIR_RUN "/run/NetworkManager/system-connections"
 #define NM_DIR_VAR "/var/lib/NetworkManager/system-connections"
 /* NetworkManager's per-profile "last successfully activated" times, keyed by
@@ -114,6 +117,26 @@ static int get_wifi_ssid(struct mnl_socket *nl, int nl80211_id, char *out, size_
 
 struct nm_conn { char ssid[128]; char psk[128]; char uuid[64]; int connected; };
 
+/* Undoes GKeyFile escapes (\\, \s, \t, \n, \r) in place, so values match what NetworkManager uses. */
+static void kf_unescape(char *s) {
+    char *w = s;
+    for (char *r = s; *r; r++) {
+        if (*r == '\\' && r[1]) {
+            r++;
+            switch (*r) {
+            case 's': *w++ = ' '; break;
+            case 't': *w++ = '\t'; break;
+            case 'n': *w++ = '\n'; break;
+            case 'r': *w++ = '\r'; break;
+            default: *w++ = *r; break;
+            }
+        } else {
+            *w++ = *r;
+        }
+    }
+    *w = 0;
+}
+
 static int nm_scan_dir(const char *dir, struct nm_conn *out, int max, int count) {
     DIR *d = opendir(dir);
     if (!d) return count;
@@ -137,6 +160,8 @@ static int nm_scan_dir(const char *dir, struct nm_conn *out, int max, int count)
             else if (strncmp(line, "uuid=", 5) == 0) snprintf(uuid, sizeof(uuid), "%.*s", (int)sizeof(uuid) - 1, line + 5);
         }
         fclose(f);
+        kf_unescape(ssid);
+        kf_unescape(psk);
         if (ssid[0] && psk[0]) {
             int dup = 0;
             for (int i = 0; i < count; i++) if (strcmp(out[i].ssid, ssid) == 0) { dup = 1; break; }
@@ -190,13 +215,32 @@ static void write_wifi_json(struct mnl_socket *nl, int nl80211_id) {
         if (i) fputc(',', f);
         fputs("{\"ssid\":\"", f);
         json_esc_fputs(conns[i].ssid, f);
-        fputs("\",\"psk\":\"", f);
-        json_esc_fputs(conns[i].psk, f);
         fprintf(f, "\",\"connected\":%s}", conns[i].connected ? "true" : "false");
     }
     fputs("]}", f);
     fclose(f);
     rename(tmp, WIFI_CACHE);
+
+    char ptmp[] = "/run/hydrix-router/wifi-psks.json.tmp";
+    int pfd = open(ptmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    FILE *pf = pfd >= 0 ? fdopen(pfd, "w") : NULL;
+    if (!pf) {
+        if (pfd >= 0) close(pfd);
+        return;
+    }
+    fputc('[', pf);
+    for (int i = 0; i < count; i++) {
+        if (i) fputc(',', pf);
+        fputs("{\"ssid\":\"", pf);
+        json_esc_fputs(conns[i].ssid, pf);
+        fputs("\",\"psk\":\"", pf);
+        json_esc_fputs(conns[i].psk, pf);
+        fputs("\"}", pf);
+    }
+    fputc(']', pf);
+    fclose(pf);
+    rename(ptmp, WIFI_PSKS);
+    explicit_bzero(conns, sizeof(conns));
 }
 
 /* Watches both NM connection directories and NM's state directory (for the

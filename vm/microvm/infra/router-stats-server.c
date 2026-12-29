@@ -22,7 +22,10 @@
  *                      whether timesyncd has synchronized it (the kernel's
  *                      STA_UNSYNC flag is clear). The router starts with the host's
  *                      clock, so only a synced reply is worth anything to the host.
- *   POLL | STATUS   -> contents of /run/hydrix-router/wifi-sync-status.json
+ *   POLL | STATUS   -> contents of /run/hydrix-router/wifi-sync-status.json:
+ *                      {"current","connections":[{"ssid","connected"}]}, no PSKs
+ *   PSKS            -> [{"ssid","psk"}], the router's saved WiFi passwords, for
+ *                      hydrix wifi pull/add only (never polled by bars or widgets)
  *   NET             -> {"wan":{"iface","rx","tx"},"vms":[{"vm","rx","tx"}]}, bytes/s
  *                      since the previous NET/ALL (zeros on the first request)
  *   WG              -> [{"iface","endpoint","handshake","rx","tx","server","location"}]
@@ -44,7 +47,8 @@
  *                      or null when not on a corp router
  *   CORPSET\n<on|off> <network> -> corp-assign <network> on|off, then
  *                      {"ok":bool,"corp":<corp>}
- *   ADD\n<ssid>\n<psk>    -> nmcli device wifi connect / connection add
+ *   ADD\n<ssid>\n<psk>    -> a root-only NetworkManager keyfile (the PSK never in an
+ *                      argv), nmcli connection load + up
  *   REMOVE\n<ssid>        -> nmcli con delete
  *   WEATHER\n<lats> <lons> -> contents of /run/router-weather/weather.json; records the
  *                            coordinate list in /run/hydrix-router/weather-request for
@@ -83,6 +87,8 @@ struct sockaddr_vm {
 };
 
 #define WIFI_CACHE "/run/hydrix-router/wifi-sync-status.json"
+#define WIFI_PSKS  "/run/hydrix-router/wifi-psks.json"
+#define NM_KEYFILE_DIR "/var/lib/NetworkManager/system-connections"
 #define WX_CACHE   "/run/router-weather/weather.json"
 #define WX_REQUEST "/run/hydrix-router/weather-request"
 #define VPN_STATE  "/var/lib/hydrix-vpn"
@@ -605,6 +611,27 @@ static void handle_vpntest(const char *arg, char *out, size_t outsz) {
     read_cache(path, "{\"done\":false}", out, outsz);
 }
 
+/* Writes v as a GKeyFile string value: backslash and every space escaped, so
+ * leading or trailing spaces survive. */
+static void kf_put(FILE *f, const char *v) {
+    for (; *v; v++) {
+        if (*v == '\\') fputs("\\\\", f);
+        else if (*v == ' ') fputs("\\s", f);
+        else fputc(*v, f);
+    }
+}
+
+/* An SSID goes into the keyfile unescaped (the poller and nmcli read it back as is):
+ * printable, no backslash or semicolon, no space at either end. */
+static int keyfile_safe_ssid(const char *s, size_t len) {
+    if (len == 0 || len > 32 || s[0] == ' ' || s[len - 1] == ' ') return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == 0x7f || c == '\\' || c == ';') return 0;
+    }
+    return 1;
+}
+
 static void handle_add(const char *ssid, const char *psk, char *out, size_t outsz) {
     size_t ssid_len = strlen(ssid), psk_len = strlen(psk);
     if (ssid_len == 0 || psk_len == 0) {
@@ -617,26 +644,61 @@ static void handle_add(const char *ssid, const char *psk, char *out, size_t outs
                  psk_len);
         return;
     }
-
-    char *connect_argv[] = {
-        "nmcli", "device", "wifi", "connect", (char *)ssid, "password", (char *)psk, NULL,
-    };
-    if (run_cmd(connect_argv) == 0) {
-        snprintf(out, outsz, "{\"ok\":true,\"connected\":true}");
+    for (size_t i = 0; i < psk_len; i++) {
+        unsigned char c = (unsigned char)psk[i];
+        if (c < 0x20 || c > 0x7e) {
+            snprintf(out, outsz, "{\"ok\":false,\"error\":\"PSK must be printable ASCII\"}");
+            return;
+        }
+    }
+    if (!keyfile_safe_ssid(ssid, ssid_len)) {
+        snprintf(out, outsz,
+                 "{\"ok\":false,\"error\":\"SSID has characters this path cannot store "
+                 "(backslash, semicolon, control, space at an end): use nmcli in the router console\"}");
         return;
     }
 
-    char *add_argv[] = {
-        "nmcli", "connection", "add",
-        "type", "wifi", "con-name", (char *)ssid, "ssid", (char *)ssid,
-        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", (char *)psk,
-        "connection.autoconnect", "yes", NULL,
-    };
-    if (run_cmd(add_argv) == 0) {
-        snprintf(out, outsz, "{\"ok\":true,\"connected\":false}");
+    char uuid[64] = "";
+    read_cache("/proc/sys/kernel/random/uuid", "", uuid, sizeof(uuid));
+    uuid[strcspn(uuid, " \t\r\n")] = 0;
+    if (strlen(uuid) != 36) {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"no uuid\"}");
         return;
     }
-    snprintf(out, outsz, "{\"ok\":false,\"error\":\"failed to add connection\"}");
+
+    /* Same SSID again replaces the old profile (a new password). */
+    char *del_argv[] = {"nmcli", "connection", "delete", "id", (char *)ssid, NULL};
+    run_cmd(del_argv);
+
+    char path[160];
+    snprintf(path, sizeof(path), "%s/%s.nmconnection", NM_KEYFILE_DIR, uuid);
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!f) {
+        if (fd >= 0) close(fd);
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"failed to write the connection\"}");
+        return;
+    }
+    fprintf(f, "[connection]\nid=%s\nuuid=%s\ntype=wifi\nautoconnect=true\n\n", ssid, uuid);
+    fprintf(f, "[wifi]\nmode=infrastructure\nssid=%s\n\n", ssid);
+    fputs("[wifi-security]\nkey-mgmt=wpa-psk\npsk=", f);
+    kf_put(f, psk);
+    fputs("\n\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=disabled\n", f);
+    if (fclose(f) != 0) {
+        unlink(path);
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"failed to write the connection\"}");
+        return;
+    }
+
+    char *load_argv[] = {"nmcli", "connection", "load", path, NULL};
+    if (run_cmd(load_argv) != 0) {
+        unlink(path);
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"failed to add connection\"}");
+        return;
+    }
+    char *up_argv[] = {"nmcli", "--wait", "25", "connection", "up", "uuid", uuid, NULL};
+    int connected = run_cmd(up_argv) == 0;
+    snprintf(out, outsz, "{\"ok\":true,\"connected\":%s}", connected ? "true" : "false");
 }
 
 /* Records the requested coordinate list ("<lat>,<lat> <lon>,<lon>") for
@@ -917,6 +979,10 @@ static void handle_conn(int cfd) {
     } else if (!strcmp(lines[0], "POLL") || !strcmp(lines[0], "STATUS")) {
         size_t n = read_cache(WIFI_CACHE, WIFI_DEFAULT, out, sizeof(out));
         send_all(cfd, out, n);
+    } else if (!strcmp(lines[0], "PSKS")) {
+        size_t n = read_cache(WIFI_PSKS, "[]", out, sizeof(out));
+        send_all(cfd, out, n);
+        explicit_bzero(out, sizeof(out));
     } else if (!strcmp(lines[0], "NET")) {
         net_stats(out, sizeof(out));
         send_all(cfd, out, strlen(out));

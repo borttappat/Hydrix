@@ -119,7 +119,7 @@ in {
                                   (connecting the router: shard router wifi)
       '';
       completion = ''
-        complete -c hydrix -n '__hydrix_at 1 wifi' -a add -d 'SSID PASSWORD: router and wifi.yaml'
+        complete -c hydrix -n '__hydrix_at 1 wifi' -a add -d 'SSID (asks for the password): router and wifi.yaml'
         complete -c hydrix -n '__hydrix_at 1 wifi' -a pull -d 'Save router connections to wifi.yaml'
         complete -c hydrix -n '__hydrix_at 1 wifi' -a list -d 'Networks in wifi.yaml'
         complete -c hydrix -n '__hydrix_at 1 wifi' -a remove -d 'SSID: from wifi.yaml and the router'

@@ -75,20 +75,17 @@ for n in json.load(sys.stdin):
     print(f\"  {n['ssid']} (priority {n.get('priority', 100)})\")
 "
 
-# Build YAML with networks as a JSON string value (sops encrypts per key)
-# json.dumps of the JSON array gives a JSON string literal valid as YAML double-quoted value
-TMPFILE="$SECRETS_DIR/.wifi-setup-$$.yaml"
-trap 'rm -f "$TMPFILE"' EXIT
-
-python3 -c "
-import sys, json
-networks = sys.argv[1]
-# json.dumps produces a JSON string literal, which is also a valid YAML double-quoted string
-print('networks: ' + json.dumps(networks))
-" "$NETWORKS" > "$TMPFILE"
-
+# YAML with networks as a JSON string value (sops encrypts per key); a JSON string
+# literal is a valid YAML double-quoted scalar. Piped straight into sops: the
+# passwords never reach an argument or a plaintext file.
+umask 077
+trap 'rm -f "$OUT.tmp"' EXIT
 echo "Encrypting with sops..."
-sops --config "$SECRETS_DIR/.sops.yaml" --encrypt "$TMPFILE" > "$OUT"
+printf '%s' "$NETWORKS" \
+  | python3 -c "import sys, json; print('networks: ' + json.dumps(sys.stdin.read()))" \
+  | sops --config "$SECRETS_DIR/.sops.yaml" --encrypt --filename-override "$OUT" \
+      --input-type yaml --output-type yaml /dev/stdin > "$OUT.tmp"
+mv "$OUT.tmp" "$OUT"
 
 echo ""
 echo "Created: $OUT"

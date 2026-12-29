@@ -60,11 +60,10 @@ if [[ "$COUNT" -eq 0 ]]; then
   exit 1
 fi
 
+# The confs go from python straight into sops: no plaintext file, no argument.
 umask 077
-TMPFILE="$SECRETS_DIR/.mullvad-setup-$$.yaml"
-trap 'rm -f "$TMPFILE"' EXIT
-
-python3 - "$MAP" > "$TMPFILE" <<'PY'
+trap 'rm -f "$OUT.tmp"' EXIT
+MIGRATE_PY=$(cat <<'PY'
 import json, os, sys
 for net, path in sorted(json.loads(sys.argv[1]).items()):
     text = open(path).read()
@@ -79,9 +78,13 @@ for net, path in sorted(json.loads(sys.argv[1]).items()):
     print(f"{json.dumps(net)}: {json.dumps(text)}")
     print(f"  {net}: {path}", file=sys.stderr)
 PY
+)
 
 echo "Encrypting with sops..."
-sops --config "$SECRETS_DIR/.sops.yaml" --encrypt --input-type yaml --output-type yaml "$TMPFILE" > "$OUT"
+python3 -c "$MIGRATE_PY" "$MAP" \
+  | sops --config "$SECRETS_DIR/.sops.yaml" --encrypt --filename-override "$OUT" \
+      --input-type yaml --output-type yaml /dev/stdin > "$OUT.tmp"
+mv "$OUT.tmp" "$OUT"
 
 NETS=$(python3 -c 'import json,sys; print(" ".join(f"\"{n}\"" for n in sorted(json.loads(sys.argv[1]))))' "$MAP")
 

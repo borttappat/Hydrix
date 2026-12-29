@@ -154,7 +154,7 @@
     # "github" in a VM's own secrets is a build error.
     #
     # For WiFi credentials:
-    #   hydrix wifi add SSID PASSWORD    (creates secrets/wifi.yaml on first save)
+    #   hydrix wifi add SSID             (asks for the password; creates secrets/wifi.yaml)
     #
     # Optional vault key file (password database needs it plus the master password):
     #   hydrix secrets vault-key    (writes secrets/vault.key; also set
