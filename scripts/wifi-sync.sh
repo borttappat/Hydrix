@@ -85,12 +85,13 @@ read_nix() {
   echo "$raw" | jq '[.[] | . + {"priority": (.priority // 100)}]' 2>/dev/null || echo "[]"
 }
 
-# Write the JSON array back to secrets/wifi.yaml. sops --set updates the one
+# Write the JSON array back to secrets/wifi.yaml. sops set updates the one
 # key in place; the networks array is stored as a JSON string. A missing file
 # is created and encrypted for the recipients in secrets/.sops.yaml.
 write_nix() {
   local json="$1" json_str err
-  json_str=$(python3 -c "import sys, json; print(json.dumps(sys.argv[1]))" "$json")
+  # The list holds every password: pipes only, never argv (readable in /proc).
+  json_str=$(printf '%s' "$json" | jq -Rs .)
   err=$(mktemp)
   if [[ ! -f "$WIFI_YAML" ]]; then
     [[ -f "$SOPS_CONFIG" ]] || error "No $SOPS_CONFIG. Set up sops first (hydrix secrets)."
@@ -110,7 +111,7 @@ write_nix() {
     log "Then git add secrets/wifi.yaml, rebuild, and shard -bR router."
     return
   fi
-  if ! sops --set '["networks"] '"$json_str" "$WIFI_YAML" 2>"$err"; then
+  if ! printf '%s' "$json_str" | sops set --value-stdin "$WIFI_YAML" '["networks"]' 2>"$err"; then
     error "Failed to write to $WIFI_YAML: $(cat "$err")"
   fi
   rm -f "$err"
