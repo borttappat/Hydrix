@@ -41,7 +41,7 @@
  *   WEATHER\n<lats> <lons> -> contents of /run/router-weather/weather.json; records the
  *                            coordinate list in /run/hydrix-router/weather-request for
  *                            router-weather to fetch (the host has no
- *                            internet of its own in lockdown mode)
+ *                            internet of its own while isolated)
  */
 
 #include <ctype.h>

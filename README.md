@@ -101,7 +101,7 @@ Some more visual/graphical features:
 
 ## Host Network Gate & Break-Glass
 
-Each NixOS generation produces **one host boot entry** (no `lockdown`/`administrative`/`fallback` specialisation multiplier).
+Each NixOS generation produces **one host boot entry**, with no specialisations. The host boots isolated; `hydrix isolate off` starts the `gate` VM for network access.
 
 | State | Host Internet | Network Path | Use Case |
 |-------|---------------|--------------|----------|
