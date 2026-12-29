@@ -217,7 +217,7 @@ in {
           + 0.5);
       defaultText = lib.literalExpression "ui.panelRadius * scaling.hyprInternalScale, rounded";
       description = ''
-        Corner radius of the selected menu entry, matching the eww panels and
+        Corner radius of the selected menu entry, matching the dashboard panels and
         hyprlock by default. GRUB draws at the native resolution, so this is
         in physical px. 0 = square corners.
       '';

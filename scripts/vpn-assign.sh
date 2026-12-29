@@ -114,7 +114,7 @@ get_vpn_interface() {
 # Ensure one network's ip rule exists (vpn-policy-init installs all of them at
 # boot; this covers a rule removed by hand). Table ID = subnet octet, matching
 # /etc/iproute2/rt_tables. Only this network is touched: every extra process
-# costs real time on the router's single vCPU, and the eww widget waits on it.
+# costs real time on the router's single vCPU, and the dashboard waits on it.
 ensure_ip_rule() {
     local subnet="${NETWORK_SUBNETS[$1]}" table="${ROUTING_TABLES[$1]}"
     ip rule show | grep -q "from $subnet lookup $table" \

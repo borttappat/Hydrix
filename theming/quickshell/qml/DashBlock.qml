@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
 
-// Card container matching `.block` in modules/eww.nix: rounded translucent fill,
+// Card container: rounded translucent fill,
 // optional box shadow, bold title + optional aside header, optional scroll body,
 // and an optional non-scrolling pinned footer (used for embedded history graphs).
 Item {

@@ -979,7 +979,7 @@ in {
       };
 
       # A Hyprland window's visible corner is its rounding plus the border
-      # drawn outside it; GTK panels (eww blocks) sit one px under that
+      # drawn outside it; panels (dashboard blocks) sit one px under that
       # so their plain circular corners read the same as the squarer windows.
       panelRadius = lib.mkOption {
         type = lib.types.int;
@@ -1326,7 +1326,7 @@ in {
         defaultText = lib.literalExpression "ui.panelRadius * scaling.hyprInternalScale, rounded";
         description = ''
           Corner radius of the password field and lockscreen blocks, matching
-          the eww panels by default. hyprlock draws at the output's native
+          the dashboard panels by default. hyprlock draws at the output's native
           resolution, so this is in physical px.
         '';
       };

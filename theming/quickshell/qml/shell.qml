@@ -6,7 +6,7 @@ import Quickshell.Io
 
 // Entry point for the QuickShell dashboard.
 // HYDRIX_QS_MODE:
-//   "layer"  (default) -> WlrLayershell PanelWindow per monitor, matching eww's dashboard
+//   "layer"  (default) -> WlrLayershell PanelWindow per monitor, the desktop dashboard
 //   "window"           -> FloatingWindow preview (Esc/q closes, g triggers a demo row glitch)
 ShellRoot {
     id: shellRoot
@@ -129,7 +129,7 @@ ShellRoot {
                 left: themeObj.gaps - themeObj.shadowRoom
             }
 
-            // Left half of the monitor, matching modules/eww.nix (with gapsMid = gaps - gapsIn
+            // Left half of the monitor (with gapsMid = gaps - gapsIn
             // so the center gap to WS1 tiled windows equals `gaps`).
             implicitWidth: Math.max(200, Math.floor(modelData.width / 2) - themeObj.gaps - themeObj.gapsMid + 2 * themeObj.shadowRoom)
 
@@ -179,7 +179,7 @@ ShellRoot {
         }
     }
 
-    // ── Windowed preview mode (safe side-by-side test without stopping eww) ─
+    // ── Windowed preview mode (safe side-by-side test without stopping the dashboard) ─
     Variants {
         model: shellRoot.mode === "window" ? [true] : []
 

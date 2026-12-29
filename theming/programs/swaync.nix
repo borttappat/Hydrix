@@ -131,7 +131,7 @@
       --font-size-summary: ${toString fontSize}px;
     }
 
-    /* Same font as eww and alacritty, sized in px like the bar. */
+    /* Same font as the dashboard and alacritty, sized in px like the bar. */
     * {
       font-family: "${cfg.font.family}", monospace;
       font-size: ${toString fontSize}px;
@@ -269,8 +269,8 @@ in {
           Type = "dbus";
           BusName = "org.freedesktop.Notifications";
           ExecStart = "${package}/bin/swaync";
-          # GTK4's default renderer draws text heavier than the GTK3 surfaces
-          # (eww); cairo matches them.
+          # GTK4's default renderer draws text heavier than the rest of the
+          # desktop; cairo matches it.
           Environment = ["GSK_RENDERER=cairo"];
           ExecReload = "${client} --reload-config --reload-css";
           Restart = "on-failure";

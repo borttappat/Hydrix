@@ -130,7 +130,7 @@ ShellRoot {
             '  systemctl list-units --type=service --state=active --plain --no-legend "microvm@*.service" 2>/dev/null | awk \'{ sub(/^microvm@/, "", $1); sub(/[.]service$/, "", $1); print $1 }\'',
             '} | sort -u )',
             'vpn_json="{}"',
-            '[ -r /tmp/hydrix-eww-router-all.json ] && vpn_json=$(jq -c ".vpn // {}" /tmp/hydrix-eww-router-all.json 2>/dev/null || echo "{}")',
+            '[ -r /tmp/hydrix-router-all.json ] && vpn_json=$(jq -c ".vpn // {}" /tmp/hydrix-router-all.json 2>/dev/null || echo "{}")',
             'jq -cn --slurpfile r "$REG" --arg run "$running" --argjson vpn "$vpn_json" \'',
             '  ($run | split("\n") | map(select(. != ""))) as $up',
             '  | [ $r[0] | to_entries[] | .value.vmName as $vn | {',

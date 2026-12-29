@@ -458,7 +458,7 @@ QtObject {
         }
     }
 
-    // ── Poll timers (matching modules/eww.nix intervals) ───────────────────
+    // ── Poll timers ───────────────────
     property Timer _t5s: Timer {
         interval: 5000
         running: true

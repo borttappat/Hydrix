@@ -5,7 +5,7 @@ for the QuickShell dashboard (CPU, RAM, and Network Traffic).
 
 Reads /proc/stat, /proc/meminfo, systemd cgroup v2 files (cpu.stat, memory.current)
 directly with zero per-tick subprocess forks, and reuses the router stats cache
-(/tmp/hydrix-eww-router-all.json) with an AF_VSOCK NET fallback every 5th tick.
+(/tmp/hydrix-router-all.json) with an AF_VSOCK NET fallback every 5th tick.
 """
 
 from collections import deque
@@ -563,7 +563,7 @@ def main():
     cpu_thresh = float(os.environ.get("HYDRIX_CPU_THRESH", "2.0"))
     ram_thresh_mb = int(os.environ.get("HYDRIX_RAM_THRESH_MB", "256"))
     net_thresh_b = int(os.environ.get("HYDRIX_NET_THRESH_B", "1024"))
-    router_cache = os.environ.get("HYDRIX_ROUTER_CACHE", "/tmp/hydrix-eww-router-all.json")
+    router_cache = os.environ.get("HYDRIX_ROUTER_CACHE", "/tmp/hydrix-router-all.json")
     registry_path = os.environ.get("HYDRIX_VM_REGISTRY", "/etc/hydrix/vm-registry.json")
 
     tap_map = {}
