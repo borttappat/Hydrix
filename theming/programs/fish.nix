@@ -147,6 +147,47 @@ in {
                 end
                 command git $argv
               end
+
+              # nix flake update while isolated: ~/hydrix-config updates through the supply VM
+              # (shard supply update, same input names); anything else says why it cannot.
+              function nix --wraps nix
+                if test "$argv[1]" = flake -a "$argv[2]" = update
+                  if not command -q hydrix-net-online; or not hydrix-net-online
+                    set -l flake $PWD
+                    set -l inputs
+                    set -l plain 1
+                    set -l rest $argv[3..-1]
+                    set -l i 1
+                    while test $i -le (count $rest)
+                      switch $rest[$i]
+                        case --flake
+                          set i (math $i + 1)
+                          set flake $rest[$i]
+                        case '-*'
+                          set plain 0
+                        case '*'
+                          set -a inputs $rest[$i]
+                      end
+                      set i (math $i + 1)
+                    end
+                    set flake (string replace -r '^(path:|git\+file://)' "" -- $flake)
+                    set -l target (realpath -- $flake 2>/dev/null)
+                    set -l config (realpath -- ~/hydrix-config 2>/dev/null)
+                    if test $plain = 1 -a -n "$target" -a "$target" = "$config"
+                      echo -e "\033[33m::\033[0m Host isolated (gate stopped) - updating through the supply VM."
+                      read -P "Use the supply VM for nix flake update $inputs? [Y/n] " confirm
+                      if test -z "$confirm" -o "$confirm" = Y -o "$confirm" = y
+                        shard supply update $inputs
+                        return $status
+                      end
+                      echo "Cancelled."
+                      return 1
+                    end
+                    echo -e "\033[33m::\033[0m Host isolated: only ~/hydrix-config, without extra flags, updates through the supply VM (shard supply update); otherwise hydrix isolate off first."
+                  end
+                end
+                command nix $argv
+              end
             ''}
           ''
         ];

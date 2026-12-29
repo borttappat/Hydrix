@@ -1453,4 +1453,16 @@
       rebuild and shard -bR router.
     '';
   }
+  {
+    id = "2026-12-29-nix-update-supply";
+    date = "2026-12-29";
+    level = "info";
+    title = "nix flake update goes through the supply VM while isolated";
+    body = ''
+      In fish, nix flake update [inputs] for ~/hydrix-config on an isolated
+      host now offers shard supply update with the same inputs, as git
+      push/pull/fetch already offer the git VM. Other flakes or extra flags
+      say so and run plain nix.
+    '';
+  }
 ]
