@@ -192,7 +192,7 @@
             # Supply VM host integration
             ../host/vm-integration/supply-host.nix
 
-            # Git-sync VM host integration
+            # Git VM host integration
             ../host/vm-integration/git-host.nix
 
             # Host-specific modules (networking, VFIO, specialisations, hardware)

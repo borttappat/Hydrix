@@ -1,6 +1,6 @@
-# Git-Sync Host Module - Host-side support for the git-sync microVM
+# Git Host Module: host-side support for the git microVM
 #
-# The git-sync VM allows pushing/pulling git repos from an isolated host
+# The git VM allows pushing/pulling git repos from an isolated host
 # without the host needing internet access.
 #
 # Usage from host:

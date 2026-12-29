@@ -133,8 +133,8 @@ in {
                     set -l toplevel (command git rev-parse --show-toplevel 2>/dev/null)
                     if test -n "$toplevel"
                       set -l repo_name (basename $toplevel)
-                      echo -e "\033[33m::\033[0m Host isolated (gate stopped) - routing through git-sync VM."
-                      read -P "Use git-sync VM for $argv[1] $repo_name? [Y/n] " confirm
+                      echo -e "\033[33m::\033[0m Host isolated (gate stopped) - routing through the git VM."
+                      read -P "Use the git VM for $argv[1] $repo_name? [Y/n] " confirm
                       if test -z "$confirm" -o "$confirm" = Y -o "$confirm" = y
                         shard git $argv[1] $repo_name
                         return $status
