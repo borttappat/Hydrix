@@ -767,7 +767,10 @@ shard supply stop        # Stop supply (restarts host nix-daemon)
 targets resolve it automatically. See
 [§ VM Naming and Machine Identity](#vm-naming-and-machine-identity).
 
-**How it works:**
+**How it works** for a VM on the host store (`supply`, `supply-profile`, `supply-infra`,
+`router-stable`, `gate`, any VM without `storeTier`). A VM with `storeTier` is built by its
+tier supply VM instead, and the host supply VM only fetches for its host part: see
+[Store Tiers](#store-tiers).
 
 1. **Start**: Host nix-daemon stops, `/nix/store` remounted R/W
 2. **Build**: Supply evaluates flake from `/mnt/hydrix` (your config)
@@ -4784,24 +4787,36 @@ timer, and stopping candidates one at a time finds it.
 ## VM Store Sharing
 
 VMs share a store via virtiofs with a writable overlay, avoiding multi-gigabyte per-VM stores.
-Infra VMs (router, supply, transfer, ...) share the host's `/nix/store`. Profile VMs and task
-slots whose `meta.nix` sets `storeTier = "profile"` (the template default) run from the
-profile store tier instead, see [Store Tiers](#store-tiers).
+Each VM shares a view of only its own closure, taken from the store it is built in: a tier
+store for VMs with `storeTier` (profile VMs and task slots on `profile`, most infra VMs on
+`infra`), the host's `/nix/store` for the rest. Only the host `supply` VM shares the whole host
+store, read-write. See [Store Tiers](#store-tiers).
 
 ### Architecture
 
 ```
-Host /nix/store (read-only virtiofs)
+Tier store or host /nix/store
+         |  (tier-view.py / hydrix-store-view@<vm>: only this VM's closure)
+         v
+/var/lib/hydrix/stores/views/<vm>/nix/store (read-only virtiofs)
          |
          v
 VM /nix/.ro-store  ─────────┐
                             ├── overlayfs ──> VM /nix/store
-VM /nix/.rw-store (qcow2) ──┘
+VM /nix/.rw-store ──────────┘
 ```
 
-- **Lower layer:** `/nix/.ro-store`, host's store via virtiofs (read-only, high performance)
-- **Upper layer:** `/nix/.rw-store`, thin-provisioned qcow2 (starts near 0, grows as VM builds packages)
-- **Merged:** `/nix/store`, VM sees all host paths plus its own builds
+- **Lower layer:** `/nix/.ro-store`, the VM's view via virtiofs (read-only, enforced by the host's virtiofsd)
+- **Upper layer:** `/nix/.rw-store`, a thin-provisioned qcow2 for profile VMs (starts near 0, grows as the VM builds packages), the tmpfs root for infra VMs
+- **Merged:** `/nix/store`, the VM sees its own closure plus its own builds
+
+| VM | Store shares |
+|----|--------------|
+| Host `supply` | Host `/nix/store` and `/nix/var/nix` read-write (host nix-daemon stopped meanwhile), `~/hydrix-config` and `localInputs` read-only |
+| `supply-profile`, `supply-infra` | Own view read-only as `/nix/.ro-store`; its tier store read-write as a chroot store at `/mnt/store`; the host cache read-only at `/mnt/cache-host`. No flake, no source tree |
+| Tier VMs | View of their closure in the tier store (hardlinks) |
+| `router-stable`, other host-store VMs | View of their closure copied from the host store (`hydrix-store-view@<vm>`) |
+| `gate` | None: its own squashfs (`storeOnDisk = true`) |
 
 ### Store Cache (`storeCache`)
 
@@ -4859,17 +4874,30 @@ the paths that changed.
 
 A tier build (`shard -b <vm>` for a VM with `storeTier`) runs in four steps:
 
-1. **Host part.** The host builds the runner and the kernel (`system.build.tierHost`), through
-   the host supply VM in lockdown. Skipped when that exact path is already built.
+1. **Host part.** The host builds the runner and the kernel (`system.build.tierHost`) like the
+   host target: offline on the host, the host supply VM started only to fetch what is missing
+   (see [Supply VM](#supply-vm-isolated-host-builds)). Skipped when that exact path is already
+   built.
 2. **Export.** The host evaluates the VM (the tier supply VM never sees the flake or any source
    tree) and exports to its cache (`/var/lib/hydrix/caches/host`) the build recipes and what
-   the host already has: the kernel and every output the VM shares with the host store.
-3. **Build.** The tier supply VM (supply-profile, supply-infra) copies the recipes from the cache and builds the system into the
-   tier store, substituting from the host cache and cache.nixos.org.
+   the host already has. `scripts/lib/tier-export-walk.py` walks the derivation graph from the
+   top, as substitution does: where the host has every output a derivation is needed for,
+   those outputs go with their closures and the walk stops there; otherwise it goes on into
+   that derivation's inputs. The kernel is always among them, and nothing outside the VM's
+   own graph reaches the cache.
+3. **Build.** The tier supply VM (supply-profile, supply-infra) gets `BUILDDRV <vm> <drv>` over
+   vsock, copies the recipes from the cache into the tier store and builds the system there
+   (GC root `gcroots/hydrix/<vm>` in the tier store). It substitutes from the host cache first,
+   then cache.nixos.org through the router, also while the host is isolated, and builds the
+   rest in Nix's sandbox. The host nix-daemon keeps running; a tier build refuses to start
+   while the host `supply` VM runs, since the host must evaluate (`shard supply stop` first).
 4. **View.** The VM gets its own view of the tier store,
    `/var/lib/hydrix/stores/views/<vm>/nix/store`: hardlinks of only its closure
    (`scripts/lib/tier-view.py`). That view is the VM's `/nix/.ro-store`, so a VM never sees
    another VM's system or packages.
+
+Only after step 4 do `current`, the recorded tier system, `apps.tsv` and the generation move,
+so a tier build that fails at any step leaves the VM on its previous build.
 
 The host cache is unsigned: only host root writes it, and the tier supply VM reads it read-only
 and trusted (`file:///mnt/cache-host?trusted=1`). Caches flow down only. The tier stores are
