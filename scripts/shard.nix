@@ -466,6 +466,31 @@
       cmd_supply_fetch() { with_supply_lock _cmd_supply_fetch "$@"; }
       cmd_supply_update() { with_supply_lock _cmd_supply_update "$@"; }
       cmd_tier_build() { with_supply_lock _cmd_tier_build "$@"; }
+      cmd_supply_inputs() { with_supply_lock _cmd_supply_inputs; }
+
+      # An isolated host evaluates only from sources in its store (a fresh install has no
+      # fetch cache): any locked input or profile pin that is missing is fetched through the
+      # host supply VM first, so evaluation never waits on downloads that cannot succeed.
+      _cmd_supply_inputs() {
+          local refs=() started=0 rc=0
+          mapfile -t refs < <(python3 ${./lib/flake-input-roots.py} --list-fetch \
+              "${pkgs.nix}/bin" "''${FLAKE_DIR}/flake.lock" 2>/dev/null)
+          [[ ''${#refs[@]} -eq 0 ]] && return 0
+          log "Host is offline and ''${BOLD}''${#refs[@]}''${NC} flake source(s) are not in its store: fetching them through ''${SUPPLY_NAME}"
+          if ! is_running "$SUPPLY_NAME"; then
+              cmd_start "$SUPPLY_NAME" || return 1
+              started=1
+          fi
+          if ! wait_for_supply 120; then
+              log_error "Timeout waiting for ''${SUPPLY_NAME}"
+              rc=1
+          else
+              supply_send_build "$SUPPLY_CID" "FETCH ''${refs[*]}" || rc=1
+          fi
+          [[ $started -eq 1 ]] && { cmd_stop "$SUPPLY_NAME" || rc=1; }
+          [[ $rc -eq 0 ]] || { log_error "Fetching the missing flake sources failed"; return 1; }
+          log_success "Flake sources fetched"
+      }
 
       # What the host builds for a VM: its runner, or for a tier VM the runner plus the
       # kernel outputs (system.build.tierHost, microvm-profile-base.nix).
@@ -962,6 +987,13 @@
           engagement_prompt "$vm_name" || return 1
           # A VM built before generations existed keeps its current build as generation 1
           gen_adopt "$vm_name"
+
+          # Offline host: missing flake sources come through the supply VM before anything
+          # evaluates (once per run; the supply VM's own flow already holds the lock).
+          if [[ -z "''${_HYDRIX_SUPPLY_LOCK:-}" && -z "''${_HYDRIX_INPUTS_CHECKED:-}" ]] && host_is_isolated; then
+              cmd_supply_inputs || return 1
+              export _HYDRIX_INPUTS_CHECKED=1
+          fi
 
           # Auto-provision the LUKS-encrypted home volume before building, if this VM
           # declares hydrix.microvm.encryption.enable and doesn't have one yet. Runs

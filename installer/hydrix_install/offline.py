@@ -492,6 +492,15 @@ def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logge
         return
 
     log.info("Seeding locked flake inputs into /mnt/nix/store for offline host evaluation...")
+    # Evaluation need not leave an input's source in the store (a fetch cache can serve it),
+    # and only sources in the store can be seeded: archive puts every locked input there.
+    arch = subprocess.run(
+        ["nix", "--extra-experimental-features", "nix-command flakes", "flake", "archive",
+         "--no-write-lock-file", f"path:{build_config_dir}"],
+        capture_output=True, text=True, check=False,
+    )
+    if arch.returncode != 0:
+        log.warn(f"Could not fetch every flake input into the store: {arch.stderr.strip()[-400:]}")
     res = subprocess.run(
         ["python3", str(roots_py), "--print-paths", nix_bin, str(lock_file)],
         capture_output=True, text=True, check=False,
@@ -509,6 +518,22 @@ def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logge
     if not pairs:
         log.warn("No fetched flake input paths found to seed")
         return
+
+    seeded = {name for name, _ in pairs}
+    try:
+        locked = json.loads(lock_file.read_text()).get("nodes", {})
+        root = json.loads(lock_file.read_text()).get("root")
+    except (OSError, ValueError):
+        locked, root = {}, None
+    missing = sorted(
+        name for name, node in locked.items()
+        if name != root and (node.get("locked") or {}).get("narHash") and name not in seeded
+    )
+    if missing:
+        log.warn(
+            "Not in the store, so not seeded (the installed host cannot evaluate offline "
+            f"until the supply VM fetches them): {', '.join(missing)}"
+        )
 
     paths_only = [p for _, p in pairs]
     if _copy_paths_to_target_store(target, paths_only, log):

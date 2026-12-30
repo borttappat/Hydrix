@@ -255,16 +255,26 @@
             fi
         fi
 
-        local vm_map="" display_list="" vname dname
+        # Only built VMs can start; a declared one without a build gets a notification instead.
+        local vm_map="" display_list="" vname dname unbuilt=""
         while IFS= read -r vname; do
             [[ -n "$vname" ]] || continue
+            if [[ ! -e "/var/lib/microvms/''${vname}/current" ]]; then
+                unbuilt="$vname"
+                continue
+            fi
             dname=$(vm_display_name "$vname")
             vm_map+="''${dname}"$'\t'"''${vname}"$'\n'
             display_list+="''${dname}"$'\n'
         done <<< "$vm_list"
 
         if [[ -z "$display_list" ]]; then
-            ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "No ''${vm_type} VMs available" "None declared or built"
+            if [[ -n "$unbuilt" ]]; then
+                ${pkgs.libnotify}/bin/notify-send -a launcher -t 5000 \
+                    "$(vm_label_of "$unbuilt") VM not built yet" "Build it: shard -b ''${vm_type}"
+            else
+                ${pkgs.libnotify}/bin/notify-send -a launcher -t 3000 "No ''${vm_type} VMs available" "None declared"
+            fi
             return
         fi
 

@@ -10,8 +10,9 @@ usage: flake-input-roots.py [--store-root <dir>] <nix bin dir> <flake.lock> <roo
        flake-input-roots.py --list-fetch <nix bin dir> <flake.lock>
        flake-input-roots.py --print-paths [--store-root <dir>] <nix bin dir> <flake.lock>
 
---list-fetch prints, one per line, the profile pins an isolated host cannot evaluate yet: their
-source is not in the store, or (a pinned flake) one of its own locked inputs is not.
+--list-fetch prints, one per line, the sources an isolated host cannot evaluate without: a
+locked input not in the store, a profile pin whose source is not in the store, or (a pinned
+flake) one of its own locked inputs that is not.
 "flake=<ref>" is a pinned flake (fetched with every input of its lock), "tree=<ref>" any other
 source. Only github sources with a full rev are listed (the supply VM fetches nothing else);
 others go to stderr as a warning. shard supply update hands the list to the supply VM (FETCH).
@@ -141,12 +142,46 @@ def nested_inputs(pins, paths, store_root=""):
     return nested
 
 
+def lock_fetch_refs(lock_file):
+    """input name -> (narHash, github ref or None) for every locked input that needs a download."""
+    with open(lock_file) as f:
+        lock = json.load(f)
+    root = lock.get("root")
+    out = {}
+    for name, node in lock.get("nodes", {}).items():
+        locked = node.get("locked") or {}
+        nar = locked.get("narHash")
+        # A path input is read from the local filesystem: nothing to download.
+        if name == root or not nar or not SRI.match(nar) or not NAME.match(name) or locked.get("type") == "path":
+            continue
+        base = ""
+        if locked.get("type") == "github" and locked.get("owner") and locked.get("repo"):
+            base = f"github:{locked['owner']}/{locked['repo']}/{locked.get('rev', '')}"
+        ref = f"{base}?narHash={urllib.parse.quote(nar, safe='')}" if GITHUB_REF.match(base) else None
+        out[name] = (nar, ref)
+    return out
+
+
 def list_fetch(nix_bin, lock_file):
+    listed = set()
+    # Locked inputs first: evaluation can leave one out of the store (a fetch cache served
+    # it), and an offline host then cannot evaluate at all.
+    inputs = lock_fetch_refs(lock_file)
+    have_inputs = store_paths(nix_bin, {name: nar for name, (nar, _) in inputs.items()})
+    for name, (_, ref) in sorted(inputs.items()):
+        # Only github sources can be fetched this way; others (a git input evaluation rarely
+        # touches) fail the build with their own download error if it needs them.
+        if name in have_inputs or ref is None:
+            continue
+        line = f"tree={ref}"
+        if line not in listed:
+            listed.add(line)
+            print(line)
+
     pins = profile_pins(os.path.dirname(os.path.abspath(lock_file)))
     paths = store_paths(nix_bin, {name: nar for name, nar, _, _ in pins})
     nested = nested_inputs(pins, paths)
     have = store_paths(nix_bin, nested)
-    listed = set()
     for name, _, is_flake, ref in pins:
         missing = name not in paths or (
             is_flake and any(k.startswith(name + "-") and k not in have for k in nested))

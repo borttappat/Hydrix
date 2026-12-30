@@ -1613,4 +1613,31 @@
       does not start; it still carries no secrets.
     '';
   }
+  {
+    id = "2026-12-30-offline-flake-sources";
+    date = "2026-12-30";
+    level = "info";
+    title = "Offline builds fetch missing flake sources first";
+    body = ''
+      With the host isolated, shard -b now checks that every locked flake
+      input is in the store and fetches any that are missing through the
+      supply VM before it evaluates, instead of failing on a download
+      after minutes of retries. hydrix-install also puts every locked input
+      in the store before seeding the target, so a fresh install evaluates
+      offline from the start. Mod+D on the workspace of a VM that is not
+      built yet says so and names the shard -b command.
+    '';
+  }
+  {
+    id = "2026-12-30-lockscreen-blocks-outward";
+    date = "2026-12-30";
+    level = "info";
+    title = "Lockscreen VMS and NETWORK blocks sit further out";
+    body = ''
+      The VMS and NETWORK blocks moved from 25% to 31% left and right of the
+      screen center, so the date no longer runs into them on 1920 wide
+      screens. Their position is a default now:
+      hydrix.hyprland.hyprlockBlocks.vms.x (and net.x) moves them.
+    '';
+  }
 ]
