@@ -35,6 +35,20 @@ def fmt_mem(byte_count: float) -> str:
     return f"{int(round(mb))}M"
 
 
+def write_frame(path: str, payload: dict) -> None:
+    """Atomically replaces path with the frame plus its wall-clock time."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(dict(payload, ts=time.time()), f, separators=(",", ":"))
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def fmt_pct(pct: float) -> str:
     return f"{int(round(max(0.0, pct)))}%"
 
@@ -565,6 +579,7 @@ def main():
     net_thresh_b = int(os.environ.get("HYDRIX_NET_THRESH_B", "1024"))
     router_cache = os.environ.get("HYDRIX_ROUTER_CACHE", "/tmp/hydrix-router-all.json")
     registry_path = os.environ.get("HYDRIX_VM_REGISTRY", "/etc/hydrix/vm-registry.json")
+    out_path = os.environ.get("HYDRIX_GRAPH_OUT", "")
 
     tap_map = {}
     raw_tap = os.environ.get("HYDRIX_TAP_MAP", "")
@@ -615,6 +630,8 @@ def main():
         )
         tick += 1
         if payload is not None:
+            if out_path:
+                write_frame(out_path, payload)
             try:
                 sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
                 sys.stdout.flush()

@@ -56,6 +56,10 @@
 
   configDir = config.hydrix.paths.configDir or "/home/${username}/hydrix-config";
   staleThreshold = toString (config.hydrix.vmMetrics.staleThreshold or 15);
+  menusOn = cfg.menus.enable;
+  fetchers = import ./fetchers.nix {inherit config lib pkgs;};
+  vmRegistry = config.hydrix.networking.vmRegistry or {};
+  focusCfg = config.hydrix.vmThemeSync.focusDaemon;
   hasAudioCli = config.hydrix ? audio && config.hydrix.audio ? cli;
   audioCmd =
     if hasAudioCli
@@ -489,6 +493,27 @@
     '';
   };
 
+  # The WIFI menu's switch: the router brings up a network it knows (WIFIUP, in the
+  # background there), then the menu's router snapshot is refreshed once it has had time.
+  wifiUpScript = pkgs.writeShellApplication {
+    name = "hydrix-bar-wifi-up";
+    runtimeInputs = [pkgs.socat pkgs.jq pkgs.libnotify fetchers.dashRouterStats];
+    bashOptions = ["nounset" "pipefail"];
+    text = ''
+      ssid="''${1:-}"
+      [ -n "$ssid" ] || exit 1
+      resp=$(printf 'WIFIUP\n%s\n' "$ssid" | socat -T5 - VSOCK-CONNECT:200:14506 2>/dev/null || true)
+      if ! jq -e '.ok' <<< "$resp" >/dev/null 2>&1; then
+        err=$(jq -r '.error // "no response from router"' <<< "''${resp:-null}" 2>/dev/null || echo "no response from router")
+        notify-send -a wifi -u critical "WiFi switch failed: $ssid" "$err"
+        exit 1
+      fi
+      notify-send -a wifi "WiFi" "Switching to $ssid"
+      sleep 10
+      hydrix-dash-router-stats >/dev/null || true
+    '';
+  };
+
   slowScript = pkgs.writeShellApplication {
     name = "hydrix-bar-slow";
     runtimeInputs = [pkgs.git pkgs.jq pkgs.socat pkgs.coreutils pkgs.systemd];
@@ -532,25 +557,6 @@
     '';
   };
 
-  procsScript = pkgs.writeShellApplication {
-    name = "hydrix-bar-procs";
-    runtimeInputs = [pkgs.procps pkgs.gawk pkgs.gnused pkgs.coreutils pkgs.jq];
-    text = ''
-      cline=$(ps aux --sort=-%cpu 2>/dev/null | awk 'NR==2 {print $11, $3}')
-      cp=$(echo "$cline" | awk '{print $1}' | sed 's:.*/::' | cut -c1-12 | tr '[:lower:]' '[:upper:]')
-      cpct=$(echo "$cline" | awk '{printf "%.0f", $2}')
-      [ -z "$cp" ] && cproc="CPROC IDLE" || cproc="CPROC $cp $cpct%"
-
-      rline=$(ps aux --sort=-%mem 2>/dev/null | awk 'NR==2 {print $11, $6}')
-      rp=$(echo "$rline" | awk '{print $1}' | sed 's:.*/::' | cut -c1-12 | tr '[:lower:]' '[:upper:]')
-      rkb=$(echo "$rline" | awk '{print $2}')
-      rmb=$((rkb / 1024))
-      [ -z "$rp" ] && rproc="RPROC IDLE" || rproc="RPROC $rp ''${rmb}M"
-
-      jq -cn --arg cproc "$cproc" --arg rproc "$rproc" '{cproc:$cproc,rproc:$rproc}'
-    '';
-  };
-
   wlsunsetToggle = pkgs.writeShellApplication {
     name = "hydrix-bar-wlsunset-toggle";
     runtimeInputs = [pkgs.systemd];
@@ -568,6 +574,36 @@
   configJson = pkgs.writeText "quickshell-bar-config.json" (builtins.toJSON {
     inherit fontFamily fontSizePx gaps;
     shadowEnabled = shadowOn;
+    # Dropdown menus: the popups' panel look and the dashboard's graphs and VM colors.
+    panelRadius = ui.panelRadius;
+    panelOpacity = ui.opacity.overlayOverrides.notifications or ui.opacity.overlay;
+    borderWidth = ui.border;
+    graphHeight = config.hydrix.quickshell.dashboard.graphs.height;
+    vmBorders = lib.mapAttrs (_: v: v.focusBorder) (
+      lib.filterAttrs (_: v: (v.focusBorder or null) != null) vmRegistry
+    );
+    focusColors = {
+      dynamicMap = focusCfg.dynamicColorMap;
+      baseColor = focusCfg.baseColor;
+      hostColor = focusCfg.hostColor;
+    };
+    menus = {
+      enable = menusOn;
+      # hydrix-qs-vm-action (popups) runs the shard rows' stop and restart.
+      vmActions = config.hydrix.quickshell.popups.enable or false;
+      audio = audioCmd;
+      powerModes = cfg.power.modes;
+      powerSet =
+        if cfg.power.setCommand != null
+        then cfg.power.setCommand
+        else "";
+      wifiUp = "${wifiUpScript}/bin/hydrix-bar-wifi-up";
+    };
+    launcher = {
+      openFrames = gl.launcher.openFrames or gl.frames or 6;
+      closeFrames = gl.launcher.closeFrames or 5;
+      strength = gl.launcher.strength or 0.5;
+    };
     bar = {
       inherit (cfg) barType;
       inherit barHeight pillRadius pillOpacity pillPadTop pillPadBottom pillPadH pillHMargin pillVMargin;
@@ -688,21 +724,29 @@
     '';
   };
 
-  barRuntimePkgs = [
-    wsDescScript
-    focusScript
-    pomoScript
-    shardsScript
-    vmsScript
-    hostNetScript
-    audioScript
-    vmMetricsScript
-    sysScript
-    wifiScript
-    slowScript
-    procsScript
-    wlsunsetToggle
-  ];
+  barRuntimePkgs =
+    [
+      wsDescScript
+      focusScript
+      pomoScript
+      shardsScript
+      vmsScript
+      hostNetScript
+      audioScript
+      vmMetricsScript
+      sysScript
+      wifiScript
+      slowScript
+      wlsunsetToggle
+    ]
+    ++ lib.optionals menusOn [
+      pkgs.socat
+      fetchers.dashMvmStatus
+      fetchers.dashVmUsage
+      fetchers.dashGraphHistory
+      fetchers.dashRouterStats
+      fetchers.dashVpnToggle
+    ];
 
   runDaemon = pkgs.writeShellApplication {
     name = "quickshell-bar";

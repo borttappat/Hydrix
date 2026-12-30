@@ -19,6 +19,8 @@ Item {
     property string tooltipText: ""
     property real demoStamp: 0
     property int pillHeight: 0
+    // Its dropdown menu is open: shown like a hover.
+    property bool menuOpen: false
 
     signal clicked()
     signal scrollUp()
@@ -65,12 +67,13 @@ Item {
     }
 
     readonly property bool isAlertFill: filled || (flashing && _flashAlert)
-    readonly property color activeBg: mouse.containsMouse
+    readonly property bool lit: mouse.containsMouse || menuOpen
+    readonly property color activeBg: lit
         ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.9)
         : (isAlertFill
             ? fillColor
             : Qt.rgba(theme.color0.r, theme.color0.g, theme.color0.b, theme.pillOpacity))
-    readonly property color activeFg: (mouse.containsMouse || isAlertFill) ? theme.color0 : textColor
+    readonly property color activeFg: (lit || isAlertFill) ? theme.color0 : textColor
 
     RowGlitch {
         anchors.fill: parent
@@ -141,7 +144,7 @@ Item {
             else if (wheel.angleDelta.y < 0) pill.scrollDown();
         }
 
-        ToolTip.visible: containsMouse && pill.tooltipText !== ""
+        ToolTip.visible: containsMouse && !pill.menuOpen && pill.tooltipText !== ""
         ToolTip.delay: 300
         ToolTip.text: pill.tooltipText
     }

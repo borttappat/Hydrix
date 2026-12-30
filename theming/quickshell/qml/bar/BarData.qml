@@ -55,7 +55,7 @@ QtObject {
     // WiFi sync (10s, reuses router cache)
     property var wifi: ({ text: "", tooltip: "", unsaved: false })
 
-    // Top host processes (3s, dualbar only)
+    // Retired dualbar host process pills; kept empty for forks that still read it.
     property var procs: ({ cproc: "", rproc: "" })
 
     // Live clock ("ZEIT HH:MM:SS dd/MM")
@@ -81,6 +81,22 @@ QtObject {
     function runCmd(args) {
         Quickshell.execDetached(args);
     }
+
+    function audio(args) {
+        runCmd((theme.barAudioCmd !== "" ? [theme.barAudioCmd] : ["hydrix", "audio"]).concat(args));
+    }
+
+    // Merged pills: "VOL 30% HP" from "VOL 30%" and "AUD HP"; "PWR BAL 54%" from
+    // the power profile and the battery's capacity.
+    readonly property string volPill: volumeText === "" ? ""
+        : volumeText + (audioText !== "" ? " " + audioText.replace(/^AUD /, "") : "")
+    readonly property string batteryPct: {
+        const m = /(\d+)/.exec(sys.battery || "");
+        return m ? m[1] + "%" : "";
+    }
+    readonly property bool charging: /^CHR/.test(sys.battery || "")
+    readonly property string pwrPill: [sys.power || "", batteryPct + (charging ? "+" : "")]
+        .filter(x => x !== "").join(" ")
 
     // ── Event-driven streaming processes ────────────────────────────────────
     property Process _wsDescProc: Process {
@@ -173,29 +189,12 @@ QtObject {
         }
     }
 
-    property Process _procsProc: Process {
-        command: ["hydrix-bar-procs"]
-        running: data.dualbar
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { data.procs = JSON.parse(text.trim()); } catch (e) {}
-            }
-        }
-    }
-
     // ── Timers ──────────────────────────────────────────────────────────────
     property Timer _clockTimer: Timer {
         interval: 1000
         running: true
         repeat: true
         onTriggered: data.updateClock()
-    }
-
-    property Timer _procsTimer: Timer {
-        interval: 3000
-        running: data.dualbar
-        repeat: true
-        onTriggered: if (!data._procsProc.running) data._procsProc.running = true
     }
 
     property Timer _sysTimer: Timer {

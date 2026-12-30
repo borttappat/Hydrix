@@ -1500,4 +1500,63 @@
       dashboard or hydrix todo off.
     '';
   }
+  {
+    id = "2026-12-30-bar-dropdowns";
+    date = "2026-12-30";
+    level = "info";
+    title = "Bar pills open dropdown menus";
+    body = ''
+      A click on SHARDS lists the running VMs with their CPU, memory and
+      uptime (a row click focuses its workspace; restart and stop when the
+      popups are on). CPU and RAM show the dashboard's history graphs, host
+      and per VM. A click outside or on the pill again closes the menu, and
+      nothing is fetched while it is closed. hydrix.quickshell.bar.menus.enable
+      = false turns them off. A local quickshell-bar fork keeps its own
+      BarView.qml, so it gets no menus until it takes Hydrix's (hydrix diff).
+    '';
+  }
+  {
+    id = "2026-12-30-bar-merged-pills";
+    date = "2026-12-30";
+    level = "info";
+    title = "One VOL and one PWR pill, more bar menus, a regrouped dualbar";
+    body = ''
+      VOL and AUD are one pill (VOL 30% HP), PWR and BAT another (PWR BAL
+      54%, + while charging). Their menus: a volume slider, mute and the
+      outputs; the power modes and the battery. hydrix.quickshell.bar.power.modes
+      lists the modes and power.setCommand switches them (default
+      powerprofilesctl set with power-profiles-daemon, else no switching).
+      FS shows where Hydrix disk space goes (host and tier stores, views,
+      caches, each VM and its generations), measured by the root service
+      hydrix-storage-usage hourly and on REFRESH. WIFI shows the router's
+      networks and each VM network's exit node: on or off, or another node.
+      The dualbar keeps the monobar's modules: host on top, the focused VM
+      bottom left, network bottom right; its CPROC/RPROC pills and their
+      poller are gone.
+    '';
+  }
+  {
+    id = "2026-12-30-audio-outputs";
+    date = "2026-12-30";
+    level = "info";
+    title = "audio outputs";
+    body = ''
+      The audio CLI lists its switchable outputs, one per line as
+      kind<TAB>label<TAB>active, for the bar's VOL menu. A custom
+      hydrix.audio.cli without it still works: the menu offers speakers,
+      headphones and Bluetooth instead.
+    '';
+  }
+  {
+    id = "2026-12-30-router-wifiup";
+    date = "2026-12-30";
+    level = "info";
+    title = "Switch WiFi networks from the bar";
+    body = ''
+      A click on a network in the WIFI menu moves the router onto it, for
+      networks the router already knows (no password asked). It needs the
+      new router: shard -bR router. An older router answers that it does not
+      know the command, shown as a notification.
+    '';
+  }
 ]

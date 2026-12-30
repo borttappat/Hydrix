@@ -242,6 +242,16 @@ in {
         the hydrix preview bar command to test bar changes without
         restarting the live bar'';
 
+      menus.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Dropdown menus under the bar's pills: a click on SHARDS lists the running VMs with
+          their usage, CPU and RAM show the dashboard's history graphs. A menu's data is only
+          fetched while it is open.
+        '';
+      };
+
       powerProfileCommand = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -251,6 +261,28 @@ in {
           powersave, cooldown, or any other name (shown in capitals). null reads
           powerprofilesctl, then the ACPI platform profile.
         '';
+      };
+
+      power = {
+        modes = lib.mkOption {
+          type = lib.types.listOf (lib.types.strMatching "[a-z][a-z0-9-]*");
+          default = ["powersave" "balanced" "performance"];
+          example = ["powersave" "balanced" "performance" "cooldown"];
+          description = "The modes the PWR menu offers, in order.";
+        };
+        setCommand = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default =
+            if config.services.power-profiles-daemon.enable or false
+            then "powerprofilesctl set"
+            else null;
+          defaultText = lib.literalExpression ''"powerprofilesctl set" with power-profiles-daemon, else null'';
+          example = "power-mode-request";
+          description = ''
+            Command the PWR menu runs with the chosen mode appended, as the user (no
+            terminal, so no sudo prompt). null: the menu shows the modes but cannot switch.
+          '';
+        };
       };
 
       barType = lib.mkOption {

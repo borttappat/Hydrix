@@ -25,5 +25,6 @@
     ./news.nix            # Hydrix news: /etc/hydrix/news.json, hydrix news
     ./hydrix-cli.nix      # `hydrix` command: diff, news
     ./fish-completions.nix # Fish completions for the host commands (not shard, hydrix)
+    ./storage-usage.nix   # Hydrix disk use for the bar's FS menu
   ];
 }

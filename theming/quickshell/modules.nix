@@ -7,10 +7,21 @@
   bar = [
     "Theme.qml"
     "RowGlitch.qml"
+    "PanelGlitch.qml"
+    "HistoryGraph.qml"
     "bar.qml"
     "bar/BarPill.qml"
     "bar/BarData.qml"
     "bar/BarView.qml"
+    "bar/BarDropdown.qml"
+    "bar/MenuHeader.qml"
+    "bar/MenuButton.qml"
+    "bar/menus/ShardsMenu.qml"
+    "bar/menus/ResourceMenu.qml"
+    "bar/menus/AudioMenu.qml"
+    "bar/menus/PowerMenu.qml"
+    "bar/menus/StorageMenu.qml"
+    "bar/menus/NetMenu.qml"
   ];
   dashboard = [
     "shell.qml"

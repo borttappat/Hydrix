@@ -9,6 +9,8 @@
 #   audio status                          output and volume, human readable
 #   audio output                          "AUD SPKR|HP|BT|OUT" (bar)
 #   audio level                           "VOL N%|VOL MUTED" (bar)
+#   audio outputs                         kind<TAB>label<TAB>active(0|1) per switchable
+#                                         output (the bar's VOL menu)
 #
 # Machines whose audio hardware needs custom handling override `hydrix.audio.cli`
 # with a package implementing the same `audio` interface.
@@ -90,6 +92,23 @@
       case "$mute" in *yes*) echo "VOL MUTED" ;; *) echo "VOL $vol%" ;; esac
     }
 
+    list_outputs() {
+      local cur kind label
+      local -A seen=()
+      cur=$(current)
+      while IFS=$'\t' read -r kind _; do
+        case "$kind" in
+          speakers) label=Speakers ;;
+          headphones) label=Headphones ;;
+          bluetooth) label=Bluetooth ;;
+          *) continue ;;
+        esac
+        [ -z "''${seen[$kind]-}" ] || continue
+        seen[$kind]=1
+        printf '%s\t%s\t%s\n' "$kind" "$label" "$([ "$kind" = "$cur" ] && echo 1 || echo 0)"
+      done < <(outputs)
+    }
+
     output() {
       case "$(current)" in
         speakers) echo "AUD SPKR" ;;
@@ -115,9 +134,10 @@
       unmute) ${wpctl} set-mute @DEFAULT_AUDIO_SINK@ 0 ;;
       status) echo "Output: $(current)"; level ;;
       output) output ;;
+      outputs) list_outputs ;;
       level) level ;;
       *)
-        echo "usage: hydrix audio speakers|headphones|bluetooth|toggle|volume [+|-|N]|mute|unmute|status" >&2
+        echo "usage: hydrix audio speakers|headphones|bluetooth|toggle|volume [+|-|N]|mute|unmute|status|outputs" >&2
         exit 1
         ;;
     esac
@@ -152,7 +172,7 @@ in {
         description = "Audio output and volume";
         usage = ''
           audio <command>           speakers, headphones, bluetooth, toggle (next output),
-                                    volume [+|-|N], mute, unmute, status
+                                    volume [+|-|N], mute, unmute, status, outputs
         '';
         completion = ''
           complete -c hydrix -n '__hydrix_at 1 audio' -a speakers -d 'Switch to the speakers'
@@ -163,6 +183,7 @@ in {
           complete -c hydrix -n '__hydrix_at 1 audio' -a mute -d 'Toggle mute'
           complete -c hydrix -n '__hydrix_at 1 audio' -a unmute -d Unmute
           complete -c hydrix -n '__hydrix_at 1 audio' -a status -d 'Output and level'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a outputs -d 'Switchable outputs, one per line'
           complete -c hydrix -n '__hydrix_at 2 audio volume' -a '+ -'
         '';
       };

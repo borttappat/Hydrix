@@ -50,6 +50,8 @@
  *   ADD\n<ssid>\n<psk>    -> a root-only NetworkManager keyfile (the PSK never in an
  *                      argv), nmcli connection load + up
  *   REMOVE\n<ssid>        -> nmcli con delete
+ *   WIFIUP\n<ssid>        -> nmcli connection up id <ssid> in the background, for a network
+ *                            the router already knows (the bar's WIFI menu), {"ok":true}
  *   WEATHER\n<lats> <lons> -> contents of /run/router-weather/weather.json; records the
  *                            coordinate list in /run/hydrix-router/weather-request for
  *                            router-weather to fetch (the host has no
@@ -895,6 +897,18 @@ static void handle_corpset(const char *arg, char *out, size_t outsz) {
     snprintf(out, outsz, "{\"ok\":%s,\"corp\":%s}", rc == 0 ? "true" : "false", corp);
 }
 
+/* Brings up a known network. In the background: nmcli waits for the association, and this
+ * server answers one request at a time. An unknown SSID just fails there. */
+static void handle_wifiup(const char *ssid, char *out, size_t outsz) {
+    if (!keyfile_safe_ssid(ssid, strlen(ssid)) || ssid[0] == '-') {
+        snprintf(out, outsz, "{\"ok\":false,\"error\":\"invalid ssid\"}");
+        return;
+    }
+    char *argv[] = {"nmcli", "--wait", "25", "connection", "up", "id", (char *)ssid, NULL};
+    spawn_detached(argv);
+    snprintf(out, outsz, "{\"ok\":true}");
+}
+
 static void handle_remove(const char *ssid, char *out, size_t outsz) {
     if (strlen(ssid) == 0) {
         snprintf(out, outsz, "{\"ok\":false,\"error\":\"missing ssid\"}");
@@ -938,7 +952,7 @@ static int read_request(int cfd, char lines[3][256]) {
                     up[k] = 0;
                     if (!strcmp(up, "ADD") || !strcmp(up, "REMOVE")) need = 3;
                     else if (!strcmp(up, "WEATHER") || !strcmp(up, "VPNSET") || !strcmp(up, "CORPSET")
-                             || !strcmp(up, "VPNTEST")) need = 2;
+                             || !strcmp(up, "VPNTEST") || !strcmp(up, "WIFIUP")) need = 2;
                 }
                 if (nlines >= need) goto done;
             } else if (buflen < 255) {
@@ -1004,6 +1018,9 @@ static void handle_conn(int cfd) {
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "REMOVE")) {
         handle_remove(lines[1], out, sizeof(out));
+        send_all(cfd, out, strlen(out));
+    } else if (!strcmp(lines[0], "WIFIUP")) {
+        handle_wifiup(lines[1], out, sizeof(out));
         send_all(cfd, out, strlen(out));
     } else if (!strcmp(lines[0], "VPN")) {
         read_assignments(out, sizeof(out));

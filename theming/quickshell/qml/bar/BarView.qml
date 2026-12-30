@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import Quickshell
 import Quickshell.Hyprland
 import qs
+import qs.bar.menus
 
 // Renders either monobar (single top bar), dualbar top, or dualbar bottom.
 // The island-pill layout and its color semantics.
@@ -36,6 +38,58 @@ Item {
         if (Hyprland.focusedWorkspace) return Hyprland.focusedWorkspace.id;
         return -1;
     }
+
+    // Dropdown menus (hydrix.quickshell.bar.menus): at most one open per bar window.
+    property string openMenu: ""
+    property Item menuAnchor: null
+    readonly property var hostWindow: QsWindow.window
+    readonly property var menuComponents: ({
+        shards: shardsMenu,
+        cpu: cpuMenu,
+        ram: ramMenu,
+        vol: volMenu,
+        pwr: pwrMenu,
+        fs: fsMenu,
+        net: netMenu
+    })
+
+    // A second click on the open pill closes its menu; another pill's click swaps menus.
+    // False when menus are off, so the pill can keep its plain click.
+    function toggleMenu(name, item) {
+        if (!theme.barMenus) return false;
+        if (openMenu === name && !dropdown.closing) {
+            dropdown.requestClose();
+            return true;
+        }
+        openMenu = "";
+        menuAnchor = null;
+        Qt.callLater(() => {
+            barView.openMenu = name;
+            barView.menuAnchor = item;
+        });
+        return true;
+    }
+
+    BarDropdown {
+        id: dropdown
+        theme: barView.theme
+        barWindow: barView.hostWindow
+        anchorItem: barView.menuAnchor
+        upward: barView.isBottom
+        content: barView.menuComponents[barView.openMenu] || null
+        onDismissed: {
+            barView.openMenu = "";
+            barView.menuAnchor = null;
+        }
+    }
+
+    Component { id: shardsMenu; ShardsMenu { theme: barView.theme } }
+    Component { id: cpuMenu; ResourceMenu { theme: barView.theme; mode: "cpu" } }
+    Component { id: ramMenu; ResourceMenu { theme: barView.theme; mode: "ram" } }
+    Component { id: volMenu; AudioMenu { theme: barView.theme; barData: barView.barData } }
+    Component { id: pwrMenu; PowerMenu { theme: barView.theme; barData: barView.barData } }
+    Component { id: fsMenu; StorageMenu { theme: barView.theme } }
+    Component { id: netMenu; NetMenu { theme: barView.theme } }
 
     // Spacer between pill groups (invisible group gap).
     component Sep: Item {
@@ -191,7 +245,7 @@ Item {
             }
         }
 
-        // Dualbar bottom-left modules
+        // Dualbar bottom-left: the focused workspace's VM (the monobar shows these on the right)
         Row {
             visible: barView.isBottom
             spacing: theme.pillHMargin * 2
@@ -199,30 +253,38 @@ Item {
 
             BarPill {
                 theme: barView.theme
-                text: barView.barData.sys.power
+                text: barView.barData.vm.cpu
+                textColor: barView.barData.vm.cpuHigh ? theme.color1 : theme.color6
+                stateClass: barView.barData.vm.cpuHigh ? "high" : ""
                 demoStamp: barView.barData.demoStamp
             }
 
             BarPill {
                 theme: barView.theme
-                text: barView.barData.sys.battery
-                textColor: barView.barData.sys.batteryClass !== "" ? theme.color4 : theme.foreground
-                stateClass: barView.barData.sys.batteryClass
-                flashing: barView.barData.sys.batteryClass === "flashing"
-                demoStamp: barView.barData.demoStamp
-            }
-
-            Sep { shown: barView.barData.procs.rproc !== "" || barView.barData.procs.cproc !== "" }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.procs.rproc
+                text: barView.barData.vm.ram
+                textColor: barView.barData.vm.ramHigh ? theme.color1 : theme.color6
+                stateClass: barView.barData.vm.ramHigh ? "high" : ""
                 demoStamp: barView.barData.demoStamp
             }
 
             BarPill {
                 theme: barView.theme
-                text: barView.barData.procs.cproc
+                text: barView.barData.vm.fsHigh
+                textColor: theme.color6
+                demoStamp: barView.barData.demoStamp
+            }
+
+            BarPill {
+                theme: barView.theme
+                text: barView.barData.vm.syncdev
+                textColor: theme.color6
+                demoStamp: barView.barData.demoStamp
+            }
+
+            BarPill {
+                theme: barView.theme
+                text: barView.barData.vm.syncstg
+                textColor: theme.color6
                 demoStamp: barView.barData.demoStamp
             }
         }
@@ -263,10 +325,13 @@ Item {
             }
 
             BarPill {
+                id: shardsPill
                 theme: barView.theme
                 text: barView.barData.shardsText
                 stateClass: barView.barData.shardsText !== "" ? "active" : ""
+                menuOpen: barView.openMenu === "shards"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("shards", shardsPill)
             }
 
             BarPill {
@@ -278,19 +343,14 @@ Item {
             Sep { shown: (barView.isMono ? barView.barData.slow.gitMono : barView.barData.slow.git) !== "" || barView.barData.shardsText !== "" || barView.barData.vmsText !== "" }
 
             BarPill {
+                id: volPill
                 theme: barView.theme
-                text: barView.barData.volumeText
+                text: barView.barData.volPill
+                menuOpen: barView.openMenu === "vol"
                 demoStamp: barView.barData.demoStamp
-                onClicked: barView.barData.runCmd(["audio", "toggle"])
-                onScrollUp: barView.barData.runCmd(["audio", "volume", "+"])
-                onScrollDown: barView.barData.runCmd(["audio", "volume", "-"])
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.audioText
-                demoStamp: barView.barData.demoStamp
-                onClicked: barView.barData.runCmd(["audio", "toggle"])
+                onClicked: if (!barView.toggleMenu("vol", volPill)) barView.barData.audio(["toggle"])
+                onScrollUp: barView.barData.audio(["volume", "+"])
+                onScrollDown: barView.barData.audio(["volume", "-"])
             }
 
             BarPill {
@@ -301,7 +361,7 @@ Item {
                 demoStamp: barView.barData.demoStamp
             }
 
-            Sep { shown: barView.barData.volumeText !== "" || barView.barData.audioText !== "" || barView.barData.sys.bt !== "" }
+            Sep { shown: barView.barData.volPill !== "" || barView.barData.sys.bt !== "" }
 
             BarPill {
                 theme: barView.theme
@@ -310,29 +370,38 @@ Item {
             }
 
             BarPill {
+                id: cpuPill
                 theme: barView.theme
                 text: barView.barData.sys.cpu
                 filled: Boolean(barView.barData.sys.cpuHigh)
                 fillColor: theme.color1
                 stateClass: barView.barData.sys.cpuHigh ? "high" : ""
+                menuOpen: barView.openMenu === "cpu"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("cpu", cpuPill)
             }
 
             BarPill {
+                id: ramPill
                 theme: barView.theme
                 text: barView.barData.sys.mem
                 filled: Boolean(barView.barData.sys.memHigh)
                 fillColor: theme.color1
                 stateClass: barView.barData.sys.memHigh ? "high" : ""
+                menuOpen: barView.openMenu === "ram"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("ram", ramPill)
             }
 
             Sep {}
 
             BarPill {
+                id: fsPill
                 theme: barView.theme
                 text: barView.barData.sys.disk
+                menuOpen: barView.openMenu === "fs"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("fs", fsPill)
             }
 
             BarPill {
@@ -341,7 +410,7 @@ Item {
                 demoStamp: barView.barData.demoStamp
             }
 
-            // Monobar-only VM + network + power + battery pills
+            // Monobar only: the focused VM and the network (the dualbar's bottom bar)
             Sep { shown: barView.isMono && barView.barData.vm.online }
 
             BarPill {
@@ -388,41 +457,41 @@ Item {
                 demoStamp: barView.barData.demoStamp
             }
 
-            Sep { shown: barView.isMono && (barView.barData.wifi.text !== "" || barView.barData.slow.gc !== "") }
+            Sep { shown: (barView.isMono && barView.barData.wifi.text !== "") || barView.barData.slow.gc !== "" }
 
             BarPill {
+                id: wifiPillMono
                 theme: barView.theme
                 text: barView.isMono ? barView.barData.wifi.text : ""
                 textColor: barView.barData.wifi.unsaved ? theme.color1 : theme.color6
                 stateClass: barView.barData.wifi.unsaved ? "unsaved" : ""
                 tooltipText: barView.barData.wifi.tooltip
+                menuOpen: barView.openMenu === "net"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("net", wifiPillMono)
             }
 
             BarPill {
                 theme: barView.theme
-                text: barView.isMono ? barView.barData.slow.gc : ""
+                text: barView.barData.slow.gc
                 textColor: theme.color1
                 stateClass: barView.barData.slow.gc !== "" ? "unsaved" : ""
                 tooltipText: barView.barData.slow.gcTooltip
                 demoStamp: barView.barData.demoStamp
             }
 
-            Sep { shown: barView.isMono && (barView.barData.sys.power !== "" || barView.barData.sys.batteryMono !== "") }
+            Sep { shown: barView.barData.pwrPill !== "" }
 
             BarPill {
+                id: pwrPillMono
                 theme: barView.theme
-                text: barView.isMono ? barView.barData.sys.power : ""
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.isMono ? barView.barData.sys.batteryMono : ""
+                text: barView.barData.pwrPill
                 textColor: barView.barData.sys.batteryMonoClass !== "" ? theme.color4 : theme.foreground
                 stateClass: barView.barData.sys.batteryMonoClass
                 flashing: barView.barData.sys.batteryMonoClass === "flashing"
+                menuOpen: barView.openMenu === "pwr"
                 demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("pwr", pwrPillMono)
             }
 
             Sep {}
@@ -435,95 +504,27 @@ Item {
             }
         }
 
-        // ── RIGHT SIDE (DUALBAR BOTTOM) ─────────────────────────────────────
+        // ── RIGHT SIDE (DUALBAR BOTTOM): network ─────────────────────────────
         Row {
             visible: barView.isBottom
             spacing: theme.pillHMargin * 2
             Layout.alignment: Qt.AlignVCenter
 
             BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.rproc
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.cproc
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            Sep { shown: barView.barData.vm.rproc !== "" || barView.barData.vm.cproc !== "" }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.ram
-                textColor: barView.barData.vm.ramHigh ? theme.color1 : theme.color6
-                stateClass: barView.barData.vm.ramHigh ? "high" : ""
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.cpu
-                textColor: barView.barData.vm.cpuHigh ? theme.color1 : theme.color6
-                stateClass: barView.barData.vm.cpuHigh ? "high" : ""
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.syncdev
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.syncstg
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.fs
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            Sep { shown: barView.barData.wifi.text !== "" || barView.barData.slow.gc !== "" || barView.barData.vm.tun !== "" || barView.barData.vm.up !== "" }
-
-            BarPill {
+                id: wifiPillBottom
                 theme: barView.theme
                 text: barView.barData.wifi.text
                 textColor: barView.barData.wifi.unsaved ? theme.color1 : theme.color6
                 stateClass: barView.barData.wifi.unsaved ? "unsaved" : ""
                 tooltipText: barView.barData.wifi.tooltip
+                menuOpen: barView.openMenu === "net"
                 demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.slow.gc
-                textColor: theme.color1
-                stateClass: barView.barData.slow.gc !== "" ? "unsaved" : ""
-                tooltipText: barView.barData.slow.gcTooltip
-                demoStamp: barView.barData.demoStamp
+                onClicked: barView.toggleMenu("net", wifiPillBottom)
             }
 
             BarPill {
                 theme: barView.theme
                 text: barView.barData.vm.tun
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.up
                 textColor: theme.color6
                 demoStamp: barView.barData.demoStamp
             }

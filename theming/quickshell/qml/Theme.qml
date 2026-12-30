@@ -49,6 +49,16 @@ QtObject {
     property int pillVMargin: 5
     property real barShadowAlpha: 0.5
     property int barShadowRoom: 4
+    // Bar dropdown menus (hydrix.quickshell.bar.menus)
+    property bool barMenus: false
+    property bool barVmActions: false
+    // The audio CLI by store path; empty runs it through `hydrix audio`.
+    property string barAudioCmd: ""
+    property var barPowerModes: ["powersave", "balanced", "performance"]
+    // Command a mode name is appended to; empty: mode switching is off.
+    property string barPowerSet: ""
+    // Command an SSID is appended to (router: bring up a known network); empty: off.
+    property string barWifiUp: ""
 
     // Notifications config (populated from config.json when running notifications)
     property bool notifyPopups: false
@@ -174,6 +184,14 @@ QtObject {
                 if (c.bar.pillVMargin !== undefined) pillVMargin = c.bar.pillVMargin;
                 if (c.bar.shadowAlpha !== undefined) barShadowAlpha = c.bar.shadowAlpha;
                 if (c.bar.shadowRoom !== undefined) barShadowRoom = c.bar.shadowRoom;
+            }
+            if (c.menus) {
+                if (c.menus.enable !== undefined) barMenus = c.menus.enable;
+                if (c.menus.vmActions !== undefined) barVmActions = c.menus.vmActions;
+                if (c.menus.audio !== undefined) barAudioCmd = c.menus.audio;
+                if (c.menus.powerModes !== undefined) barPowerModes = c.menus.powerModes;
+                if (c.menus.powerSet !== undefined) barPowerSet = c.menus.powerSet;
+                if (c.menus.wifiUp !== undefined) barWifiUp = c.menus.wifiUp;
             }
             if (c.notifications) {
                 if (c.notifications.popups !== undefined) notifyPopups = c.notifications.popups;
