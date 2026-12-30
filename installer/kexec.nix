@@ -4,8 +4,8 @@
 # Ethernet-only servers), this kexec image bundles redistributable WiFi firmware
 # (Intel iwlwifi, Realtek, MediaTek, Qualcomm, Broadcom), wpa_supplicant, and a
 # cpio initrd overlay hook that carries SSH authorized_keys, host keys, and
-# ephemeral WiFi credentials (/tmp/hydrix-kexec-wifi.conf, never in /nix/store)
-# straight into the RAM NixOS installer.
+# ephemeral WiFi credentials (/run/hydrix-kexec/wifi.conf on tmpfs, never on disk or in
+# /nix/store) straight into the RAM NixOS installer.
 {
   nixpkgs,
   pkgs,
@@ -263,11 +263,22 @@
     init="${toplevel}/init"
     kernelParams="${kernelParams}"
 
-    INITRD_TMP=$(mktemp -d)
+    # Secrets handed over by hydrix-install (WiFi PSK) live in STAGE, on /run (a tmpfs).
+    # The overlay and the combined initrd are built in WORK, a private tmpfs, so no secret
+    # is ever written to the disk of the OS being replaced (it survives a dual-boot install).
+    STAGE=/run/hydrix-kexec
+    WORK=$("$BUSYBOX" mktemp -d /run/hydrix-kexec-work.XXXXXX)
     cleanup() {
-      rm -rf "$INITRD_TMP"
+      "$BUSYBOX" umount "$WORK" 2>/dev/null || true
+      rm -rf "$WORK" "$STAGE"
     }
     trap cleanup EXIT
+    if ! "$BUSYBOX" mount -t tmpfs -o mode=700 hydrix-kexec "$WORK"; then
+      echo "ERROR: cannot mount a tmpfs at $WORK; refusing to stage kexec secrets on disk" >&2
+      exit 1
+    fi
+    INITRD_TMP="$WORK/overlay"
+    INITRD="$WORK/initrd"
 
     mkdir -p "$INITRD_TMP/hydrix-kexec/ssh"
     chmod 700 "$INITRD_TMP/hydrix-kexec" "$INITRD_TMP/hydrix-kexec/ssh"
@@ -287,28 +298,28 @@
     done
 
     # Pack ephemeral WiFi config & target IP hint (written by hydrix-install right before kexec)
-    if [ -f /tmp/hydrix-kexec-wifi.conf ]; then
-      cp -f /tmp/hydrix-kexec-wifi.conf "$INITRD_TMP/hydrix-kexec/wpa_supplicant.conf"
+    if [ -f "$STAGE/wifi.conf" ]; then
+      cp -f "$STAGE/wifi.conf" "$INITRD_TMP/hydrix-kexec/wpa_supplicant.conf"
       chmod 600 "$INITRD_TMP/hydrix-kexec/wpa_supplicant.conf"
-      rm -f /tmp/hydrix-kexec-wifi.conf
     fi
-    if [ -f /tmp/hydrix-kexec-target-ip ]; then
-      cp -f /tmp/hydrix-kexec-target-ip "$INITRD_TMP/hydrix-kexec/target-ip"
+    if [ -f "$STAGE/target-ip" ]; then
+      cp -f "$STAGE/target-ip" "$INITRD_TMP/hydrix-kexec/target-ip"
       chmod 600 "$INITRD_TMP/hydrix-kexec/target-ip"
-      rm -f /tmp/hydrix-kexec-target-ip
     fi
 
-    # Align initrd to 4-byte boundary and append overlay cpio.gz (Linux unpacks concatenated cpio streams natively)
-    sz=$(wc -c < "$SCRIPT_DIR/initrd")
+    # Copy the initrd into WORK (the unpacked tarball stays unmodified), align it to a 4-byte
+    # boundary and append the overlay cpio.gz (Linux unpacks concatenated cpio streams natively)
+    cp "$SCRIPT_DIR/initrd" "$INITRD"
+    sz=$(wc -c < "$INITRD")
     rem=$((sz % 4))
     if [ "$rem" -ne 0 ]; then
       pad=$((4 - rem))
-      "$BUSYBOX" dd if=/dev/zero bs=1 count="$pad" >> "$SCRIPT_DIR/initrd" 2>/dev/null
+      "$BUSYBOX" dd if=/dev/zero bs=1 count="$pad" >> "$INITRD" 2>/dev/null
     fi
     (
       cd "$INITRD_TMP"
       "$BUSYBOX" find hydrix-kexec | "$BUSYBOX" cpio -o -H newc 2>/dev/null | "$BUSYBOX" gzip -9
-    ) >> "$SCRIPT_DIR/initrd"
+    ) >> "$INITRD"
 
     # Use --kexec-syscall-auto on kernels >= 6.1 (matches nixos-images)
     kexec_syscall_flags=""
@@ -321,7 +332,7 @@
     "$KEXEC" --load "$SCRIPT_DIR/bzImage" \
       $kexec_syscall_flags \
       $kexec_extra_flags \
-      --initrd="$SCRIPT_DIR/initrd" \
+      --initrd="$INITRD" \
       --no-checks \
       --command-line="init=$init $kernelParams"
 

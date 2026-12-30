@@ -276,8 +276,8 @@ def _prepare_wifi_kexec(
     """If the target has no wired Ethernet link up, build & stage Hydrix's WiFi-capable kexec image.
 
     Returns extra CLI args for nixos-anywhere (either ["--kexec", "<tarball>"] or []).
-    WiFi credentials are uploaded directly to /tmp/hydrix-kexec-wifi.conf (0600, RAM-only after kexec)
-    and never enter /nix/store or git.
+    WiFi credentials are uploaded to /run/hydrix-kexec/wifi.conf (0600, on a tmpfs, refused otherwise)
+    and never touch the target's disk, /nix/store or git. The kexec run script removes them.
     """
     # If target is already in a RAM NixOS installer (live ISO / kexec), nixos-anywhere skips kexec
     root_fs = target.run("findmnt -n -o FSTYPE / 2>/dev/null || true", check=False).stdout.strip()
@@ -351,13 +351,22 @@ def _prepare_wifi_kexec(
             "}\n"
         )
 
-    # Write /tmp/hydrix-kexec-wifi.conf (0600) on target (never enters /nix/store)
+    # The PSK must never reach the disk of the OS being replaced (a dual-boot install keeps it)
+    run_fs = target.run("findmnt -n -o FSTYPE -T /run 2>/dev/null || true", check=False).stdout.strip()
+    if run_fs not in ("tmpfs", "ramfs"):
+        raise InstallerError(
+            f"/run on the target is not in RAM ({run_fs or 'unknown'}); refusing to stage WiFi "
+            "credentials on its disk. Plug in Ethernet instead."
+        )
+
+    # Write /run/hydrix-kexec/wifi.conf (0600) on target (never enters /nix/store)
     upload_wifi_sh = (
         "umask 077\n"
-        "cat > /tmp/hydrix-kexec-wifi.conf <<'__HYDRIX_WIFI_EOF__'\n"
+        "mkdir -p -m 700 /run/hydrix-kexec\n"
+        "cat > /run/hydrix-kexec/wifi.conf <<'__HYDRIX_WIFI_EOF__'\n"
         f"{wpa_conf}"
         "__HYDRIX_WIFI_EOF__\n"
-        "chmod 600 /tmp/hydrix-kexec-wifi.conf\n"
+        "chmod 600 /run/hydrix-kexec/wifi.conf\n"
     )
     target.run("bash -s", input_text=upload_wifi_sh)
 
@@ -372,8 +381,8 @@ def _prepare_wifi_kexec(
         '  {\n'
         '    [ -n "$IP_CIDR" ] && printf \'TARGET_IP_CIDR=%s\\n\' "$IP_CIDR"\n'
         '    [ -n "$GW" ] && printf \'TARGET_GW=%s\\n\' "$GW"\n'
-        '  } > /tmp/hydrix-kexec-target-ip\n'
-        '  chmod 600 /tmp/hydrix-kexec-target-ip\n'
+        '  } > /run/hydrix-kexec/target-ip\n'
+        '  chmod 600 /run/hydrix-kexec/target-ip\n'
         'fi\n'
     )
     target.run("bash -s", input_text=upload_ip_sh, check=False)

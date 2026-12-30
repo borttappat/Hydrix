@@ -450,7 +450,7 @@ class SshTarget(Target):
         """Remove ephemeral root SSH key/sshd/firewall rule if kexec never replaced the OS, and delete local keypair."""
         if not kexec_completed and (self._ephemeral_pub_key or self._ephemeral_sshd_port):
             cleanup_parts: list[str] = [
-                "rm -f /tmp/hydrix-kexec-wifi.conf /tmp/hydrix-kexec-target-ip"
+                "rm -rf /run/hydrix-kexec"
             ]
             if self._ephemeral_pub_key:
                 qkey = shlex.quote(self._ephemeral_pub_key)
