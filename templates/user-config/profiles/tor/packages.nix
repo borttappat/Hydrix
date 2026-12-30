@@ -1,7 +1,7 @@
 # Tor Profile Packages
 #
 # Tor-focused surf toolkit for darknet access.
-# Minimal footprint, maximum privacy.
+# Minimal footprint, privacy focused.
 # Core VM packages come from Hydrix (hydrix.packages.defaults) and layers/guests.nix.
 #
 { config, lib, pkgs, ... }:

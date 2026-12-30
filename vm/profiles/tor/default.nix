@@ -3,7 +3,7 @@
 # This is the HYDRIX BASE profile - infrastructure only.
 # MicroVMs use this directly (headless, waypipe forwarding).
 #
-# EPHEMERAL by design - all data lost on restart for maximum privacy.
+# EPHEMERAL by design: privacy focused, all data wiped on every restart.
 #
 # Services (Tor) and packages are configured in the user's
 # hydrix-config/profiles/tor/.

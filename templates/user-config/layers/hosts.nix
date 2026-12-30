@@ -20,8 +20,9 @@
   # hydrix.passwords.backend = lib.mkDefault "vm";
 
   # Per-VM settings by name (enable, autostart, secrets, encryption, repos, sudoPassword).
-  # The dev VM edits this config through a view: .git and secrets read-only, no credential;
-  # you review and commit on the host, the git VM pushes.
+  # To let the dev VM edit this config, uncomment dev.repos below (off by default). It gets a
+  # view of ~/hydrix-config: .git and secrets read-only, no credential; you review and commit
+  # on the host, the git VM pushes. Applies at the dev VM's next start.
   hydrix.microvmHost.byName = {
     # dev.repos = {hydrix-config = "rw";};
     # comms.encryption = lib.mkDefault true;

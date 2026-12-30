@@ -4,7 +4,7 @@
 # Hydrix base provides: waypipe forwarding, sound, graphical stack
 # This profile adds: Tor, anonymous surf packages
 #
-# EPHEMERAL by design - all data lost on restart for maximum privacy.
+# EPHEMERAL by design: privacy focused, all data wiped on every restart.
 #
 {
   config,
