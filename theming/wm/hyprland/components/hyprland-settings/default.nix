@@ -83,7 +83,7 @@ lib.mkIf config.hydrix.hyprland.enable {
   home-manager.users.${config.hydrix.username}.services.wlsunset = lib.mapAttrsRecursive (_: lib.mkDefault) {
     enable = true;
     sunrise = "07:00";
-    sunset = "20:00";
+    sunset = "22:00";
     temperature = {
       day = 6500;
       night = 3500;
