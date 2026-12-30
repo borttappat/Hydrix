@@ -26,7 +26,7 @@ ColumnLayout {
     // "AUD HP" -> headphones, for the fixed list
     readonly property string activeKind: {
         const t = barData.audioText.replace(/^AUD /, "");
-        return ({ SPKR: "speakers", HP: "headphones", BT: "bluetooth", HDMI: "hdmi" })[t] || "";
+        return ({ SPKR: "speakers", HP: "headphones", BT: "bluetooth", HDMI: "hdmi", USB: "usb" })[t] || "";
     }
     readonly property var fallbackOutputs: [
         { kind: "speakers", label: "Speakers" },

@@ -1559,4 +1559,32 @@
       know the command, shown as a notification.
     '';
   }
+  {
+    id = "2026-12-30-installer-wifi-ram";
+    date = "2026-12-30";
+    level = "info";
+    title = "Remote WiFi installs keep the WiFi password off the old disk";
+    body = ''
+      hydrix-install remote over WiFi used to stage the WiFi password in
+      /tmp and in the kexec initrd on the disk of the OS being replaced. A
+      dual-boot install keeps that disk, so the password stayed on it. Both
+      now live in RAM only (/run and a private tmpfs); a target whose /run
+      is not in RAM is refused (plug in Ethernet). If you did a WiFi
+      dual-boot install over another OS, change that network's password.
+    '';
+  }
+  {
+    id = "2026-12-30-audio-hdmi-usb";
+    date = "2026-12-30";
+    level = "info";
+    title = "Audio to HDMI, DisplayPort and USB devices";
+    body = ''
+      `hydrix audio hdmi` sends sound to a display on HDMI or DisplayPort
+      (USB-C included), and `hydrix audio usb` to a USB audio device such as
+      a headset, dock or conference speakerphone. Both show up in the bar's
+      VOL menu while connected, and the pill reads HDMI or USB. A custom
+      hydrix.audio.cli may add the same two verbs and the "AUD HDMI" and
+      "AUD USB" outputs.
+    '';
+  }
 ]

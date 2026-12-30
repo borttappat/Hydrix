@@ -2,12 +2,14 @@
 #
 # Provides `hydrix audio` on hosts; the QuickShell bar/popups and volume keybinds run the same
 # `audio` executable by store path:
-#   audio speakers|headphones|bluetooth   switch output
+#   audio speakers|headphones|bluetooth|hdmi|usb
+#                                         switch output (hdmi: HDMI or DisplayPort,
+#                                         USB-C included; usb: a USB audio device)
 #   audio toggle                          next available output
 #   audio volume [+|-|N]                  step 5%, set N%, or print
 #   audio mute|unmute                     default sink
 #   audio status                          output and volume, human readable
-#   audio output                          "AUD SPKR|HP|BT|OUT" (bar)
+#   audio output                          "AUD SPKR|HP|BT|HDMI|USB|OUT" (bar)
 #   audio level                           "VOL N%|VOL MUTED" (bar)
 #   audio outputs                         kind<TAB>label<TAB>active(0|1) per switchable
 #                                         output (the bar's VOL menu)
@@ -32,11 +34,13 @@
       ${pactl} -f json list sinks 2>/dev/null | ${jq} -r '
         def kind: ascii_downcase
           | if test("bluez|bluetooth") then "bluetooth"
+            elif test("hdmi|displayport") then "hdmi"
             elif test("headphone|headset") then "headphones"
             elif test("speaker") then "speakers"
             else "other" end;
         .[] | . as $s
         | if (.name | test("bluez")) then ["bluetooth", .name, ""]
+          elif (.name | test("^alsa_output\\.usb-")) then ["usb", .name, ""]
           elif ((.ports // []) | length) > 0 then
             .ports[] | select(.availability != "not available")
             | [((.name + " " + .description) | kind), $s.name, .name]
@@ -49,11 +53,13 @@
       def=$(${pactl} get-default-sink 2>/dev/null) || return
       ${pactl} -f json list sinks 2>/dev/null | ${jq} -r --arg d "$def" '
         .[] | select(.name == $d)
-        | (.name + " " + .description + " " + (.active_port // "")) | ascii_downcase
+        | if (.name | test("^alsa_output\\.usb-")) then "usb" else
+          (.name + " " + .description + " " + (.active_port // "")) | ascii_downcase
         | if test("bluez|bluetooth") then "bluetooth"
+          elif test("hdmi|displayport") then "hdmi"
           elif test("headphone|headset") then "headphones"
           elif test("speaker") then "speakers"
-          else "other" end'
+          else "other" end end'
     }
 
     switch_to() {
@@ -101,6 +107,8 @@
           speakers) label=Speakers ;;
           headphones) label=Headphones ;;
           bluetooth) label=Bluetooth ;;
+          hdmi) label="HDMI / DisplayPort" ;;
+          usb) label="USB audio" ;;
           *) continue ;;
         esac
         [ -z "''${seen[$kind]-}" ] || continue
@@ -114,13 +122,15 @@
         speakers) echo "AUD SPKR" ;;
         headphones) echo "AUD HP" ;;
         bluetooth) echo "AUD BT" ;;
+        hdmi) echo "AUD HDMI" ;;
+        usb) echo "AUD USB" ;;
         other) echo "AUD OUT" ;;
         *) echo ;;
       esac
     }
 
     case "''${1:-}" in
-      speakers | headphones | bluetooth) switch_to "$1" ;;
+      speakers | headphones | bluetooth | hdmi | usb) switch_to "$1" ;;
       toggle) toggle ;;
       volume)
         case "''${2:-}" in
@@ -137,7 +147,7 @@
       outputs) list_outputs ;;
       level) level ;;
       *)
-        echo "usage: hydrix audio speakers|headphones|bluetooth|toggle|volume [+|-|N]|mute|unmute|status|outputs" >&2
+        echo "usage: hydrix audio speakers|headphones|bluetooth|hdmi|usb|toggle|volume [+|-|N]|mute|unmute|status|outputs" >&2
         exit 1
         ;;
     esac
@@ -171,13 +181,16 @@ in {
         run = "${config.hydrix.audio.cli}/bin/audio";
         description = "Audio output and volume";
         usage = ''
-          audio <command>           speakers, headphones, bluetooth, toggle (next output),
-                                    volume [+|-|N], mute, unmute, status, outputs
+          audio <command>           speakers, headphones, bluetooth, hdmi, usb, toggle
+                                    (next output), volume [+|-|N], mute, unmute, status,
+                                    outputs
         '';
         completion = ''
           complete -c hydrix -n '__hydrix_at 1 audio' -a speakers -d 'Switch to the speakers'
           complete -c hydrix -n '__hydrix_at 1 audio' -a headphones -d 'Switch to headphones'
           complete -c hydrix -n '__hydrix_at 1 audio' -a bluetooth -d 'Switch to Bluetooth'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a hdmi -d 'Switch to HDMI or DisplayPort'
+          complete -c hydrix -n '__hydrix_at 1 audio' -a usb -d 'Switch to a USB audio device'
           complete -c hydrix -n '__hydrix_at 1 audio' -a toggle -d 'Next available output'
           complete -c hydrix -n '__hydrix_at 1 audio' -a volume -d 'Step 5%, set N%, or print'
           complete -c hydrix -n '__hydrix_at 1 audio' -a mute -d 'Toggle mute'
