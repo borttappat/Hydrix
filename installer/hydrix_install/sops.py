@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .models import InstallConfig, Logger, prompt_confirm, shred_file
+from .models import InstallConfig, InstallerError, Logger, prompt_confirm, shred_file
 
 
 def _wire_secrets_in_machine_nix(
@@ -158,6 +158,27 @@ def load_user_password_secret(
     return ""
 
 
+def verify_fresh_secrets(config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
+    """A fresh install must carry its secrets: fail before installing instead of booting without them."""
+    if cfg.mode != "fresh":
+        return
+    secrets_dir = config_dir / "secrets"
+    expected = [".sops.yaml", "master-age-key.age"]
+    if cfg.wifi_ssid and cfg.wifi_password:
+        expected.append("wifi.yaml")
+    if cfg.user_password_hash:
+        expected.append("passwords.yaml")
+    missing = [f for f in expected if not (secrets_dir / f).is_file()]
+    if missing:
+        raise InstallerError(f"secrets/ in {config_dir} is missing: {', '.join(missing)}")
+    machine_nix = config_dir / "machines" / f"{cfg.serial}.nix"
+    if "wifi.yaml" in expected:
+        text = machine_nix.read_text(encoding="utf-8")
+        if "wifiSecretsFile = ../secrets/wifi.yaml;" not in text or 'secrets = [ "wifi" ]' not in text:
+            raise InstallerError(f"{machine_nix.name} does not deliver secrets/wifi.yaml to the router")
+    log.ok(f"Secrets in place: {', '.join(expected)}")
+
+
 def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, log: Logger) -> Path | None:
     """Initialize or unlock sops master age key into `sops_key_staging_dir`.
 
@@ -227,19 +248,26 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
         try:
             gen = subprocess.run(["age-keygen", "-o", master_tmp], capture_output=True, text=True, check=False)
             if gen.returncode != 0:
-                log.warn(f"age-keygen failed: {gen.stderr.strip()}")
-                return None
+                raise InstallerError(f"age-keygen failed, no master key: {gen.stderr.strip()}")
             pub = subprocess.run(["age-keygen", "-y", master_tmp], capture_output=True, text=True, check=True).stdout.strip()
 
             print("")
             print("  Set a passphrase to protect secrets/master-age-key.age.")
             print("  You will use this passphrase on new machines, reinstalls, or hydrix secrets unlock.")
             print("")
-            enc = subprocess.run(["age", "--passphrase", "-o", str(master_enc), master_tmp], check=False)
-            if enc.returncode != 0:
+            # Without the master key nothing else can be saved (WiFi, password hash, deploy
+            # key), so the install never goes on without it.
+            for attempt in range(1, 4):
+                enc = subprocess.run(["age", "--passphrase", "-o", str(master_enc), master_tmp], check=False)
+                if enc.returncode == 0 and master_enc.is_file():
+                    break
                 master_enc.unlink(missing_ok=True)
-                log.warn("Master key encryption cancelled; run `hydrix secrets` after first boot.")
-                return None
+                if attempt < 3:
+                    log.warn(f"Setting the master key passphrase failed (exit {enc.returncode}); try again ({attempt}/3)")
+            else:
+                raise InstallerError(
+                    "No master key passphrase was set, so no secrets (WiFi, password hash) could be saved"
+                )
 
             sops_key_staging_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(sops_key_staging_dir, 0o700)
@@ -266,14 +294,16 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
         if cfg.wifi_ssid and cfg.wifi_password:
             networks_json = json.dumps([{"ssid": cfg.wifi_ssid, "psk": cfg.wifi_password, "priority": 50}])
             escaped_json = networks_json.replace("\\", "\\\\").replace('"', '\\"')
-            if _encrypt_yaml(f'networks: "{escaped_json}"\n', cfg.sops_master_pubkey, secrets_dir / "wifi.yaml", log):
-                log.ok("WiFi credentials encrypted to secrets/wifi.yaml")
-                wired_wifi = True
+            if not _encrypt_yaml(f'networks: "{escaped_json}"\n', cfg.sops_master_pubkey, secrets_dir / "wifi.yaml", log):
+                raise InstallerError("Could not encrypt the WiFi network to secrets/wifi.yaml")
+            log.ok("WiFi credentials encrypted to secrets/wifi.yaml")
+            wired_wifi = True
 
         # Encrypt host password hash into secrets/passwords.yaml
         if cfg.user_password_hash:
-            if save_user_password_secret(config_dir, cfg.serial, cfg.user_password_hash, cfg.sops_master_pubkey, unlocked_key, log):
-                wired_pw = True
+            if not save_user_password_secret(config_dir, cfg.serial, cfg.user_password_hash, cfg.sops_master_pubkey, unlocked_key, log):
+                raise InstallerError("Could not encrypt the login password hash to secrets/passwords.yaml")
+            wired_pw = True
 
         # Offer dedicated SSH deploy key for microvm-git (a fresh install only if the git VM was chosen)
         wants_git_vm = cfg.mode != "fresh" or "git" in cfg.infra_vms

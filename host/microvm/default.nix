@@ -1037,12 +1037,25 @@ in {
               RemainAfterExit = true;
             };
 
-            path = [pkgs.nix pkgs.git pkgs.coreutils pkgs.systemd];
+            # shard calls sudo; root needs the setuid wrapper on PATH too.
+            path = [pkgs.nix pkgs.git pkgs.coreutils pkgs.systemd "/run/wrappers"];
+            # detect_flake_dir() in scripts/shard.nix has no user to go by in a root service.
+            environment.HYDRIX_FLAKE_DIR = config.hydrix.paths.configDir;
 
             script = let
               configDir = config.hydrix.paths.configDir;
             in ''
               echo "First boot: building and starting microVMs..."
+
+              # Tier VMs the installer prebuilt (the router): put their build in place before
+              # any autostart, so they boot their own build, not a fallback.
+              ${lib.concatMapStrings (name: ''
+                  if [ -f "/var/lib/microvms/${name}/tier-prebuilt" ]; then
+                    echo "Putting the prebuilt ${name} in place..."
+                    ${shardPkg}/bin/shard tier-adopt "${name}" || echo "WARN: ${name}: prebuilt build not adopted"
+                  fi
+                '')
+                (lib.filter (name: enabledVMs ? ${name}) tierVms)}
 
               ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: vmCfg: ''
                   # Build and link if runner symlink doesn't exist yet
@@ -1097,7 +1110,8 @@ in {
           lib.nameValuePair "hydrix-microvm-autostart-${name}" {
             description = "Autostart decoupled microVM ${name}";
             wantedBy = ["multi-user.target"];
-            after = ["network.target" "microvms.target"];
+            # After hydrix-firstboot-vms: on a fresh install it puts prebuilt tier builds in place.
+            after = ["network.target" "microvms.target" "hydrix-firstboot-vms.service"];
             # The router may fall back to router-stable (below), so either build will do.
             unitConfig.ConditionPathExists =
               if routerFallback name

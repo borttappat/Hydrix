@@ -794,6 +794,46 @@
           build_apply_hint "$vm_name"
       }
 
+      # A fresh install puts a tier VM's build in place without running it (the installer): the
+      # host part in the host store, the system in its tier store, both paths in
+      # /var/lib/microvms/<vm>/tier-prebuilt. This does the last step of a tier build for it
+      # (store view, links, generation), with no evaluation or network, so the VM boots its
+      # own build on first boot (hydrix-firstboot-vms runs it before any autostart).
+      cmd_tier_adopt() {
+          local vm_name="$1" marker host_part tier_system tier runner
+          marker="/var/lib/microvms/''${vm_name}/tier-prebuilt"
+          if [[ ! -f "$marker" ]]; then
+              log_error "No prebuilt tier build for ''${vm_name}: shard -b ''${vm_name}"
+              return 1
+          fi
+          read -r host_part tier_system < "$marker"
+          tier=$(vm_store_tier "$vm_name")
+          if [[ -z "$tier" ]]; then
+              log_error "''${vm_name} is not on a store tier"
+              return 1
+          fi
+          if [[ ! "$host_part" =~ ^/nix/store/[a-z0-9]{32}- || ! -d "$host_part" ]]; then
+              log_error "Prebuilt host part of ''${vm_name} is missing: ''${host_part}"
+              return 1
+          fi
+          if [[ ! -d "''${TIER_STORES}/''${tier}''${tier_system}" || -L "''${TIER_STORES}/''${tier}''${tier_system}" ]]; then
+              log_error "Prebuilt system of ''${vm_name} is missing from the ''${tier} store: ''${tier_system}"
+              return 1
+          fi
+          vm_link "$vm_name" tier-host "$host_part"
+          runner=$(readlink -f "/var/lib/microvms/''${vm_name}/tier-host/runner")
+          if [[ ! -x "$runner/bin/microvm-run" ]]; then
+              log_error "Host part has no runner: /var/lib/microvms/''${vm_name}/tier-host"
+              return 1
+          fi
+          tier_view_sync "$vm_name" add "$tier_system" || return 1
+          vm_link "$vm_name" current "$runner"
+          printf '%s\n' "$tier_system" | sudo install -m 644 /dev/stdin "/var/lib/microvms/''${vm_name}/tier-system"
+          gen_record "$vm_name" "$host_part" "$tier_system"
+          sudo rm -f "$marker"
+          log_success "''${vm_name}: prebuilt build in place"
+      }
+
       # Copy store paths and their closures into the host cache. Unsigned: tier supply VMs read
       # it read-only and trusted (?trusted=1, microvm-supply.nix); only host root writes it.
       # --derivation first: copy .drv files with their recipe closures instead of outputs.
@@ -1429,10 +1469,11 @@
           printf '%s\n' "$n" | sudo install -m 644 /dev/stdin "$d/protected"
           local dirs=()
           mapfile -t dirs < <(gen_protect_dirs "$vm_name")
-          if sudo chattr +i "$d/$n" "''${dirs[@]}" 2>/dev/null; then
+          local chattr_err
+          if chattr_err=$(sudo chattr +i "$d/$n" "''${dirs[@]}" 2>&1); then
               log "Generation ''${BOLD}''${n}''${NC} booted fine: protected (shard -g unprotect $(vm_short_name "$vm_name"))"
           else
-              log_warn "Could not set the immutable flag on generation ''${n} (filesystem without chattr?); shard still keeps it"
+              log_warn "Could not set the immutable flag on generation ''${n}; shard still keeps it: ''${chattr_err}"
           fi
       }
 
@@ -5903,6 +5944,11 @@
                   # Internal: cache-writing mode for the hydrix-gc-check timer, not
                   # meant for interactive use (no output, never prompts).
                   cmd_gc_check
+                  ;;
+              tier-adopt)
+                  # Internal: hydrix-firstboot-vms, for a tier VM the installer prebuilt.
+                  [[ $# -eq 1 ]] || { log_error "Usage: shard tier-adopt <name>"; exit 1; }
+                  cmd_tier_adopt "$(resolve_vm_name "$1")"
                   ;;
               encrypt-setup)
                   if [[ $# -lt 1 || "$1" == -h || "$1" == --help || "$1" == help ]]; then

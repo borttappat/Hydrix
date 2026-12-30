@@ -121,8 +121,8 @@ def _gather_infra(cfg: InstallConfig, log: Logger) -> None:
 SUGGESTED_PROFILES = (
     ("surf", "Surf VM: isolated web surf (workspace 3)"),
     ("comms", "Comms VM: messaging, ephemeral home (workspace 4)"),
-    ("dev", "Dev VM: development, can edit this config through a view (workspace 5)"),
-    ("tor", "Tor VM: Tor surf, ephemeral, maximum privacy (workspace 6)"),
+    ("dev", "Dev VM: development; can be given a view of this config later, layers/hosts.nix (workspace 5)"),
+    ("tor", "Tor VM: privacy-focused Tor surfing, wiped on every restart (workspace 6)"),
     ("pentest", "Pentest VM: security testing toolkit, plus engagement task slots (workspace 2)"),
 )
 
@@ -200,12 +200,11 @@ def _print_final_summary(cfg: InstallConfig, log: Logger) -> None:
     print(f"  Machine ID  : {cfg.serial}")
     print(f"  Disk layout : {cfg.device} ({cfg.layout}, declarative BTRFS)")
     print("")
-    print("  First boot starts isolated (gate stopped; router-stable, supply,")
-    print("  gate, and standalone break-glass recovery are prebuilt & installed;")
-    print("  flake inputs seeded for offline eval).")
+    print("  First boot starts isolated (gate stopped) on the regular router, with")
+    print("  the WiFi saved during install. Prebuilt: router, supply, gate, the")
+    print("  router-stable fallback and break-glass recovery; flake inputs are")
+    print("  seeded for offline eval. Other VMs build on demand (shard -b <name>).")
     print("  Enable temporary host internet anytime with: hydrix isolate off  (and: hydrix isolate on)")
-    print("  To build the infra-tier router after login:")
-    print("    shard -b supply-infra router && shard -S router-stable && shard -s router")
     if cfg.sops_master_pubkey:
         print("")
         print(f"  Sops master pubkey : {cfg.sops_master_pubkey}")

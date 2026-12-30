@@ -1104,8 +1104,9 @@ evaluate stops the install here.
   activated, `secrets/.sops.yaml` names it as the only recipient, the WiFi network goes into
   `secrets/wifi.yaml`, and with git chosen it offers an SSH deploy key
   (`secrets/github.yaml`; add its public key on GitHub)
-- router-stable, supply and gate are built (they run from the host store, so they work
-  before any store tier exists), plus the [break-glass](#standalone-break-glass-recovery-hydrix-breakglass) entry
+- the router is built on its store tier (its host part in the host store, its system in the
+  infra tier store), so first boot starts it; router-stable, supply and gate are built on the
+  host store, plus the [break-glass](#standalone-break-glass-recovery-hydrix-breakglass) entry
 - the flake inputs are fetched into the store, so the isolated host evaluates offline
 - everything is committed as the first commit of `~/hydrix-config`
 
@@ -1114,13 +1115,13 @@ evaluate stops the install here.
 
 ### First boot
 
-The host boots isolated: one boot entry, no route out until `hydrix isolate off`. The router VM has no
-build yet, so its autostart starts router-stable instead, which already serves WiFi. Then, as
-needed:
+The host boots isolated: one boot entry, no route out until `hydrix isolate off`.
+`hydrix-firstboot-vms` puts the prebuilt router in place (`shard tier-adopt`, no network
+needed) before any autostart, so the router starts with the WiFi networks from
+`secrets/wifi.yaml`. router-stable is the fallback only: it starts when the router has no
+build or does not start, and it carries no secrets. Then, as needed:
 
 ```bash
-shard -b supply-infra router     # the real router, on the infra store tier
-shard -S router-stable && shard -s router
 shard -bs surf                # profile VMs, built on demand
 shard -b transfer vault              # the optional infra VMs you chose
 shard git ensure                      # clone modules/repos.nix entries through the git VM
@@ -4863,9 +4864,11 @@ boots from what the host has and gives the supply VMs network to repair it), and
 
 The router on the infra tier (`storeTier` in its meta, `vm/microvm/infra/builtin.nix`; the flake gives the
 regular or corp router its view, `routerTierModule`) is built by supply-infra, which needs
-network, so the router's boot autostart falls back: when the router has no build yet (a fresh
-install, where firstboot leaves tier VMs out) or does not start, it starts `router-stable`
-instead. Then `shard -b supply-infra router`, `shard -S router-stable`, `shard -s router`.
+network. A fresh install does not need it: hydrix-install builds the router there and then,
+and `hydrix-firstboot-vms` puts that build in place (`shard tier-adopt`) before any
+autostart. The router's boot autostart still falls back: when the router has no build or does
+not start, it starts `router-stable` instead. Then `shard -b supply-infra router`,
+`shard -S router-stable`, `shard -s router`.
 Updating a working router is `shard -bR router` as for any VM (the running router gives
 supply-infra network while it builds the new one); `shard -g switch router prev` goes back
 to the previous build.

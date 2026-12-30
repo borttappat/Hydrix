@@ -36,14 +36,14 @@ from .models import (
     throttle_cmd_prefix,
     throttle_nix_args,
 )
-from .offline import prebuild_breakglass_entry, prebuild_firstboot_vms, seed_offline_flake_inputs
+from .offline import prebuild_breakglass_entry, prebuild_firstboot_vms, prebuild_tier_router, seed_offline_flake_inputs
 from .preflight import (
     activate_mnt_tmpdir,
     ensure_disk_swap,
     teardown_local_install_resources,
 )
 from .repo import generate_grub_entries_nix, generate_hardware_config
-from .sops import init_sops, load_user_password_secret, save_user_password_secret
+from .sops import init_sops, load_user_password_secret, save_user_password_secret, verify_fresh_secrets
 from .transport import LocalTarget, SshTarget, Target
 
 RESUME_STATE_PATH = Path("/mnt/var/lib/hydrix-install.state")
@@ -451,6 +451,7 @@ def deploy_remote(
         staged_cfg = staging / "home" / cfg.username / "hydrix-config"
         staged_cfg.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(temp_cfg, staged_cfg, symlinks=True)
+        verify_fresh_secrets(staged_cfg, cfg, log)
 
         if cfg.hydrix_local_target:
             staged_hydrix = staging / cfg.hydrix_local_target.lstrip("/")
@@ -558,9 +559,18 @@ def deploy_remote(
 
         # Step D: Post-install while /mnt is still mounted in RAM NixOS
         verify_installed_system(target, log)
+        if cfg.mode == "fresh":
+            installed = f"/mnt/home/{cfg.username}/hydrix-config/secrets"
+            chk = target.run(
+                f"test -f {shlex.quote(installed)}/master-age-key.age && test -f {shlex.quote(installed)}/.sops.yaml",
+                check=False,
+            )
+            if chk.returncode != 0:
+                raise InstallerError(f"The installed config has no secrets: {installed} is missing the master key")
         apply_user_password(target, temp_cfg, unlocked_key, cfg, log)
         fix_target_home_ownership(target, cfg.username)
         prebuild_firstboot_vms(target, temp_cfg, cfg, log)
+        prebuild_tier_router(target, temp_cfg, cfg, log)
         prebuild_breakglass_entry(target, temp_cfg, cfg, log)
         seed_offline_flake_inputs(target, temp_cfg, log)
 
@@ -683,6 +693,7 @@ def deploy_local(
         sops_dir = Path("/mnt/var/lib/sops-nix")
         if phase < 3:
             unlocked_key = init_sops(target_cfg_dir, sops_dir, cfg, log)
+            verify_fresh_secrets(target_cfg_dir, cfg, log)
             init_git_repo(target_cfg_dir, cfg, log)
             phase = 3
             _save_resume_state(cfg, phase)
@@ -742,6 +753,7 @@ def deploy_local(
         # (Disk swap & TMPDIR=/mnt/.hydrix-tmp intentionally stay active throughout Phase 6!)
         if phase < 6:
             prebuild_firstboot_vms(target, target_cfg_dir, cfg, log)
+            prebuild_tier_router(target, target_cfg_dir, cfg, log)
             prebuild_breakglass_entry(target, target_cfg_dir, cfg, log)
             seed_offline_flake_inputs(target, target_cfg_dir, log)
             phase = 6

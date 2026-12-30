@@ -1587,4 +1587,30 @@
       "AUD USB" outputs.
     '';
   }
+  {
+    id = "2026-12-30-installer-secrets-fatal";
+    date = "2026-12-30";
+    level = "info";
+    title = "A fresh install stops when its secrets cannot be saved";
+    body = ''
+      hydrix-install used to carry on with only a warning when the sops master
+      key, the WiFi network or the password hash could not be saved, and the
+      machine booted with an empty secrets/ and a router without WiFi. It now
+      asks for the master key passphrase up to three times, stops with the
+      error otherwise, and checks secrets/ before and after installing.
+    '';
+  }
+  {
+    id = "2026-12-30-installer-router-firstboot";
+    date = "2026-12-30";
+    level = "info";
+    title = "A fresh install boots on the regular router";
+    body = ''
+      hydrix-install now builds the router on its store tier during the
+      install, and the first boot puts that build in place before any VM
+      starts, so the router comes up with the saved WiFi networks.
+      router-stable is only the fallback for a router that has no build or
+      does not start; it still carries no secrets.
+    '';
+  }
 ]

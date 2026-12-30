@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -226,6 +227,104 @@ def prebuild_firstboot_vms(target: Target, build_config_dir: Path, cfg: InstallC
     if failed_critical:
         log.warn("Critical VMs failed to build: " + ", ".join(failed_critical))
         log.warn("Host will lack VM networking/builds until these are built.")
+
+
+def _vm_config_ref(config_dir: Path, serial: str, vm_name: str, env: dict[str, str]) -> str:
+    """nixosConfigurations.<vm>.config (top level when the flake has it, else the host's vmConfigs)."""
+    chk = subprocess.run(
+        ["nix", "eval", f"path:{config_dir}#nixosConfigurations", "--apply", f'x: builtins.hasAttr "{vm_name}" x'],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    if chk.returncode == 0 and chk.stdout.strip() == "true":
+        return f"path:{config_dir}#nixosConfigurations.{vm_name}.config"
+    return f"path:{config_dir}#nixosConfigurations.{serial}.config.hydrix.vmConfigs.{vm_name}.config"
+
+
+def prebuild_tier_router(target: Target, build_config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
+    """Prebuild the router on its store tier, so first boot starts it and not router-stable.
+
+    The host part (runner and kernel) goes into the host store and the system into the tier
+    store (/var/lib/hydrix/stores/<tier>); /var/lib/microvms/<router>/tier-prebuilt names
+    both, and hydrix-firstboot-vms finishes the build from it (shard tier-adopt) with no
+    evaluation or network.
+    """
+    log.info("=== Pre-building the router (store tier) ===")
+    env = nix_env()
+    host_ref = f"path:{build_config_dir}#nixosConfigurations.{cfg.serial}.config"
+    rn_res = subprocess.run(
+        ["nix", "eval", "--raw", f"{host_ref}.hydrix.microvmHost.vmNames.router"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    router = rn_res.stdout.strip()
+    if rn_res.returncode != 0 or not re.fullmatch(r"[A-Za-z0-9._-]+", router):
+        log.warn("Could not evaluate the router's name; it is built after first boot (shard -b router)")
+        return
+    apply = (
+        f'r: let e = builtins.filter (v: (v.vmName or "") == "{router}") (builtins.attrValues r); '
+        'in if e == [] then "" else let t = (builtins.head e).storeTier or null; in if t == null then "" else t'
+    )
+    tier_res = subprocess.run(
+        ["nix", "eval", "--raw", f"{host_ref}.hydrix.networking.vmRegistry", "--apply", apply],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    tier = tier_res.stdout.strip()
+    if tier_res.returncode != 0:
+        log.warn(f"Could not evaluate the router's store tier: {tier_res.stderr.strip()[-300:]}")
+        return
+    if not tier:
+        log.info(f"{router} is not on a store tier: built with the first-boot VMs")
+        return
+    if not re.fullmatch(r"[a-z0-9-]+", tier):
+        log.warn(f"Unexpected store tier name for {router}: {tier!r}")
+        return
+
+    vm_ref = _vm_config_ref(build_config_dir, cfg.serial, router, env)
+    while True:
+        log.info(f"Building {router} (host part and {tier} tier system)...")
+        cmd = [
+            "nix", "build", "--no-link", "--print-out-paths",
+            f"{vm_ref}.system.build.tierHost", f"{vm_ref}.system.build.tierSystem",
+            *throttle_nix_args(cfg.cpu_throttle),
+            *extra_substituter_args(),
+        ]
+        if not target.is_remote:
+            # Live ISO: straight into the /mnt store, evaluating with the live daemon
+            cmd.extend(["--store", "/mnt", "--eval-store", "auto"])
+        res = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True, check=False)
+        outs = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        if res.returncode == 0 and len(outs) == 2:
+            host_part, tier_system = outs
+            break
+        log.warn(f"Build failed for {router}")
+        if prompt_confirm(f"Retry building {router}?", default=True):
+            continue
+        log.warn("The router is built after first boot instead (shard -b router); router-stable runs until then")
+        return
+
+    if target.is_remote and not _copy_paths_to_target_store(target, [host_part, tier_system], log):
+        log.warn(f"Copying {router} to the target failed; it is built after first boot (shard -b router)")
+        return
+
+    tier_root = f"/mnt/var/lib/hydrix/stores/{tier}"
+    vm_dir = f"/mnt/var/lib/microvms/{router}"
+    sh = (
+        f"set -e; mkdir -p {shlex.quote(tier_root)}; "
+        "nix --extra-experimental-features nix-command copy --no-check-sigs "
+        f"--from 'local?root=/mnt' --to {shlex.quote(f'local?root={tier_root}')} {shlex.quote(tier_system)}; "
+        f"test -d {shlex.quote(tier_root + tier_system)}; "
+        f"m_uid=$(awk -F: '$1==\"microvm\"{{print $3}}' /mnt/etc/passwd 2>/dev/null); "
+        f"k_gid=$(awk -F: '$1==\"kvm\"{{print $3}}' /mnt/etc/group 2>/dev/null); "
+        f"mkdir -p {shlex.quote(vm_dir)}; "
+        f"if [ -n \"$m_uid\" ] && [ -n \"$k_gid\" ]; then chown \"$m_uid:$k_gid\" {shlex.quote(vm_dir)}; fi; "
+        f"chmod 755 {shlex.quote(vm_dir)}; "
+        f"printf '%s %s\\n' {shlex.quote(host_part)} {shlex.quote(tier_system)} > {shlex.quote(vm_dir + '/tier-prebuilt')}"
+    )
+    res = target.run(sh, check=False)
+    if res.returncode != 0:
+        log.warn(f"Placing {router} in the {tier} store failed ({(res.stderr or '').strip()[-300:]}); "
+                 "it is built after first boot (shard -b router)")
+        return
+    log.ok(f"{router} prebuilt: first boot starts it (host part {host_part}, {tier} system {tier_system})")
 
 
 def _flake_nixpkgs_rev(config_dir: Path) -> str:
