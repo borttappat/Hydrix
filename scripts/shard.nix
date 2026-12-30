@@ -534,6 +534,30 @@
           return $rc
       }
 
+      # Why a build failed, from its internal-json log: the derivations whose builder failed
+      # (nix log <drv> shows each), and shard supply fetch <target> only when the log shows a
+      # download the offline host could not make. Usage: build_failure_hint <log> <target>
+      build_failure_hint() {
+          local log="$1" target="$2" msgs drv n=0
+          msgs=$(sed -n 's/^@nix //p' "$log" 2>/dev/null \
+              | jq -r 'select(.action == "msg" and .level == 0) | .msg | gsub("\u001b\\[[0-9;]*m"; "")' 2>/dev/null \
+              || true)
+          if printf '%s\n' "$msgs" | grep -qE 'unable to download|Could not resolve host|no substituter'; then
+              log "A download failed (the host is offline): shard supply fetch ''${target}, then build again"
+          else
+              while IFS= read -r drv; do
+                  [[ -n "$drv" ]] || continue
+                  n=$((n + 1))
+                  if [[ $n -le 3 ]]; then
+                      log "Failed: ''${BOLD}$(basename "$drv" .drv | cut -d- -f2-)''${NC} (nix log ''${drv})"
+                  fi
+              done < <(printf '%s\n' "$msgs" | grep -A1 "Cannot build '" | grep -B1 'Reason: builder failed' \
+                  | grep -oE "/nix/store/[0-9a-z]{32}-[^' ]+\.drv" | sort -u)
+              if [[ $n -gt 3 ]]; then log "...and $((n - 3)) more"; fi
+          fi
+          return 0
+      }
+
       # Send a build request ("BUILD <flake attr>", or "BUILDDRV <name> <drv>" to a tier
       # supply) to a supply VM and render its progress with nom, as nh does;
       # fails unless the supply VM ends with DONE. The supply VM streams Nix internal-json, which
@@ -734,9 +758,7 @@
                   log_error "Tier build failed; ''${vm_name} keeps its previous build"
                   # A tier supply VM is offline: what the host store lacks (often the build
                   # toolchain after a host GC) has to come through the host supply VM first.
-                  if host_is_isolated; then
-                      log "If it could not download something: shard supply fetch ''${drv}, then build again"
-                  fi
+                  build_failure_hint "$SUPPLY_LAST_LOG" "$drv"
                   return 1
               fi
               if [[ ! -d "$tier_path" || -L "$tier_path" ]]; then
@@ -3842,17 +3864,23 @@
                       # The supply VM fetched everything this needs: build it here, offline when
                       # isolated so a path it missed fails immediately.
                       log "Building host..."
-                      local out_file offline=()
+                      local out_file offline=() build_log
+                      local state="''${XDG_STATE_HOME:-$HOME/.local/state}/hydrix"
                       out_file=$(mktemp)
+                      mkdir -p "$state/builds"
+                      build_log=$(mktemp --suffix=.log "$state/builds/build-$(date +%Y%m%d-%H%M%S)-XXXXXX")
                       host_is_isolated && offline=(--offline)
                       nix build "''${host_drv}^*" "''${offline[@]}" --no-link --print-out-paths \
-                          --log-format internal-json -v 2>&1 > "$out_file" | nom --json
+                          --log-format internal-json -v 2>&1 > "$out_file" | tee -p "$build_log" | nom --json
                       if [[ ''${PIPESTATUS[0]} -ne 0 ]]; then
                           rm -f "$out_file"
-                          log_error "Host build failed (a path missing offline: shard supply fetch host)"
+                          log_error "Host build failed"
+                          build_failure_hint "$build_log" host
+                          log "Full build output: ''${build_log} (replay: nom --json < ''${build_log})"
                           host_failed=true
                           continue
                       fi
+                      rm -f "$build_log"
                       HOST_TOPLEVEL=$(head -n 1 "$out_file")
                       rm -f "$out_file"
                       log_time "Host build: ''${BOLD}$(timer_end "$host_start")s''${NC}"
