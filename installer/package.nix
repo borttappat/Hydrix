@@ -49,6 +49,13 @@
     findutils
     coreutils
   ];
+
+  # Bytecode caches never enter the store: a local path: flake reads gitignored files too,
+  # and a copied cache cannot be removed afterwards (store copies are read-only).
+  src = lib.cleanSourceWith {
+    src = ./hydrix_install;
+    filter = path: type: baseNameOf path != "__pycache__" && !lib.hasSuffix ".pyc" path;
+  };
 in
   pkgs.runCommand "hydrix-install" {
     nativeBuildInputs = [pkgs.makeWrapper];
@@ -58,8 +65,7 @@ in
     };
   } ''
     mkdir -p $out/bin $out/lib
-    cp -r ${./hydrix_install} $out/lib/hydrix_install
-    rm -rf $out/lib/hydrix_install/__pycache__
+    cp -r ${src} $out/lib/hydrix_install
 
     makeWrapper ${pkgs.python3}/bin/python3 $out/bin/hydrix-install \
       --add-flags "-m hydrix_install.cli" \
