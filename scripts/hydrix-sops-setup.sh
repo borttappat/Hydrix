@@ -75,7 +75,7 @@ gen_master_key() {
   [[ -f "$SOPS_YAML" ]] && die "$SOPS_YAML already exists without a master key; migrate it by hand."
 
   local tmp
-  tmp=$(mktemp)
+  tmp=$(mktemp -p "${XDG_RUNTIME_DIR:?}")
   trap 'rm -f "$tmp"' EXIT
   rm -f "$tmp"
   age-keygen -o "$tmp" 2>/dev/null
@@ -103,7 +103,7 @@ unlock() {
   [[ -f "$MASTER_KEY_ENC" ]] || die "$MASTER_KEY_ENC not found. Pull hydrix-config first."
 
   local tmp ok=0 attempt
-  tmp=$(mktemp)
+  tmp=$(mktemp -p "${XDG_RUNTIME_DIR:?}")
   trap 'rm -f "$tmp"' EXIT
   echo -e "${CYAN}Unlocking master age key...${NC}"
   for attempt in 1 2 3; do
@@ -198,7 +198,7 @@ enroll_fido2() {
   # The plugin mixes prompts and output on stdout; capture stdout only and
   # let stderr reach the terminal for the interactive prompts.
   local tmp identity pub
-  tmp=$(mktemp)
+  tmp=$(mktemp -p "${XDG_RUNTIME_DIR:?}")
   trap 'rm -f "$tmp"' EXIT
   age-plugin-fido2-hmac --generate > "$tmp"
   echo ""

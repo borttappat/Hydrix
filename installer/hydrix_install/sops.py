@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .models import InstallConfig, InstallerError, Logger, prompt_confirm, shred_file
+from .models import InstallConfig, InstallerError, Logger, prompt_confirm, secret_dir, shred_file
 
 
 def _wire_secrets_in_machine_nix(
@@ -210,7 +210,7 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
             print("  Unlocking it now activates WiFi/Git/Mullvad/Vault secrets and restores")
             print("  your saved password hash (if present) on the very first boot.")
             if prompt_confirm("Unlock master key now?", default=True):
-                fd, tmp_unlock = tempfile.mkstemp(prefix="hydrix-master-unlock-")
+                fd, tmp_unlock = tempfile.mkstemp(prefix="hydrix-master-unlock-", dir=secret_dir())
                 os.close(fd)
                 os.chmod(tmp_unlock, 0o600)
                 ok = False
@@ -242,7 +242,7 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
         # Fresh repo: generate master age key + .sops.yaml
         print("")
         log.info("Generating sops master age key (one key for every secret on every machine)...")
-        fd, master_tmp = tempfile.mkstemp(prefix="hydrix-master-gen-")
+        fd, master_tmp = tempfile.mkstemp(prefix="hydrix-master-gen-", dir=secret_dir())
         os.close(fd)
         Path(master_tmp).unlink(missing_ok=True)
         try:
@@ -311,7 +311,7 @@ def init_sops(config_dir: Path, sops_key_staging_dir: Path, cfg: InstallConfig, 
             print("")
             log.info("A dedicated SSH deploy key lets microvm-git push/pull while the host is isolated.")
         if wants_git_vm and prompt_confirm("Generate an SSH deploy key for git now?", default=True):
-            fd_k, key_tmp = tempfile.mkstemp(prefix="hydrix-deploy-key-")
+            fd_k, key_tmp = tempfile.mkstemp(prefix="hydrix-deploy-key-", dir=secret_dir())
             os.close(fd_k)
             Path(key_tmp).unlink(missing_ok=True)
             try:

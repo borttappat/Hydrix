@@ -487,3 +487,57 @@ def human_gb(size_bytes: int) -> str:
     if gb >= 10:
         return f"{int(round(gb))}GB"
     return f"{gb:.1f}GB"
+
+
+_SECRET_DIR: Path | None = None
+_RAM_FS = {"tmpfs", "ramfs"}
+
+
+def _fs_type(path: str) -> str:
+    """Filesystem type of the mount holding path, from /proc/self/mounts."""
+    best, fstype = "", ""
+    real = os.path.realpath(path)
+    try:
+        with open("/proc/self/mounts", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                mnt = parts[1].replace("\\040", " ")
+                if (real == mnt or real.startswith(mnt.rstrip("/") + "/")) and len(mnt) >= len(best):
+                    best, fstype = mnt, parts[2]
+    except OSError:
+        return ""
+    return fstype
+
+
+def secret_dir() -> Path:
+    """A 0700 directory in RAM for every secret the installer writes (keys, passwords).
+
+    Never /tmp or TMPDIR: on an installed host /tmp can be a disk, and shred cannot erase a
+    file on a journaling or copy-on-write filesystem. Removed when the installer exits.
+    """
+    global _SECRET_DIR
+    if _SECRET_DIR is not None and _SECRET_DIR.is_dir():
+        return _SECRET_DIR
+    import atexit
+    import tempfile
+
+    candidates = [os.environ.get("XDG_RUNTIME_DIR", ""), f"/run/user/{os.getuid()}", "/dev/shm", "/run"]
+    for base in candidates:
+        if not base or not os.path.isdir(base) or not os.access(base, os.W_OK):
+            continue
+        if _fs_type(base) not in _RAM_FS:
+            continue
+        d = Path(tempfile.mkdtemp(prefix="hydrix-install-secrets-", dir=base))
+        os.chmod(d, 0o700)
+        _SECRET_DIR = d
+        atexit.register(lambda: (
+            [shred_file(f) for f in d.rglob("*") if f.is_file()],
+            shutil.rmtree(d, ignore_errors=True),
+        ))
+        return d
+    raise InstallerError(
+        "No RAM-backed directory (tmpfs) is writable, so keys and passwords would be written "
+        "to disk; refusing to continue"
+    )

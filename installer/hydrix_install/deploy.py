@@ -32,6 +32,8 @@ from .models import (
     prompt_confirm,
     prompt_password_confirmed,
     prompt_secret,
+    _fs_type,
+    secret_dir,
     shred_file,
     throttle_cmd_prefix,
     throttle_nix_args,
@@ -399,7 +401,7 @@ def deploy_remote(
     preserved: PreservedHardware | None = None,
 ) -> None:
     """Deploy Hydrix over SSH to any Linux/NixOS target using nixos-anywhere."""
-    staging = Path(tempfile.mkdtemp(prefix="hydrix-extra-files-"))
+    staging = Path(tempfile.mkdtemp(prefix="hydrix-extra-files-", dir=secret_dir()))
     luks_key_file: Path | None = None
     kexec_completed = False
 
@@ -464,7 +466,7 @@ def deploy_remote(
         # Write LUKS passphrase temp file for --disk-encryption-keys
         luks_args: list[str] = []
         if "luks" in cfg.layout:
-            fd, lk_path = tempfile.mkstemp(prefix="hydrix-luks-key-")
+            fd, lk_path = tempfile.mkstemp(prefix="hydrix-luks-key-", dir=secret_dir())
             os.chmod(lk_path, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(cfg.disk_password)
@@ -614,6 +616,12 @@ def _run_local_disko(target: LocalTarget, cfg: InstallConfig, log: Logger) -> No
     luks_file = Path("/tmp/luks-password")
     try:
         if "luks" in cfg.layout:
+            # The disko layouts read this fixed path: write it only when /tmp is RAM.
+            if _fs_type("/tmp") not in ("tmpfs", "ramfs"):
+                raise InstallerError(
+                    "/tmp is on a disk here, so the LUKS password would be written to disk; "
+                    "refusing (run from a live ISO, or mount a tmpfs on /tmp first)"
+                )
             luks_file.write_text(cfg.disk_password, encoding="utf-8")
             os.chmod(luks_file, 0o600)
 

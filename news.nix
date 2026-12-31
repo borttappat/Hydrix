@@ -1640,4 +1640,33 @@
       hydrix.hyprland.hyprlockBlocks.vms.x (and net.x) moves them.
     '';
   }
+  {
+    id = "2026-12-31-installer-gh-login-ram";
+    date = "2026-12-31";
+    level = "info";
+    title = "The installer's GitHub login no longer stays behind";
+    body = ''
+      Cloning an existing config with the GitHub CLI option, hydrix-install
+      keeps its own gh login in a RAM-only directory and removes it after
+      the clone, so the host keeps holding no GitHub credential. An earlier
+      gh login of yours is used and left alone. GitHub still knows the
+      token: revoke it under Settings, Applications, GitHub CLI.
+    '';
+  }
+  {
+    id = "2026-12-31-installer-secrets-ram";
+    date = "2026-12-31";
+    level = "action";
+    title = "The installer keeps keys and passwords in RAM only";
+    body = ''
+      hydrix-install wrote the unlocked sops master key, the LUKS password,
+      the git deploy key and its SSH keys to temporary files in /tmp, and
+      hydrix-sops-setup did the same for the master key. On a
+      host where /tmp is a disk, deleting them afterwards does not reliably
+      erase them. They now go to a RAM-only directory, and the installer
+      stops if it cannot get one. If you ever ran hydrix-install from a
+      machine whose /tmp is on disk (findmnt -T /tmp) and unlocked your
+      master key there, treat that key as exposed and rotate it.
+    '';
+  }
 ]

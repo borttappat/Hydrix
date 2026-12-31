@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .models import InstallerError, Logger
+from .models import InstallerError, Logger, secret_dir
 
 
 class Target:
@@ -345,7 +345,7 @@ class SshTarget(Target):
                 return
 
         log.info("Bootstrapping ephemeral root SSH key for nixos-anywhere...")
-        self._ephemeral_key_dir = Path(tempfile.mkdtemp(prefix="hydrix-ephemeral-key-"))
+        self._ephemeral_key_dir = Path(tempfile.mkdtemp(prefix="hydrix-ephemeral-key-", dir=secret_dir()))
         os.chmod(self._ephemeral_key_dir, 0o700)
         key_path = self._ephemeral_key_dir / "id_ed25519"
         subprocess.run(
