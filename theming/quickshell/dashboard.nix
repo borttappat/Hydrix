@@ -748,12 +748,13 @@ in {
   config = lib.mkIf (config.hydrix.graphical.enable && config.hydrix.hyprland.enable && todoInstalled) {
     hydrix.hyprland.hyprlockBlocks = lib.mkIf (installed && cfg.lockscreen.enable) (lib.mapAttrs (arg: x: {
         command = "${hyprlockDashboard}/bin/hyprlock-dashboard ${arg}";
-        inherit x;
+        x = lib.mkDefault x;
         group = "dashboard";
         inherit (cfg.lockscreen) fontSize opacity;
       }) {
-        vms = "-25%";
-        net = "25%";
+        # Far enough out that the date between them clears both on 1920 wide.
+        vms = "-31%";
+        net = "31%";
       });
 
     # Load the workspace gaps rule syncGaps writes, so a config reload keeps it.
