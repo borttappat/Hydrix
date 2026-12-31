@@ -31,6 +31,7 @@ from .models import (
     prompt,
     prompt_confirm,
     prompt_secret,
+    secret_dir,
     shred_file,
     throttle_nix_args,
 )
@@ -61,20 +62,55 @@ def _convert_to_ssh_url(url: str) -> str:
     return f"git@github.com:{clean}"
 
 
-def _gh_token() -> str:
-    """Extract GitHub CLI token (checking SUDO_USER if invoked under sudo)."""
+def _gh_cmd(args: list[str], config_dir: str = "") -> list[str]:
+    """A gh command, as SUDO_USER under sudo, with GH_CONFIG_DIR when given."""
+    env = [f"GH_CONFIG_DIR={config_dir}"] if config_dir else []
     sudo_user = os.environ.get("SUDO_USER")
     if sudo_user and sudo_user != "root":
-        res = subprocess.run(
-            ["sudo", "-u", sudo_user, "gh", "auth", "token"],
-            capture_output=True, text=True, check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()
-    res = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=False)
+        return ["sudo", "-u", sudo_user, "env", *env, "gh", *args]
+    return ["env", *env, "gh", *args] if env else ["gh", *args]
+
+
+def _gh_token(config_dir: str = "") -> str:
+    """The GitHub CLI token (SUDO_USER's under sudo), from config_dir when given."""
+    res = subprocess.run(_gh_cmd(["auth", "token"], config_dir), capture_output=True, text=True, check=False)
     if res.returncode == 0 and res.stdout.strip():
         return res.stdout.strip()
     return ""
+
+
+def _gh_temp_login(log: Logger) -> tuple[str, str]:
+    """gh auth login into a RAM-only GH_CONFIG_DIR: (token, dir). The caller removes dir."""
+    config_dir = tempfile.mkdtemp(prefix="hydrix-gh-", dir=secret_dir())
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user and sudo_user != "root":
+        # gh runs as the invoking user: it needs to reach its own directory
+        shutil.chown(secret_dir(), user=sudo_user)
+        shutil.chown(config_dir, user=sudo_user)
+    os.chmod(config_dir, 0o700)
+    log.info("Logging in to GitHub for this clone only; the login is removed afterwards")
+    subprocess.run(
+        _gh_cmd(["auth", "login", "--hostname", "github.com", "--git-protocol", "https",
+                 "--insecure-storage"], config_dir),
+        check=False,
+    )
+    return _gh_token(config_dir), config_dir
+
+
+def _gh_temp_logout(config_dir: str, log: Logger) -> None:
+    """Remove the installer's own gh login (local copy only; GitHub keeps the token)."""
+    if not config_dir:
+        return
+    subprocess.run(
+        _gh_cmd(["auth", "logout", "--hostname", "github.com"], config_dir),
+        capture_output=True, check=False,
+    )
+    for f in Path(config_dir).rglob("*"):
+        if f.is_file():
+            shred_file(f)
+    shutil.rmtree(config_dir, ignore_errors=True)
+    log.ok("GitHub login removed from this machine")
+    log.info("Revoke the token on GitHub too: Settings > Applications > Authorized OAuth Apps > GitHub CLI")
 
 
 def clone_with_auth(repo_url: str, dest_dir: Path, log: Logger, branch: str = "") -> bool:
@@ -92,23 +128,23 @@ def clone_with_auth(repo_url: str, dest_dir: Path, log: Logger, branch: str = ""
     choice = prompt("Select authentication method [1-5]", default="1")
 
     if choice == "1":
-        tok = _gh_token()
-        if not tok:
-            sudo_user = os.environ.get("SUDO_USER")
-            cmd = ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https"]
-            if sudo_user and sudo_user != "root":
-                cmd = ["sudo", "-u", sudo_user, *cmd]
-            subprocess.run(cmd, check=False)
-            tok = _gh_token()
-        if not tok:
-            log.warn("No GitHub token obtained after gh auth login")
+        # An existing gh login is the user's and stays; one the installer makes lives in a
+        # RAM-only config dir and is removed after the clone.
+        tok, temp_dir = _gh_token(), ""
+        try:
+            if not tok:
+                tok, temp_dir = _gh_temp_login(log)
+            if not tok:
+                log.warn("No GitHub token obtained after gh auth login")
+                return False
+            token_url = _convert_to_token_url(repo_url, tok)
+            res = subprocess.run(["git", "clone", *branch_args, token_url, str(dest_dir)], check=False)
+            if res.returncode == 0:
+                subprocess.run(["git", "-C", str(dest_dir), "remote", "set-url", "origin", repo_url], check=False)
+                return True
             return False
-        token_url = _convert_to_token_url(repo_url, tok)
-        res = subprocess.run(["git", "clone", *branch_args, token_url, str(dest_dir)], check=False)
-        if res.returncode == 0:
-            subprocess.run(["git", "-C", str(dest_dir), "remote", "set-url", "origin", repo_url], check=False)
-            return True
-        return False
+        finally:
+            _gh_temp_logout(temp_dir, log)
 
     if choice == "2":
         tok = prompt_secret("Enter GitHub Personal Access Token")
@@ -135,7 +171,7 @@ def clone_with_auth(repo_url: str, dest_dir: Path, log: Logger, branch: str = ""
                 if line.strip() == "END":
                     break
                 lines.append(line)
-            fd, tmp_path = tempfile.mkstemp(prefix="hydrix-ssh-key-")
+            fd, tmp_path = tempfile.mkstemp(prefix="hydrix-ssh-key-", dir=secret_dir())
             os.chmod(tmp_path, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(lines) + "\n")
