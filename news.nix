@@ -1683,4 +1683,17 @@
       stable or main on the new machine, or to keep a copy of the local one.
     '';
   }
+  {
+    id = "2026-12-31-installer-add-saved-wifi";
+    date = "2026-12-31";
+    level = "info";
+    title = "Adding a machine reuses saved WiFi and can update the Hydrix pin";
+    body = ''
+      Adding a machine to a config with secrets/wifi.yaml no longer asks
+      for a WiFi network: the saved ones go to its router. When the config
+      fails to evaluate against the Hydrix its flake.lock pins (an option
+      the config sets is newer than that pin), the installer offers to
+      update only the hydrix input and try again.
+    '';
+  }
 ]

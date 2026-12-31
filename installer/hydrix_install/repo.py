@@ -740,20 +740,40 @@ def validate_temp_config(temp_cfg: Path, cfg: InstallConfig, log: Logger) -> Non
         f'c: {{ disko = c.hydrix.disko.enable; layout = c.hydrix.disko.layout; '
         f'user = c.hydrix.username; grub = c.boot.loader.grub.enable; state = c.system.stateVersion; }}'
     )
-    eval_res = subprocess.run(
-        [
-            "nix", "eval", "--json",
-            f"path:{temp_cfg}#nixosConfigurations.{cfg.serial}.config",
-            "--apply", expr,
-            *extra_substituter_args(),
-        ],
-        env=env, capture_output=True, text=True, check=False,
-    )
-    if eval_res.returncode != 0:
+    updated_hydrix = False
+    while True:
+        eval_res = subprocess.run(
+            [
+                "nix", "eval", "--json",
+                f"path:{temp_cfg}#nixosConfigurations.{cfg.serial}.config",
+                "--apply", expr,
+                *extra_substituter_args(),
+            ],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        if eval_res.returncode == 0:
+            break
         log.err("Host configuration failed pre-evaluation (disk has NOT been touched!):")
         for line in (eval_res.stderr or eval_res.stdout).splitlines()[:35]:
             print(f"  {line}")
-        raise InstallerError(f"Fix configuration errors in {temp_cfg} and retry")
+        # An existing config can be newer than the Hydrix its committed flake.lock pins (an
+        # option it sets does not exist yet there). Moving only the hydrix input to the newest
+        # commit of its branch fixes that; the new machine gets the updated lock.
+        if cfg.mode == "fresh" or updated_hydrix:
+            raise InstallerError(f"Fix configuration errors in {temp_cfg} and retry")
+        print("")
+        print("  The committed flake.lock may pin a Hydrix older than this config needs.")
+        if not prompt_confirm("Update the hydrix input to the newest commit of its branch and retry?", default=True):
+            raise InstallerError(f"Fix configuration errors in {temp_cfg} and retry")
+        upd = subprocess.run(
+            ["nix", "flake", "update", "hydrix", "--flake", str(temp_cfg)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        if upd.returncode != 0:
+            log.err(f"Updating the hydrix input failed: {upd.stderr.strip()[-600:]}")
+            raise InstallerError(f"Fix configuration errors in {temp_cfg} and retry")
+        updated_hydrix = True
+        log.ok("Updated the hydrix input; evaluating again")
 
     summary = json.loads(eval_res.stdout)
     if summary.get("user") != cfg.username:

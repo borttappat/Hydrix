@@ -301,7 +301,13 @@ def _run_install_flow(
                 cfg.user_password = prompt_password_confirmed(f"Login password for {cfg.username}")
                 cfg.user_password_hash = hash_password(cfg.user_password)
 
-        if cfg.mode != "use-existing":
+        if cfg.mode == "add" and cloned_dir is not None and (cloned_dir / "secrets" / "wifi.yaml").is_file():
+            # The config's saved networks reach the router on first boot; asking again would only
+            # duplicate one. A WiFi-only target still asks for the network kexec needs.
+            log.info("WiFi: the networks saved in secrets/wifi.yaml go to the router (add more after boot: hydrix wifi)")
+            cfg.wifi_ssid = ""
+            cfg.wifi_password = ""
+        elif cfg.mode != "use-existing":
             _gather_wifi(cfg, log)
 
         # Only a fresh repo gets locale, infra and profile answers written (layers/, profiles/)
