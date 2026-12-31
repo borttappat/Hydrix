@@ -1696,4 +1696,49 @@
       update only the hydrix input and try again.
     '';
   }
+  {
+    id = "2026-12-31-hydrix-package-removed";
+    date = "2026-12-31";
+    level = "action";
+    title = "hydrix package is removed";
+    body = ''
+      The in-VM packaging workflow is gone: hydrix package (new, build, fix,
+      stage, pull, ...), the VM staging server on vsock 14502, the bar's
+      SYNC, DEV and STG pills, the packageSource meta.nix field and the
+      hydrix.package options. Remove packageSource and any hydrix.package.*
+      setting, or evaluation fails. Hand-written files in
+      profiles/<name>/packages/ still build. A source pinned inside the
+      config (builtins.fetchTree, builtins.getFlake) is no longer rooted or
+      fetched offline: Nix cannot evaluate one from the store on an isolated
+      host. Make every such source a flake input of your config, which the
+      lock pins and the supply VM fetches; the template's pentest profile
+      now does this for burpsuite-nix (flake.nix input, extraInputs).
+    '';
+  }
+  {
+    id = "2026-12-31-store-cache-vanished-paths";
+    date = "2026-12-31";
+    level = "info";
+    title = "A VM's store cache forgets paths the shared store dropped";
+    body = ''
+      With storeCache = "persistent", a profile VM could keep listing a
+      path that a newer view of the shared store no longer has, while
+      paths built in the VM still needed it, and builds there failed on
+      the missing files. Each boot now forgets every such path together
+      with what refers to it, so Nix fetches or builds them again. If
+      that cleanup fails, the console says so and the next boot empties
+      the cache. Rebuild and restart the VM to get it.
+    '';
+  }
+  {
+    id = "2026-12-31-alacritty-hints-regex";
+    date = "2026-12-31";
+    level = "info";
+    title = "Alacritty jump and copy hints work again";
+    body = ''
+      home-manager no longer halves backslashes in alacritty.toml, so the
+      hint regexes Hydrix doubled for it matched nothing: vi mode S and
+      Shift+S, and Ctrl+Shift+L/P/I/U/O. They are written as they are now.
+    '';
+  }
 ]

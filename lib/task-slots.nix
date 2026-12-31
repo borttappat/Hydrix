@@ -26,7 +26,6 @@ assert cfg.count <= 9 || throw "tasks/default.nix: count must be 9 or less";
     label = "TASK ${n}";
     focusBorder = cfg.focusBorder or (base.focusBorder or null);
     notifyForward = cfg.notifyForward or (base.notifyForward or false);
-    packageSource = cfg.packageSource or (base.packageSource or false);
     # Store tier of the base profile unless tasks/default.nix sets storeTier (null: host store)
     storeTier = cfg.storeTier or (base.storeTier or null);
   })

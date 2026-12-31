@@ -273,20 +273,6 @@ Item {
                 textColor: theme.color6
                 demoStamp: barView.barData.demoStamp
             }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.syncdev
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.vm.syncstg
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
         }
 
         Item { Layout.fillWidth: true }
@@ -306,15 +292,7 @@ Item {
                 onClicked: barView.barData.runCmd(["pomo"])
             }
 
-            BarPill {
-                theme: barView.theme
-                text: barView.barData.slow.sync
-                textColor: theme.color1
-                stateClass: barView.barData.slow.sync !== "" ? "active" : ""
-                demoStamp: barView.barData.demoStamp
-            }
-
-            Sep { shown: barView.barData.pomoText !== "" || barView.barData.slow.sync !== "" }
+            Sep { shown: barView.barData.pomoText !== "" }
 
             BarPill {
                 theme: barView.theme
@@ -432,20 +410,6 @@ Item {
             BarPill {
                 theme: barView.theme
                 text: barView.isMono ? barView.barData.vm.fsHigh : ""
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.isMono ? barView.barData.vm.syncdev : ""
-                textColor: theme.color6
-                demoStamp: barView.barData.demoStamp
-            }
-
-            BarPill {
-                theme: barView.theme
-                text: barView.isMono ? barView.barData.vm.syncstg : ""
                 textColor: theme.color6
                 demoStamp: barView.barData.demoStamp
             }

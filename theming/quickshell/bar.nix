@@ -298,7 +298,7 @@
     text = ''
       CACHE="/tmp/hydrix-metrics-current"
       STALE=${staleThreshold}
-      empty='{"online":false,"cpu":"","cpuHigh":false,"ram":"","ramHigh":false,"fs":"","fsHigh":"","syncdev":"","syncstg":"","tun":"","up":"","cproc":"","rproc":""}'
+      empty='{"online":false,"cpu":"","cpuHigh":false,"ram":"","ramHigh":false,"fs":"","fsHigh":"","tun":"","up":"","cproc":"","rproc":""}'
       render() {
         local -A m=()
         local k v u now t p a
@@ -314,7 +314,7 @@
         fi
 
         local cpu="" cpuHigh=false ram="" ramHigh=false fs="" fsHigh=""
-        local syncdev="" syncstg="" tun="" up="" cproc="" rproc=""
+        local tun="" up="" cproc="" rproc=""
 
         if [ -n "''${m[hostcpu]:-}" ]; then
           v=''${m[hostcpu]}; t=$(((v + 5) / 10))
@@ -331,8 +331,6 @@
           fs="FS $v%"
           ((v >= 50)) && fsHigh="FS $v%"
         fi
-        [ -n "''${m[syncdev]:-}" ] && [ "''${m[syncdev]}" != 0 ] && syncdev="DEV ''${m[syncdev]}"
-        [ -n "''${m[syncstg]:-}" ] && [ "''${m[syncstg]}" != 0 ] && syncstg="STG ''${m[syncstg]}"
         [ -n "''${m[tun]:-}" ] && [ "''${m[tun]}" != none ] && tun="TUN ''${m[tun]}"
         [ -n "''${m[uptime]:-}" ] && up="UP ''${m[uptime]}"
         if [ -n "''${m[top]:-}" ]; then
@@ -350,10 +348,9 @@
           --arg cpu "$cpu" --argjson cpuHigh "$cpuHigh" \
           --arg ram "$ram" --argjson ramHigh "$ramHigh" \
           --arg fs "$fs" --arg fsHigh "$fsHigh" \
-          --arg syncdev "$syncdev" --arg syncstg "$syncstg" \
           --arg tun "$tun" --arg up "$up" \
           --arg cproc "$cproc" --arg rproc "$rproc" \
-          '{online:true,cpu:$cpu,cpuHigh:$cpuHigh,ram:$ram,ramHigh:$ramHigh,fs:$fs,fsHigh:$fsHigh,syncdev:$syncdev,syncstg:$syncstg,tun:$tun,up:$up,cproc:$cproc,rproc:$rproc}'
+          '{online:true,cpu:$cpu,cpuHigh:$cpuHigh,ram:$ram,ramHigh:$ramHigh,fs:$fs,fsHigh:$fsHigh,tun:$tun,up:$up,cproc:$cproc,rproc:$rproc}'
       }
       render
       inotifywait -mq -e moved_to,close_write --include 'hydrix-metrics-current$' /tmp \
@@ -523,22 +520,6 @@
       gitActive=false; gitMono=""
       if [ "$gcount" -ge 10 ]; then gitActive=true; gitMono="$git"; fi
 
-      scount=0
-      VM_REGISTRY="/etc/hydrix/vm-registry.json"
-      if ${lib.boolToString config.hydrix.package.enable} && [ -f "$VM_REGISTRY" ]; then
-        while IFS= read -r profile; do
-          vm_name=$(jq -r --arg p "$profile" '.[$p].vmName // empty' "$VM_REGISTRY" 2>/dev/null || true)
-          [ -z "$vm_name" ] && continue
-          systemctl is-active --quiet "microvm@$vm_name.service" 2>/dev/null || continue
-          cid=$(jq -r --arg p "$profile" '.[$p].cid // empty' "$VM_REGISTRY" 2>/dev/null || true)
-          [ -z "$cid" ] && continue
-          resp=$(echo "list" | timeout 2 socat - "VSOCK-CONNECT:$cid:${toString config.hydrix.networking.vsockPorts.staging}" 2>/dev/null || true)
-          [ -z "$resp" ] && continue
-          n=$(jq -r '.packages | length' <<< "$resp" 2>/dev/null || echo 0)
-          scount=$((scount + n))
-        done < <(jq -r 'to_entries[] | select(.value.packageSource == true) | .key' "$VM_REGISTRY" 2>/dev/null)
-      fi
-      sync=""; [ "$scount" -gt 0 ] && sync="SYNC $scount"
 
       gc=""; gcTooltip=""
       if [ -f "/tmp/hydrix-gc-status" ]; then
@@ -552,8 +533,8 @@
 
       jq -cn \
         --arg git "$git" --argjson gitActive "$gitActive" --arg gitMono "$gitMono" \
-        --arg sync "$sync" --arg gc "$gc" --arg gcTooltip "$gcTooltip" \
-        '{git:$git,gitActive:$gitActive,gitMono:$gitMono,sync:$sync,gc:$gc,gcTooltip:$gcTooltip}'
+        --arg gc "$gc" --arg gcTooltip "$gcTooltip" \
+        '{git:$git,gitActive:$gitActive,gitMono:$gitMono,gc:$gc,gcTooltip:$gcTooltip}'
     '';
   };
 
@@ -635,7 +616,7 @@
         local k v name val
         while IFS='=' read -r k v; do
           case "$k" in
-            cpu | ram | rammb | availmb | fs | syncdev | syncstg)
+            cpu | ram | rammb | availmb | fs)
               [[ $v =~ ^[0-9]{1,10}$ ]] && printf '%s=%s\n' "$k" "$v"
               ;;
             uptime) [[ $v =~ ^[0-9DHM\ ]{1,20}$ ]] && printf 'uptime=%s\n' "$v" ;;

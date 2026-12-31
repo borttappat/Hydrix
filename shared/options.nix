@@ -32,30 +32,6 @@ in {
   ];
 
   options.hydrix = {
-    # `hydrix package`: package software in a VM, review and pull it on the host.
-    package = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = lib.any (v: v.packageSource) (lib.attrValues cfg.networking.vmRegistry);
-        defaultText = lib.literalExpression "true when a VM's meta.nix sets packageSource = true";
-        description = ''
-          Host side of `hydrix package` (list, review, pull, status, remove) and the bar's SYNC
-          pill. On by default once any VM's meta.nix sets
-          `packageSource = true`.
-        '';
-      };
-      source.enable = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = ''
-          VM side of `hydrix package`: the `hydrix package` command (new, build, run, fix, update,
-          stage, ...), ~/dev/packages and ~/staging, and the staging server the host reads
-          (vsock:14502). Set from the profile's meta.nix (`packageSource = true`), which also
-          tells the host to poll this VM. Needs hydrix.microvm.persistence.enable.
-        '';
-      };
-    };
-
     # =========================================================================
     # IDENTITY
     # =========================================================================
@@ -293,7 +269,6 @@ in {
         type = lib.types.attrsOf lib.types.int;
         default = {
           metrics = 14501;
-          staging = 14502;
           colorscheme = 14503;
           switch = 14504;
           pulse = 14505;
@@ -419,11 +394,6 @@ in {
               type = lib.types.bool;
               default = false;
               description = "Whether the host accepts notifications forwarded from this VM (vsock:14518). Set in meta.nix; the VM's hydrix.microvm.notifyForward.enable should read the same value.";
-            };
-            packageSource = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = "Whether this VM packages software for `hydrix package` (staging server on vsock:14502). Set in meta.nix (`packageSource = true`); the VM's hydrix.package.source.enable reads the same value.";
             };
             audio = lib.mkOption {
               type = lib.types.bool;

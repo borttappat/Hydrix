@@ -541,7 +541,7 @@ Task slot entries (keyed `<profile>-task<N>`, e.g. `"pentest-task1"`) also carry
 `taskSlot` field (`"task1"`); it is `null` for every other VM. `shard` finds task slots by
 this field, not by name pattern.
 
-Each entry drives: compositor border rules, workspace-desc label, `hypr-ws-app`/`vm-select` workspace -> VM routing, focus menu, `hydrix package` profile targeting, and file transfer IP resolution.
+Each entry drives: compositor border rules, workspace-desc label, `hypr-ws-app`/`vm-select` workspace -> VM routing, focus menu, and file transfer IP resolution.
 
 Profile entries also carry `memCeilingMb`/`vcpuCeiling`/`memLowFloorMb`/`memFloorMb`/
 `cpuLowFloorPct`/`cpuFloorPct` (null for VMs without these fields in their `meta.nix`) -
@@ -3260,8 +3260,8 @@ host and in every graphical profile VM (Hydrix `theming/fonts/font-try.nix`):
   offline the fetch goes through the supply VM (`shard supply fetch <drv>`).
 
 Tab completes the package (`hydrix font list`: font packages in that nixpkgs, by name, cached),
-and a name it cannot find gets suggestions. In VMs, `hydrix` has `font` and, with
-`packageSource`, `package` (Hydrix `shared/core/vm-cli.nix`).
+and a name it cannot find gets suggestions. In VMs, `hydrix` has `font`
+(Hydrix `shared/core/vm-cli.nix`).
 
 ### Host and VM Pipelines
 
@@ -4339,134 +4339,6 @@ the master password against offline guessing.
 
 ---
 
-### In-VM Development (hydrix package)
-
-Package a GitHub project inside a VM, get it building there, then pull it into a profile on the
-host, all with `hydrix package` (its VM side is `vm/dev/vm-dev.nix`, its host side
-`scripts/hydrix-package.sh`). It replaced `vm-dev` and `vm-sync` (2026-12-23). Every staged
-package is self-contained: it carries the nixpkgs revision and source commit
-it was built and tested with, so it builds the same on the host, and host nixpkgs bumps never
-change it.
-
-It is off until a profile turns it on in its `meta.nix`:
-
-```nix
-packageSource = true;   # hydrix package: build software here and stage it for the host
-```
-
-That VM then gets the `hydrix package` command, `~/dev/packages` and `~/staging`, and the
-staging server (vsock 14502); it needs `hydrix.microvm.persistence.enable` (an assertion says
-so). The host's `hydrix.package.enable` follows: on once any VM sets `packageSource`, it adds
-`hydrix package` on the host and the bar's SYNC pill, which
-polls only those VMs. The template's dev profile sets it; task slots inherit it from their base
-profile.
-
-```bash
-# === Inside VM ===
-hydrix package new https://github.com/owner/repo  # Create flake, then auto-fix until it builds
-hydrix package run repo                            # Run it (auto-fixes the build first if needed)
-hydrix package build repo                          # Build it again
-hydrix package fix repo                            # Build, diagnose, edit flake.nix, repeat
-hydrix package update repo                         # Re-pin nixpkgs to the VM's system nixpkgs
-hydrix package install repo                        # Install to the VM user profile (or a URL)
-hydrix package list                                # Local packages, and which are staged
-hydrix package stage repo                          # Stage for the host
-
-# === On host ===
-hydrix package list                                # Staged packages in running VMs (--dev: not yet staged)
-hydrix package review repo                         # Show a staged package.nix
-hydrix package pull repo --target dev              # Pull to profiles/dev/packages/
-hydrix package status                              # Show packages per profile
-shard -r dev                                       # Build the VM with the package, live switch
-```
-
-**Package locations:**
-- VM development: `~/dev/packages/<name>/flake.nix` (+ `flake.lock`, `build.log`)
-- VM staging: `~/staging/<name>/package.nix`
-- Host profiles: `~/hydrix-config/profiles/<type>/packages/<name>.nix`
-
-#### Pinning
-
-`hydrix package new` resolves the repository's default branch to its current commit and writes that
-commit into `fetchFromGitHub` (`rev` + `hash`), so upstream pushes never change the package.
-The flake's `nixpkgs` input is locked to an exact `github:NixOS/nixpkgs/<rev>` with its
-`narHash`. The first lock uses the VM's own system nixpkgs (revision from `nixos-version --json`,
-store path from `/etc/nix/registry.json`), which is already in the store, so pinning downloads
-nothing. The pin is explicit (`nix flake lock --override-input`) because locking an indirect
-`nixpkgs` input resolves through the global registry (nixpkgs-unstable), not the system one.
-
-The pin is sticky: `run`, `build`, `install` and `fix` keep it. `hydrix package update <pkg>`
-moves it to the VM's current system nixpkgs, which is how a package follows a host nixpkgs bump
-on purpose (rebuild the VM first so its system nixpkgs is the new one).
-
-#### Auto-fix (`hydrix package fix`)
-
-`hydrix package fix` (`vm/dev/vm-dev-fix.py`) builds with full logs, turns recognised errors into
-`flake.nix` edits, and rebuilds, up to 10 rounds (`--max N`, `-n` to only diagnose). Changes
-are shown as a diff; the previous file is kept as `flake.nix.bak`. `hydrix package new` and
-`run` call it automatically. It handles:
-
-- Missing C/C++ headers, `-l` libraries, pkg-config modules, CMake packages and build tools
-- Rust `-sys` crates and bindgen, Python build backends, missing modules and version pins
-- Fixed-output hash mismatches (source, `vendorHash`, `cargoHash`, `npmDepsHash`, ...)
-- Names that are not nixpkgs attributes (removed again)
-- Newer-gcc strictness on old C (`-Wno-error=...`, `-std=gnu17`, `-fcommon`), hardening flags
-- Failing sandboxed tests (`doCheck = false`) and installs that cannot find the binary
-- Go: builds only the module's `package main` directories (`subPackages`) when the tree holds
-  nested modules or test-only packages; picks a `buildGo1XXModule` new enough for `go.mod`
-- A binary not named after the package (`meta.mainProgram`)
-
-Dependency candidates come from a curated map, then `nix-locate` (nix-index-database), then
-name guesses, filtered to attributes that exist in the package's pinned nixpkgs. A candidate that
-does not clear the error is removed again and the next one is tried. When the pinned toolchain
-is too old for the project (Go, Rust, Python), only that package's pin moves, to the latest
-`nixos-unstable`.
-
-#### Staging and transfer
-
-`hydrix package stage <pkg>` makes sure nixpkgs and the source are pinned (refusing otherwise),
-then writes `~/staging/<pkg>/package.nix`: the flake's derivation, wrapped to import its own
-pinned nixpkgs instead of the host's:
-
-```nix
-{ pkgs }:
-let
-  system = pkgs.stdenv.hostPlatform.system;
-  nixpkgs = builtins.fetchTree { type = "github"; owner = "NixOS"; repo = "nixpkgs"; rev = "<rev>"; narHash = "<narHash>"; };
-in
-let
-  pkgs = import nixpkgs { inherit system; };
-in
-pkgs.buildGoModule { ... }
-```
-
-The VM never writes to the host. Each VM with `packageSource` runs `vm-staging-server`
-(`vm/microvm/infra/vm-staging-server.c`, vsock 14502), which only answers host requests:
-`list`, `info <pkg>`, `dev`, `get <pkg>` (a `tar` stream of `~/staging/<pkg>`) and
-`unstage <pkg>`.
-
-`hydrix package pull` on the host:
-1. Finds the VM holding the package (`info` to each running VM; CID from
-   `/etc/hydrix/vm-registry.json`) and fetches it with `get`, capped at 10 MB.
-2. Checks the archive before extracting: only regular files and directories under `<package>/`
-   (no links, special files, absolute paths or `..`), extracted without owners or permissions.
-   Anything else is refused.
-3. Shows the staged `package.nix` (control characters stripped), as a diff when the profile
-   already has the package, and asks y/N, since the package is built on the host.
-4. Copies it to your user config's profile (never through a symlink) as
-   `packages/<name>.nix`, starting with a `# hydrix-package: pulled <sha256>` line. A later
-   pull replaces the file only while that hash still matches; a file edited by hand since (or
-   written by hand, or pulled before the line existed) needs `--force`. Hydrix installs every
-   `*.nix` file in a profile's `packages/`
-   (`{pkgs}: <derivation>`), so hand-copied package files work too, once `git add`ed. A
-   `packages/default.nix` from an older config takes over that directory instead. Stages the
-   file for git tracking and sends `unstage` to the VM.
-
-When the host evaluates the package, `fetchTree` resolves the pinned nixpkgs by its hash: free
-when it is already in the store, otherwise fetched (through the supply VM in lockdown mode). A
-package pinned to a different nixpkgs than the host adds that nixpkgs (and possibly its
-toolchain) to the store.
-
 ### Live Switch (shard switch)
 
 `shard switch` builds a new VM config and applies it without restart. 
@@ -4655,7 +4527,6 @@ All host-VM communication uses virtio-vsock. No SSH or network access to VMs. Ea
 | Port | Service | Direction | Purpose |
 |------|---------|-----------|---------|
 | 14501 | vm-metrics | Host -> VM | Poll CPU, RAM, disk, uptime |
-| 14502 | vm-staging | Host -> VM | List/pull staged packages (`hydrix package`) |
 | 14503 | vm-colorscheme | Host -> VM | Push colorscheme updates (REFRESH) |
 | 14504 | vm-switch | Host -> VM | Live NixOS config switch (SWITCH/TEST/STATUS/PING) |
 | 14505 | transfer-agent | Host -> Transfer VM | Transfer relay (RELAY/ABORT) |
@@ -4710,7 +4581,7 @@ a measurable CPU spike **regardless of how cheap the payload itself is** - repro
 by firing a single connection at an otherwise-idle fork-per-connection listener and
 watching CPU spike on that guest's vCPU thread.
 
-**The fix, used by `router-stats-server`/`vm-staging-server`**: a persistent process
+**The fix, used by `router-stats-server`**: a persistent process
 that binds the vsock listener once and holds it open for the service's lifetime,
 answering every connection from already-cached data or direct in-process work - no
 `fork`/`exec` on the connection path at all. Concretely:
@@ -5089,12 +4960,13 @@ afterwards. This works for a `path:` Hydrix input and for a remote one alike, an
 GitHub credentials: the supply VM only downloads public sources (private inputs would come
 through git clones instead).
 
-The same run fetches what no lock lists: the narHash-pinned sources profiles use during
-evaluation (see Flake input roots below). `flake-input-roots.py --list-fetch` names the ones
-missing from the host store, and the supply VM fetches them (`FETCH`: a pinned flake with every
-input of its own lock through `nix flake archive`, a source tree through `nix flake prefetch`;
-github refs with a full rev only). After `rebuild -u`/`-U` or `shard supply update` the host
-evaluates every profile offline, as `nix flake update` leaves an online machine. A tier build
+Every `shard -b` on an isolated host first checks the lock: `flake-input-roots.py --list-fetch`
+names the locked github inputs missing from the host store, and the supply VM fetches them
+(`FETCH`, through `nix flake prefetch`). After `rebuild -u`/`-U` or `shard supply update` the
+host evaluates every profile offline, as `nix flake update` leaves an online machine. A source
+fetched inside the config (`builtins.fetchTree`, `builtins.getFlake`) is not covered: Nix only
+evaluates it from its per-user fetch cache, never from the store, so an isolated or fresh host
+cannot. Make such a source a flake input. A tier build
 that still hits a missing source while isolated (a pin added since the update, a fetch without a
 narHash) asks `Fetch it through microvm-supply and build again?` and retries once; without a
 terminal it fails with `shard supply fetch <vm>`.
@@ -5104,14 +4976,7 @@ took. `scripts/lib/flake-input-roots.py` roots every input already in the store 
 `/nix/var/nix/gcroots/hydrix-inputs/<input>` (its store path follows from the `narHash` in
 `flake.lock`; inputs evaluation never fetched, such as an unused git input, are left alone).
 `rebuild`, every `shard -b`, `shard supply update` and `shard -g gc` refresh them, and links
-for inputs the lock no longer has go. Sources a profile fetches during evaluation are
-rooted too when they carry a `narHash` (`profiles/<profile>/**/*.nix`, as
-`pin-<profile>-<file>-<n>`): pulled packages' `builtins.fetchTree` pins, and
-`builtins.getFlake "<ref>?narHash=..."` for a flake only that profile uses, with the inputs of
-its own `flake.lock`. That keeps such a flake out of the config's inputs (nobody without the
-profile fetches it) and still safe offline. A fetch without a `narHash` is not rooted: a
-garbage collection takes it and the offline host can no longer evaluate that VM;
-`shard supply fetch <vm>` brings it back.
+for inputs the lock no longer has go.
 
 **The supply VM builds itself.** While isolated, `shard -b supply` runs the supply VM's existing
 build to build the new one (the host could not fetch the build tools a garbage collection
@@ -5871,16 +5736,6 @@ The credential store is `secrets/wifi.yaml` (sops), created on the first save. S
 | `shard display [<vm>...\|stop]` | Connect, reconnect or stop VM display tunnels |
 | `shard stop <name>` | Stop VM |
 
-### Package Sync (hydrix package)
-
-| Command | Purpose |
-|---------|---------|
-| `hydrix package list [--dev]` | List staged (or not yet staged) packages in running VMs |
-| `hydrix package review <pkg> [--from <vm>]` | Show a staged package |
-| `hydrix package pull <pkg> --target <type>` | Pull to profile packages (`--force` replaces a hand-edited file) |
-| `hydrix package status` | Show packages per profile |
-| `hydrix package remove <pkg> --target <type>` | Remove from profile packages |
-
 ### Colorscheme
 
 | Command | Purpose |
@@ -6477,7 +6332,7 @@ The QuickShell bar (`hydrix.quickshell.bar`) runs as the `quickshell-bar` user s
 The pentest profile template (`profiles/pentest/`) ships with BurpSuite pre-wired via
 [burpsuite-nix](https://github.com/Red-Flake/burpsuite-nix), plus the Xwayland support it
 needs to actually render. Both live in `profiles/pentest/burpsuite.nix` and
-`profiles/pentest/xwayland.nix`, scoped to this one VM only.
+`profiles/pentest/xwayland.nix`, imported by this one VM only.
 
 ### Why Xwayland
 
@@ -6515,31 +6370,14 @@ inherit `/run/current-system/sw/bin` the way interactive shells do - `xwayland.n
 `pkgs.xwayland-satellite` to the `waypipe-vsock` unit's `path` explicitly, or the service
 fails with `Failed to run program "xwayland-satellite": No such file or directory`.
 
-### Pinning burpsuite-nix
+### The burpsuite-nix input
 
-`burpsuite.nix` fetches burpsuite-nix directly:
-
-```nix
-burpsuite-nix = builtins.getFlake "github:Red-Flake/burpsuite-nix/<full-commit-sha>";
-```
-
-This is deliberately **not** a toplevel flake input. Passing it through `extraInputs` (the
-mechanism `mkHost`/`mkMicroVM` use to thread flake inputs into per-VM/per-host builds) would
-mean every VM and host build carries it, even though only the pentest VM uses it. Fetching
-it inline with a full pinned commit SHA keeps it fully scoped to `profiles/pentest/` and
-evaluates purely (no `--impure` needed, since the ref is a fully locked commit).
-
-**To update:** replace the commit SHA in `burpsuite.nix` with a newer commit from the
-burpsuite-nix repo, then rebuild. `nix flake update` does **not** touch this - it isn't a
-flake input, so there's no lockfile entry tracking it. Bumping it is a manual edit.
-
-### Isolation
-
-Nothing outside `profiles/pentest/` references `burpsuite-nix` or `xwayland-satellite`: no
-`extraInputs` site passes it to another VM or the host, and no other profile/infra/task VM's
-config imports either file. The packages do get built into the shared `/nix/store` like
-anything else (content-addressed, visible from every VM), but that's irrelevant - what
-matters is that no other VM's NixOS config or closure references them, and none do.
+burpsuite-nix is a flake input of the config (`flake.nix`), handed to modules through mkFlake's
+`extraInputs` and used in `burpsuite.nix` as `inputs.burpsuite-nix`. The lock pins it,
+`hydrix update` moves it, and an isolated host evaluates the pentest VM from the store (the
+supply VM fetches a missing locked input before a build). Other systems receive the input too
+but never read it, so it adds nothing to their closures. To go without Burp, remove the
+`./burpsuite.nix` import and the input.
 
 ### Clipboard isolation still applies
 
@@ -6752,7 +6590,7 @@ output stays in the buffer; see `theming/programs/alacritty.nix`.
 |------|---------|
 | `~/hydrix-config/machines/<host>.nix` | Your machine configuration |
 | `~/hydrix-config/profiles/<type>/` | Your VM profile customizations |
-| `~/hydrix-config/profiles/<type>/packages/` | Custom packages (`hydrix package pull`) |
+| `~/hydrix-config/profiles/<type>/packages/` | Custom packages (one `{pkgs}: <derivation>` file each) |
 | `~/hydrix-config/colorschemes/` | Custom colorschemes (override framework) |
 | `~/hydrix-config/flake.nix` | Main flake (imports Hydrix) |
 

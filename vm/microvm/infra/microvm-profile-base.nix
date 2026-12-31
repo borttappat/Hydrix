@@ -39,18 +39,6 @@
       gcc -O2 -o $out/bin/vm-metrics-server ${./vm-metrics.c} -lpthread
     '';
 
-  # Compiled staging server: one persistent process instead of a fork-per-
-  # connection socat listener. `list`/`dev` (the commands the bar's periodic
-  # sync poll actually hits) answer directly via opendir/stat, no process
-  # ever forked for those. Source lives alongside this file as
-  # vm-staging-server.c.
-  stagingServerBin =
-    pkgs.runCommand "vm-staging-server" {
-      nativeBuildInputs = [pkgs.gcc];
-    } ''
-      mkdir -p $out/bin
-      gcc -O2 -o $out/bin/vm-staging-server ${./vm-staging-server.c}
-    '';
 in {
   imports = [
     ../../options.nix
@@ -76,8 +64,6 @@ in {
     # waypipe display mode handler (vsock:14509)
     ../../display/waypipe-vm.nix
 
-    # hydrix package (VM side), shared with libvirt VMs
-    ../../dev/hydrix-package.nix
 
     # Files transfer agent (vsock 14506) for host-orchestrated encrypted file ops
     ../../dev/transfer-agent.nix
@@ -446,37 +432,6 @@ in {
         '';
       };
     };
-    # ===== VM Staging Server for Host Package Sync =====
-    # Persistent no-fork vsock server (port 14502). Host queries via:
-    #   echo "list" | socat - VSOCK-CONNECT:CID:14502
-    #   echo "get <pkg>" | socat - VSOCK-CONNECT:CID:14502 | tar xf -
-    # See vm-staging-server.c - one process instead of fork-per-connection,
-    # since `list` is hit every 120s by the bar's sync poll across every
-    # running VM (same fork/exec-avoidance rationale as router-stats-server).
-    # Only with hydrix.package.source.enable (packageSource in meta.nix).
-    systemd.services.vm-staging = lib.mkIf config.hydrix.package.source.enable {
-      description = "VM staging server for host package sync";
-      wantedBy = ["multi-user.target"];
-      after = ["network.target"];
-      # `get` execs tar by name; the default unit PATH has coreutils but no tar
-      path = [pkgs.gnutar];
-
-      # As the VM user, writing only ~/staging (`unstage`); the rest of the system read-only.
-      serviceConfig = {
-        Type = "simple";
-        ExecStart = "${stagingServerBin}/bin/vm-staging-server /home/${config.hydrix.username}/staging /home/${config.hydrix.username}/dev/packages ${vmName} ${config.hydrix.vmType} ${toString config.hydrix.networking.vsockPorts.staging}";
-        Restart = "always";
-        RestartSec = 5;
-        User = config.hydrix.username;
-        Group = "users";
-        NoNewPrivileges = true;
-        ProtectSystem = "strict";
-        ReadWritePaths = ["-/home/${config.hydrix.username}/staging"];
-        PrivateTmp = true;
-        PrivateDevices = true;
-        RestrictAddressFamilies = ["AF_VSOCK" "AF_UNIX"];
-      };
-    };
 
     # ===== Kernel modules =====
     # Force virtio modules into initrd (required for store disk)
@@ -558,8 +513,6 @@ in {
     # TODO: Re-enable once 9p/virtiofs sharing is working
     # systemd.services.host-store-cache = { ... };
 
-    # hydrix package (VM side) provided by ../../dev/hydrix-package.nix
-
     # ===== Home Manager mount dependency =====
     # When using persistent home, Home Manager must wait for /home to be mounted
     # Otherwise configs are written to tmpfs and lost when the qcow2 volume mounts
@@ -572,22 +525,6 @@ in {
       # The initial boot activation is sufficient; config changes don't need re-activation
       restartIfChanged = false;
       stopIfChanged = false;
-    };
-
-    # ===== hydrix package: ~/dev/packages and ~/staging =====
-    # Persistence is asserted with source.enable (vm/dev/hydrix-package.nix).
-    systemd.services.hydrix-dev-init = lib.mkIf (config.hydrix.package.source.enable && config.hydrix.microvm.persistence.enable) {
-      description = "Create ~/dev/packages and ~/staging for hydrix package";
-      wantedBy = ["multi-user.target"];
-      after = ["home.mount"];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = config.hydrix.username;
-      };
-      script = ''
-        mkdir -p "$HOME/dev/packages" "$HOME/staging"
-      '';
     };
 
     # ===== GitHub SSH key provisioning =====

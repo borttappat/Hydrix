@@ -17,9 +17,9 @@
  *            signal, not the primary descent signal (see rammb)>
  *   fs=<percent>    uptime=<XH YM>
  *   top=<comm pct>  topmem=<comm MB>
- *   syncdev=<n>     syncstg=<n>     tun=<iface|none>
+ *   tun=<iface|none>
  *
- * Vsock commands: all | cpu | ram | fs | uptime | top | topmem | tun | sync
+ * Vsock commands: all | cpu | ram | fs | uptime | top | topmem | tun
  */
 
 #include <stdio.h>
@@ -301,37 +301,18 @@ static void read_tun(char *buf, size_t n) {
     snprintf(buf, n, "none");
 }
 
-/* ── Package counts ────────────────────────────────────────────────────── */
-
-static int pkg_count(const char *base, const char *sub, const char *fname) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s", base, sub);
-    DIR *dp = opendir(path);
-    if (!dp) return 0;
-    int count = 0;
-    struct dirent *de;
-    while ((de = readdir(dp))) {
-        if (de->d_name[0] == '.') continue;
-        char fpath[576];
-        snprintf(fpath, sizeof(fpath), "%s/%s/%s", path, de->d_name, fname);
-        if (access(fpath, F_OK) == 0) count++;
-    }
-    closedir(dp);
-    return count;
-}
-
 /* ── Snapshot write ────────────────────────────────────────────────────── */
 
 static void write_snapshot(int cpu, int ram, long long ram_mb, long long avail_mb, int fs,
                             const char *up, const char *top_cpu, const char *top_mem,
-                            int dev, int stg, const char *tun) {
+                            const char *tun) {
     char tmp[300];
     snprintf(tmp, sizeof(tmp), "%s%s", snap_path, SNAP_TMP_SUFFIX);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "cpu=%d\nram=%d\nrammb=%lld\navailmb=%lld\nfs=%d\nuptime=%s\ntop=%s\ntopmem=%s\n"
-               "syncdev=%d\nsyncstg=%d\ntun=%s\n",
-            cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, dev, stg, tun);
+               "tun=%s\n",
+            cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, tun);
     fclose(f);
     rename(tmp, snap_path);
 }
@@ -363,7 +344,7 @@ static int snap_get(const char *key, char *out, size_t out_len) {
 /* ── Vsock server ──────────────────────────────────────────────────────── */
 
 #define FALLBACK "cpu=0\nram=0\nrammb=0\navailmb=0\nfs=0\nuptime=0H 0M\ntop=- 0\ntopmem=- 0\n" \
-                 "syncdev=0\nsyncstg=0\ntun=none\n"
+                 "tun=none\n"
 
 static void handle_conn(int cfd) {
     struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
@@ -388,13 +369,6 @@ static void handle_conn(int cfd) {
                 send(cfd, buf, r, 0);
             fclose(f);
         }
-    } else if (strcmp(cmd, "sync") == 0) {
-        char dev[32] = "0", stg[32] = "0";
-        snap_get("syncdev", dev, sizeof(dev));
-        snap_get("syncstg", stg, sizeof(stg));
-        char resp[72];
-        snprintf(resp, sizeof(resp), "%s %s\n", dev, stg);
-        send(cfd, resp, strlen(resp), 0);
     } else {
         /* single field */
         const char *fallback = "0";
@@ -464,9 +438,6 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    const char *home = getenv("HOME");
-    if (!home || home[0] == 0) home = "/home/hydrix";
-
     if (serve) {
         pthread_t tid;
         if (pthread_create(&tid, NULL, server_thread, NULL) != 0) {
@@ -501,18 +472,16 @@ int main(int argc, char *argv[]) {
         tick++;
         read_tun(tun, sizeof(tun));
 
-        int dev = pkg_count(home, "dev/packages", "flake.nix");
-        int stg = pkg_count(home, "staging",      "package.nix");
         long long ram_mb = 0, avail_mb = 0;
         int ram = ram_percent(&ram_mb, &avail_mb);
         int fs  = fs_percent();
 
         if (serve) {
-            write_snapshot(cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, dev, stg, tun);
+            write_snapshot(cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, tun);
         } else {
             printf("cpu=%d\nram=%d\nrammb=%lld\navailmb=%lld\nfs=%d\nuptime=%s\ntop=%s\ntopmem=%s\n"
-                   "syncdev=%d\nsyncstg=%d\ntun=%s\n\n",
-                   cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, dev, stg, tun);
+                   "tun=%s\n\n",
+                   cpu, ram, ram_mb, avail_mb, fs, up, top_cpu, top_mem, tun);
             fflush(stdout);
         }
     }

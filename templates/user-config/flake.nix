@@ -48,6 +48,12 @@
 
     nix-index-database.url = "github:Mic92/nix-index-database";
     nix-index-database.inputs.nixpkgs.follows = "hydrix/nixpkgs";
+
+    # BurpSuite for the pentest profile (profiles/pentest/burpsuite.nix). Remove it together
+    # with that file's import to go without.
+    burpsuite-nix.url = "github:Red-Flake/burpsuite-nix";
+    burpsuite-nix.inputs.nixpkgs.follows = "hydrix/nixpkgs-unstable";
+    burpsuite-nix.inputs.home-manager.follows = "hydrix/home-manager";
   };
 
   outputs = {hydrix, ...} @ inputs:
@@ -55,6 +61,9 @@
       root = ./.;
       inherit inputs;
       hostUsername = "@USERNAME@";
+
+      # Flake inputs modules use as inputs.<name> (profiles/pentest/burpsuite.nix)
+      extraInputs = {inherit (inputs) burpsuite-nix;};
 
       # Router-served networks for standalone libvirt VMs (pair with hydrix.libvirt.defaultBridge)
       standaloneNetworks = [

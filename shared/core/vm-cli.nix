@@ -1,6 +1,5 @@
 # The `hydrix` command inside VMs: subcommands other modules register in
-# hydrix.vmCli.commands (font from theming/fonts/font-try.nix, package from
-# vm/dev/hydrix-package.nix), with their usage and fish completion. The host's hydrix is
+# hydrix.vmCli.commands (font from theming/fonts/font-try.nix), with their usage and fish completion. The host's hydrix is
 # host/hydrix-cli.nix; modules register host subcommands the same way in hydrix.cli.commands
 # (isolate from host/hostnet.nix, vault from host/passwords.nix). Both options are in
 # ../cli-options.nix, which every system imports.

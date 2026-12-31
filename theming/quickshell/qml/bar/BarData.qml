@@ -27,7 +27,6 @@ QtObject {
         cpu: "", cpuHigh: false,
         ram: "", ramHigh: false,
         fs: "", fsHigh: "",
-        syncdev: "", syncstg: "",
         tun: "", up: "",
         cproc: "", rproc: ""
     })
@@ -45,10 +44,9 @@ QtObject {
         bt: ""
     })
 
-    // Slow host metrics (30s combined poll: git, sync, gc)
+    // Slow host metrics (30s combined poll: git, gc)
     property var slow: ({
         git: "", gitActive: false, gitMono: "",
-        sync: "",
         gc: "", gcTooltip: ""
     })
 

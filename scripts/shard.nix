@@ -469,8 +469,8 @@
       cmd_supply_inputs() { with_supply_lock _cmd_supply_inputs; }
 
       # An isolated host evaluates only from sources in its store (a fresh install has no
-      # fetch cache): any locked input or profile pin that is missing is fetched through the
-      # host supply VM first, so evaluation never waits on downloads that cannot succeed.
+      # fetch cache): any locked input that is missing is fetched through the host supply VM
+      # first, so evaluation never waits on downloads that cannot succeed.
       _cmd_supply_inputs() {
           local refs=() started=0 rc=0
           mapfile -t refs < <(python3 ${./lib/flake-input-roots.py} --list-fetch \
@@ -710,25 +710,12 @@
                   fi
                   return 1
               fi
-              # When the host is isolated, evaluation can need a source the host never fetched (a
-              # pin added since the last shard supply update, or one without a narHash):
-              # the host supply VM fetches it, then this build runs once more.
-              if host_is_isolated && [[ -z "''${_HYDRIX_FETCH_RETRIED:-}" ]] \
-                 && grep -qE 'unable to download|Could not resolve host' "$eval_err"; then
+              # Locked inputs were fetched up front (cmd_supply_inputs), so a download here is a
+              # source fetched inside the config, which Nix cannot evaluate offline from the store.
+              if host_is_isolated && grep -qE 'unable to download|Could not resolve host' "$eval_err"; then
                   rm -f "$eval_err"
-                  log_warn "Evaluating ''${vm_name} needs a source this offline host does not have"
-                  local answer=y
-                  if [[ -t 0 ]]; then
-                      read -r -p "Fetch it through ''${SUPPLY_NAME} and build again? [Y/n] " answer || answer=n
-                  else
-                      answer=n
-                  fi
-                  if [[ ! "$answer" =~ ^[Nn] ]]; then
-                      cmd_supply_fetch "$vm_name" || return 1
-                      _HYDRIX_FETCH_RETRIED=1 cmd_tier_build "$vm_name" "$tier"
-                      return
-                  fi
-                  log "Fetch it, then build again: shard supply fetch $(vm_short_name "$vm_name")"
+                  log_error "Evaluating ''${vm_name} downloads a source while the host is offline"
+                  log "A fetchTree or getFlake inside the config cannot evaluate offline: make it a flake input"
                   return 1
               fi
               rm -f "$eval_err"
@@ -4071,12 +4058,7 @@
           for n in "$@"; do
               [[ "$n" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || { log_error "Not an input name: $n"; return 1; }
           done
-          # Sources profiles fetch during evaluation (getFlake/fetchTree pins with a narHash):
-          # no lock lists them, and without them the offline host cannot evaluate those
-          # profiles. Listed now, while the host nix-daemon still runs (the supply VM stops it).
-          local unchanged=0 pins=()
-          mapfile -t pins < <(python3 ${./lib/flake-input-roots.py} --list-fetch \
-              "${pkgs.nix}/bin" "''${FLAKE_DIR}/flake.lock" 2> >(sed 's/^/  /' >&2))
+          local unchanged=0
           if is_running "$SUPPLY_NAME"; then
               log "Supply already running"
           else
@@ -4089,16 +4071,8 @@
           else
               log "Updating ''${BOLD}''${*:-every input}''${NC} in ''${SUPPLY_NAME}..."
               supply_send_build "$SUPPLY_CID" "UPDATE $*" || rc=1
-              # Read the reply now: the fetch below gets a log of its own.
               lock=$(grep -m1 '^LOCK ' "$SUPPLY_LAST_LOG" | cut -d' ' -f2 || true)
               grep -q '^UNCHANGED' "$SUPPLY_LAST_LOG" && unchanged=1
-              if [[ $rc -eq 0 ]]; then
-                  if [[ ''${#pins[@]} -gt 0 ]]; then
-                      log "Fetching ''${#pins[@]} pinned source(s) that profiles use during evaluation..."
-                      supply_send_build "$SUPPLY_CID" "FETCH ''${pins[*]}" \
-                          || log_warn "Some pinned sources were not fetched; a build that needs one offers to fetch it"
-                  fi
-              fi
           fi
           [[ $started -eq 1 ]] && { cmd_stop "$SUPPLY_NAME" || rc=1; }
           [[ $rc -eq 0 ]] || { log_error "Flake update failed; flake.lock unchanged"; return 1; }

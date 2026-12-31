@@ -55,12 +55,9 @@
   };
 
   viMode = "Vi|~Search";
-  # home-manager's alacritty module turns every `\\` in the generated TOML into `\`, so
-  # regex backslashes are doubled to survive it.
-  escape = lib.replaceStrings ["\\"] ["\\\\"];
   urlRegex = ''(https?://|ftp://|file:|mailto:|ssh:|git://)[^\s<>"{}|\\^`]+'';
   jumpHint = mods: regex: {
-    regex = escape regex;
+    inherit regex;
     action = "MoveViModeCursor";
     binding =
       {
@@ -70,7 +67,7 @@
       // lib.optionalAttrs (mods != null) {inherit mods;};
   };
   copyHint = key: regex: {
-    regex = escape regex;
+    inherit regex;
     action = "Copy";
     binding = {
       inherit key;
@@ -141,7 +138,7 @@ in {
           (copyHint "I" ''[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+|/[0-9]{1,2})?'')
           (copyHint "U" urlRegex)
           {
-            regex = escape urlRegex;
+            regex = urlRegex;
             command = "${pkgs.xdg-utils}/bin/xdg-open";
             post_processing = true;
             mouse.enabled = true;

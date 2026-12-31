@@ -5,8 +5,7 @@
 # components (../lib/components.nix, local/<name>) and apps' config files
 # (../theming/programs/config-files.nix, local/files/<app>); `hydrix news` is ./news.nix;
 # `hydrix config` lists and diffs the config files Hydrix writes; `hydrix font` is ../theming/fonts/font-try.nix (the
-# VMs' hydrix runs it too); `hydrix package` is the host side of packaging software in VMs (../scripts/hydrix-package.sh;
-# the VM side is ../vm/dev/hydrix-package.nix).
+# VMs' hydrix runs it too).
 # Nothing is built or switched; flake.lock changes only with `update --apply`.
 {
   config,
@@ -60,12 +59,6 @@
     esac
   '';
 
-  packageHost = pkgs.writeShellScript "hydrix-package-host" ''
-    export HYDRIX_HELP=${help}
-    export HYDRIX_STAGING_PORT=${toString config.hydrix.networking.vsockPorts.staging}
-    exec ${pkgs.bash}/bin/bash ${../scripts/hydrix-package.sh} "$@"
-  '';
-
   hydrix = pkgs.writeShellApplication {
     name = "hydrix";
     runtimeInputs = [pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.diffutils pkgs.git pkgs.findutils];
@@ -108,9 +101,7 @@
         restore <name>            replace the fork with Hydrix's copy now, stay forked
                                   (old fork in .bak)
 
-      Packages and fonts:
-        package <command>         packages built in VMs: list, review, pull, status,
-                                  remove (hydrix package help)
+      Fonts:
         font try <package> [family] [--size N]
                                   try a nixpkgs font without a rebuild: fetch it, list its
                                   families, open a terminal in it (private fontconfig) and
@@ -775,16 +766,6 @@
           exit 1''
       }
           ;;
-        package)
-          shift
-          ${
-        if config.hydrix.package.enable
-        then ''exec ${packageHost} "$@"''
-        else ''
-          echo "hydrix package is off: set packageSource = true in a profile's meta.nix (or hydrix.package.enable)" >&2
-          exit 1''
-      }
-          ;;
         ${lib.concatMapStrings (n: ''
           ${n}) shift; exec ${extra.${n}.run} "$@" ;;
         '')
@@ -828,7 +809,6 @@
     complete -c hydrix -n '__hydrix_at 0' -a merge -d "Merge Hydrix's changes into a fork"
     complete -c hydrix -n '__hydrix_at 0' -a restore -d "Replace a fork with Hydrix's copy"
     complete -c hydrix -n '__hydrix_at 0' -a config -d 'Config files Hydrix writes'
-    complete -c hydrix -n '__hydrix_at 0' -a package -d 'Packages built in VMs'
     complete -c hydrix -n '__hydrix_at 0' -a font -d 'Try a font'
     complete -c hydrix -n '__hydrix_at 0' -a help -d 'Usage'
     ${lib.concatMapStrings (n: "complete -c hydrix -n '__hydrix_at 0' -a ${n} -d ${lib.escapeShellArg extra.${n}.description}
@@ -856,11 +836,6 @@
     complete -c hydrix -n '__hydrix_at 1 config' -a list -d 'Declared, edited, .bak, forked'
     complete -c hydrix -n '__hydrix_at 1 config' -a diff -d 'Your edits against the declared file'
 
-    complete -c hydrix -n '__hydrix_at 1 package' -a 'list review pull status remove help'
-    complete -c hydrix -n '__fish_seen_subcommand_from package' -l from -x -a '(__hydrix_targets)' -d 'Source VM'
-    complete -c hydrix -n '__fish_seen_subcommand_from package' -l target -x -a '(__hydrix_targets)' -d 'Target profiles'
-    complete -c hydrix -n '__fish_seen_subcommand_from package' -l force -d 'Replace an edited package file'
-    complete -c hydrix -n '__fish_seen_subcommand_from package' -l dev -d 'Dev packages, not staged'
 
     complete -c hydrix -n '__hydrix_at 1 font' -a try -d 'Open a terminal in a nixpkgs font'
     complete -c hydrix -n '__hydrix_at 1 font' -a list -d 'Font packages in your nixpkgs'

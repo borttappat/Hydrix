@@ -261,7 +261,7 @@ profiles/surf/
 ├── default.nix    # NixOS config: colorscheme, extra packages, hosts
 │                  # (mem/vcpu/floors are inherited from meta.nix, not set here)
 └── packages/
-    └── <name>.nix    # one package each (hydrix package pull, or by hand)
+    └── <name>.nix    # one package each, written by hand
 ```
 
 Every profile VM keeps all of its `mem`/`vcpu` and costs the host only what it uses: the
@@ -517,19 +517,6 @@ Add to `profiles/<name>/default.nix`:
 
 ```nix
 environment.systemPackages = with pkgs; [ gobuster ffuf ];
-```
-
-Or use `hydrix package` to build and test a package inside the VM first, then pull it to the profile:
-
-```bash
-# Inside the VM
-hydrix package new https://github.com/owner/repo
-hydrix package run repo
-hydrix package stage repo
-
-# On the host
-hydrix package pull repo --target pentest
-shard -bR pentest
 ```
 
 ---
