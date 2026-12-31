@@ -1669,4 +1669,18 @@
       master key there, treat that key as exposed and rotate it.
     '';
   }
+  {
+    id = "2026-12-31-installer-ship-own-config";
+    date = "2026-12-31";
+    level = "info";
+    title = "Enrol a machine from this one's hydrix-config, no GitHub login";
+    body = ''
+      Run hydrix-install on a machine that already has ~/hydrix-config and
+      the first choice is to ship that config to the new machine: its
+      committed state, unpushed commits included, through git, so ignored
+      files stay behind. Uncommitted changes are listed and not shipped.
+      A config whose flake.nix uses a local path: Hydrix is asked to follow
+      stable or main on the new machine, or to keep a copy of the local one.
+    '';
+  }
 ]

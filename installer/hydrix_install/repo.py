@@ -277,13 +277,24 @@ def select_config_source(cfg: InstallConfig, log: Logger, preset: str | None = N
             return _load_local_repo(p, cfg, log)
         return _clone_repo_url(preset, cfg, log)
 
+    # This machine is enrolled already: its own config is the natural source, shipped as it
+    # is committed here, with no GitHub login.
+    own = next((c for c in _detect_local_config_candidates() if (c / "flake.nix").is_file()), None)
+
     print("")
     log.info("=== Configuration Source ===")
+    if own is not None:
+        print(f"  0) This machine's hydrix-config ({own}): ship it, no GitHub login [recommended]")
     print("  1) Fresh installation (new hydrix-config from Hydrix templates)")
     print("  2) Clone existing hydrix-config repo (from git remote)")
     print("  3) Use local hydrix-config directory (controller checkout or USB)")
     print("")
-    choice = prompt("Select [1-3]", default="1")
+    if own is not None:
+        choice = prompt("Select [0-3]", default="0")
+        if choice == "0":
+            return _load_local_repo(own, cfg, log)
+    else:
+        choice = prompt("Select [1-3]", default="1")
 
     if choice == "2":
         url = prompt("Git URL of your existing hydrix-config")
@@ -362,12 +373,44 @@ def _load_local_repo(src: Path, cfg: InstallConfig, log: Logger) -> Path:
         raise InstallerError(f"Invalid hydrix-config at {src} (missing machines/)")
     tmp = Path(tempfile.mkdtemp(prefix="hydrix-local-cfg-"))
     dest = tmp / "hydrix-config"
-    shutil.copytree(src, dest, symlinks=True)
-    # Preserve remote origin URL if present
-    res = subprocess.run(["git", "-C", str(dest), "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
-    if res.returncode == 0 and res.stdout.strip():
-        cfg.cloned_repo_url = res.stdout.strip()
-    log.ok(f"Loaded local hydrix-config from {src}")
+    is_repo = subprocess.run(
+        ["git", "-c", f"safe.directory={src}", "-C", str(src), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip() == "true"
+    if is_repo:
+        # A git clone ships what is committed here (unpushed commits included) and never the
+        # ignored files (build results, local investigation data, plaintext leftovers).
+        res = subprocess.run(["git", "-c", f"safe.directory={src}", "-c", f"safe.directory={src}/.git", "clone", "--quiet", "--no-hardlinks", str(src), str(dest)], check=False)
+        if res.returncode != 0:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise InstallerError(f"Could not clone {src}")
+        origin = subprocess.run(
+            ["git", "-c", f"safe.directory={src}", "-C", str(src), "remote", "get-url", "origin"], capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        # The clone's origin is the local path: the target gets the real remote, or none.
+        subprocess.run(["git", "-C", str(dest), "remote", "remove", "origin"], check=False)
+        if origin:
+            cfg.cloned_repo_url = origin
+        dirty = subprocess.run(
+            ["git", "-c", f"safe.directory={src}", "-C", str(src), "status", "--porcelain"], capture_output=True, text=True, check=False,
+        ).stdout.splitlines()
+        if dirty:
+            log.warn(f"{len(dirty)} uncommitted change(s) in {src} are NOT shipped (commit them to include them):")
+            for line in dirty[:15]:
+                print(f"    {line}")
+            if len(dirty) > 15:
+                print(f"    ... and {len(dirty) - 15} more")
+            if not prompt_confirm("Continue with the committed state?", default=True):
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise InstallerError("Cancelled: commit the changes, then run the installer again")
+        head = subprocess.run(
+            ["git", "-C", str(dest), "log", "-1", "--format=%h %s"], capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        log.ok(f"Shipping {src} at {head}")
+    else:
+        # Not a git repo (a plain copy on a USB stick): take it as it is.
+        shutil.copytree(src, dest, symlinks=True)
+        log.ok(f"Loaded local hydrix-config from {src}")
     return _finalize_existing_repo(dest, cfg, log)
 
 
@@ -417,11 +460,22 @@ def handle_local_hydrix_path(config_dir: Path, cfg: InstallConfig, log: Logger) 
     orig_path = url.removeprefix("path:").removeprefix("git+file://")
     print("")
     log.warn(f"flake.nix uses a local Hydrix input: {url}")
-    print("  1) Switch flake.nix to a remote GitHub URL (recommended for standard installs)")
-    print(f"  2) Keep local path ({orig_path}) — build with this installer's Hydrix and deploy a copy to target")
-    choice = prompt("Select [1-2]", default="1")
+    print("  The new machine has no Hydrix checkout of its own, so it normally follows a remote.")
+    print(f"  1) stable ({HYDRIX_STABLE_URL}) [recommended]: tested releases")
+    print(f"  2) main ({HYDRIX_MAIN_URL}): latest development")
+    print("  3) Another remote flake URL")
+    print(f"  4) Keep the local path ({orig_path}): build with this installer's Hydrix and deploy a copy to the target")
+    choice = prompt("Select [1-4]", default="1")
 
-    if choice == "2":
+    if choice in ("1", "2"):
+        new_url = HYDRIX_MAIN_URL if choice == "2" else HYDRIX_STABLE_URL
+        new_text = text[:m.start()] + f'{indent}hydrix.url = "{new_url}";' + text[m.end():]
+        flake.write_text(new_text, encoding="utf-8")
+        cfg.hydrix_local_target = ""
+        log.ok(f"Updated flake.nix hydrix.url -> {new_url} (on the new machine only)")
+        return
+
+    if choice == "4":
         local_src = str(hydrix_src_dir())
         new_text = text[:m.start()] + f'{indent}hydrix.url = "path:{local_src}";' + text[m.end():]
         flake.write_text(new_text, encoding="utf-8")
