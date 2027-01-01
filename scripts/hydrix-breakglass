@@ -72,11 +72,14 @@ detect_machine_config() {
 }
 
 kernel_of_system() {
-    local sys="$1"
-    local mod_dir
-    mod_dir=$(find "$sys/kernel-modules/lib/modules" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 || true)
-    if [[ -n "$mod_dir" ]]; then
-        basename "$mod_dir"
+    # The module directory's name, else the version in the kernel's package name.
+    local sys="$1" d kernel
+    for d in "$sys"/kernel-modules/lib/modules/*/; do
+        [[ -d "$d" ]] && { basename "$d"; return; }
+    done
+    kernel=$(readlink "$sys/kernel" 2>/dev/null || true)
+    if [[ "$kernel" =~ -linux-([0-9][^/]*)/ ]]; then
+        echo "${BASH_REMATCH[1]}"
     else
         echo "unknown"
     fi

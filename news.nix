@@ -1788,4 +1788,17 @@
       registry. To use nix-channel anyway, set nix.channel.enable = true.
     '';
   }
+  {
+    id = "2027-01-01-breakglass-kernel-version";
+    date = "2027-01-01";
+    level = "info";
+    title = "Break-glass entry names its kernel";
+    body = ''
+      The installer labelled the break-glass boot entry "Linux unknown".
+      The installer and hydrix-breakglass update now read the kernel
+      version from the break-glass system itself, with the kernel's
+      package name as a fallback. An existing entry gets the right label
+      at its next hydrix-breakglass update.
+    '';
+  }
 ]

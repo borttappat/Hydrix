@@ -419,6 +419,8 @@ def prebuild_breakglass_entry(
     boot_is_mp = target.run("mountpoint -q /mnt/boot", check=False).returncode == 0
     grub_prefix = "/hydrix-breakglass" if boot_is_mp else "/boot/hydrix-breakglass"
 
+    kver = _kernel_version(Path("/mnt" + store_path) if not target.is_remote else Path(store_path))
+
     # Install kernel, initrd, GRUB entry.cfg (and optional Limine UKI), plus GC root inside /mnt
     install_sh = (
         "set -euo pipefail\n"
@@ -427,8 +429,7 @@ def prebuild_breakglass_entry(
         'SLOT_DIR="/boot/hydrix-breakglass/current"\n'
         'mkdir -p /nix/var/nix/gcroots "$SLOT_DIR"\n'
         'ln -sfn "$TOPLEVEL" /nix/var/nix/gcroots/hydrix-breakglass-current\n'
-        'MOD_DIR=$(find "$TOPLEVEL/kernel-modules/lib/modules" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 || true)\n'
-        'KVER="${MOD_DIR##*/}"; [ -n "$KVER" ] || KVER="unknown"\n'
+        f"KVER={shlex.quote(kver)}\n"
         'KPARAMS=$(cat "$TOPLEVEL/kernel-params")\n'
         'NIXOS_VER=""; [ -f "$TOPLEVEL/nixos-version" ] && NIXOS_VER=$(cat "$TOPLEVEL/nixos-version")\n'
         'cp -L "$TOPLEVEL/kernel" "$SLOT_DIR/bzImage.tmp"\n'
@@ -455,12 +456,9 @@ def prebuild_breakglass_entry(
         log.warn(f"Could not install break-glass boot entry on /mnt ({ins_res.stderr.strip()}); run `hydrix-breakglass update` after boot")
         return
 
-    kver = "unknown"
     nixos_ver = ""
     for line in ins_res.stdout.splitlines():
-        if line.startswith("KVER="):
-            kver = line.split("=", 1)[1].strip() or "unknown"
-        elif line.startswith("NIXOS_VER="):
+        if line.startswith("NIXOS_VER="):
             nixos_ver = line.split("=", 1)[1].strip()
 
     meta = {
@@ -477,6 +475,22 @@ def prebuild_breakglass_entry(
         check=False,
     )
     log.ok(f"Installed & GC-rooted standalone break-glass recovery entry (Linux {kver})")
+
+
+def _kernel_version(toplevel: Path) -> str:
+    """The kernel version of a built system: its module directory, else the kernel's package name."""
+    try:
+        names = sorted(p.name for p in (toplevel / "kernel-modules/lib/modules").iterdir() if p.is_dir())
+    except OSError:
+        names = []
+    if names:
+        return names[0]
+    try:
+        kernel = os.readlink(toplevel / "kernel")
+    except OSError:
+        return "unknown"
+    m = re.search(r"-linux-([0-9][^/]*)/", kernel)
+    return m.group(1) if m else "unknown"
 
 
 def seed_offline_flake_inputs(target: Target, build_config_dir: Path, log: Logger) -> None:
