@@ -1813,4 +1813,21 @@
       programs.fish.shellAbbrs in your config.
     '';
   }
+  {
+    id = "2027-01-01-sparse-encrypted-homes";
+    date = "2027-01-01";
+    level = "info";
+    title = "Encrypted VM homes take only the space they use";
+    body = ''
+      shard encrypt-setup (and shard build, when it sets up an encrypted
+      home) created home.luks at its full declared size. The file is now
+      sparse: it grows as the VM writes, up to that size, and shard warns
+      when the host has less free space than the size. Space freed inside
+      the VM is not handed back to the host.
+
+      An existing container can give back the space it never used. With
+      the VM stopped:
+        sudo fallocate --dig-holes /var/lib/microvms/<vm>/home.luks
+    '';
+  }
 ]

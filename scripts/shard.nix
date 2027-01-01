@@ -3189,7 +3189,9 @@
       }
 
       # Set up LUKS-encrypted home volume for a microVM (Option C encryption)
-      # Creates a raw LUKS container at /var/lib/microvms/<name>/home.luks
+      # Creates a raw LUKS container at /var/lib/microvms/<name>/home.luks. The file is sparse:
+      # it takes disk space as the VM writes, up to the declared size. An fallocated file
+      # records the same written/unwritten map in the host filesystem, so this reveals no more.
       # shard start/stop will open/close it automatically around the VM lifecycle
       cmd_encrypt_setup() {
           local vm_name="$1"
@@ -3264,12 +3266,17 @@
               return 1
           fi
 
-          log "Creating ''${size_mb} MB LUKS container at ''${luks_path}..."
+          log "Creating ''${size_mb} MB LUKS container at ''${luks_path} (sparse)..."
           sudo mkdir -p "$vm_dir"
-          if ! sudo ${pkgs.util-linux}/bin/fallocate -l "''${size_mb}M" "$luks_path"; then
+          if ! sudo ${pkgs.coreutils}/bin/truncate -s "''${size_mb}M" "$luks_path"; then
               sudo rm -f "$luks_path"
-              log_error "Failed to allocate ''${size_mb}MB at ''${luks_path} (out of disk space?)"
+              log_error "Failed to create ''${luks_path}"
               return 1
+          fi
+          local free_mb
+          free_mb=$(df -BM --output=avail "$vm_dir" | tail -1 | tr -dc '0-9')
+          if [[ -n "$free_mb" ]] && (( free_mb < size_mb )); then
+              log_warn "''${vm_name} may grow to ''${size_mb} MB, only ''${free_mb} MB is free on the host"
           fi
 
           log "Formatting LUKS container..."
@@ -3288,7 +3295,7 @@
           unset pass1 pass2
 
           log "Creating ext4 filesystem..."
-          if ! sudo ${pkgs.e2fsprogs}/bin/mkfs.ext4 -L "vm-''${vm_name}" "/dev/mapper/''${mapper_name}"; then
+          if ! sudo ${pkgs.e2fsprogs}/bin/mkfs.ext4 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard -L "vm-''${vm_name}" "/dev/mapper/''${mapper_name}"; then
               sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose "$mapper_name" || true
               sudo rm -f "$luks_path"
               log_error "Creating the filesystem failed; the container was removed"
