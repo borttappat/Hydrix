@@ -1754,4 +1754,38 @@
       "chattr: command not found" on machines without e2fsprogs installed.
     '';
   }
+  {
+    id = "2027-01-01-encrypted-home-mkfs-burp-entrypoint";
+    date = "2027-01-01";
+    level = "action";
+    title = "Encrypted home setup, and Burp extensions on an isolated host";
+    body = ''
+      Setting up an encrypted VM home on a machine without e2fsprogs
+      installed skipped the filesystem ("sudo: mkfs.ext4: command not
+      found") and still reported the volume ready. shard now calls
+      cryptsetup, fallocate and mkfs.ext4 from the store, and removes the
+      container when a step fails. If you saw that error, the home.luks in
+      /var/lib/microvms/<vm>/ has no filesystem: with the VM stopped,
+      delete it and build the VM again.
+
+      burpsuite-nix reads each extension's BappManifest.bmf while
+      evaluating, which fails on an isolated host that has not built the
+      extension yet. The pentest template now sets entrypoint on its
+      example extensions; set it on yours too (the EntryPoint line of the
+      manifest). shard names this case instead of blaming a fetchTree.
+    '';
+  }
+  {
+    id = "2027-01-01-no-channels";
+    date = "2027-01-01";
+    level = "info";
+    title = "Nix channels off by default";
+    body = ''
+      nix.channel.enable now defaults to false on the host and in VMs, so
+      nix-shell -p no longer warns that
+      /nix/var/nix/profiles/per-user/root/channels does not exist.
+      <nixpkgs> still resolves to your system's nixpkgs through the flake
+      registry. To use nix-channel anyway, set nix.channel.enable = true.
+    '';
+  }
 ]

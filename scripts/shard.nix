@@ -710,9 +710,17 @@
                   fi
                   return 1
               fi
-              # Locked inputs were fetched up front (cmd_supply_inputs), so a download here is a
-              # source fetched inside the config, which Nix cannot evaluate offline from the store.
+              # Locked inputs were fetched up front (cmd_supply_inputs). A .narinfo query means
+              # evaluation reads a file out of a package that is not in the store yet (import
+              # from derivation); any other download is a source fetched inside the config.
               if host_is_isolated && grep -qE 'unable to download|Could not resolve host' "$eval_err"; then
+                  if grep -q '\.narinfo' "$eval_err"; then
+                      rm -f "$eval_err"
+                      log_error "Evaluating ''${vm_name} needs a package built first, and the host is offline"
+                      log "Something reads a file out of a package while evaluating; the trace above names the option"
+                      log "Set the value it reads in the config, or build ''${vm_name} once with the host online"
+                      return 1
+                  fi
                   rm -f "$eval_err"
                   log_error "Evaluating ''${vm_name} downloads a source while the host is offline"
                   log "A fetchTree or getFlake inside the config cannot evaluate offline: make it a flake input"
@@ -1143,7 +1151,7 @@
                   log "Encrypted volume already unlocked"
               else
                   log "Unlocking encrypted volume for ''${BOLD}''${vm_name}''${NC}..."
-                  if ! sudo cryptsetup luksOpen "$luks_path" "$mapper_name"; then
+                  if ! sudo ${pkgs.cryptsetup}/bin/cryptsetup luksOpen "$luks_path" "$mapper_name"; then
                       log_error "Failed to unlock encrypted volume"
                       return 1
                   fi
@@ -2369,7 +2377,7 @@
           local mapper_name="vm-''${vm_name}-home"
           if [[ -b "/dev/mapper/''${mapper_name}" ]]; then
               log "Locking encrypted volume..."
-              sudo cryptsetup luksClose "$mapper_name" || log "''${YELLOW}Warning: Could not lock encrypted volume''${NC}"
+              sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose "$mapper_name" || log "''${YELLOW}Warning: Could not lock encrypted volume''${NC}"
           fi
 
           # Deregister task slots from active-vms.json (only if still the active one)
@@ -2716,7 +2724,7 @@
           # a character device, so screen's serial-line detection never fires and
           # it tries (and fails) to exec the socket path as a command instead.
           log "Attaching to ''${BOLD}''${vm_name}''${NC} console (Ctrl+] to detach)..."
-          TERM=linux sudo socat -,rawer,escape=0x1d "UNIX-CONNECT:''${console_sock}"
+          TERM=linux sudo ${pkgs.socat}/bin/socat -,rawer,escape=0x1d "UNIX-CONNECT:''${console_sock}"
       }
 
       # Supply: check status
@@ -2789,7 +2797,7 @@
           fi
           if [[ -b "/dev/mapper/vm-''${vm_name}-home" ]]; then
               log_error "Encrypted volume of ''${vm_name} is still unlocked (/dev/mapper/vm-''${vm_name}-home)"
-              log "Lock it with: sudo cryptsetup luksClose vm-''${vm_name}-home"
+              log "Lock it with: sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose vm-''${vm_name}-home"
               return 1
           fi
       }
@@ -3258,21 +3266,21 @@
 
           log "Creating ''${size_mb} MB LUKS container at ''${luks_path}..."
           sudo mkdir -p "$vm_dir"
-          if ! sudo fallocate -l "''${size_mb}M" "$luks_path"; then
+          if ! sudo ${pkgs.util-linux}/bin/fallocate -l "''${size_mb}M" "$luks_path"; then
               sudo rm -f "$luks_path"
               log_error "Failed to allocate ''${size_mb}MB at ''${luks_path} (out of disk space?)"
               return 1
           fi
 
           log "Formatting LUKS container..."
-          if ! printf '%s' "$pass1" | sudo cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$luks_path"; then
+          if ! printf '%s' "$pass1" | sudo ${pkgs.cryptsetup}/bin/cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$luks_path"; then
               sudo rm -f "$luks_path"
               log_error "LUKS format failed"
               return 1
           fi
 
           log "Opening container to initialise filesystem..."
-          if ! printf '%s' "$pass1" | sudo cryptsetup luksOpen --key-file=- "$luks_path" "$mapper_name"; then
+          if ! printf '%s' "$pass1" | sudo ${pkgs.cryptsetup}/bin/cryptsetup luksOpen --key-file=- "$luks_path" "$mapper_name"; then
               sudo rm -f "$luks_path"
               log_error "Could not open freshly formatted container"
               return 1
@@ -3280,10 +3288,18 @@
           unset pass1 pass2
 
           log "Creating ext4 filesystem..."
-          sudo mkfs.ext4 -L "vm-''${vm_name}" "/dev/mapper/''${mapper_name}"
+          if ! sudo ${pkgs.e2fsprogs}/bin/mkfs.ext4 -L "vm-''${vm_name}" "/dev/mapper/''${mapper_name}"; then
+              sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose "$mapper_name" || true
+              sudo rm -f "$luks_path"
+              log_error "Creating the filesystem failed; the container was removed"
+              return 1
+          fi
 
           log "Closing container..."
-          sudo cryptsetup luksClose "$mapper_name"
+          if ! sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose "$mapper_name"; then
+              log_error "Could not close ''${mapper_name}: sudo ${pkgs.cryptsetup}/bin/cryptsetup luksClose ''${mapper_name}"
+              return 1
+          fi
 
           log_success "Encrypted volume ready at ''${luks_path}"
           if [[ "''${_HYDRIX_AUTO_ENCRYPT:-}" != "1" ]]; then
