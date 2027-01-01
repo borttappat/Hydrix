@@ -687,7 +687,7 @@ in {
           nfu = "nix flake update --flake ${dir}";
           nfuh = "nix flake update --flake ${dir} hydrix";
           ncg = "sudo nix-collect-garbage -d";
-          hyd = "cd ${dir} && git status";
+          h = "hydrix";
           s = "shard";
           sb = "shard supply";
           sbu = "shard supply update";
@@ -698,7 +698,7 @@ in {
         // lib.optionalAttrs cfg.isHost {rb = "rebuild";};
       defaultText = lib.literalMD "abbreviations for Hydrix's commands (`s` for shard, `rb` for rebuild, ...)";
       description = ''
-        fish abbreviations Hydrix adds. Setting this replaces the whole set ({} for none);
+        fish abbreviations Hydrix adds, for nix and Hydrix's own commands only. Setting this replaces the whole set ({} for none);
         programs.fish.shellAbbrs in home-manager adds to it, and a name set there wins.
       '';
     };

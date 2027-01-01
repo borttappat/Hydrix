@@ -1801,4 +1801,16 @@
       at its next hydrix-breakglass update.
     '';
   }
+  {
+    id = "2027-01-01-fish-abbr-hydrix-only";
+    date = "2027-01-01";
+    level = "info";
+    title = "fish: h is hydrix, hyd is gone";
+    body = ''
+      Hydrix's default fish abbreviations now cover only nix and Hydrix's
+      own commands: h expands to hydrix, and hyd (cd into the config and
+      git status) is no longer a default. To keep it, add it to
+      programs.fish.shellAbbrs in your config.
+    '';
+  }
 ]
