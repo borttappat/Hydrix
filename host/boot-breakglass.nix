@@ -1,13 +1,10 @@
 # Host-side Break-Glass Integration
 #
 # Wires the static bootloader entry (GRUB or Limine) that chains to the pinned
-# standalone break-glass recovery system installed by `hydrix breakglass update`,
-# and records successful host boots so `rebuild` / `hydrix breakglass status` can
-# tell when the host has survived an update+reboot cycle on a newer kernel.
+# standalone break-glass recovery system installed by `hydrix breakglass update`.
 {
   config,
   lib,
-  pkgs,
   ...
 }: let
   cfg = config.hydrix;
@@ -42,32 +39,5 @@ in {
         protocol: efi
         path: boot():/EFI/Linux/hydrix-breakglass-prev.efi
     '');
-
-    # Record each successful host boot (kernel release + booted system path) so
-    # `hydrix breakglass status` and `rebuild` only suggest updating break-glass
-    # after the main host has actually survived a full update+reboot cycle.
-    systemd.services.hydrix-boot-verified = {
-      description = "Record verified host boot kernel for break-glass drift tracking";
-      wantedBy = ["multi-user.target"];
-      after = ["local-fs.target"];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      path = [pkgs.coreutils pkgs.jq];
-      script = ''
-        mkdir -p /var/lib/hydrix
-        kver=$(uname -r)
-        sys=$(readlink -f /run/booted-system 2>/dev/null || echo "")
-        ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-        jq -n \
-          --arg kernel "$kver" \
-          --arg system "$sys" \
-          --arg bootedAt "$ts" \
-          '{kernel: $kernel, system: $system, bootedAt: $bootedAt}' \
-          > /var/lib/hydrix/last-good-boot.json.tmp
-        mv /var/lib/hydrix/last-good-boot.json.tmp /var/lib/hydrix/last-good-boot.json
-      '';
-    };
   };
 }

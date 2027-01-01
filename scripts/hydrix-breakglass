@@ -29,7 +29,6 @@ GCROOT_PREV="/nix/var/nix/gcroots/hydrix-breakglass-prev"
 BOOT_DIR="/boot/hydrix-breakglass"
 UKI_DIR="/boot/EFI/Linux"
 META_FILE="/var/lib/hydrix/breakglass.meta"
-BOOT_VERIFIED="/var/lib/hydrix/last-good-boot.json"
 
 detect_flake_dir() {
     if [[ -n "${HYDRIX_FLAKE_DIR:-}" && -f "$HYDRIX_FLAKE_DIR/flake.nix" ]]; then
