@@ -22,6 +22,11 @@
     keep-derivations = lib.mkDefault true;
   };
 
+  # Hydrix systems are flake-built and never have root channels, so keep the channels
+  # directory out of NIX_PATH (nix-shell -p warned about it on every run). <nixpkgs>
+  # still resolves through the system flake registry (nixpkgs=flake:nixpkgs).
+  nix.channel.enable = lib.mkDefault false;
+
   # Disable man-cache generation (very slow, not worth the build time)
   # Plain assignment intentional: overrides fish module's lib.mkDefault true.
   # generateAtRuntime is the actual expensive part: a systemd service (mandb.service)
