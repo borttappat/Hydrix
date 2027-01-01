@@ -150,7 +150,15 @@
         repo_dir "$rest"
         echo "OK pulling $rest"
         # Fast-forward only: a merge would be a commit made here. Diverged branches are joined
-        # on the host (shard git fetch, then merge or rebase there).
+        # on the host (shard git fetch, then merge or rebase there). A branch without an
+        # upstream (a config the installer shipped) pulls the same branch from origin and
+        # tracks it from then on, as push does.
+        if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+          branch=$(git branch --show-current 2>/dev/null)
+          [ -n "$branch" ] || { echo "ERROR no branch checked out"; exit 0; }
+          git config "branch.$branch.remote" origin
+          git config "branch.$branch.merge" "refs/heads/$branch"
+        fi
         if git pull --ff-only 2>&1; then
           echo "DONE"
         else

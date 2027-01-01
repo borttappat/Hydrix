@@ -105,6 +105,13 @@ def init_git_repo(config_dir: Path, cfg: InstallConfig, log: Logger) -> None:
         ).returncode == 0
         if not has_origin:
             subprocess.run(["git", "-C", str(config_dir), "remote", "add", "origin", cfg.cloned_repo_url], check=False)
+        # The branch tracks the same branch on origin, so `shard git pull` knows what to pull.
+        branch = subprocess.run(
+            ["git", "-C", str(config_dir), "branch", "--show-current"], capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        if branch:
+            subprocess.run(["git", "-C", str(config_dir), "config", f"branch.{branch}.remote", "origin"], check=False)
+            subprocess.run(["git", "-C", str(config_dir), "config", f"branch.{branch}.merge", f"refs/heads/{branch}"], check=False)
 
 
 def verify_installed_system(target: Target, log: Logger) -> None:

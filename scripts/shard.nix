@@ -1457,12 +1457,12 @@
           local vm_name="$1" n pd
           n=$(gen_protected "$vm_name")
           [[ -n "$n" ]] || return 0
-          sudo chattr -i "$(gen_dir "$vm_name")/$n" 2>/dev/null || true
+          sudo ${pkgs.e2fsprogs}/bin/chattr -i "$(gen_dir "$vm_name")/$n" 2>/dev/null || true
           # Every tier store, not only the registry's: a VM gone from the flake has no tier
           for pd in "/nix/var/nix/gcroots/microvm/protected-''${vm_name}" \
                     "''${TIER_STORES}"/*/nix/var/nix/gcroots/hydrix/"protected-''${vm_name}"; do
               [[ -d "$pd" ]] || continue
-              sudo chattr -i "$pd" 2>/dev/null || true
+              sudo ${pkgs.e2fsprogs}/bin/chattr -i "$pd" 2>/dev/null || true
               sudo rm -rf -- "$pd"
           done
           sudo rm -f "$(gen_dir "$vm_name")/protected"
@@ -1489,7 +1489,7 @@
           local dirs=()
           mapfile -t dirs < <(gen_protect_dirs "$vm_name")
           local chattr_err
-          if chattr_err=$(sudo chattr +i "$d/$n" "''${dirs[@]}" 2>&1); then
+          if chattr_err=$(sudo ${pkgs.e2fsprogs}/bin/chattr +i "$d/$n" "''${dirs[@]}" 2>&1); then
               log "Generation ''${BOLD}''${n}''${NC} booted fine: protected (shard -g unprotect $(vm_short_name "$vm_name"))"
           else
               log_warn "Could not set the immutable flag on generation ''${n}; shard still keeps it: ''${chattr_err}"

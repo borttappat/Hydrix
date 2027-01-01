@@ -1741,4 +1741,17 @@
       Shift+S, and Ctrl+Shift+L/P/I/U/O. They are written as they are now.
     '';
   }
+  {
+    id = "2027-01-01-git-pull-upstream-chattr";
+    date = "2027-01-01";
+    level = "info";
+    title = "shard git pull on an installed config, and generation protection";
+    body = ''
+      A config the installer shipped had origin but no upstream branch, so
+      shard git pull stopped with "There is no tracking information". The
+      installer now sets it, and shard git pull sets it itself on a branch
+      without one. Protecting a booted VM generation no longer fails with
+      "chattr: command not found" on machines without e2fsprogs installed.
+    '';
+  }
 ]
