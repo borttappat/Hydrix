@@ -1825,9 +1825,13 @@
       when the host has less free space than the size. Space freed inside
       the VM is not handed back to the host.
 
-      An existing container can give back the space it never used. With
-      the VM stopped:
-        sudo fallocate --dig-holes /var/lib/microvms/<vm>/home.luks
+      An existing container can give back the space it never used: punch
+      its unwritten extents (they read as zeros before and after, so no
+      data changes). fallocate --dig-holes skips them. With the VM stopped:
+        f=/var/lib/microvms/<vm>/home.luks
+        sudo filefrag -v -b4096 "$f" | awk -F: '/unwritten/ {
+          split($2, a, "[. ]+"); print "-o", a[2] * 4096, "-l", ($4 + 0) * 4096 }' \
+          | xargs -L1 sudo fallocate -p "$f"
     '';
   }
   {
