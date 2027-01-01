@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import time
-from pathlib import Path
 
 from .hw_merge import PreservedHardware
 from .models import (
@@ -518,32 +518,10 @@ def finalize_dual_boot_entries(target: Target, cfg: InstallConfig, log: Logger) 
     # 3. Prior non-LUKS NixOS whose kernels weren't on EFI (plain btrfs/ext4 root partition)
     if not found_prior_nixos and cfg.old_plain_devs:
         for dev, fstype, uuid in cfg.old_plain_devs:
-            short = uuid[:8]
-            mnt = f"/tmp/hydrix-probe-{short}"
-            mount_opts = "-t btrfs -o subvol=@,ro" if fstype == "btrfs" else "-o ro"
-            probe_sh = (
-                f"mkdir -p '{mnt}' && "
-                f"(mount {mount_opts} '{dev}' '{mnt}' 2>/dev/null || mount -o ro '{dev}' '{mnt}' 2>/dev/null) && "
-                f"if [ -f '{mnt}/etc/NIXOS' ] && [ -e '{mnt}/nix/var/nix/profiles/system/kernel' ]; then "
-                f"  mkdir -p '/mnt/boot/old-nixos/{short}' && "
-                f"  cp -L '{mnt}/nix/var/nix/profiles/system/kernel' '/mnt/boot/old-nixos/{short}/vmlinuz' && "
-                f"  cp -L '{mnt}/nix/var/nix/profiles/system/initrd' '/mnt/boot/old-nixos/{short}/initrd' && "
-                f"  readlink -f '{mnt}/nix/var/nix/profiles/system/init'; "
-                f"fi; "
-                f"umount '{mnt}' 2>/dev/null || true; rmdir '{mnt}' 2>/dev/null || true"
-            )
-            init_path = target.run(probe_sh, check=False).stdout.strip()
-            if init_path.startswith("/nix/store/"):
-                rootflags = " rootflags=subvol=@" if fstype == "btrfs" else ""
+            entry = _extract_prior_nixos(target, dev, fstype, uuid[:8], f"Previous NixOS ({dev})", efi_uuid)
+            if entry:
                 log.ok(f"Extracted prior non-LUKS NixOS kernel/initrd from {dev} ({fstype})")
-                entries.append(
-                    f"menuentry 'Previous NixOS ({dev})' {{\n"
-                    "  insmod part_gpt\n  insmod fat\n"
-                    f"  search --no-floppy --fs-uuid --set=root {efi_uuid}\n"
-                    f"  linux /old-nixos/{short}/vmlinuz init={init_path} root=UUID={uuid}{rootflags} loglevel=4\n"
-                    f"  initrd /old-nixos/{short}/initrd\n"
-                    "}"
-                )
+                entries.append(entry)
                 found_prior_nixos = True
 
     # 4. Prior LUKS-contained NixOS (cryptomount referenced in old grub.cfg)
@@ -557,36 +535,84 @@ def finalize_dual_boot_entries(target: Target, cfg: InstallConfig, log: Logger) 
                 default=True,
             ):
                 continue
-            short = uuid[:8]
-            mapper = f"hydrix-extract-{short}"
-            mnt = f"/tmp/hydrix-extract-{short}"
-            linux_m = re.search(r"^\s*linux\s+\S+\s+(.+)$", grub_cfg, re.MULTILINE)
-            cmdline = linux_m.group(1).strip() if linux_m else ""
+            mapper = f"hydrix-extract-{uuid[:8]}"
             try:
                 target.run_tty(["cryptsetup", "open", dev, mapper], check=True)
-                ok_sh = (
-                    f"mkdir -p '{mnt}' '/mnt/boot/old-nixos/{short}' && "
-                    f"(mount -t btrfs -o subvol=@,ro '/dev/mapper/{mapper}' '{mnt}' 2>/dev/null "
-                    f" || mount -o ro '/dev/mapper/{mapper}' '{mnt}') && "
-                    f"cp -L '{mnt}/nix/var/nix/profiles/system/kernel' '/mnt/boot/old-nixos/{short}/vmlinuz' && "
-                    f"cp -L '{mnt}/nix/var/nix/profiles/system/initrd' '/mnt/boot/old-nixos/{short}/initrd'"
+                inner = target.run(
+                    f"blkid -o value -s TYPE '/dev/mapper/{mapper}' 2>/dev/null || true", check=False
+                ).stdout.strip()
+                entry = _extract_prior_nixos(
+                    target, f"/dev/mapper/{mapper}", inner, uuid[:8], f"Previous NixOS - LUKS ({dev})", efi_uuid
                 )
-                if target.run(ok_sh, check=False).returncode == 0 and cmdline:
+                if entry:
                     log.ok(f"Extracted prior LUKS NixOS kernel/initrd from {dev}")
-                    entries.append(
-                        f"menuentry 'Previous NixOS - LUKS ({dev})' {{\n"
-                        "  insmod part_gpt\n  insmod fat\n"
-                        f"  search --no-floppy --fs-uuid --set=root {efi_uuid}\n"
-                        f"  linux /old-nixos/{short}/vmlinuz {cmdline}\n"
-                        f"  initrd /old-nixos/{short}/initrd\n"
-                        "}"
-                    )
+                    entries.append(entry)
             finally:
-                target.run(f"umount '{mnt}' 2>/dev/null || true; rmdir '{mnt}' 2>/dev/null || true", check=False)
                 target.run(["cryptsetup", "close", mapper], check=False)
 
     cfg.grub_extra_entries = "\n".join(entries)
     return cfg.grub_extra_entries
+
+
+def _extract_prior_nixos(
+    target: Target, dev: str, fstype: str, short: str, title: str, efi_uuid: str
+) -> str:
+    """Copy a prior NixOS's current kernel and initrd to /mnt/boot/old-nixos/<short>; return its GRUB entry.
+
+    The filesystem is mounted read-only at its top level, so a btrfs layout with /nix in its own
+    subvolume (Hydrix: @ and @nix) is found as well as a plain one. The system profile's links are
+    absolute /nix/store paths, so they are resolved inside the mounted /nix, never the live system's.
+    The entry passes only init= and the system's own kernel-params, as NixOS's own GRUB entries do:
+    its initrd mounts root (and unlocks LUKS) from its own configuration.
+    """
+    mnt = f"/tmp/hydrix-probe-{short}"
+    dest = f"/mnt/boot/old-nixos/{short}"
+    opts = "ro,subvolid=5" if fstype == "btrfs" else "ro"
+    sh = (
+        f"mnt={shlex.quote(mnt)}; dest={shlex.quote(dest)}\n"
+        f"mkdir -p \"$mnt\" && mount -o {opts} {shlex.quote(dev)} \"$mnt\" 2>/dev/null || exit 0\n"
+        'nixdir=""\n'
+        'for r in "$mnt/@" "$mnt/@root" "$mnt/root" "$mnt"; do\n'
+        '  [ -f "$r/etc/NIXOS" ] || continue\n'
+        '  for n in "$mnt/@nix" "$mnt/nix" "$r/nix"; do\n'
+        '    [ -L "$n/var/nix/profiles/system" ] && { nixdir=$n; break; }\n'
+        '  done\n'
+        '  [ -n "$nixdir" ] && break\n'
+        'done\n'
+        'res() {\n'
+        '  p=$1; n=0\n'
+        '  while [ -L "$p" ] && [ $n -lt 20 ]; do\n'
+        '    t=$(readlink "$p")\n'
+        '    case "$t" in\n'
+        '      /nix/*) p="$nixdir/${t#/nix/}" ;;\n'
+        '      /*) return 1 ;;\n'
+        '      *) p="$(dirname "$p")/$t" ;;\n'
+        '    esac\n'
+        '    n=$((n + 1))\n'
+        '  done\n'
+        '  printf "%s" "$p"\n'
+        '}\n'
+        'if [ -n "$nixdir" ] && sys=$(res "$nixdir/var/nix/profiles/system") \\\n'
+        '  && k=$(res "$sys/kernel") && ird=$(res "$sys/initrd") && [ -f "$k" ] && [ -f "$ird" ]; then\n'
+        '  mkdir -p "$dest" && cp "$k" "$dest/vmlinuz" && cp "$ird" "$dest/initrd" \\\n'
+        '    && echo "INIT=/nix/store/${sys#"$nixdir"/store/}/init" \\\n'
+        '    && echo "PARAMS=$(cat "$sys/kernel-params" 2>/dev/null)"\n'
+        'fi\n'
+        'umount "$mnt" 2>/dev/null; rmdir "$mnt" 2>/dev/null; exit 0\n'
+    )
+    out = target.run("sh -s", input_text=sh, check=False).stdout
+    init = next((l[5:] for l in out.splitlines() if l.startswith("INIT=")), "")
+    params = next((l[7:] for l in out.splitlines() if l.startswith("PARAMS=")), "")
+    if not init.startswith("/nix/store/"):
+        return ""
+    return (
+        f"menuentry '{title}' {{\n"
+        "  insmod part_gpt\n  insmod fat\n"
+        f"  search --no-floppy --fs-uuid --set=root {efi_uuid}\n"
+        f"  linux /old-nixos/{short}/vmlinuz init={init} {params}\n"
+        f"  initrd /old-nixos/{short}/initrd\n"
+        "}"
+    )
 
 
 def wipe_target_before_disko(target: Target, cfg: InstallConfig, log: Logger) -> None:

@@ -1830,4 +1830,19 @@
         sudo fallocate --dig-holes /var/lib/microvms/<vm>/home.luks
     '';
   }
+  {
+    id = "2027-01-01-dual-boot-prior-nixos";
+    date = "2027-01-01";
+    level = "info";
+    title = "Dual-boot installs find an earlier NixOS on its own partition";
+    body = ''
+      A dual-boot install keeps a boot entry for an earlier NixOS whose
+      kernels are not on the EFI partition. It missed every such install:
+      it followed the old system's /nix/store links into the installer's
+      own store, and with /nix in its own btrfs subvolume (Hydrix's @nix)
+      it never saw /nix at all. The old install is now read where it
+      lies, LUKS or not, and its entry boots with its own kernel
+      parameters.
+    '';
+  }
 ]
