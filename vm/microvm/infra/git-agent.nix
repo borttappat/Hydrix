@@ -270,6 +270,10 @@ in {
     microvm.mem = lib.mkOverride 900 2560;
     microvm.virtiofsd.threadPoolSize = 1;
 
+    # GitHub's host keys are pinned, and only they count: the ssh config below refuses any
+    # other key and ignores ~/.ssh/known_hosts. This VM moves every commit the host builds.
+    programs.ssh.knownHosts = import ../../../shared/github-known-hosts.nix;
+
     microvm.shares =
       lib.mapAttrsToList (name: e: {
         tag = "repo-${name}";
@@ -342,7 +346,8 @@ in {
         Host github.com
           User git
           IdentityFile ~/.ssh/id_ed25519
-          StrictHostKeyChecking accept-new
+          StrictHostKeyChecking yes
+          UserKnownHostsFile /dev/null
         SSHEOF
         chmod 600 /var/lib/git/ssh/config
         chown -R git:users /var/lib/git/ssh

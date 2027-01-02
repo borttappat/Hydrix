@@ -527,6 +527,9 @@ in {
       stopIfChanged = false;
     };
 
+    # GitHub's host keys, pinned (a keyscan at boot trusted whatever answered).
+    programs.ssh.knownHosts = import ../../../shared/github-known-hosts.nix;
+
     # ===== GitHub SSH key provisioning =====
     # Always runs, checks for file existence before copying.
     # Keys are only present when vms.<name>.secrets includes "github" in machine config.
@@ -567,14 +570,6 @@ in {
         if [ -f "$SECRETS_DIR/id_ed25519.pub" ]; then
           as_user install -m 644 /dev/stdin "$SSH_DIR/id_ed25519.pub" < "$SECRETS_DIR/id_ed25519.pub"
           echo "GitHub public key provisioned"
-        fi
-
-        # Add github.com to known_hosts if not already present
-        KNOWN_HOSTS="$SSH_DIR/known_hosts"
-        if ! as_user grep -qs "github.com" "$KNOWN_HOSTS"; then
-          ssh-keyscan -t ed25519,rsa github.com 2>/dev/null | as_user tee -a "$KNOWN_HOSTS" > /dev/null || true
-          as_user chmod 644 "$KNOWN_HOSTS"
-          echo "Added github.com to known_hosts"
         fi
       '';
     };

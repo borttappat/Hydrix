@@ -739,6 +739,20 @@ in {
             ];
           };
         }
+        # The interface units stop after microvm@, whose ExecStopPost above has already
+        # removed booted, so upstream's booted/bin/<x>-down could not run and the unit failed
+        # at every clean stop. Take the booted runner's script, else current's (the same
+        # interface names unless the VM's networking changed since it booted).
+        (lib.listToAttrs (map (kind:
+          lib.nameValuePair "microvm-${kind}-interfaces@" {
+            serviceConfig.ExecStop = lib.mkForce "${pkgs.writeShellScript "microvm-${kind}-down" ''
+              for r in booted current; do
+                s="/var/lib/microvms/$1/$r/bin/${kind}-down"
+                [ -x "$s" ] && exec "$s"
+              done
+              exit 0
+            ''} %i";
+          }) ["tap" "macvtap"]))
 
         # Flush stale neighbor entries on br-host as soon as gate stops so
         # host sockets fail fast with EHOSTUNREACH instead of waiting for ARP timeout.

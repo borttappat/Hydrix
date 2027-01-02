@@ -1862,4 +1862,29 @@
       is updated at the next shard -R.
     '';
   }
+  {
+    id = "2027-01-02-github-host-keys-pinned";
+    date = "2027-01-02";
+    level = "info";
+    title = "GitHub's SSH host keys are pinned";
+    body = ''
+      The git VM accepted whatever key github.com presented on each start,
+      and profile VMs added theirs with ssh-keyscan at boot, so someone
+      on the path could pose as GitHub. Both now carry GitHub's published
+      host keys; the git VM refuses any other key. Rebuild the git VM
+      (shard -b git) and the profile VMs.
+    '';
+  }
+  {
+    id = "2027-01-02-tap-down-after-stop";
+    date = "2027-01-02";
+    level = "info";
+    title = "A VM's network units no longer fail when it stops";
+    body = ''
+      Each clean stop of a VM left microvm-tap-interfaces@ (and the
+      macvtap unit) failed and its interfaces in place, so systemctl
+      --failed listed the git VM after every shard git command. They now
+      stop cleanly and remove the interfaces.
+    '';
+  }
 ]
