@@ -466,6 +466,9 @@ in {
     wantedBy = ["waypipe-vsock.service"];
     after = ["waypipe-vsock.service"];
     partOf = ["waypipe-vsock.service"];
+    # The open terminals live in this unit, so a live switch leaves it running. Windows opened
+    # after the switch still get the new system: their shell and PATH are /run/current-system.
+    restartIfChanged = false;
     # mkForce: NixOS sets PATH for every service; the terminals' shells get the app PATH.
     environment = appEnv // {PATH = lib.mkForce appEnv.PATH;};
     serviceConfig = {
@@ -492,6 +495,9 @@ in {
     description = "waypipe app launch receiver (vsock:14508)";
     after = ["waypipe-vsock.service" runtimeDir];
     wants = ["waypipe-vsock.service" runtimeDir];
+    # Launched apps stay in this unit's cgroup (setsid does not leave it): a live switch must
+    # not stop it. It finds commands through /run/current-system, so new launches are current.
+    restartIfChanged = false;
     startLimitIntervalSec = 0;
 
     serviceConfig = {

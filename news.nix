@@ -1849,4 +1849,17 @@
       parameters.
     '';
   }
+  {
+    id = "2027-01-02-live-switch-keeps-terminals";
+    date = "2027-01-02";
+    level = "info";
+    title = "A live VM switch keeps open terminals and apps";
+    body = ''
+      shard -w and shard -r restarted the VM's resident alacritty and its
+      app launcher when an update changed them, closing every terminal
+      and app in the VM. Both now keep running. Terminals and apps opened
+      after the switch use the new system; the alacritty process itself
+      is updated at the next shard -R.
+    '';
+  }
 ]

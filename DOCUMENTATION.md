@@ -3284,9 +3284,9 @@ Firefox reads `user.js` and `userChrome.css` only at process startup (unlike `py
 
 ### Live Switch (shard switch)
 
-`shard switch` performs a live config switch that includes home-manager activation. This means font changes in `alacritty.toml` are applied without VM restart. The host dumps nix store registration info to the VM before switching so home-manager can realise new store paths.
+In a VM with an ephemeral home (`hydrix.microvm.persistence.enable = false`), `shard switch` also runs home-manager activation, so font changes in `alacritty.toml` are applied without a VM restart. In a VM with a persistent home a live switch skips home-manager: font changes apply after `shard -R <vm>`. The host dumps nix store registration info to the VM before switching so home-manager can realise new store paths.
 
-New terminal windows pick up the updated font. Already-running terminals keep their current font (alacritty inotify doesn't detect nix store symlink changes).
+Once activated, new terminal windows pick up the updated font. Already-running terminals keep their current font (alacritty inotify doesn't detect nix store symlink changes).
 
 ---
 
@@ -4349,11 +4349,12 @@ the master password against offline guessing.
 2. **Host dumps nix DB registration** for the new closure's store paths to `/var/lib/microvms/<vm>/config/.switch-reg`
 3. **Host sends** `SWITCH /nix/store/...` to VM via vsock port 14504
 4. **VM loads registration** via `nix-store --load-db` so its local DB knows about host-built paths
-5. **VM runs** `switch-to-configuration switch` with full home-manager activation
-6. **Result:** new systemd services start, alacritty.toml updates, etc.
+5. **VM runs** `switch-to-configuration switch`. Home-manager activation runs only in a VM with an ephemeral home; with a persistent home (`hydrix.microvm.persistence.enable`) it runs at boot only
+6. **Result:** the new system's packages and `/etc` are live and changed services restart. Open terminals and apps keep running
 
 **When to use restart instead:**
 - Kernel or initrd changes
+- Home-manager changes (dotfiles, program settings) in a VM with a persistent home
 - New qcow2 volumes added
 - Microvm runner configuration changes (memory, CPU, shares)
 
@@ -4887,7 +4888,7 @@ write and handle `EROFS` rather than check first.
 
 ### Nix DB Registration
 
-Paths exist in the VM's `/nix/store` via virtiofs but the VM's local nix database (`/nix/var/nix/db/db.sqlite`) doesn't know about them. This matters during `shard switch` \- home-manager's `nix-store --realise` queries the local DB. The host dumps registration info before switching, and the VM loads it with `nix-store --load-db`.
+Paths exist in the VM's `/nix/store` via virtiofs but the VM's local nix database (`/nix/var/nix/db/db.sqlite`) doesn't know about them. This matters during `shard switch` in a VM with an ephemeral home \- home-manager's `nix-store --realise` queries the local DB. The host dumps registration info before switching, and the VM loads it with `nix-store --load-db`.
 
 ---
 
@@ -5456,8 +5457,11 @@ Runs as root because starting/stopping system services requires it. STATUS retur
 runs through it), with the same environment as `waypipe-launch`. An `alacritty` launch
 (`Mod+Return`, `shard -a <vm> alacritty`) becomes `alacritty msg create-window`, which opens at
 once instead of starting alacritty; arguments `create-window` does not accept fall back to a
-normal start. Its terminals share one process, so they all close if it exits. Turning it
-off: [VM Terminal Speed](#vm-terminal-speed).
+normal start. Its terminals share one process, so they all close if it exits. A live switch
+(`shard -r`/`-w`) restarts neither it nor `waypipe-launch`: open terminals and apps keep running,
+and new ones start from the new system (`/run/current-system`). Changes to the two services
+themselves, and a new alacritty version, apply when the tunnel reconnects (`shard display <vm>`,
+which closes the VM's windows) or the VM restarts. Turning it off: [VM Terminal Speed](#vm-terminal-speed).
 
 ### waypipe - Host-Side Scripts
 
